@@ -15,14 +15,15 @@ and accepts or rejects each proposal as a whole.
 ### mcmc_sampling
 
 ```python
-def mcmc_sampling(log_density_fn, init_state, n_samples, *, key, n_burnin=100, step_size=0.1, thinning=1)
+def mcmc_sampling(log_density_fn, init_state, n_samples, *, key, n_burnin=100, step_size=0.1, thinning=1, return_info=False)
 ```
 
 `key=` is a JAX key passed by keyword. `log_density_fn` returns the scalar
-log-density of one position.
+log-density of one position. `return_info=True` returns `(positions, info)` with
+BlackJAX's step information (`is_accepted`, `acceptance_rate`).
 
 ## Module Statistics
 
 - **Classes:** 0
 - **Functions:** 1
-- **Imports:** 5
+- **Imports:** 6

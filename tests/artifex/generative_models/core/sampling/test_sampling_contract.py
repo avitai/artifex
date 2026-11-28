@@ -187,7 +187,7 @@ def test_a_batch_of_distributions_is_not_one_target(name: str) -> None:
 
 @pytest.mark.parametrize("name", CHAINS)
 def test_an_integer_position_is_refused(name: str) -> None:
-    with pytest.raises(TypeError, match="floating-point"):
+    with pytest.raises(TypeError, match="real floating-point.*int32"):
         CHAINS[name](lambda x: -0.5 * jnp.sum(x**2), jnp.array([1, 2]), key=jax.random.key(0))
 
 
@@ -195,6 +195,25 @@ def test_an_integer_position_is_refused(name: str) -> None:
 def test_an_integer_valued_target_is_refused(name: str) -> None:
     with pytest.raises(ValueError, match=CONTRACT):
         CHAINS[name](lambda x: jnp.sum(x).astype(jnp.int32), START, key=jax.random.key(0))
+
+
+@pytest.mark.parametrize("name", CHAINS)
+def test_a_complex_position_is_refused_and_two_real_coordinates_are_named(name: str) -> None:
+    start = jnp.array([0.5 + 0.1j, -0.25j])
+    with pytest.raises(TypeError, match=r"real floating-point.*complex64.*two real coordinates"):
+        CHAINS[name](lambda z: -0.5 * jnp.sum(jnp.abs(z) ** 2), start, key=jax.random.key(0))
+
+
+@pytest.mark.parametrize("name", CHAINS)
+def test_a_complex_valued_target_is_refused(name: str) -> None:
+    with pytest.raises(ValueError, match=CONTRACT) as refusal:
+        CHAINS[name](lambda x: jnp.sum(x) * (1.0 + 1.0j), START, key=jax.random.key(0))
+    assert "complex64" in str(refusal.value)
+
+
+def test_a_target_returning_a_python_float_is_a_scalar_target() -> None:
+    draws = mcmc_sampling(lambda x: 0.0, START, 3, key=jax.random.key(0), n_burnin=0)
+    assert draws.shape == (3, 2)
 
 
 @pytest.mark.parametrize("name", CHAINS)

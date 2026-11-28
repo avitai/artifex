@@ -33,6 +33,7 @@ def hmc_sampling(
     num_integration_steps: int = 10,
     inverse_mass_matrix: float | jax.Array | None = None,
     thinning: int = 1,
+    return_info: bool = False,
 ) -> Any:
     """Sample a target with Hamiltonian Monte Carlo.
 
@@ -46,9 +47,12 @@ def hmc_sampling(
         num_integration_steps: Leapfrog steps per proposal.
         inverse_mass_matrix: Inverse mass matrix; the identity when ``None``.
         thinning: Steps per returned position; the last of each block is kept.
+        return_info: Whether to return blackjax's step information for the sampling steps
+            with the positions (see ``run_chain``).
 
     Returns:
-        The positions, stacked on a leading axis of length ``n_samples``.
+        The positions, stacked on a leading axis of length ``n_samples``; with ``return_info``,
+        the pair ``(positions, info)``.
     """
     require_scalar_log_density(log_density_fn, init_state)
     if inverse_mass_matrix is None:
@@ -60,7 +64,7 @@ def hmc_sampling(
         num_integration_steps=num_integration_steps,
     )
     length = ChainLength(n_samples=n_samples, n_burnin=n_burnin, thinning=thinning)
-    return run_chain(algorithm, init_state, length, key=key)
+    return run_chain(algorithm, init_state, length, key=key, return_info=return_info)
 
 
 def nuts_sampling(
@@ -73,6 +77,7 @@ def nuts_sampling(
     n_burnin: int = 100,
     inverse_mass_matrix: float | jax.Array | None = None,
     thinning: int = 1,
+    return_info: bool = False,
 ) -> Any:
     """Sample a target with the No-U-Turn Sampler at a fixed step size.
 
@@ -87,16 +92,19 @@ def nuts_sampling(
         n_burnin: Steps taken and discarded first.
         inverse_mass_matrix: Inverse mass matrix; the identity when ``None``.
         thinning: Steps per returned position; the last of each block is kept.
+        return_info: Whether to return blackjax's step information for the sampling steps
+            with the positions (see ``run_chain``).
 
     Returns:
-        The positions, stacked on a leading axis of length ``n_samples``.
+        The positions, stacked on a leading axis of length ``n_samples``; with ``return_info``,
+        the pair ``(positions, info)``.
     """
     require_scalar_log_density(log_density_fn, init_state)
     if inverse_mass_matrix is None:
         inverse_mass_matrix = identity_inverse_mass_matrix(init_state)
     algorithm = blackjax.nuts(log_density_fn, step_size, inverse_mass_matrix)
     length = ChainLength(n_samples=n_samples, n_burnin=n_burnin, thinning=thinning)
-    return run_chain(algorithm, init_state, length, key=key)
+    return run_chain(algorithm, init_state, length, key=key, return_info=return_info)
 
 
 def mala_sampling(
@@ -108,6 +116,7 @@ def mala_sampling(
     n_burnin: int = 100,
     step_size: float = 1e-3,
     thinning: int = 1,
+    return_info: bool = False,
 ) -> Any:
     """Sample a target with the Metropolis-adjusted Langevin algorithm.
 
@@ -119,11 +128,14 @@ def mala_sampling(
         n_burnin: Steps taken and discarded first.
         step_size: Step size of the Langevin proposal.
         thinning: Steps per returned position; the last of each block is kept.
+        return_info: Whether to return blackjax's step information for the sampling steps
+            with the positions (see ``run_chain``).
 
     Returns:
-        The positions, stacked on a leading axis of length ``n_samples``.
+        The positions, stacked on a leading axis of length ``n_samples``; with ``return_info``,
+        the pair ``(positions, info)``.
     """
     require_scalar_log_density(log_density_fn, init_state)
     algorithm = blackjax.mala(log_density_fn, step_size=step_size)
     length = ChainLength(n_samples=n_samples, n_burnin=n_burnin, thinning=thinning)
-    return run_chain(algorithm, init_state, length, key=key)
+    return run_chain(algorithm, init_state, length, key=key, return_info=return_info)

@@ -44,8 +44,20 @@ A target is a callable that returns the scalar log-density of one position, in
 the space the chain moves in. For a distribution with independent coordinates
 that is `lambda x: dist.log_prob(x).sum()`; a variable with a constrained
 support is sampled in an unconstrained parameterisation, with the log-Jacobian
-added to the target. A target that returns one value per coordinate, and a
-distribution object passed in place of a function, are refused.
+added to the target; a complex parameter is two real coordinates. A target that
+returns one value per coordinate or a complex value, and a distribution object
+passed in place of a function, are refused.
+
+Each chain function takes `return_info=True` to return `(positions, info)`,
+where `info` is BlackJAX's own step information for the sampling steps: the
+acceptance rate, and for NUTS and HMC whether a step diverged.
+
+```python
+draws, info = nuts_sampling(
+    log_density, jnp.zeros(2), 1000, key=jax.random.key(0), step_size=0.3, return_info=True
+)
+divergent_steps = int(info.is_divergent.sum())
+```
 
 ## Current Top-Level Surface
 
@@ -57,8 +69,8 @@ distribution object passed in place of a function, are refused.
 - `mcmc_sampling(log_density_fn, init_state, n_samples, *, key, ...)`
 - `effective_sample_size(...)`
 
-The chains run BlackJAX's kernels. For a kernel, an adaptation scheme or a
-per-step diagnostic that is not offered here, use BlackJAX directly.
+The chains run BlackJAX's kernels. For another kernel, an adaptation scheme or
+the diagnostics of burn-in steps, use BlackJAX directly.
 
 ### Stochastic differential equations
 
