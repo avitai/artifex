@@ -1032,66 +1032,6 @@ class TestEdgeCases:
         assert result == pytest.approx(-2.5)
 
 
-# =============================================================================
-# Statistical Tests (marked as xfail for robustness)
-# =============================================================================
-
-
-@pytest.mark.xfail(
-    reason="Statistical tests may occasionally fail due to sampling variance",
-    strict=False,
-)
-class TestStatisticalProperties:
-    """Test statistical properties of samplers."""
-
-    def test_hmc_samples_from_correct_distribution(self):
-        """Test that HMC samples approximate the target distribution."""
-        mean = jnp.array([0.0])
-        scale = jnp.array([1.0])
-        log_prob_fn = create_normal_logprob(mean=mean, scale=scale)
-        init_state = jnp.array([0.0])
-        key = jax.random.key(42)
-
-        samples = hmc_sampling(
-            log_prob_fn,
-            init_state,
-            key,
-            n_samples=500,
-            n_burnin=200,
-            step_size=0.1,
-            num_integration_steps=10,
-        )
-
-        sample_mean = jnp.mean(samples)
-        sample_std = jnp.std(samples)
-
-        assert jnp.allclose(sample_mean, mean[0], atol=0.3)
-        assert jnp.allclose(sample_std, scale[0], atol=0.3)
-
-    def test_mala_samples_from_correct_distribution(self):
-        """Test that MALA samples approximate the target distribution."""
-        mean = jnp.array([0.0])
-        scale = jnp.array([1.0])
-        log_prob_fn = create_normal_logprob(mean=mean, scale=scale)
-        init_state = jnp.array([0.0])
-        key = jax.random.key(42)
-
-        samples = mala_sampling(
-            log_prob_fn,
-            init_state,
-            key,
-            n_samples=500,
-            n_burnin=200,
-            step_size=0.05,
-        )
-
-        sample_mean = jnp.mean(samples)
-        sample_std = jnp.std(samples)
-
-        assert jnp.allclose(sample_mean, mean[0], atol=0.3)
-        assert jnp.allclose(sample_std, scale[0], atol=0.3)
-
-
 class TestPublicSamplerSignatures:
     """Public BlackJAX helper signatures should only expose live controls."""
 

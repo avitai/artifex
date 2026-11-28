@@ -7,8 +7,16 @@
 ## Overview
 
 Artifex keeps BlackJAX as the canonical MCMC engine. The Artifex helper layer is
-now intentionally thin: it prepares scalar joint log-density callables, manages
-burn-in and thinning loops, and requires explicit RNG ownership from the caller.
+intentionally thin: it prepares scalar joint log-density callables, runs burn-in
+and thinning with BlackJAX's own `run_inference_algorithm` and `thin_algorithm`,
+and requires explicit RNG ownership from the caller.
+
+A run splits its key once into a burn-in key and a sampling key. The chain takes
+`n_burnin + n_samples * thinning` steps, and with `thinning > 1` each returned
+draw is the last of its block. A run is one `lax.scan` per phase: wrap the call
+in `jax.jit` when it is repeated, and map it over keys and starting points with
+`jax.vmap` for several chains (the chains then advance in lockstep, which costs
+NUTS the length of its longest trajectory at every step).
 
 Pass an explicit JAX key or `nnx.Rngs` to every public sampling helper. The
 wrapper layer does not fabricate fallback keys, and the sampler constructors do
@@ -35,5 +43,5 @@ and advanced through `step(...)`.
 
 Use the direct BlackJAX API when you need engine-specific tuning or richer
 per-step diagnostics than the Artifex helper layer publishes. Use the Artifex
-helpers when the thinner public surface is sufficient and you want a fully owned
-burn-in and thinning loop.
+helpers when the thinner public surface is sufficient and you want burn-in and
+thinning handled in one call.

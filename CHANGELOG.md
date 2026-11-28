@@ -54,6 +54,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The sampling run functions run on blackjax's own loop. `hmc_sampling`, `nuts_sampling`,
+  `mala_sampling` and `mcmc_sampling` split their key once into a burn-in key and a sampling
+  key and run each phase with `blackjax.util.run_inference_algorithm`, which gives every step a
+  key derived from the phase's key in one split; the three copies of a hand-written loop that
+  threaded a key through its carry are gone. **The draws for a given key change.** Thinning is
+  `blackjax.util.thin_algorithm` and keeps the last draw of each block, where the first was kept
+  and the steps after the last returned draw were computed and discarded. `mcmc_sampling` runs
+  blackjax's Gaussian random-walk kernel in a scan and starts at `init_state`: it added
+  undocumented `N(0, 0.01^2)` noise to the start, and its Python loop over a compiled step could
+  not be compiled as a whole (50 steps took 13.6 s to trace and compile on one CPU, 100 steps
+  exceeded 6 GiB). `sde_sampling` is one scan with a key per step from one split and the time
+  of step `i` computed as `t_start + i * dt`; it accumulated time by repeated addition. A
+  scalar start runs under `jax.jit` (it called `.item()` on a traced value), and a tuple or
+  nested-dict start gets an identity metric of its flattened size (a tuple got size 1, a nested
+  dict raised). The law of the draws is tested the way TensorFlow Probability tests its kernels:
+  chains started from exact draws of the target, compared with the target's CDF across 20,000
+  independent chains at a false-failure rate of 1e-6, with planted defects that must be
+  rejected; the two statistical tests marked `xfail(strict=False)` and the two that started the
+  chain at the target mean are replaced.
 - Float64 attention computed its softmax in float32. flax's `dot_product_attention` hands
   attention with no dropout and no sown weights to `jax.nn.dot_product_attention`, which casts
   the logits to float32 before the softmax for every input dtype, so float64 attention agreed
