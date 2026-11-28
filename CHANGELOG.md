@@ -73,6 +73,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   independent chains at a false-failure rate of 1e-6, with planted defects that must be
   rejected; the two statistical tests marked `xfail(strict=False)` and the two that started the
   chain at the target mean are replaced.
+- `milstein_step` computes its correction with the exact derivative of the diffusion. With no
+  `diffusion_grad_fn` it took a forward difference with a step of 1e-6, which float32 cannot
+  resolve: for `g(x) = 0.5 x` the derivative came out as 0.477 at `x = 1` and `x = 10` and as 0
+  at `x = 100`, so the correction was wrong or absent and the scheme converged at the
+  Euler-Maruyama rate (measured strong order 0.51 on geometric Brownian motion from
+  `x0 = 100`, 2,000 paths, 16 to 256 steps). The product `g * dg/dx` is now a Jacobian-vector
+  product of the diffusion with its own value (`jax.jvp`), as diffrax's `ItoMilstein` takes
+  it, and the same measurement gives 1.01. The step is the Ito form for diagonal noise, which
+  its docstring now states.
 - Float64 attention computed its softmax in float32. flax's `dot_product_attention` hands
   attention with no dropout and no sown weights to `jax.nn.dot_product_attention`, which casts
   the logits to float32 before the softmax for every input dtype, so float64 attention agreed

@@ -64,9 +64,12 @@ def milstein_step(
     *,
     key: jax.Array,
 ) -> jax.Array:
-    """Perform a single Milstein integration step for an SDE.
+    """Take one Ito-Milstein step of an SDE with diagonal noise.
 
-    Milstein method provides higher order accuracy than Euler-Maruyama.
+    The step is ``x + f dt + g dW + 0.5 * g * dg/dx * (dW**2 - dt)``, of strong order 1 where
+    Euler-Maruyama has order 1/2. It is the scheme for commutative noise (diffrax's
+    ``ItoMilstein`` states the same requirement): each coordinate's diffusion depends on that
+    coordinate alone, as it does for every elementwise ``diffusion_fn``.
 
     Args:
         state: Current state.
@@ -74,39 +77,24 @@ def milstein_step(
         dt: Time step.
         drift_fn: Function defining the drift term.
         diffusion_fn: Function defining the diffusion term.
-        diffusion_grad_fn: Function for diffusion gradient with respect to state.
-            If None, approximated using finite differences.
+        diffusion_grad_fn: The derivative of each coordinate's diffusion with respect to that
+            coordinate. When ``None``, ``g * dg/dx`` is the Jacobian-vector product of
+            ``diffusion_fn`` with its own value (``jax.jvp``), which is exact.
         key: The step's key.
 
     Returns:
         New state after the Milstein step.
     """
-    # Compute the drift and diffusion at the current state and time
     drift = drift_fn(state, t)
     diffusion = diffusion_fn(state, t)
+    dw = jax.random.normal(key, state.shape) * jnp.sqrt(dt)
 
-    # Generate Gaussian noise for the diffusion term
-    noise = jax.random.normal(key, state.shape)
-    dw = noise * jnp.sqrt(dt)
-
-    # Basic Euler-Maruyama step
-    next_state = state + drift * dt + diffusion * dw
-
-    # Milstein correction term
     if diffusion_grad_fn is not None:
-        # Use provided gradient function
-        diffusion_grad = diffusion_grad_fn(state, t)
-        # Add Milstein correction term
-        next_state = next_state + 0.5 * diffusion * diffusion_grad * (dw**2 - dt)
+        diffusion_times_gradient = diffusion * diffusion_grad_fn(state, t)
     else:
-        # Approximate diffusion gradient using finite differences
-        eps = 1e-6
-        diffusion_plus = diffusion_fn(state + eps, t)
-        diffusion_grad_approx = (diffusion_plus - diffusion) / eps
-        # Add Milstein correction term
-        next_state = next_state + 0.5 * diffusion * diffusion_grad_approx * (dw**2 - dt)
+        _, diffusion_times_gradient = jax.jvp(lambda x: diffusion_fn(x, t), (state,), (diffusion,))
 
-    return next_state
+    return state + drift * dt + diffusion * dw + 0.5 * diffusion_times_gradient * (dw**2 - dt)
 
 
 def sde_sampling(
