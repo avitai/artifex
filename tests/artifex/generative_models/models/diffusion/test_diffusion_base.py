@@ -269,6 +269,27 @@ class TestDiffusionModel:
         # Just check for isfinite as that's the main concern
         assert jnp.all(jnp.isfinite(out_no_clip["pred_x_start"]))
 
+    def test_p_sample_adds_no_noise_at_the_first_timestep(self, model, input_data):
+        """At t = 0 the reverse step returns the posterior mean: Ho et al. 2020, Algorithm 2."""
+        timesteps = jnp.zeros((input_data.shape[0],), dtype=jnp.int32)
+        model_output = jnp.full_like(input_data, 0.3)
+
+        mean = model.p_mean_variance(model_output, input_data, timesteps)["mean"]
+        first = model.p_sample(model_output, input_data, timesteps)
+        second = model.p_sample(model_output, input_data, timesteps)
+
+        assert jnp.array_equal(first, mean)
+        assert jnp.array_equal(second, mean)
+
+    def test_p_sample_adds_noise_after_the_first_timestep(self, model, input_data):
+        """Control for the test above: at t = 1 the step is not the posterior mean."""
+        timesteps = jnp.ones((input_data.shape[0],), dtype=jnp.int32)
+        model_output = jnp.full_like(input_data, 0.3)
+
+        mean = model.p_mean_variance(model_output, input_data, timesteps)["mean"]
+
+        assert not jnp.array_equal(model.p_sample(model_output, input_data, timesteps), mean)
+
     def test_p_sample(self, model, input_data):
         """Test p_sample method."""
         # Create timesteps

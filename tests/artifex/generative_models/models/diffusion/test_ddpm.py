@@ -10,6 +10,7 @@ from dataclasses import replace
 import jax
 import jax.numpy as jnp
 import pytest
+from flax import nnx
 
 from artifex.generative_models.core.configuration import (
     DDPMConfig,
@@ -656,6 +657,21 @@ class TestDDPMSampling:
         """Test sample with unknown scheduler raises ValueError."""
         with pytest.raises(ValueError, match="Unknown scheduler"):
             ddpm_model.sample(1, scheduler="unknown_scheduler")
+
+    def test_sample_draws_from_the_rngs_given_at_the_call(self, ddpm_model):
+        """A call-time ``rngs`` decides the samples: the same key repeats them, another changes them."""
+
+        def sample(seed: int) -> jax.Array:
+            return ddpm_model.sample(
+                2, scheduler="ddpm", rngs=nnx.Rngs(sample=jax.random.key(seed))
+            )
+
+        first = sample(7)
+
+        assert first.shape == (2, 8, 8, 1)
+        assert jnp.all(jnp.isfinite(first))
+        assert jnp.array_equal(first, sample(7))
+        assert not jnp.array_equal(first, sample(8))
 
     def test_sample_with_default_steps(self, ddpm_model):
         """Test sample with default steps uses noise_steps."""
