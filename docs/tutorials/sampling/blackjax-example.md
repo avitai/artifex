@@ -49,7 +49,7 @@ After completing this example, you will:
 ## What is BlackJAX?
 
 [BlackJAX](https://blackjax-devs.github.io/blackjax/) is a library of samplers for JAX that provides
-modern MCMC algorithms. Artifex integrates BlackJAX to offer advanced sampling capabilities. Pass an explicit JAX key or `nnx.Rngs` to every sampling helper; the Artifex wrapper layer does not fabricate fallback RNG state.
+modern MCMC algorithms. Artifex integrates BlackJAX to offer advanced sampling capabilities. Every sampling function takes its randomness as `key=`, a JAX key passed by keyword, and has no default key.
 
 ### Supported Algorithms
 
@@ -112,7 +112,7 @@ def log_prob_fn(x):
 
 # Sample using Metropolis-Hastings
 mh_samples = mcmc_sampling(
-    log_prob_fn=log_prob_fn,
+    log_density_fn=log_prob_fn,
     init_state=init_state,
     key=key,
     n_samples=2000,
@@ -122,7 +122,7 @@ mh_samples = mcmc_sampling(
 
 # Sample using HMC (BlackJAX)
 hmc_samples = hmc_sampling(
-    log_prob_fn=log_prob_fn,
+    log_density_fn=log_prob_fn,
     init_state=init_state,
     key=key,
     n_samples=2000,
@@ -162,11 +162,12 @@ def log_prob_fn(params):
 
 # Sample using NUTS
 nuts_samples = nuts_sampling(
-    log_prob_fn=log_prob_fn,
+    log_density_fn=log_prob_fn,
     init_state=init_state,
     key=key,
     n_samples=2000,
     n_burnin=1000,
+    step_size=1e-3,  # fixed: nuts_sampling does not adapt its step size
 )
 ```
 
@@ -287,7 +288,7 @@ Expected results:
 ```python
 # Reduce retained wrapper work instead of relying on unpublished controls
 nuts_samples = nuts_sampling(
-    log_prob_fn=log_prob_fn,
+    log_density_fn=log_prob_fn,
     init_state=init_state,
     key=key,
     n_samples=500,

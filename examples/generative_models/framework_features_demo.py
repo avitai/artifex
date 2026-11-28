@@ -335,7 +335,7 @@ def demonstrate_sampling_methods():
     # MCMC sampling
     echo("\nMCMC Sampling:")
     mcmc_samples = mcmc_sampling(
-        log_prob_fn=log_prob_fn,
+        log_density_fn=log_prob_fn,
         init_state=init_state,
         key=key,
         n_samples=100,

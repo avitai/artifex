@@ -170,6 +170,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   distributions split in tree mode and `nnx.view` no longer draws a key from them. opifex builds
   `Normal(..., rngs=...)` in three tests and one documentation example, which break when it pins
   this release.
+- **Breaking:** the sampling functions take their key by keyword and their target as a scalar
+  log-density. `hmc_sampling`, `nuts_sampling`, `mala_sampling` and `mcmc_sampling` are called
+  `f(log_density_fn, init_state, n_samples, *, key, ...)`, `sde_sampling` takes `*, key` after
+  `t_span`, and `euler_maruyama_step` and `milstein_step` take `*, key` last; every option is a
+  keyword. They are pure JAX functions, so the key is a JAX key with no default, and an
+  `nnx.Rngs` is refused by `jax.random.split` (it was accepted, and `sde_sampling` drew from its
+  `params` stream). `nuts_sampling` requires `step_size`: it does not adapt it, and its default
+  was `1e-3`. A target is a callable returning the scalar log-density of one position, as
+  blackjax's `logdensity_fn` is, and the parameter is named `log_density_fn`: a target returning
+  one value per coordinate was summed silently and is now refused with a message naming the
+  contract, as are a `Distribution` object passed as the target, an integer position and an
+  integer-valued target. For a distribution with independent coordinates pass
+  `lambda x: dist.log_prob(x).sum()`; a `log_prob` that already reduces over its event
+  dimensions is a target as it is. Removed: the stateful wrappers `BlackJAXHMC`, `BlackJAXNUTS`,
+  `BlackJAXMALA` and `BlackJAXSamplerState`, which threaded a key through their state (blackjax's
+  own `SamplingAlgorithm` is the stepping interface); `metropolis_step`; the `SamplingAlgorithm`
+  base class (`core.sampling.base`); `ancestral_sampling` (`core.sampling.ancestral`), which drew
+  from one distribution and was no ancestral sampler; and `DiffusionSampler`
+  (`core.sampling.diffusion`), whose `step` failed on a real model. What should replace the last
+  two is tracked in issues 71 and 72; the assertions their tests held about the shared noise
+  schedule moved to the schedule's own tests first. opifex's BlackJAX inference backend imports
+  the four wrapper names and the base class, re-exports them, and passes the key and the target
+  in the old form, so it breaks when it pins this release.
 - The Avitai siblings are pinned exactly at their latest releases: `calibrax==0.1.21`,
   `datarax==0.1.17` and `substrax==0.1.31`, the test extra's `substrax[testing]` included, so
   the latest versions always install together and each sibling release is followed by an artifex

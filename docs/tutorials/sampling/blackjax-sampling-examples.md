@@ -6,7 +6,7 @@
 
 ## Overview
 
-This example provides a complete exploration of BlackJAX samplers integrated with Artifex's distribution framework. It compares four different approaches to MCMC sampling: Artifex's HMC wrapper, Artifex's MALA wrapper, Artifex's NUTS wrapper, and direct BlackJAX API usage. Pass an explicit JAX key or `nnx.Rngs` to every Artifex helper call; the wrapper layer does not fabricate fallback RNG state.
+This example provides a complete exploration of BlackJAX samplers integrated with Artifex's distribution framework. It compares four different approaches to MCMC sampling: Artifex's HMC wrapper, Artifex's MALA wrapper, Artifex's NUTS wrapper, and direct BlackJAX API usage. Every sampling function takes its randomness as `key=`, a JAX key passed by keyword, and has no default key.
 
 ## Files
 
@@ -169,7 +169,7 @@ init_state = jnp.zeros(2)
 hmc_samples = hmc_sampling(
     mixture_logprob,
     init_state,
-    key,
+    key=key,
     n_samples=1000,
     n_burnin=500,
     step_size=0.1,
@@ -192,7 +192,7 @@ This example demonstrates MALA on the same bimodal distribution:
 mala_samples = mala_sampling(
     mixture_logprob,
     init_state,
-    key,
+    key=key,
     n_samples=1000,
     n_burnin=500,
     step_size=0.05,  # Smaller step size than HMC
@@ -217,7 +217,7 @@ simple_logprob = create_normal_logprob()
 nuts_samples = nuts_sampling(
     simple_logprob,
     init_state,
-    key,
+    key=key,
     n_samples=500,  # Fewer samples due to memory
     n_burnin=200,
     step_size=0.8,
@@ -432,7 +432,7 @@ For the bimodal mixture, expect:
 nuts_samples = nuts_sampling(
     log_prob_fn,
     init_state,
-    key,
+    key=key,
     n_samples=500,
     n_burnin=200,
     step_size=0.5,

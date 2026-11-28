@@ -9,16 +9,7 @@ def normalized_text(path: Path) -> str:
 
 
 def test_core_runtime_docs_publish_explicit_estimation_and_sampling_contracts() -> None:
-    diffusion = normalized_text(REPO_ROOT / "docs/core/diffusion.md")
     trainer = normalized_text(REPO_ROOT / "docs/training/diffusion_trainer.md")
-
-    diffusion_fragments = [
-        "wrapper-only",
-        "delegates to `model.sample(...)`",
-        "does not implement a standalone generic direct-sampling path",
-    ]
-    for fragment in diffusion_fragments:
-        assert fragment in diffusion
 
     trainer_fragments = [
         "`t` must have shape `(batch,)` or `(1,)`",
@@ -37,9 +28,8 @@ def test_blackjax_docs_and_examples_only_publish_live_wrapper_controls() -> None
     ]
     for path in explicit_rng_docs:
         contents = normalized_text(path)
-        assert "explicit JAX key or `nnx.Rngs`" in contents, (
-            f"{path} must require explicit RNG ownership"
-        )
+        assert "`key=`" in contents, f"{path} must show the keyword key every run takes"
+        assert "nnx.Rngs" not in contents, f"{path} still offers an nnx.Rngs to a pure function"
 
     dead_wrapper_control_paths = [
         REPO_ROOT / "docs/core/blackjax_samplers.md",

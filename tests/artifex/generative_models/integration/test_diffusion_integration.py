@@ -18,7 +18,6 @@ from artifex.generative_models.core.configuration.network_configs import (
     DecoderConfig,
     EncoderConfig,
 )
-from artifex.generative_models.core.sampling.diffusion import DiffusionSampler
 from artifex.generative_models.models.diffusion import (
     DDPMModel,
     LDMModel,
@@ -230,20 +229,6 @@ class TestDiffusionIntegration:
         samples = model.sample(num_samples=1, num_steps=10)
         assert samples.shape[0] == 1
         assert samples.shape[1:] == x_0.shape[1:]
-
-    def test_diffusion_sampler_integration(self, rngs, ddpm_config):
-        """Test integration with diffusion samplers."""
-        model = DDPMModel(ddpm_config, rngs=rngs)
-        sampler = DiffusionSampler(model=model)
-
-        samples = sampler.sample(
-            n_samples=2,
-            steps=10,
-            rngs=rngs,
-        )
-
-        assert samples.shape == (2, 16, 16, 3)
-        assert jnp.all(jnp.isfinite(samples))
 
     def test_ddpm_with_cosine_schedule(self, rngs, ddpm_config):
         """Test DDPM with cosine noise schedule."""

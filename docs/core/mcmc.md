@@ -6,28 +6,23 @@
 
 ## Overview
 
-MCMC sampling utilities.
-
-This module provides utilities for Markov Chain Monte Carlo (MCMC) sampling.
-Specifically, we implement a basic Metropolis-Hastings algorithm for sampling
-from distributions defined by their (unnormalized) log probability functions.
+Random-walk Metropolis sampling for a target given by its scalar log-density.
+The chain runs BlackJAX's Gaussian random-walk kernel, starts at `init_state`
+and accepts or rejects each proposal as a whole.
 
 ## Functions
 
 ### mcmc_sampling
 
 ```python
-def mcmc_sampling()
+def mcmc_sampling(log_density_fn, init_state, n_samples, *, key, n_burnin=100, step_size=0.1, thinning=1)
 ```
 
-### metropolis_step
-
-```python
-def metropolis_step()
-```
+`key=` is a JAX key passed by keyword. `log_density_fn` returns the scalar
+log-density of one position.
 
 ## Module Statistics
 
 - **Classes:** 0
-- **Functions:** 2
+- **Functions:** 1
 - **Imports:** 5

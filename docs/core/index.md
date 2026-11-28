@@ -22,7 +22,7 @@ child-module boundaries.
 Sampling helpers live under `core.sampling`.
 
 ```python
-from artifex.generative_models.core.sampling import BlackJAXNUTS, mcmc_sampling, sde_sampling
+from artifex.generative_models.core.sampling import mcmc_sampling, nuts_sampling, sde_sampling
 ```
 
 ## Evaluation Metrics
