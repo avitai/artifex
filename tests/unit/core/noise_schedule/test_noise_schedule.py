@@ -3,7 +3,9 @@
 Following TDD approach - tests define the expected behavior.
 """
 
+import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from flax import nnx
 
@@ -466,3 +468,196 @@ class TestSchedulePrecision:
             float(schedule.betas[0]), rel=1e-5
         )
         assert float(schedule.posterior_mean_coef1[0]) == pytest.approx(1.0, rel=1e-5)
+
+
+FLOAT32_EPS = float(np.finfo(np.float32).eps)
+ROUNDING_STEPS = 8
+"""Float32 operations between the schedule's stored tables and a posterior mean or an x_0 prediction.
+
+Two table lookups, two products and one sum or difference each; eight leaves room for the
+rounding of the tables themselves. A comparison allows that many units of float32 rounding
+on the magnitude of the terms that were added.
+"""
+
+
+def _linear_schedule(num_timesteps: int = 100, beta_start: float = 1e-4):
+    from artifex.generative_models.core.configuration import NoiseScheduleConfig
+    from artifex.generative_models.core.noise_schedule import create_noise_schedule
+
+    return create_noise_schedule(
+        NoiseScheduleConfig(
+            name="identities",
+            schedule_type="linear",
+            num_timesteps=num_timesteps,
+            beta_start=beta_start,
+            beta_end=0.02,
+        )
+    )
+
+
+def _float64_tables(schedule) -> dict[str, np.ndarray]:
+    """The schedule's defining quantities, derived in float64 from its betas alone."""
+    betas = np.asarray(schedule.betas, dtype=np.float64)
+    alphas = 1.0 - betas
+    alphas_cumprod = np.cumprod(alphas)
+    alphas_cumprod_prev = np.append(1.0, alphas_cumprod[:-1])
+    return {
+        "betas": betas,
+        "alphas": alphas,
+        "alphas_cumprod": alphas_cumprod,
+        "alphas_cumprod_prev": alphas_cumprod_prev,
+    }
+
+
+class TestScheduleIdentities:
+    """Each stored table is the quantity its name states, to float32 rounding."""
+
+    def test_alphas_lie_strictly_between_zero_and_one(self):
+        alphas = np.asarray(_linear_schedule().alphas)
+        assert np.all(alphas > 0.0)
+        assert np.all(alphas < 1.0)
+
+    def test_alphas_cumprod_is_the_running_product_and_strictly_decreases(self):
+        schedule = _linear_schedule()
+        expected = _float64_tables(schedule)["alphas_cumprod"]
+        stored = np.asarray(schedule.alphas_cumprod, dtype=np.float64)
+        np.testing.assert_allclose(stored, expected, rtol=FLOAT32_EPS)
+        assert np.all(np.diff(stored) < 0.0)
+        assert np.all(stored > 0.0)
+        assert np.all(stored <= 1.0)
+
+    def test_alphas_cumprod_prev_is_one_then_the_product_shifted_by_a_step(self):
+        schedule = _linear_schedule()
+        expected = _float64_tables(schedule)["alphas_cumprod_prev"]
+        stored = np.asarray(schedule.alphas_cumprod_prev, dtype=np.float64)
+        assert stored[0] == 1.0
+        np.testing.assert_allclose(stored, expected, rtol=FLOAT32_EPS)
+
+    def test_the_square_root_tables_are_square_roots(self):
+        schedule = _linear_schedule()
+        alphas_cumprod = _float64_tables(schedule)["alphas_cumprod"]
+        np.testing.assert_allclose(
+            np.asarray(schedule.sqrt_alphas_cumprod, dtype=np.float64),
+            np.sqrt(alphas_cumprod),
+            rtol=FLOAT32_EPS,
+        )
+        # The complement is formed in float64: in float32 it loses digits at low timesteps.
+        np.testing.assert_allclose(
+            np.asarray(schedule.sqrt_one_minus_alphas_cumprod, dtype=np.float64),
+            np.sqrt(1.0 - alphas_cumprod),
+            rtol=FLOAT32_EPS,
+        )
+
+    def test_the_posterior_variance_is_beta_times_the_ratio_of_complements(self):
+        schedule = _linear_schedule()
+        tables = _float64_tables(schedule)
+        expected = (
+            tables["betas"]
+            * (1.0 - tables["alphas_cumprod_prev"])
+            / (1.0 - tables["alphas_cumprod"])
+        )
+        assert expected[0] == 0.0
+        np.testing.assert_allclose(
+            np.asarray(schedule.posterior_variance, dtype=np.float64),
+            expected,
+            rtol=FLOAT32_EPS,
+            atol=0.0,
+        )
+
+    def test_a_single_step_schedule_builds_and_its_posterior_is_a_point_mass(self):
+        """With one step, x_{t-1} is x_0: the mean is the predicted start and the variance zero."""
+        schedule = _linear_schedule(num_timesteps=1)
+        assert schedule.betas.shape == (1,)
+        assert float(schedule.posterior_mean_coef1[0]) == 1.0
+        assert float(schedule.posterior_mean_coef2[0]) == 0.0
+        assert float(schedule.posterior_variance[0]) == 0.0
+
+    def test_a_ten_thousand_step_schedule_has_finite_tables(self):
+        schedule = _linear_schedule(num_timesteps=10_000)
+        for name in ("alphas_cumprod", "sqrt_recipm1_alphas_cumprod", "posterior_variance"):
+            assert bool(jnp.isfinite(getattr(schedule, name)).all()), name
+
+
+class TestPosteriorAgainstClosedForm:
+    """The x_0 prediction and the posterior mean, against closed forms written in float64.
+
+    The posterior mean has two algebraically equal forms: the mixture of the predicted x_0 and
+    x_t that ``q_posterior_mean_variance`` computes, and the noise form
+    ``(x_t - beta_t / sqrt(1 - alpha_bar_t) * eps) / sqrt(alpha_t)`` of Ho et al. 2020, eq. 11.
+    The reference here is the noise form, which shares no coefficient with the implementation, so
+    swapped or mis-scaled posterior coefficients change the result.
+    """
+
+    @staticmethod
+    def _inputs() -> tuple[jnp.ndarray, jnp.ndarray]:
+        x_t = jax.random.normal(jax.random.key(3), (4, 16))
+        noise = jax.random.normal(jax.random.key(4), (4, 16))
+        return x_t, noise
+
+    @pytest.mark.parametrize("t", [1, 25, 50, 99])
+    def test_the_posterior_mean_equals_the_noise_form(self, t: int):
+        schedule = _linear_schedule()
+        tables = _float64_tables(schedule)
+        x_t, noise = self._inputs()
+        timesteps = jnp.full((x_t.shape[0],), t, dtype=jnp.int32)
+
+        predicted_start = schedule.predict_start_from_noise(x_t, timesteps, noise)
+        mean, _, _ = schedule.q_posterior_mean_variance(predicted_start, x_t, timesteps)
+
+        x64, eps64 = np.asarray(x_t, np.float64), np.asarray(noise, np.float64)
+        beta, alpha = tables["betas"][t], tables["alphas"][t]
+        complement = 1.0 - tables["alphas_cumprod"][t]
+        expected = (x64 - beta / np.sqrt(complement) * eps64) / np.sqrt(alpha)
+
+        coef1 = float(schedule.posterior_mean_coef1[t])
+        coef2 = float(schedule.posterior_mean_coef2[t])
+        start64 = np.asarray(predicted_start, np.float64)
+        added = np.abs(coef1 * start64) + np.abs(coef2 * x64)
+        bound = ROUNDING_STEPS * FLOAT32_EPS * (added + np.abs(start64))
+        assert np.all(np.abs(np.asarray(mean, np.float64) - expected) <= bound)
+
+    def test_swapped_posterior_coefficients_break_the_noise_form(self):
+        """Control: the comparison above tells the two coefficients apart."""
+        schedule = _linear_schedule()
+        tables = _float64_tables(schedule)
+        x_t, noise = self._inputs()
+        t = 50
+        timesteps = jnp.full((x_t.shape[0],), t, dtype=jnp.int32)
+        predicted_start = schedule.predict_start_from_noise(x_t, timesteps, noise)
+        swapped = schedule.posterior_mean_coef2[t] * predicted_start + (
+            schedule.posterior_mean_coef1[t] * x_t
+        )
+        x64, eps64 = np.asarray(x_t, np.float64), np.asarray(noise, np.float64)
+        complement = 1.0 - tables["alphas_cumprod"][t]
+        expected = (x64 - tables["betas"][t] / np.sqrt(complement) * eps64) / np.sqrt(
+            tables["alphas"][t]
+        )
+        assert np.max(np.abs(np.asarray(swapped, np.float64) - expected)) > 0.1
+
+    @pytest.mark.parametrize("t", [0, 1, 25, 50, 99])
+    def test_predicting_the_start_inverts_the_forward_process(self, t: int):
+        schedule = _linear_schedule()
+        tables = _float64_tables(schedule)
+        x_start, noise = self._inputs()
+        timesteps = jnp.full((x_start.shape[0],), t, dtype=jnp.int32)
+
+        x_t = schedule.q_sample(x_start, timesteps, noise)
+        recovered = schedule.predict_start_from_noise(x_t, timesteps, noise)
+
+        alpha_bar = tables["alphas_cumprod"][t]
+        start64, eps64 = np.asarray(x_start, np.float64), np.asarray(noise, np.float64)
+        # Rounding made while forming x_t is divided by sqrt(alpha_bar) on the way back.
+        added = (
+            np.sqrt(alpha_bar) * np.abs(start64) + np.sqrt(1.0 - alpha_bar) * np.abs(eps64)
+        ) / (np.sqrt(alpha_bar))
+        bound = 2 * ROUNDING_STEPS * FLOAT32_EPS * added
+        assert np.all(np.abs(np.asarray(recovered, np.float64) - start64) <= bound)
+
+    def test_at_the_first_timestep_the_posterior_mean_is_the_predicted_start(self):
+        schedule = _linear_schedule()
+        x_t, noise = self._inputs()
+        timesteps = jnp.zeros((x_t.shape[0],), dtype=jnp.int32)
+        predicted_start = schedule.predict_start_from_noise(x_t, timesteps, noise)
+        mean, variance, _ = schedule.q_posterior_mean_variance(predicted_start, x_t, timesteps)
+        np.testing.assert_array_equal(np.asarray(mean), np.asarray(predicted_start))
+        assert float(jnp.max(variance)) == 0.0
