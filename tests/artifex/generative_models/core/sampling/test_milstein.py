@@ -13,8 +13,10 @@ coordinate alone.
   several magnitudes of the state in float32 (a forward difference with a fixed step loses the
   derivative there).
 * The scheme converges strongly at order 1 on geometric Brownian motion, whose exact solution
-  on the same Brownian path is known; Euler-Maruyama, at order 1/2, is the control. The window
-  around the theoretical order is diffrax's (``test/test_sde1.py``: within 0.4).
+  on the same Brownian path is known; Euler-Maruyama, at order 1/2, is the control. A measured
+  order must be nearer its scheme's theoretical order than the other scheme's (within 0.25),
+  over the whole range of resolutions and between every pair of them, and the finest error
+  must stand well above float32 rounding.
 """
 
 from __future__ import annotations
@@ -32,9 +34,6 @@ from artifex.generative_models.core.sampling import milstein_step, sde_sampling
 
 ROUNDING_STEPS = 16
 """Float32 operations in one Milstein step, with room for the diffusion's own."""
-
-ORDER_WINDOW = 0.4
-"""diffrax's acceptance window around a solver's theoretical strong order."""
 
 
 def _bound(reference: jax.Array) -> float:
@@ -148,19 +147,32 @@ def _mean_endpoint_error(method: str, n_steps: int) -> float:
     return float(jax.jit(jax.vmap(one_path))(keys).mean())
 
 
-def _strong_order(method: str) -> float:
+THEORETICAL_ORDERS = {"euler_maruyama": 0.5, "milstein": 1.0}
+DECISION_HALF_WIDTH = 0.25
+"""Half the distance between the two theoretical orders: a measured order within it is nearer
+its own scheme's order than the other's."""
+
+
+def _orders(method: str) -> tuple[list[float], float, list[float]]:
+    """The errors, the order over the whole range and the order between each pair."""
     errors = [_mean_endpoint_error(method, n) for n in RESOLUTIONS]
-    # The step halves between resolutions, so the mean log-reduction per refinement is
-    # order * log(2).
+    # The step halves between resolutions, so the mean log-reduction per refinement, which is
+    # what calibrax reports as the rate, is order * log(2).
     rate = check_convergence({method: errors}, tolerances=()).rates[method]
-    return rate / math.log(2.0)
+    pairwise = [math.log2(errors[i] / errors[i + 1]) for i in range(len(errors) - 1)]
+    return errors, rate / math.log(2.0), pairwise
 
 
-def test_milstein_converges_strongly_at_order_one() -> None:
-    assert abs(_strong_order("milstein") - 1.0) < ORDER_WINDOW
+@pytest.mark.parametrize("method", THEORETICAL_ORDERS)
+def test_a_scheme_converges_strongly_at_its_own_order_and_not_the_other_s(method: str) -> None:
+    errors, order, pairwise = _orders(method)
+    expected = THEORETICAL_ORDERS[method]
 
+    # Above the float32 rounding floor: the endpoint is of size X0 * exp(MU) at most in the
+    # mean, and each of the n steps contributes up to half a unit of rounding on it.
+    floor = X0 * math.exp(MU) * 0.5 * float(np.finfo(np.float32).eps) * RESOLUTIONS[-1]
+    assert errors[-1] > 10.0 * floor
 
-def test_euler_maruyama_converges_at_order_one_half_and_is_told_apart() -> None:
-    order = _strong_order("euler_maruyama")
-    assert abs(order - 0.5) < ORDER_WINDOW
-    assert abs(order - 1.0) > ORDER_WINDOW
+    assert abs(order - expected) < DECISION_HALF_WIDTH
+    # Every refinement on its own decides the same way, so the range is asymptotic throughout.
+    assert all(abs(rate - expected) < DECISION_HALF_WIDTH for rate in pairwise)
