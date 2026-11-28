@@ -122,7 +122,7 @@ jobs:
           # of a run takes the run's id as its seed: one order, each test in exactly one shard.
           # A shard covers part of the suite, so the coverage cap is not enforced per shard;
           # unit_coverage holds each leg's shards, combined, to it.
-          uv run pytest tests/ -v -m "not slow and not blackjax" \
+          uv run pytest tests/ -v -m "not slow" \
             --cov=src/artifex --cov-report=xml --cov-report=term-missing --cov-fail-under=0 \
             --splits "$UNIT_TEST_SHARDS" --group ${{ matrix.group }} \
             --splitting-algorithm least_duration --randomly-seed=${{ github.run_id }}

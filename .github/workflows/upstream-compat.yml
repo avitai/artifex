@@ -41,4 +41,4 @@ jobs:
 
       - name: Run the unit test subset
         run: |
-          uv run pytest tests/ -m "not slow and not blackjax" --no-cov
+          uv run pytest tests/ -m "not slow" --no-cov

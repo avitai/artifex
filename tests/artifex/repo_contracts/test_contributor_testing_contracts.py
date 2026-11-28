@@ -18,12 +18,13 @@ def test_development_testing_guide_matches_live_pytest_contract() -> None:
     assert "80%" in contents
     assert "pytest.mark.accelerator" in contents
     assert "ARTIFEX_TEST_JAX_PLATFORMS" in contents
-    assert "pytest.mark.blackjax" in contents
 
     for banned in [
         "gpu_test_fixture",
         "pytest.mark.gpu",
         "pytest.mark.requires_gpu",
+        "pytest.mark.blackjax",
+        "-m blackjax",
         "complete test coverage",
         "tests/standalone",
         "device_manager.cleanup()",

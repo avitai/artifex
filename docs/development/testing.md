@@ -19,8 +19,8 @@ uv run pytest tests/path/to/test_file.py::TestClass::test_method -xvs --no-cov
 # Run GPU-only tests on a GPU
 ARTIFEX_TEST_JAX_PLATFORMS=cuda uv run pytest -m accelerator --no-cov
 
-# Run BlackJAX tests
-uv run pytest -m blackjax --no-cov
+# Run the sampling tests
+uv run pytest tests/artifex/generative_models/core/sampling --no-cov
 ```
 
 ### Coverage Commands
@@ -54,7 +54,6 @@ Do not add local replica suites; shadow tests disconnected from live imports are
 
 - `@pytest.mark.accelerator(kind="gpu")`: requires a GPU backend and skips otherwise. Tests run on the CPU unless `ARTIFEX_TEST_JAX_PLATFORMS` names an accelerator
 - `@pytest.mark.devices(count)`: requires at least `count` visible devices
-- `@pytest.mark.blackjax`: exercises BlackJAX integration
 - `@pytest.mark.integration`, `@pytest.mark.e2e`, `@pytest.mark.contract`, `@pytest.mark.benchmark`, `@pytest.mark.slow`: standard suite categorization markers
 
 ### Shared Fixtures
