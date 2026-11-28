@@ -31,7 +31,6 @@ def test_obsolete_test_wrappers_are_not_exposed():
         "docs/development/testing.md",
         "docs/development/blackjax-testing.md",
         "scripts/README.md",
-        "tests/artifex/generative_models/core/sampling/README_BLACKJAX_TESTS.md",
     ]
 
     for relative_path in docs_to_check:
@@ -72,7 +71,6 @@ def test_blackjax_is_not_env_gated():
         "docs/development/blackjax-testing.md",
         "docs/getting-started/installation.md",
         "tests/artifex/generative_models/core/sampling/README.md",
-        "tests/artifex/generative_models/core/sampling/README_BLACKJAX_TESTS.md",
     ]
 
     for relative_path in files_to_check:

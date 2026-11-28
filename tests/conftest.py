@@ -86,7 +86,6 @@ def pytest_configure(config):
     config.workon["artifact_dir"] = config.getini("artifact_dir")
 
     # Register custom markers; the device markers come from the substrax plugin
-    config.addinivalue_line("markers", "blackjax: marks tests that use BlackJAX integration")
 
     if hasattr(config, "_metadata"):
         config._metadata["Artifex backend"] = os.environ.get("ARTIFEX_BACKEND", "unset")

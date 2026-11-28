@@ -461,7 +461,6 @@ filterwarnings = [
 log_cli = true
 log_cli_level = "INFO"
 markers = [
-  "blackjax: marks tests that use BlackJAX integration",
   "slow: marks tests as slow (deselect with '-m \"not slow\"')",
   "integration: marks tests as integration tests",
   "unit: marks tests as unit tests",

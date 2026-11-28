@@ -202,6 +202,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   schedule moved to the schedule's own tests first. opifex's BlackJAX inference backend imports
   the four wrapper names and the base class, re-exports them, and passes the key and the target
   in the old form, so it breaks when it pins this release.
+- The `blackjax` pytest marker is removed. No test carried it, so `-m blackjax` selected
+  nothing and the `not blackjax` filter in the unit leg and the upstream-compatibility job
+  deselected nothing; both now run `-m "not slow"`. The sampling tests are run by directory,
+  and the two near-identical READMEs beside them are one.
 - The Avitai siblings are pinned exactly at their latest releases: `calibrax==0.1.21`,
   `datarax==0.1.17` and `substrax==0.1.31`, the test extra's `substrax[testing]` included, so
   the latest versions always install together and each sibling release is followed by an artifex

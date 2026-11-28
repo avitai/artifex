@@ -1,35 +1,25 @@
-# BlackJAX Tests
+# Sampling Tests
 
-This directory contains tests for BlackJAX sampler integration. BlackJAX is a first-class
-dependency in Artifex, so these tests belong to the normal pytest contract.
-
-## Running BlackJAX Tests
+Tests of `artifex.generative_models.core.sampling`. BlackJAX is a first-class dependency, so
+these tests belong to the normal pytest contract: no marker and no environment variable
+selects or skips them.
 
 ```bash
 # Run the full suite
 uv run pytest
 
-# Run only the BlackJAX-marked tests
-uv run pytest -m blackjax --no-cov
-
-# Run this module only
-uv run pytest tests/artifex/generative_models/core/sampling/test_blackjax_samplers.py -v --no-cov
+# Run this directory only
+uv run pytest tests/artifex/generative_models/core/sampling -v --no-cov
 ```
 
-## Test Categories
+## Test Files
 
-The BlackJAX tests are organized into categories:
+1. `test_sampling_contract.py`: the keyword key and the scalar log-density target.
+2. `test_chain_runs.py`: the chain runner, the transformations, and **statistical validation
+   tests**: many independent chains are started from exact draws of the target, and one draw
+   per chain is compared with the target's CDF at a stated false-failure rate; planted defects
+   must be rejected.
+3. `test_sde_runs.py`, `test_milstein.py`: the SDE loop and its two steps.
+4. `test_blackjax_samplers.py`, `test_diagnostics.py`: shapes, options and the diagnostic.
 
-1. **Statistical validation tests** (`test_chain_runs.py`, `test_sde_runs.py`): many independent chains are started from exact draws of the target, and one draw per chain is compared with the target's CDF at a stated false-failure rate; planted defects must be rejected.
-
-2. **API and initialization tests**: These tests verify proper initialization and basic API functionality.
-
-3. **Memory-intensive tests**: Tests for NUTS sampler are memory-intensive and may fail on systems with limited memory.
-
-## Selection
-
-If you need a focused local run that excludes these tests, use standard pytest selection:
-
-```bash
-uv run pytest -m "not blackjax" --no-cov
-```
+Statistical tests state their false-failure rate and are never marked `xfail`.

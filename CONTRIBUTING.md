@@ -173,7 +173,6 @@ uv run pytest --cov=src/artifex --cov-report=html
 
 # Marker-focused runs
 ARTIFEX_TEST_JAX_PLATFORMS=cuda uv run pytest -m accelerator
-uv run pytest -m blackjax
 ```
 
 ### Test Organization
