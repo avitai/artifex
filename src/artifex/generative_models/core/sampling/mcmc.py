@@ -9,10 +9,12 @@ from collections.abc import Callable
 
 import jax
 import jax.numpy as jnp
+from blackjax.mcmc.random_walk import normal_random_walk
 from flax import nnx
 from substrax.rng import key_from
 
 from artifex.generative_models.core.distributions.base import Distribution
+from artifex.generative_models.core.sampling._chain import ChainLength, run_chain
 
 
 def _require_scalar_joint_log_prob(value: jax.Array) -> jax.Array:
@@ -52,26 +54,25 @@ def mcmc_sampling(
     step_size: float = 0.1,
     thinning: int = 1,
 ) -> jax.Array:
-    """Run MCMC sampling for a fixed number of steps."""
+    """Sample with a Gaussian random-walk Metropolis chain started at ``init_state``.
+
+    The kernel is blackjax's ``normal_random_walk`` with a proposal of
+    standard deviation ``step_size`` in every coordinate.
+    """
     actual_key = key_from(key, streams=("sample", "default"), context="MCMC sampling")
 
     if isinstance(log_prob_fn, Distribution):
-        actual_log_prob_fn = lambda x: jnp.sum(log_prob_fn.log_prob(x))
+        distribution = log_prob_fn
+
+        def log_density(x: jax.Array) -> jax.Array:
+            return jnp.sum(distribution.log_prob(x))
+
     else:
-        actual_log_prob_fn = log_prob_fn
+        function = log_prob_fn
 
-    step_fn = jax.jit(lambda k, s: metropolis_step(k, s, actual_log_prob_fn, step_size))
+        def log_density(x: jax.Array) -> jax.Array:
+            return _require_scalar_joint_log_prob(function(x))
 
-    n_steps = n_burnin + n_samples * thinning
-    actual_key, subkey = jax.random.split(actual_key)
-    state = init_state + jax.random.normal(subkey, init_state.shape) * 0.01
-    samples = jnp.zeros((n_samples, *init_state.shape))
-    keys = jax.random.split(actual_key, n_steps)
-
-    for i in range(n_steps):
-        state, _ = step_fn(keys[i], state)
-        if i >= n_burnin and (i - n_burnin) % thinning == 0:
-            idx = (i - n_burnin) // thinning
-            samples = samples.at[idx].set(state)
-
-    return samples
+    algorithm = normal_random_walk(log_density, jnp.asarray(step_size))
+    length = ChainLength(n_samples=n_samples, n_burnin=n_burnin, thinning=thinning)
+    return run_chain(algorithm, init_state, length, key=actual_key)

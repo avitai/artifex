@@ -25,6 +25,6 @@ uv run pytest -m "not blackjax" --no-cov
 ## Notes
 
 - The `blackjax` marker is for selection, not default skipping.
-- Some statistical tests are intentionally `xfail` where behavior depends on sampling variance.
+- Statistical tests state their false-failure rate and are never marked `xfail`.
 - If a test is slow or memory-intensive, that should be handled with normal pytest markers or
   test design, not a hidden global gate.

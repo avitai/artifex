@@ -418,10 +418,9 @@
       "PLR0402": 1
     },
     "src/artifex/generative_models/core/sampling/blackjax_samplers.py": {
-      "ANN001": 17,
-      "ANN202": 11,
+      "ANN001": 5,
+      "ANN202": 5,
       "ANN204": 3,
-      "C901": 2,
       "PLR0913": 3,
       "PLR5501": 1
     },
@@ -440,8 +439,6 @@
     "src/artifex/generative_models/core/sampling/sde.py": {
       "ANN002": 1,
       "ARG001": 1,
-      "C901": 1,
-      "PLR0912": 1,
       "PLR0913": 5
     },
     "src/artifex/generative_models/extensions/audio_processing/spectral.py": {

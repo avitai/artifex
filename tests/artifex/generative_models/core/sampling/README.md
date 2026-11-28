@@ -20,7 +20,7 @@ uv run pytest tests/artifex/generative_models/core/sampling/test_blackjax_sample
 
 The BlackJAX tests are organized into categories:
 
-1. **Statistical validation tests**: These tests verify that samplers generate distributions with expected statistics. They may occasionally fail due to sampling variance and are marked with `@pytest.mark.xfail`.
+1. **Statistical validation tests** (`test_chain_runs.py`, `test_sde_runs.py`): many independent chains are started from exact draws of the target, and one draw per chain is compared with the target's CDF at a stated false-failure rate; planted defects must be rejected.
 
 2. **API and initialization tests**: These tests verify proper initialization and basic API functionality.
 

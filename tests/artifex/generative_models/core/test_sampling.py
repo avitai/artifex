@@ -11,7 +11,7 @@ from artifex.generative_models.core.distributions import Normal
 
 # Import sampling utilities
 from artifex.generative_models.core.sampling.ancestral import ancestral_sampling
-from artifex.generative_models.core.sampling.mcmc import mcmc_sampling, metropolis_step
+from artifex.generative_models.core.sampling.mcmc import metropolis_step
 from artifex.generative_models.core.sampling.ode import euler_step, ode_sampling, rk4_step
 from artifex.generative_models.core.sampling.sde import (
     euler_maruyama_step,
@@ -156,71 +156,6 @@ class TestAncestralSampling:
         # Check shape should include sample_shape
         expected_shape = (n_samples, *sample_shape, 2)
         assert samples.shape == expected_shape
-
-
-class TestMCMCSampling:
-    """Test cases for MCMC sampling."""
-
-    def test_mcmc_sampling_basic(self, normal_dist):
-        """Test basic MCMC sampling."""
-        key = get_rng_key(6)  # Different seed
-
-        # Define log probability function (unnormalized)
-        def log_prob_fn(x):
-            return jnp.sum(normal_dist.log_prob(x))
-
-        # Initial state
-        init_state = jnp.zeros(2)
-
-        # Sample
-        n_samples = 1000
-        n_burnin = 200  # Increased burnin
-        samples = mcmc_sampling(log_prob_fn, init_state, key, n_samples, n_burnin=n_burnin)
-
-        # Check shape
-        assert samples.shape == (n_samples, 2)
-
-        # Check statistics
-        # (mean and variance should be close to distribution parameters)
-        mean = jnp.mean(samples, axis=0)
-        std = jnp.std(samples, axis=0)
-
-        # MCMC might need more tolerance than direct sampling
-        assert jnp.allclose(mean, normal_dist.loc, atol=1.0)
-        assert jnp.allclose(std, normal_dist.scale, atol=0.6)
-
-    def test_mcmc_step_size(self, normal_dist):
-        """Test MCMC sampling with different step sizes."""
-        key = get_rng_key(7)  # Different seed
-
-        # Define log probability function (unnormalized)
-        def log_prob_fn(x):
-            return jnp.sum(normal_dist.log_prob(x))
-
-        # Initial state
-        init_state = jnp.zeros(2)
-
-        # Sample with different step sizes
-        n_samples = 1000
-        n_burnin = 200  # Increased burnin
-
-        # Small step size should have high acceptance rate but slow mixing
-        small_step = mcmc_sampling(
-            log_prob_fn, init_state, key, n_samples, n_burnin=n_burnin, step_size=0.01
-        )
-
-        # Large step size should have lower acceptance rate
-        key2 = jax.random.fold_in(key, 0)  # Create a new key
-        large_step = mcmc_sampling(
-            log_prob_fn, init_state, key2, n_samples, n_burnin=n_burnin, step_size=1.0
-        )
-
-        # Both should have correct means
-        small_mean = jnp.mean(small_step, axis=0)
-        large_mean = jnp.mean(large_step, axis=0)
-
-        assert jnp.allclose(small_mean, normal_dist.loc, atol=1.0)
-        assert jnp.allclose(large_mean, normal_dist.loc, atol=1.0)
 
 
 class TestODESampling:

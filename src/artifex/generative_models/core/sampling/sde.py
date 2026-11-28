@@ -13,13 +13,20 @@ import jax.numpy as jnp
 from flax import nnx
 
 
+Time = jax.Array | float
+"""A time: a Python number, or the traced scalar ``sde_sampling`` passes to each step."""
+
+Coefficient = Callable[[jax.Array, Time], jax.Array]
+"""A drift, a diffusion or a diffusion derivative: ``f(state, time)``."""
+
+
 def euler_maruyama_step(
     state: jax.Array,
-    t: float,
+    t: Time,
     dt: float,
     key: jax.Array,
-    drift_fn: Callable[[jax.Array, float], jax.Array],
-    diffusion_fn: Callable[[jax.Array, float], jax.Array],
+    drift_fn: Coefficient,
+    diffusion_fn: Coefficient,
 ) -> jax.Array:
     """Perform a single Euler-Maruyama integration step for an SDE.
 
@@ -49,12 +56,12 @@ def euler_maruyama_step(
 
 def milstein_step(
     state: jax.Array,
-    t: float,
+    t: Time,
     dt: float,
     key: jax.Array,
-    drift_fn: Callable[[jax.Array, float], jax.Array],
-    diffusion_fn: Callable[[jax.Array, float], jax.Array],
-    diffusion_grad_fn: Callable[[jax.Array, float], jax.Array] | None = None,
+    drift_fn: Coefficient,
+    diffusion_fn: Coefficient,
+    diffusion_grad_fn: Coefficient | None = None,
 ) -> jax.Array:
     """Perform a single Milstein integration step for an SDE.
 
@@ -103,11 +110,11 @@ def milstein_step(
 
 def _euler_maruyama_wrapper(
     state: jax.Array,
-    t: float,
+    t: Time,
     dt: float,
     key: jax.Array,
-    drift_fn: Callable[[jax.Array, float], jax.Array],
-    diffusion_fn: Callable[[jax.Array, float], jax.Array],
+    drift_fn: Coefficient,
+    diffusion_fn: Coefficient,
     *args,
 ) -> jax.Array:
     """Wrapper for euler_maruyama_step to match the same interface as milstein."""
@@ -116,27 +123,27 @@ def _euler_maruyama_wrapper(
 
 def _milstein_wrapper(
     state: jax.Array,
-    t: float,
+    t: Time,
     dt: float,
     key: jax.Array,
-    drift_fn: Callable[[jax.Array, float], jax.Array],
-    diffusion_fn: Callable[[jax.Array, float], jax.Array],
-    diffusion_grad_fn: Callable[[jax.Array, float], jax.Array] | None = None,
+    drift_fn: Coefficient,
+    diffusion_fn: Coefficient,
+    diffusion_grad_fn: Coefficient | None = None,
 ) -> jax.Array:
     """Wrapper for milstein_step to have a uniform interface."""
     return milstein_step(state, t, dt, key, drift_fn, diffusion_fn, diffusion_grad_fn)
 
 
 def sde_sampling(
-    drift_fn: Callable[[jax.Array, float], jax.Array],
-    diffusion_fn: Callable[[jax.Array, float], jax.Array],
+    drift_fn: Coefficient,
+    diffusion_fn: Coefficient,
     init_state: jax.Array,
     t_span: tuple[float, float],
     key: jax.Array | nnx.Rngs,
     n_steps: int = 100,
     method: Literal["euler_maruyama", "milstein"] = "euler_maruyama",
     return_trajectory: bool = False,
-    diffusion_grad_fn: Callable[[jax.Array, float], jax.Array] | None = None,
+    diffusion_grad_fn: Coefficient | None = None,
 ) -> jax.Array | tuple[jax.Array, jax.Array]:
     """Sample from an SDE using the specified numerical method.
 
@@ -169,13 +176,9 @@ def sde_sampling(
                     break
     rng_key: jax.Array = cast(jax.Array, key)
 
-    # Unpack the time span
     t_start, t_end = t_span
-
-    # Time step
     dt = (t_end - t_start) / n_steps
 
-    # Select the integration method
     if method == "euler_maruyama":
         step_fn = _euler_maruyama_wrapper
     elif method == "milstein":
@@ -183,30 +186,21 @@ def sde_sampling(
     else:
         raise ValueError(f"Unknown method: {method}")
 
-    # Initialize the state
-    state = init_state
-    t = t_start
+    # One key per step, all from the run's key, and the time from the step's index: no key and
+    # no accumulated time is carried through the loop.
+    step_keys = jax.random.split(rng_key, n_steps)
 
-    # For returning trajectory if needed
-    trajectory: jax.Array | None = None
-    if return_trajectory:
-        trajectory = jnp.zeros((n_steps + 1, *init_state.shape)).at[0].set(init_state)
+    def advance(
+        state: jax.Array, step: tuple[jax.Array, jax.Array]
+    ) -> tuple[jax.Array, jax.Array | None]:
+        index, step_key = step
+        time = t_start + index * dt
+        new_state = step_fn(state, time, dt, step_key, drift_fn, diffusion_fn, diffusion_grad_fn)
+        return new_state, (new_state if return_trajectory else None)
 
-    # Integrate
-    for i in range(n_steps):
-        # Get a new key for this step
-        rng_key, subkey = jax.random.split(rng_key)
+    final_state, later_states = jax.lax.scan(advance, init_state, (jnp.arange(n_steps), step_keys))
 
-        # Take an integration step
-        state = step_fn(state, t, dt, subkey, drift_fn, diffusion_fn, diffusion_grad_fn)
-
-        # Update time
-        t = t + dt
-
-        # Store trajectory if needed
-        if trajectory is not None:
-            trajectory = trajectory.at[i + 1].set(state)
-
-    if trajectory is not None:
+    if later_states is not None:
+        trajectory = jnp.concatenate([init_state[None], later_states])
         return trajectory, jnp.linspace(t_start, t_end, n_steps + 1)
-    return state
+    return final_state

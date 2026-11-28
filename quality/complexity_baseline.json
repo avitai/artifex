@@ -459,24 +459,6 @@
       "qualname": "PerceptualLoss.__call__",
       "rank": "C"
     },
-    "src/artifex/generative_models/core/sampling/blackjax_samplers.py:function:hmc_sampling": {
-      "complexity": 12,
-      "endline": 535,
-      "kind": "function",
-      "lineno": 410,
-      "path": "src/artifex/generative_models/core/sampling/blackjax_samplers.py",
-      "qualname": "hmc_sampling",
-      "rank": "C"
-    },
-    "src/artifex/generative_models/core/sampling/sde.py:function:sde_sampling": {
-      "complexity": 13,
-      "endline": 212,
-      "kind": "function",
-      "lineno": 130,
-      "path": "src/artifex/generative_models/core/sampling/sde.py",
-      "qualname": "sde_sampling",
-      "rank": "C"
-    },
     "src/artifex/generative_models/extensions/nlp/embeddings.py:method:TextEmbeddings.__call__": {
       "complexity": 13,
       "endline": 660,

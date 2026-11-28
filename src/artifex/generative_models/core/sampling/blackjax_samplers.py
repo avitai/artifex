@@ -15,6 +15,11 @@ from flax import nnx
 from substrax.rng import key_from
 
 from artifex.generative_models.core.distributions.base import Distribution
+from artifex.generative_models.core.sampling._chain import (
+    ChainLength,
+    identity_inverse_mass_matrix,
+    run_chain,
+)
 from artifex.generative_models.core.sampling.base import SamplingAlgorithm
 
 
@@ -430,109 +435,21 @@ def hmc_sampling(
         step_size: Step size for the leapfrog integrator.
         num_integration_steps: Number of integration steps for leapfrog.
         inverse_mass_matrix: Inverse mass matrix. If None, identity is used.
-        thinning: Thinning factor (keep every `thinning` samples).
+        thinning: Steps per returned sample; the last of each block is kept.
 
     Returns:
         Array of samples with shape [n_samples, ...].
     """
-    # Extract JAX key from nnx.Rngs if needed
-    key = _extract_key(key)
-
-    # Handle scalar init_state - blackjax requires at least 1D
-    is_scalar = False
-    if hasattr(init_state, "shape") and len(init_state.shape) == 0:
-        is_scalar = True
-        init_state = jnp.array([init_state.item()])
-        # Wrap log_prob_fn to handle scalar input
-        original_log_prob_fn = log_prob_fn
-
-        def _scalar_log_prob_wrapper(x: jax.Array) -> jax.Array:
-            scalar_input = x[0] if x.shape[0] == 1 else x
-            if isinstance(original_log_prob_fn, Distribution):
-                return jnp.asarray(original_log_prob_fn.log_prob(scalar_input))
-            return jnp.asarray(original_log_prob_fn(scalar_input))
-
-        log_prob_fn = _scalar_log_prob_wrapper
-
-    # Prepare log density function
-    logdensity_fn = _prepare_logdensity_fn(log_prob_fn)
-
-    # Set up mass matrix based on parameter dimension
-    # Note: BlackJAX requires mass matrix to be at least 1D (ndim >= 1)
-    # For PyTree states, BlackJAX uses ravel_pytree internally, so we need
-    # a single flattened 1D array, not a PyTree of matrices.
     if inverse_mass_matrix is None:
-        if hasattr(init_state, "shape"):
-            # Array-like state
-            if len(init_state.shape) == 0:
-                # Handle scalar case - blackjax requires at least 1D
-                inverse_mass_matrix = jnp.array([1.0])
-            elif len(init_state.shape) == 1:
-                # 1D array
-                inverse_mass_matrix = jnp.ones(init_state.shape[0])
-            else:
-                # Multi-dimensional array - use total flattened size
-                inverse_mass_matrix = jnp.ones(init_state.size)
-        elif isinstance(init_state, dict):
-            # PyTree state (with dict at the top level)
-            # BlackJAX uses ravel_pytree internally, so we need a single
-            # flattened 1D array with size = total elements across all leaves
-            total_size = sum(v.size for v in init_state.values())
-            inverse_mass_matrix = jnp.ones(total_size)
-        else:
-            # Scalar state - BlackJAX requires at least 1D mass matrix
-            inverse_mass_matrix = jnp.array([1.0])
-
-    # Create HMC sampler
-    hmc = cast(
-        Any,
-        blackjax.hmc(
-            logdensity_fn,
-            step_size=step_size,
-            inverse_mass_matrix=inverse_mass_matrix,
-            num_integration_steps=num_integration_steps,
-        ),
+        inverse_mass_matrix = identity_inverse_mass_matrix(init_state)
+    algorithm = blackjax.hmc(
+        _prepare_logdensity_fn(log_prob_fn),
+        step_size=step_size,
+        inverse_mass_matrix=inverse_mass_matrix,
+        num_integration_steps=num_integration_steps,
     )
-
-    # Initialize state
-    state = hmc.init(init_state)
-
-    # Get step function and JIT compile it for performance
-    step_fn = jax.jit(hmc.step)
-
-    # Run burn-in using jax.lax.fori_loop for JIT compatibility
-    if n_burnin > 0:
-
-        def burnin_body(_i, carry):
-            state, key = carry
-            key, subkey = jax.random.split(key)
-            new_state, _ = step_fn(subkey, state)
-            return new_state, key
-
-        state, key = jax.lax.fori_loop(0, n_burnin, burnin_body, (state, key))
-
-    # Sampling using jax.lax.scan for JIT compatibility and efficiency
-    def sample_step(carry, _):
-        state, key = carry
-        key, subkey = jax.random.split(key)
-        new_state, _ = step_fn(subkey, state)
-        return (new_state, key), new_state.position
-
-    # Run sampling
-    n_steps = n_samples * thinning
-    (state, key), all_positions = jax.lax.scan(sample_step, (state, key), jnp.arange(n_steps))
-
-    # Apply thinning by selecting every thinning-th sample
-    if thinning > 1:
-        samples = all_positions[::thinning]
-    else:
-        samples = all_positions
-
-    # If we converted scalar to 1D, convert back
-    if is_scalar:
-        samples = samples.squeeze(axis=-1)
-
-    return samples
+    length = ChainLength(n_samples=n_samples, n_burnin=n_burnin, thinning=thinning)
+    return run_chain(algorithm, init_state, length, key=_extract_key(key))
 
 
 def nuts_sampling(
@@ -558,92 +475,22 @@ def nuts_sampling(
         n_burnin: Number of burn-in steps to discard.
         step_size: Initial step size. If None, it will be set to 1e-3.
         inverse_mass_matrix: Inverse mass matrix. If None, identity is used.
-        thinning: Thinning factor (keep every `thinning` samples).
+        thinning: Steps per returned sample; the last of each block is kept.
 
     Returns:
         Array of samples with shape [n_samples, ...].
     """
-    # Extract JAX key from nnx.Rngs if needed
-    key = _extract_key(key)
-
-    # Prepare log density function
-    logdensity_fn = _prepare_logdensity_fn(log_prob_fn)
-
-    # Set default step size if None
     if step_size is None:
         step_size = 1e-3
-
-    # Set up mass matrix based on parameter dimension
-    # Note: BlackJAX requires mass matrix to be at least 1D (ndim >= 1)
-    # For PyTree states, BlackJAX uses ravel_pytree internally, so we need
-    # a single flattened 1D array, not a PyTree of matrices.
     if inverse_mass_matrix is None:
-        if hasattr(init_state, "shape"):
-            # Array-like state
-            if len(init_state.shape) == 0:
-                # Handle scalar case - blackjax requires at least 1D
-                inverse_mass_matrix = jnp.array([1.0])
-            elif len(init_state.shape) == 1:
-                # 1D array
-                inverse_mass_matrix = jnp.ones(init_state.shape[0])
-            else:
-                # Multi-dimensional array - use total flattened size
-                inverse_mass_matrix = jnp.ones(init_state.size)
-        elif isinstance(init_state, dict):
-            # PyTree state (with dict at the top level)
-            # BlackJAX uses ravel_pytree internally, so we need a single
-            # flattened 1D array with size = total elements across all leaves
-            total_size = sum(v.size for v in init_state.values())
-            inverse_mass_matrix = jnp.ones(total_size)
-        else:
-            # Scalar state - BlackJAX requires at least 1D mass matrix
-            inverse_mass_matrix = jnp.array([1.0])
-
-    # Create NUTS sampler
-    nuts = cast(
-        Any,
-        blackjax.nuts(
-            logdensity_fn,
-            step_size,
-            inverse_mass_matrix,
-        ),
+        inverse_mass_matrix = identity_inverse_mass_matrix(init_state)
+    algorithm = blackjax.nuts(
+        _prepare_logdensity_fn(log_prob_fn),
+        step_size,
+        inverse_mass_matrix,
     )
-
-    # Initialize state
-    state = nuts.init(init_state)
-
-    # Get step function and JIT compile it for performance
-    step_fn = jax.jit(nuts.step)
-
-    # Run burn-in using jax.lax.fori_loop for JIT compatibility
-    if n_burnin > 0:
-
-        def burnin_body(_i, carry):
-            state, key = carry
-            key, subkey = jax.random.split(key)
-            new_state, _ = step_fn(subkey, state)
-            return new_state, key
-
-        state, key = jax.lax.fori_loop(0, n_burnin, burnin_body, (state, key))
-
-    # Sampling using jax.lax.scan for JIT compatibility and efficiency
-    def sample_step(carry, _):
-        state, key = carry
-        key, subkey = jax.random.split(key)
-        new_state, _ = step_fn(subkey, state)
-        return (new_state, key), new_state.position
-
-    # Run sampling
-    n_steps = n_samples * thinning
-    (state, key), all_positions = jax.lax.scan(sample_step, (state, key), jnp.arange(n_steps))
-
-    # Apply thinning by selecting every thinning-th sample
-    if thinning > 1:
-        samples = all_positions[::thinning]
-    else:
-        samples = all_positions
-
-    return samples
+    length = ChainLength(n_samples=n_samples, n_burnin=n_burnin, thinning=thinning)
+    return run_chain(algorithm, init_state, length, key=_extract_key(key))
 
 
 def mala_sampling(
@@ -665,52 +512,11 @@ def mala_sampling(
         n_samples: Number of samples to draw.
         n_burnin: Number of burn-in steps to discard.
         step_size: Step size for the gradient update.
-        thinning: Thinning factor (keep every `thinning` samples).
+        thinning: Steps per returned sample; the last of each block is kept.
 
     Returns:
         Array of samples with shape [n_samples, ...].
     """
-    # Extract JAX key from nnx.Rngs if needed
-    key = _extract_key(key)
-
-    # Prepare log density function
-    logdensity_fn = _prepare_logdensity_fn(log_prob_fn)
-
-    # Create MALA sampler
-    mala = cast(Any, blackjax.mala(logdensity_fn, step_size=step_size))
-
-    # Initialize state
-    state = mala.init(init_state)
-
-    # Get step function and JIT compile it for performance
-    step_fn = jax.jit(mala.step)
-
-    # Run burn-in using jax.lax.fori_loop for JIT compatibility
-    if n_burnin > 0:
-
-        def burnin_body(_i, carry):
-            state, key = carry
-            key, subkey = jax.random.split(key)
-            new_state, _ = step_fn(subkey, state)
-            return new_state, key
-
-        state, key = jax.lax.fori_loop(0, n_burnin, burnin_body, (state, key))
-
-    # Sampling using jax.lax.scan for JIT compatibility and efficiency
-    def sample_step(carry, _):
-        state, key = carry
-        key, subkey = jax.random.split(key)
-        new_state, _ = step_fn(subkey, state)
-        return (new_state, key), new_state.position
-
-    # Run sampling
-    n_steps = n_samples * thinning
-    (state, key), all_positions = jax.lax.scan(sample_step, (state, key), jnp.arange(n_steps))
-
-    # Apply thinning by selecting every thinning-th sample
-    if thinning > 1:
-        samples = all_positions[::thinning]
-    else:
-        samples = all_positions
-
-    return samples
+    algorithm = blackjax.mala(_prepare_logdensity_fn(log_prob_fn), step_size=step_size)
+    length = ChainLength(n_samples=n_samples, n_burnin=n_burnin, thinning=thinning)
+    return run_chain(algorithm, init_state, length, key=_extract_key(key))
