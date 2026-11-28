@@ -5,6 +5,7 @@ blackjax's kernel with the package's chain runner.
 """
 
 from collections.abc import Callable
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -26,7 +27,8 @@ def mcmc_sampling(
     n_burnin: int = 100,
     step_size: float = 0.1,
     thinning: int = 1,
-) -> jax.Array:
+    return_info: bool = False,
+) -> Any:
     """Sample a target with a Gaussian random-walk Metropolis chain started at ``init_state``.
 
     The kernel is blackjax's ``normal_random_walk`` with a proposal of standard deviation
@@ -40,11 +42,14 @@ def mcmc_sampling(
         n_burnin: Steps taken and discarded first.
         step_size: Standard deviation of the proposal.
         thinning: Steps per returned position; the last of each block is kept.
+        return_info: Whether to return blackjax's step information for the sampling steps
+            with the positions (see ``run_chain``).
 
     Returns:
-        The positions, stacked on a leading axis of length ``n_samples``.
+        The positions, stacked on a leading axis of length ``n_samples``; with ``return_info``,
+        the pair ``(positions, info)``.
     """
     require_scalar_log_density(log_density_fn, init_state)
     algorithm = normal_random_walk(log_density_fn, jnp.asarray(step_size))
     length = ChainLength(n_samples=n_samples, n_burnin=n_burnin, thinning=thinning)
-    return run_chain(algorithm, init_state, length, key=key)
+    return run_chain(algorithm, init_state, length, key=key, return_info=return_info)

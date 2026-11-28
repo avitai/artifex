@@ -34,6 +34,14 @@ distribution whose `log_prob` returns one value per coordinate is a target as
 distribution object itself is refused, and so is a target that does not return
 a floating-point scalar.
 
+## Diagnostics
+
+`return_info=True` returns `(positions, info)`. `info` is BlackJAX's info for
+every sampling step (`acceptance_rate`, `is_divergent`, `num_integration_steps`
+and the rest of the kernel's fields), stacked on a leading axis of length
+`n_samples` and, with `thinning > 1`, a second axis of length `thinning`, so
+thinning hides no divergent step. Burn-in steps are not reported.
+
 ## Controls
 
 - `hmc_sampling(...)`: `n_burnin`, `step_size`, `num_integration_steps`,
@@ -48,5 +56,5 @@ position's pytree structure.
 ## When To Use Direct BlackJAX
 
 Use the BlackJAX API directly when you need step-size or mass-matrix
-adaptation, another kernel, or per-step diagnostics. Use these functions when
-burn-in and thinning in one call are enough.
+adaptation, another kernel, or the diagnostics of burn-in steps. Use these
+functions when burn-in and thinning in one call are enough.

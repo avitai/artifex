@@ -33,7 +33,8 @@ def require_scalar_log_density(log_density_fn: Any, position: Any) -> None:
     """Refuse a target that is not the scalar log-density of one position.
 
     A target is what blackjax calls ``logdensity_fn``: a callable that takes one position, in the
-    space the kernel moves in, and returns its log-density as a floating-point scalar. Several
+    space the kernel moves in, and returns its log-density as a real floating-point scalar. The
+    kernels move in real coordinates, so a complex parameter is two of them. Several
     chains are a ``jax.vmap`` of the run over keys and starting positions, never a target that
     returns one value per chain. The check reads shapes and dtypes only, so it also runs while
     the caller's function is being traced.
@@ -43,8 +44,8 @@ def require_scalar_log_density(log_density_fn: Any, position: Any) -> None:
         position: A position the chain can start from.
 
     Raises:
-        TypeError: If the target is not callable or the position is not floating-point.
-        ValueError: If the target does not return a floating-point scalar.
+        TypeError: If the target is not callable or the position is not real floating-point.
+        ValueError: If the target does not return a real floating-point scalar.
     """
     if not callable(log_density_fn):
         raise TypeError(
@@ -55,16 +56,18 @@ def require_scalar_log_density(log_density_fn: Any, position: Any) -> None:
         )
     for leaf in jax.tree.leaves(position):
         dtype = jnp.result_type(leaf)
-        if not jnp.issubdtype(dtype, jnp.inexact):
+        if not jnp.issubdtype(dtype, jnp.floating):
             raise TypeError(
-                f"a chain moves in a floating-point space, but the starting position holds {dtype}"
+                f"a chain moves in a real floating-point space, but the starting position holds "
+                f"{dtype}; give a complex parameter as two real coordinates"
             )
     value = jax.eval_shape(log_density_fn, position)
     shape, dtype = getattr(value, "shape", None), getattr(value, "dtype", None)
-    if shape != () or dtype is None or not jnp.issubdtype(dtype, jnp.inexact):
+    if shape != () or dtype is None or not jnp.issubdtype(dtype, jnp.floating):
         returned = type(value).__name__ if shape is None else f"shape {shape}, dtype {dtype}"
         raise ValueError(
-            "a sampling target must return the scalar log-density of one position, but this one "
+            "a sampling target must return the scalar log-density of one position, a real "
+            "floating-point value, but this one "
             f"returns {returned}; reduce over the position's coordinates (for independent ones, "
             "`lambda x: dist.log_prob(x).sum()`) and map the run over keys with jax.vmap for "
             "several chains"
@@ -82,6 +85,10 @@ def _no_info(info: Any) -> None:
 def _position(state: Any, info: Any) -> Any:
     del info
     return state.position
+
+
+def _position_and_info(state: Any, info: Any) -> tuple[Any, Any]:
+    return state.position, info
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -116,20 +123,30 @@ def run_chain(
     length: ChainLength,
     *,
     key: jax.Array,
+    return_info: bool = False,
 ) -> Any:
     """Run a chain from ``init_position`` and return the positions ``length`` asks for.
 
     With ``thinning > 1`` each returned position is the last of a block of ``thinning`` steps
     (``blackjax.util.thin_algorithm``).
 
+    With ``return_info`` the kernel's own step information comes back with the positions: for a
+    blackjax kernel its ``acceptance_rate``, and where the kernel has them ``is_accepted``,
+    ``is_divergent`` and the rest. It covers every sampling step, so its leaves have a leading
+    axis of length ``n_samples`` and, with thinning, a second axis of length ``thinning``.
+    Burn-in steps are not reported; for those, run the algorithm with
+    ``blackjax.util.run_inference_algorithm`` directly.
+
     Args:
         algorithm: A blackjax sampling algorithm: ``init(position, key)`` and ``step(key, state)``.
         init_position: Where the chain starts; any pytree the algorithm accepts.
         length: The numbers of returned positions, burn-in steps and steps per position.
         key: The run's key. Two runs with one key are the same run.
+        return_info: Whether to return the kernel's step information with the positions.
 
     Returns:
-        The positions, stacked on a new leading axis of length ``length.n_samples``.
+        The positions, stacked on a new leading axis of length ``length.n_samples``; with
+        ``return_info``, the pair ``(positions, info)``.
     """
     key_init, key_burn_in, key_sampling = jax.random.split(key, 3)
     state = algorithm.init(init_position, key_init)
@@ -138,8 +155,15 @@ def run_chain(
             key_burn_in, algorithm, length.n_burnin, initial_state=state, transform=_no_trace
         )
     if length.thinning > 1:
-        algorithm = thin_algorithm(algorithm, length.thinning, info_transform=_no_info)
-    _, positions = run_inference_algorithm(
-        key_sampling, algorithm, length.n_samples, initial_state=state, transform=_position
+        if return_info:
+            algorithm = thin_algorithm(algorithm, length.thinning)
+        else:
+            algorithm = thin_algorithm(algorithm, length.thinning, info_transform=_no_info)
+    _, history = run_inference_algorithm(
+        key_sampling,
+        algorithm,
+        length.n_samples,
+        initial_state=state,
+        transform=_position_and_info if return_info else _position,
     )
-    return positions
+    return history

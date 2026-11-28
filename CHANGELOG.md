@@ -54,6 +54,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `hmc_sampling`, `nuts_sampling`, `mala_sampling` and `mcmc_sampling` take
+  `return_info=True` to return `(positions, info)`, where `info` is blackjax's own step
+  information for every sampling step (`acceptance_rate`, and `is_divergent` for HMC and NUTS),
+  stacked on a leading axis of length `n_samples` and, with thinning, a second axis of length
+  `thinning`. The removed wrapper classes were the only way to see an acceptance rate or a
+  divergence through this package, and the run functions discarded both. Burn-in steps are not
+  reported.
 - The sampling run functions run on blackjax's own loop. `hmc_sampling`, `nuts_sampling`,
   `mala_sampling` and `mcmc_sampling` split their key once into a burn-in key and a sampling
   key and run each phase with `blackjax.util.run_inference_algorithm`, which gives every step a
@@ -189,8 +196,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was `1e-3`. A target is a callable returning the scalar log-density of one position, as
   blackjax's `logdensity_fn` is, and the parameter is named `log_density_fn`: a target returning
   one value per coordinate was summed silently and is now refused with a message naming the
-  contract, as are a `Distribution` object passed as the target, an integer position and an
-  integer-valued target. For a distribution with independent coordinates pass
+  contract, as are a `Distribution` object passed as the target, an integer or complex position
+  and an integer- or complex-valued target (a complex parameter is two real coordinates). For a distribution with independent coordinates pass
   `lambda x: dist.log_prob(x).sum()`; a `log_prob` that already reduces over its event
   dimensions is a target as it is. Removed: the stateful wrappers `BlackJAXHMC`, `BlackJAXNUTS`,
   `BlackJAXMALA` and `BlackJAXSamplerState`, which threaded a key through their state (blackjax's
@@ -201,7 +208,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   two is tracked in issues 71 and 72; the assertions their tests held about the shared noise
   schedule moved to the schedule's own tests first. opifex's BlackJAX inference backend imports
   the four wrapper names and the base class, re-exports them, and passes the key and the target
-  in the old form, so it breaks when it pins this release.
+  in the old form (the key third and positionally, the target as `log_prob_fn`), so it breaks
+  when it pins this release; two of its test files build `BlackJAXSamplerState`, and two
+  docstrings and one documentation page name it. It always passes `step_size`.
 - The `blackjax` pytest marker is removed. No test carried it, so `-m blackjax` selected
   nothing and the `not blackjax` filter in the unit leg and the upstream-compatibility job
   deselected nothing; both now run `-m "not slow"`. The sampling tests are run by directory,
