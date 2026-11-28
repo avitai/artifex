@@ -72,8 +72,10 @@ def _euler_maruyama(x: jax.Array, t: jax.Array, dt: float, key: jax.Array) -> ja
 
 
 def _milstein(x: jax.Array, t: jax.Array, dt: float, key: jax.Array) -> jax.Array:
-    # The derivative is given: the step's own finite difference is too ill-conditioned in
-    # float32 for a compiled and an eager run to agree (it is replaced separately).
+    return milstein_step(x, t, dt, drift, diffusion, key=key)
+
+
+def _milstein_with_derivative(x: jax.Array, t: jax.Array, dt: float, key: jax.Array) -> jax.Array:
     return milstein_step(x, t, dt, drift, diffusion, diffusion_gradient, key=key)
 
 
@@ -81,7 +83,8 @@ def _milstein(x: jax.Array, t: jax.Array, dt: float, key: jax.Array) -> jax.Arra
     ("method", "step", "gradient"),
     [
         ("euler_maruyama", _euler_maruyama, None),
-        ("milstein", _milstein, diffusion_gradient),
+        ("milstein", _milstein, None),
+        ("milstein", _milstein_with_derivative, diffusion_gradient),
     ],
 )
 def test_a_run_is_the_step_applied_on_the_grid_with_one_key_per_step(
