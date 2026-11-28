@@ -29,6 +29,48 @@ def identity_inverse_mass_matrix(position: Any) -> jax.Array:
     return jnp.ones(ravel_pytree(position)[0].size)
 
 
+def require_scalar_log_density(log_density_fn: Any, position: Any) -> None:
+    """Refuse a target that is not the scalar log-density of one position.
+
+    A target is what blackjax calls ``logdensity_fn``: a callable that takes one position, in the
+    space the kernel moves in, and returns its log-density as a floating-point scalar. Several
+    chains are a ``jax.vmap`` of the run over keys and starting positions, never a target that
+    returns one value per chain. The check reads shapes and dtypes only, so it also runs while
+    the caller's function is being traced.
+
+    Args:
+        log_density_fn: The target.
+        position: A position the chain can start from.
+
+    Raises:
+        TypeError: If the target is not callable or the position is not floating-point.
+        ValueError: If the target does not return a floating-point scalar.
+    """
+    if not callable(log_density_fn):
+        raise TypeError(
+            "a sampling target must be a callable returning the scalar log-density of one "
+            f"position, got {type(log_density_fn).__name__}; for a distribution pass a function "
+            "of its log_prob, such as `lambda x: dist.log_prob(x).sum()` for independent "
+            "coordinates"
+        )
+    for leaf in jax.tree.leaves(position):
+        dtype = jnp.result_type(leaf)
+        if not jnp.issubdtype(dtype, jnp.inexact):
+            raise TypeError(
+                f"a chain moves in a floating-point space, but the starting position holds {dtype}"
+            )
+    value = jax.eval_shape(log_density_fn, position)
+    shape, dtype = getattr(value, "shape", None), getattr(value, "dtype", None)
+    if shape != () or dtype is None or not jnp.issubdtype(dtype, jnp.inexact):
+        returned = type(value).__name__ if shape is None else f"shape {shape}, dtype {dtype}"
+        raise ValueError(
+            "a sampling target must return the scalar log-density of one position, but this one "
+            f"returns {returned}; reduce over the position's coordinates (for independent ones, "
+            "`lambda x: dist.log_prob(x).sum()`) and map the run over keys with jax.vmap for "
+            "several chains"
+        )
+
+
 def _no_trace(state: Any, info: Any) -> None:
     del state, info
 

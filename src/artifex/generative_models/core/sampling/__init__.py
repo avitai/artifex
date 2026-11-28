@@ -5,10 +5,6 @@ including MCMC samplers, SDE solvers, and other specialized sampling techniques.
 """
 
 from artifex.generative_models.core.sampling.blackjax_samplers import (
-    BlackJAXHMC,
-    BlackJAXMALA,
-    BlackJAXNUTS,
-    BlackJAXSamplerState,
     hmc_sampling,
     mala_sampling,
     nuts_sampling,
@@ -25,10 +21,6 @@ from artifex.generative_models.core.sampling.sde import (
 __all__ = [
     # BlackJAX samplers
     "effective_sample_size",
-    "BlackJAXHMC",
-    "BlackJAXMALA",
-    "BlackJAXNUTS",
-    "BlackJAXSamplerState",
     "hmc_sampling",
     "mala_sampling",
     "nuts_sampling",

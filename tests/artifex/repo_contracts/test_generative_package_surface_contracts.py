@@ -72,14 +72,14 @@ def test_core_overview_docs_match_live_core_surface() -> None:
         "from substrax.testing import report; "
         "from artifex.generative_models import core; "
         "from artifex.generative_models.core.sampling import "
-        "BlackJAXNUTS, mcmc_sampling, sde_sampling; "
+        "nuts_sampling, mcmc_sampling, sde_sampling; "
         "from artifex.generative_models.core.layers import "
         "FlashMultiHeadAttention, TransformerEncoder, ResNetBlock; "
         "from artifex.generative_models.core.protocols import "
         "BatchableDatasetProtocol, MetricBase, NoiseScheduleProtocol; "
         "report({"
         "'core_exports': list(core.__all__), "
-        "'sampling_module': BlackJAXNUTS.__module__, "
+        "'sampling_module': nuts_sampling.__module__, "
         "'mcmc_module': mcmc_sampling.__module__, "
         "'sde_module': sde_sampling.__module__, "
         "'flash_attention_module': FlashMultiHeadAttention.__module__, "
@@ -94,7 +94,7 @@ def test_core_overview_docs_match_live_core_surface() -> None:
     required_terms = [
         "from artifex.generative_models import core",
         "core.sampling",
-        "BlackJAXNUTS",
+        "nuts_sampling",
         "mcmc_sampling",
         "sde_sampling",
         "FlashMultiHeadAttention",

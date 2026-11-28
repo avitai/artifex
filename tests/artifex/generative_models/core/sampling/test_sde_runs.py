@@ -68,13 +68,13 @@ def _reference(key: jax.Array, n_steps: int, step: Callable[..., jax.Array]) -> 
 
 
 def _euler_maruyama(x: jax.Array, t: jax.Array, dt: float, key: jax.Array) -> jax.Array:
-    return euler_maruyama_step(x, t, dt, key, drift, diffusion)
+    return euler_maruyama_step(x, t, dt, drift, diffusion, key=key)
 
 
 def _milstein(x: jax.Array, t: jax.Array, dt: float, key: jax.Array) -> jax.Array:
     # The derivative is given: the step's own finite difference is too ill-conditioned in
     # float32 for a compiled and an eager run to agree (it is replaced separately).
-    return milstein_step(x, t, dt, key, drift, diffusion, diffusion_gradient)
+    return milstein_step(x, t, dt, drift, diffusion, diffusion_gradient, key=key)
 
 
 @pytest.mark.parametrize(
@@ -92,9 +92,9 @@ def test_a_run_is_the_step_applied_on_the_grid_with_one_key_per_step(
     expected = np.asarray(_reference(key, n_steps, step), dtype=np.float64)
     options = {"n_steps": n_steps, "method": method, "diffusion_grad_fn": gradient}
 
-    final = sde_sampling(drift, diffusion, START, SPAN, key, **options)
+    final = sde_sampling(drift, diffusion, START, SPAN, key=key, **options)
     path, times = sde_sampling(
-        drift, diffusion, START, SPAN, key, return_trajectory=True, **options
+        drift, diffusion, START, SPAN, key=key, return_trajectory=True, **options
     )
 
     bound = (
@@ -117,7 +117,13 @@ def test_a_run_with_another_keys_noise_is_outside_the_rounding_bound() -> None:
     n_steps = 7
     expected = np.asarray(_reference(jax.random.key(2), n_steps, _euler_maruyama), np.float64)
     other = sde_sampling(
-        drift, diffusion, START, SPAN, jax.random.key(3), n_steps=n_steps, return_trajectory=True
+        drift,
+        diffusion,
+        START,
+        SPAN,
+        key=jax.random.key(3),
+        n_steps=n_steps,
+        return_trajectory=True,
     )[0]
     bound = (
         n_steps
@@ -130,7 +136,7 @@ def test_a_run_with_another_keys_noise_is_outside_the_rounding_bound() -> None:
 
 def test_the_same_key_repeats_a_run_and_another_key_changes_it() -> None:
     def run(seed: int) -> jax.Array:
-        return sde_sampling(drift, diffusion, START, SPAN, jax.random.key(seed), n_steps=5)
+        return sde_sampling(drift, diffusion, START, SPAN, key=jax.random.key(seed), n_steps=5)
 
     assert jnp.array_equal(run(1), run(1))
     assert not jnp.array_equal(run(1), run(2))
@@ -138,12 +144,12 @@ def test_the_same_key_repeats_a_run_and_another_key_changes_it() -> None:
 
 def test_an_unknown_method_is_refused() -> None:
     with pytest.raises(ValueError, match="Unknown method"):
-        sde_sampling(drift, diffusion, START, SPAN, jax.random.key(0), method="heun")  # pyright: ignore[reportArgumentType]
+        sde_sampling(drift, diffusion, START, SPAN, key=jax.random.key(0), method="heun")  # pyright: ignore[reportArgumentType]
 
 
 def test_a_run_compiles_maps_over_keys_and_differentiates() -> None:
     def run(key: jax.Array) -> jax.Array:
-        return sde_sampling(drift, diffusion, START, SPAN, key, n_steps=6)
+        return sde_sampling(drift, diffusion, START, SPAN, key=key, n_steps=6)
 
     key = jax.random.key(4)
     keys = jax.random.split(key, 3)
@@ -157,7 +163,9 @@ def test_a_run_compiles_maps_over_keys_and_differentiates() -> None:
     assert float(jnp.abs(mapped[0] - run(keys[0])).max()) <= bound
 
     def final_sum(rate: jax.Array) -> jax.Array:
-        return sde_sampling(lambda x, t: -rate * x, diffusion, START, SPAN, key, n_steps=6).sum()
+        return sde_sampling(
+            lambda x, t: -rate * x, diffusion, START, SPAN, key=key, n_steps=6
+        ).sum()
 
     assert bool(jnp.isfinite(jax.grad(final_sum)(jnp.array(1.0))))
 
@@ -168,7 +176,7 @@ def test_a_longer_run_adds_no_python_work_per_step(compiled: bool) -> None:
 
     def count(n_steps: int) -> dict[str, int]:
         def run(key: jax.Array) -> jax.Array:
-            return sde_sampling(drift, diffusion, START, SPAN, key, n_steps=n_steps)
+            return sde_sampling(drift, diffusion, START, SPAN, key=key, n_steps=n_steps)
 
         call = jax.jit(run) if compiled else run
         with counted_calls(by_package("artifex"), weights=JAX_CALL_WEIGHTS) as counts:
@@ -182,7 +190,7 @@ def test_a_longer_run_adds_no_python_work_per_step(compiled: bool) -> None:
 
 
 def test_a_compiled_run_is_compiled_once_for_every_key() -> None:
-    compiled = jax.jit(lambda key: sde_sampling(drift, diffusion, START, SPAN, key, n_steps=6))
+    compiled = jax.jit(lambda key: sde_sampling(drift, diffusion, START, SPAN, key=key, n_steps=6))
     jax.block_until_ready(compiled(jax.random.key(0)))
     with expect_compiles(0):
         jax.block_until_ready(compiled(jax.random.key(1)))
@@ -205,7 +213,7 @@ def _final_states() -> np.ndarray:
             lambda x, t: SIGMA * jnp.ones_like(x),
             jnp.array([X0]),
             (0.0, STEPS * STEP),
-            key,
+            key=key,
             n_steps=STEPS,
         )
 

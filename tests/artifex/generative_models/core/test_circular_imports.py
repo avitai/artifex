@@ -14,14 +14,12 @@ class TestCircularImports(unittest.TestCase):
         """Test importing Distribution first, then sampling modules."""
         # Import Distribution first
         from artifex.generative_models.core.distributions.base import Distribution
-        from artifex.generative_models.core.sampling.ancestral import ancestral_sampling
 
         # Then import from sampling
         from artifex.generative_models.core.sampling.mcmc import mcmc_sampling
 
         # Verify they're callable
         self.assertTrue(callable(mcmc_sampling))
-        self.assertTrue(callable(ancestral_sampling))
 
         # Verify Distribution is a class
         self.assertTrue(isinstance(Distribution, type))
@@ -31,12 +29,10 @@ class TestCircularImports(unittest.TestCase):
         # Import from sampling first
         # Then import Distribution
         from artifex.generative_models.core.distributions.base import Distribution
-        from artifex.generative_models.core.sampling.ancestral import ancestral_sampling
         from artifex.generative_models.core.sampling.mcmc import mcmc_sampling
 
         # Verify they're callable
         self.assertTrue(callable(mcmc_sampling))
-        self.assertTrue(callable(ancestral_sampling))
 
         # Verify Distribution is a class
         self.assertTrue(isinstance(Distribution, type))

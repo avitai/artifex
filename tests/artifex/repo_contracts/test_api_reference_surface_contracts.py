@@ -132,9 +132,9 @@ def test_sampling_and_energy_api_docs_use_live_top_level_surfaces() -> None:
     assert payload["energy_module"] == "artifex.generative_models.models.energy.base"
 
     for expected in [
-        "BlackJAXHMC",
-        "BlackJAXMALA",
-        "BlackJAXNUTS",
+        "hmc_sampling",
+        "mala_sampling",
+        "nuts_sampling",
         "mcmc_sampling",
         "sde_sampling",
     ]:

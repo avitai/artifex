@@ -418,17 +418,7 @@
       "PLR0402": 1
     },
     "src/artifex/generative_models/core/sampling/blackjax_samplers.py": {
-      "ANN001": 5,
-      "ANN202": 5,
-      "ANN204": 3,
-      "PLR0913": 3,
-      "PLR5501": 1
-    },
-    "src/artifex/generative_models/core/sampling/diffusion.py": {
-      "ANN001": 5,
-      "ANN201": 1,
-      "ANN204": 1,
-      "PLR0913": 1
+      "PLR0913": 3
     },
     "src/artifex/generative_models/core/sampling/mcmc.py": {
       "PLR0913": 1
@@ -437,9 +427,7 @@
       "PLR0913": 1
     },
     "src/artifex/generative_models/core/sampling/sde.py": {
-      "ANN002": 1,
-      "ARG001": 1,
-      "PLR0913": 5
+      "PLR0913": 3
     },
     "src/artifex/generative_models/extensions/audio_processing/spectral.py": {
       "ANN204": 1,

@@ -6,42 +6,47 @@
 
 ## Overview
 
-Artifex keeps BlackJAX as the canonical MCMC engine. The Artifex helper layer is
-intentionally thin: it prepares scalar joint log-density callables, runs burn-in
-and thinning with BlackJAX's own `run_inference_algorithm` and `thin_algorithm`,
-and requires explicit RNG ownership from the caller.
+Artifex keeps BlackJAX as its MCMC engine. `hmc_sampling`, `nuts_sampling` and
+`mala_sampling` each build a BlackJAX sampling algorithm and run it with
+BlackJAX's own `run_inference_algorithm` and `thin_algorithm`.
 
-A run splits its key once into a burn-in key and a sampling key. The chain takes
-`n_burnin + n_samples * thinning` steps, and with `thinning > 1` each returned
-draw is the last of its block. A run is one `lax.scan` per phase: wrap the call
-in `jax.jit` when it is repeated, and map it over keys and starting points with
-`jax.vmap` for several chains (the chains then advance in lockstep, which costs
-NUTS the length of its longest trajectory at every step).
+```python
+draws = nuts_sampling(log_density, init_state, 1000, key=key, step_size=0.3)
+```
 
-Pass an explicit JAX key or `nnx.Rngs` to every public sampling helper. The
-wrapper layer does not fabricate fallback keys, and the sampler constructors do
-not own hidden RNG state.
+## Keys
 
-## Public Helper Contract
+Every run takes `key=`, a JAX key passed by keyword, and has no default. A run
+splits its key once into a key for the algorithm's `init`, a burn-in key and a
+sampling key, and each phase derives one key per step from its own key.
 
-- `hmc_sampling(...)` exposes live HMC controls: `step_size`,
-  `num_integration_steps`, `inverse_mass_matrix`, and `thinning`.
-- `nuts_sampling(...)` exposes live NUTS controls: `step_size`,
-  `inverse_mass_matrix`, and `thinning`.
-- `mala_sampling(...)` exposes live MALA controls: `step_size` and `thinning`.
-- Passing a `Distribution` uses its `log_prob(...)` output as the log-density
-  owner and collapses non-scalar outputs to one scalar joint log probability.
+The chain takes `n_burnin + n_samples * thinning` steps, and with `thinning > 1`
+each returned draw is the last of its block. A run is one `lax.scan` per phase:
+wrap the call in `jax.jit` when it is repeated, and map it over keys and
+starting points with `jax.vmap` for several chains (the chains then advance in
+lockstep, which costs NUTS the length of its longest trajectory at every step).
 
-## Class Contract
+## Targets
 
-`BlackJAXHMC`, `BlackJAXNUTS`, and `BlackJAXMALA` are thin stateful wrappers over
-BlackJAX kernels. They prepare kernels and states, but they do not accept hidden
-constructor-level RNG knobs. Sampling keys are supplied explicitly to `init(...)`
-and advanced through `step(...)`.
+A target is a callable returning the scalar log-density of one position. A
+distribution whose `log_prob` returns one value per coordinate is a target as
+`lambda x: dist.log_prob(x).sum()` when its coordinates are independent; the
+distribution object itself is refused, and so is a target that does not return
+a floating-point scalar.
+
+## Controls
+
+- `hmc_sampling(...)`: `n_burnin`, `step_size`, `num_integration_steps`,
+  `inverse_mass_matrix`, `thinning`.
+- `nuts_sampling(...)`: `step_size` (required: it is not adapted), `n_burnin`,
+  `inverse_mass_matrix`, `thinning`.
+- `mala_sampling(...)`: `n_burnin`, `step_size`, `thinning`.
+
+The default metric is the identity over the flattened position, whatever the
+position's pytree structure.
 
 ## When To Use Direct BlackJAX
 
-Use the direct BlackJAX API when you need engine-specific tuning or richer
-per-step diagnostics than the Artifex helper layer publishes. Use the Artifex
-helpers when the thinner public surface is sufficient and you want burn-in and
-thinning handled in one call.
+Use the BlackJAX API directly when you need step-size or mass-matrix
+adaptation, another kernel, or per-step diagnostics. Use these functions when
+burn-in and thinning in one call are enough.

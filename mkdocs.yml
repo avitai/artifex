@@ -358,9 +358,7 @@ nav:
           - configs/training.md
       - Core Reference:
           - core/adversarial.md
-          - core/ancestral.md
           - core/architecture.md
-          - core/base.md
           - core/benchmarks.md
           - core/blackjax_samplers.md
           - core/causal.md
@@ -369,7 +367,6 @@ nav:
           - core/configuration.md
           - core/continuous.md
           - core/distribution_base.md
-          - core/diffusion.md
           - core/discrete.md
           - core/divergence.md
           - core/evaluation.md

@@ -1,26 +1,16 @@
-"""Tests for BlackJAX samplers integration.
+"""Shapes and options of the HMC, NUTS and MALA run functions.
 
-This module provides complete tests for the BlackJAX integration in the
-artifex package for sampling from probability distributions using various MCMC
-methods (HMC, NUTS, MALA).
+The key and target contract is in ``test_sampling_contract.py``; the loop, the transformations
+and the law of the draws are in ``test_chain_runs.py``.
 """
 
 import inspect
 
 import jax
 import jax.numpy as jnp
-import pytest
-from flax import nnx
-from substrax.rng import MissingRngStreamError
 
 from artifex.generative_models.core.distributions import Mixture, Normal
 from artifex.generative_models.core.sampling.blackjax_samplers import (
-    _extract_key,
-    _prepare_logdensity_fn,
-    BlackJAXHMC,
-    BlackJAXMALA,
-    BlackJAXNUTS,
-    BlackJAXSamplerState,
     hmc_sampling,
     mala_sampling,
     nuts_sampling,
@@ -60,460 +50,6 @@ def create_normal_logprob(mean=None, scale=None):
 
 
 # =============================================================================
-# Test _extract_key function
-# =============================================================================
-
-
-class TestExtractKey:
-    """Test suite for _extract_key utility function."""
-
-    def test_extract_key_from_jax_array(self):
-        """Test extracting key from JAX random key."""
-        key = jax.random.key(42)
-        result = _extract_key(key)
-        assert result.shape == key.shape
-
-    def test_extract_key_from_rngs_with_sample(self):
-        """Test extracting key from nnx.Rngs with 'sample' key."""
-        rngs = nnx.Rngs(sample=42)
-        result = _extract_key(rngs)
-        assert hasattr(result, "shape")
-
-    def test_extract_key_from_rngs_with_default(self):
-        """Test extracting key from nnx.Rngs with 'default' key."""
-        rngs = nnx.Rngs(default=42)
-        result = _extract_key(rngs)
-        assert hasattr(result, "shape")
-
-    def test_extract_key_from_rngs_with_other_key_raises(self):
-        """Only explicit sampling streams should be accepted."""
-        rngs = nnx.Rngs(params=42)
-        with pytest.raises(MissingRngStreamError, match="BlackJAX sampling"):
-            _extract_key(rngs)
-
-    def test_extract_key_from_rngs_seed_only_raises(self):
-        """Seed-only RNG containers should fail fast."""
-        rngs = nnx.Rngs(seed=42)
-        with pytest.raises(MissingRngStreamError, match="BlackJAX sampling"):
-            _extract_key(rngs)
-
-
-# =============================================================================
-# Test _prepare_logdensity_fn function
-# =============================================================================
-
-
-class TestPrepareLogdensityFn:
-    """Test suite for _prepare_logdensity_fn utility function."""
-
-    def test_prepare_from_distribution(self):
-        """Test preparing log density from Distribution object."""
-        dist = Normal(loc=jnp.zeros(2), scale=jnp.ones(2))
-        log_prob_fn = _prepare_logdensity_fn(dist)
-
-        x = jnp.array([0.0, 0.0])
-        result = log_prob_fn(x)
-
-        # Should return a scalar
-        assert result.shape == ()
-        assert jnp.isfinite(result)
-
-    def test_prepare_from_callable(self):
-        """Test preparing log density from callable."""
-        log_prob_fn = _prepare_logdensity_fn(simple_log_prob)
-
-        x = jnp.array([0.0, 0.0])
-        result = log_prob_fn(x)
-
-        assert result.shape == ()
-        assert jnp.isfinite(result)
-
-    def test_prepare_ensures_scalar_output(self):
-        """Test that output is always scalar even for multi-dim input."""
-
-        def multi_dim_log_prob(x):
-            return -0.5 * x**2  # Returns array, not scalar
-
-        log_prob_fn = _prepare_logdensity_fn(multi_dim_log_prob)
-
-        x = jnp.array([1.0, 2.0, 3.0])
-        result = log_prob_fn(x)
-
-        # Should sum to scalar
-        assert result.shape == ()
-
-
-# =============================================================================
-# Test BlackJAXSamplerState
-# =============================================================================
-
-
-class TestBlackJAXSamplerState:
-    """Test suite for BlackJAXSamplerState NamedTuple."""
-
-    def test_state_creation(self):
-        """Test creating a sampler state."""
-        x = jnp.zeros(2)
-        key = jax.random.key(0)
-        sampler_state = {"position": x}
-
-        state = BlackJAXSamplerState(x=x, sampler_state=sampler_state, key=key)
-
-        assert jnp.allclose(state.x, x)
-        assert state.key is key
-        assert state.sampler_state == sampler_state
-
-    def test_state_is_namedtuple(self):
-        """Test that state behaves as NamedTuple."""
-        x = jnp.zeros(2)
-        key = jax.random.key(0)
-        state = BlackJAXSamplerState(x=x, sampler_state=None, key=key)
-
-        # Can access by index
-        assert jnp.allclose(state[0], x)
-        assert state[2] is key
-
-
-# =============================================================================
-# Test BlackJAXHMC
-# =============================================================================
-
-
-class TestBlackJAXHMC:
-    """Test suite for BlackJAXHMC sampler."""
-
-    @pytest.fixture
-    def log_prob_fn(self):
-        """Simple log probability function that works with any shape."""
-        return simple_log_prob
-
-    def test_hmc_initialization(self, log_prob_fn):
-        """Test HMC sampler initialization."""
-        hmc = BlackJAXHMC(
-            log_prob_fn,
-            step_size=0.1,
-            num_integration_steps=5,
-            inverse_mass_matrix=jnp.ones(2),
-        )
-
-        assert hmc.step_size == 0.1
-        assert hmc.num_integration_steps == 5
-        assert hmc._kernel is None  # Not initialized until init() is called
-
-    def test_hmc_init_state(self, log_prob_fn):
-        """Test HMC init method creates proper state."""
-        hmc = BlackJAXHMC(
-            log_prob_fn,
-            step_size=0.1,
-            num_integration_steps=5,
-        )
-
-        init_position = jnp.zeros(2)
-        key = jax.random.key(42)
-        state = hmc.init(init_position, key)
-
-        assert isinstance(state, BlackJAXSamplerState)
-        assert state.x.shape == init_position.shape
-        assert state.sampler_state is not None
-        assert hmc._kernel is not None
-
-    def test_hmc_init_auto_mass_matrix_1d(self, log_prob_fn):
-        """Test HMC auto-creates mass matrix for 1D input."""
-        hmc = BlackJAXHMC(log_prob_fn, step_size=0.1, num_integration_steps=5)
-
-        init_position = jnp.zeros(3)
-        key = jax.random.key(42)
-        _state = hmc.init(init_position, key)
-
-        assert hmc.inverse_mass_matrix.shape == (3,)
-
-    def test_hmc_init_auto_mass_matrix_2d(self, log_prob_fn):
-        """Test HMC auto-creates mass matrix for 2D input."""
-        hmc = BlackJAXHMC(log_prob_fn, step_size=0.1, num_integration_steps=5)
-
-        init_position = jnp.zeros((3, 4))
-        key = jax.random.key(42)
-        _state = hmc.init(init_position, key)
-
-        # Uses last dimension
-        assert hmc.inverse_mass_matrix.shape == (4,)
-
-    def test_hmc_init_scalar_position(self, log_prob_fn):
-        """Test HMC auto-creates mass matrix for scalar input."""
-        hmc = BlackJAXHMC(log_prob_fn, step_size=0.1, num_integration_steps=5)
-
-        init_position = jnp.array(0.0)  # Scalar
-        key = jax.random.key(42)
-        state = hmc.init(init_position, key)
-
-        # For scalar input, BlackJAX requires 1D mass matrix
-        assert hmc.inverse_mass_matrix.shape == (1,)
-        assert state is not None
-
-    def test_hmc_step(self, log_prob_fn):
-        """Test HMC step method."""
-        # Note: BlackJAX requires 1D or 2D mass matrix, not 0D
-        init_position = jnp.zeros(2)
-        hmc = BlackJAXHMC(
-            log_prob_fn,
-            step_size=0.1,
-            num_integration_steps=5,
-            inverse_mass_matrix=jnp.ones(init_position.shape[0]),
-        )
-
-        key = jax.random.key(42)
-        state = hmc.init(init_position, key)
-
-        new_state, info = hmc.step(state)
-
-        assert isinstance(new_state, BlackJAXSamplerState)
-        assert new_state.x.shape == init_position.shape
-        assert "is_accepted" in info
-        assert jnp.all(jnp.isfinite(new_state.x))
-
-    def test_hmc_step_without_prior_init(self, log_prob_fn):
-        """Test HMC step initializes kernel if not already done."""
-        init_position = jnp.zeros(2)
-        hmc = BlackJAXHMC(
-            log_prob_fn,
-            step_size=0.1,
-            num_integration_steps=5,
-            inverse_mass_matrix=jnp.ones(init_position.shape[0]),
-        )
-
-        # Manually create state without calling init
-        key = jax.random.key(42)
-
-        # Initialize kernel manually for the state
-        hmc._kernel = None  # Ensure kernel is None
-        hmc.inverse_mass_matrix = jnp.ones(init_position.shape[0])
-
-        # Create a proper BlackJAX state
-        import blackjax
-
-        # Note: blackjax.hmc() argument order is:
-        # (logdensity_fn, step_size, inverse_mass_matrix, num_integration_steps)
-        kernel = blackjax.hmc(
-            hmc._scalar_log_prob_fn,
-            hmc.step_size,
-            hmc.inverse_mass_matrix,
-            hmc.num_integration_steps,
-        )
-        hmc._kernel = kernel
-        sampler_state = kernel.init(init_position)
-        state = BlackJAXSamplerState(x=init_position, sampler_state=sampler_state, key=key)
-
-        new_state, _info = hmc.step(state)
-        assert new_state.x.shape == init_position.shape
-
-    def test_hmc_multiple_steps(self, log_prob_fn):
-        """Test multiple HMC steps."""
-        init_position = jnp.zeros(2)
-        hmc = BlackJAXHMC(
-            log_prob_fn,
-            step_size=0.1,
-            num_integration_steps=5,
-            inverse_mass_matrix=jnp.ones(init_position.shape[0]),
-        )
-
-        key = jax.random.key(42)
-        state = hmc.init(init_position, key)
-
-        # Run multiple steps
-        positions = [state.x]
-        for _ in range(5):
-            state, _ = hmc.step(state)
-            positions.append(state.x)
-
-        # Should have moved from initial position
-        positions = jnp.stack(positions)
-        assert positions.shape == (6, 2)
-        assert jnp.all(jnp.isfinite(positions))
-
-
-# =============================================================================
-# Test BlackJAXNUTS
-# =============================================================================
-
-
-class TestBlackJAXNUTS:
-    """Test suite for BlackJAXNUTS sampler."""
-
-    @pytest.fixture
-    def log_prob_fn(self):
-        """Simple log probability function that works with any shape."""
-        return simple_log_prob
-
-    def test_nuts_initialization(self, log_prob_fn):
-        """Test NUTS sampler initialization."""
-        nuts = BlackJAXNUTS(
-            log_prob_fn,
-            step_size=0.1,
-            inverse_mass_matrix=jnp.ones(1),
-        )
-
-        assert nuts.step_size == 0.1
-        assert nuts._kernel is None
-
-    def test_nuts_init_state(self, log_prob_fn):
-        """Test NUTS init method creates proper state."""
-        nuts = BlackJAXNUTS(log_prob_fn, step_size=0.1)
-
-        init_position = jnp.zeros(1)
-        key = jax.random.key(42)
-        state = nuts.init(init_position, key)
-
-        assert isinstance(state, BlackJAXSamplerState)
-        assert state.x.shape == init_position.shape
-        assert nuts._kernel is not None
-
-    def test_nuts_init_auto_mass_matrix_multidim(self, log_prob_fn):
-        """Test NUTS auto-creates mass matrix for multi-dim input."""
-        nuts = BlackJAXNUTS(log_prob_fn, step_size=0.1)
-
-        init_position = jnp.zeros((2, 3))
-        key = jax.random.key(42)
-        _state = nuts.init(init_position, key)
-
-        # Uses last dimension
-        assert nuts.inverse_mass_matrix.shape == (3,)
-
-    def test_nuts_init_scalar_position(self, log_prob_fn):
-        """Test NUTS auto-creates mass matrix for scalar input."""
-        nuts = BlackJAXNUTS(log_prob_fn, step_size=0.1)
-
-        init_position = jnp.array(0.0)  # Scalar
-        key = jax.random.key(42)
-        state = nuts.init(init_position, key)
-
-        # For scalar input, BlackJAX requires 1D mass matrix
-        assert nuts.inverse_mass_matrix.shape == (1,)
-        assert state is not None
-
-    def test_nuts_step(self, log_prob_fn):
-        """Test NUTS step method."""
-        init_position = jnp.zeros(2)
-        nuts = BlackJAXNUTS(
-            log_prob_fn,
-            step_size=0.1,
-            inverse_mass_matrix=jnp.ones(init_position.shape[0]),
-        )
-
-        key = jax.random.key(42)
-        state = nuts.init(init_position, key)
-
-        new_state, info = nuts.step(state)
-
-        assert isinstance(new_state, BlackJAXSamplerState)
-        assert new_state.x.shape == init_position.shape
-        # NUTS uses acceptance_rate instead of is_accepted
-        assert "acceptance_rate" in info
-        assert "num_trajectory_expansions" in info
-
-    def test_nuts_multiple_steps(self, log_prob_fn):
-        """Test multiple NUTS steps."""
-        init_position = jnp.zeros(2)
-        nuts = BlackJAXNUTS(
-            log_prob_fn,
-            step_size=0.1,
-            inverse_mass_matrix=jnp.ones(init_position.shape[0]),
-        )
-
-        key = jax.random.key(42)
-        state = nuts.init(init_position, key)
-
-        # Run multiple steps
-        for _ in range(3):
-            state, _ = nuts.step(state)
-
-        assert jnp.all(jnp.isfinite(state.x))
-
-
-# =============================================================================
-# Test BlackJAXMALA
-# =============================================================================
-
-
-class TestBlackJAXMALA:
-    """Test suite for BlackJAXMALA sampler."""
-
-    @pytest.fixture
-    def log_prob_fn(self):
-        """Simple log probability function that works with any shape."""
-        return simple_log_prob
-
-    def test_mala_initialization(self, log_prob_fn):
-        """Test MALA sampler initialization."""
-        mala = BlackJAXMALA(log_prob_fn, step_size=0.1)
-
-        assert mala.step_size == 0.1
-        assert mala._kernel is None
-
-    def test_mala_init_state(self, log_prob_fn):
-        """Test MALA init method creates proper state."""
-        mala = BlackJAXMALA(log_prob_fn, step_size=0.1)
-
-        init_position = jnp.zeros(2)
-        key = jax.random.key(42)
-        state = mala.init(init_position, key)
-
-        assert isinstance(state, BlackJAXSamplerState)
-        assert state.x.shape == init_position.shape
-        assert mala._kernel is not None
-
-    def test_mala_step(self, log_prob_fn):
-        """Test MALA step method."""
-        mala = BlackJAXMALA(log_prob_fn, step_size=0.1)
-
-        init_position = jnp.zeros(2)
-        key = jax.random.key(42)
-        state = mala.init(init_position, key)
-
-        new_state, info = mala.step(state)
-
-        assert isinstance(new_state, BlackJAXSamplerState)
-        assert new_state.x.shape == init_position.shape
-        assert "is_accepted" in info
-
-    def test_mala_step_without_prior_init(self, log_prob_fn):
-        """Test MALA step initializes kernel if needed."""
-        mala = BlackJAXMALA(log_prob_fn, step_size=0.1)
-
-        # Create state manually
-        init_position = jnp.zeros(2)
-        key = jax.random.key(42)
-
-        # Initialize properly
-        import blackjax
-
-        kernel = blackjax.mala(mala._scalar_log_prob_fn, mala.step_size)
-        mala._kernel = kernel
-        sampler_state = kernel.init(init_position)
-        state = BlackJAXSamplerState(x=init_position, sampler_state=sampler_state, key=key)
-
-        new_state, _info = mala.step(state)
-        assert new_state.x.shape == init_position.shape
-
-    def test_mala_multiple_steps(self, log_prob_fn):
-        """Test multiple MALA steps."""
-        mala = BlackJAXMALA(log_prob_fn, step_size=0.1)
-
-        init_position = jnp.zeros(2)
-        key = jax.random.key(42)
-        state = mala.init(init_position, key)
-
-        # Run multiple steps
-        positions = []
-        for _ in range(10):
-            state, _ = mala.step(state)
-            positions.append(state.x)
-
-        positions = jnp.stack(positions)
-        assert positions.shape == (10, 2)
-        assert jnp.all(jnp.isfinite(positions))
-
-
-# =============================================================================
 # Test hmc_sampling function
 # =============================================================================
 
@@ -530,7 +66,7 @@ class TestHMCSamplingFunction:
         samples = hmc_sampling(
             log_prob_fn,
             init_state,
-            key,
+            key=key,
             n_samples=50,
             n_burnin=10,
             step_size=0.1,
@@ -540,34 +76,16 @@ class TestHMCSamplingFunction:
         assert samples.shape == (50, 1)
         assert jnp.all(jnp.isfinite(samples))
 
-    def test_hmc_sampling_with_rngs(self):
-        """Test HMC sampling with nnx.Rngs key."""
-        log_prob_fn = simple_log_prob
-        init_state = jnp.array([0.0])
-        rngs = nnx.Rngs(sample=42)
-
-        samples = hmc_sampling(
-            log_prob_fn,
-            init_state,
-            rngs,
-            n_samples=30,
-            n_burnin=10,
-            step_size=0.1,
-            num_integration_steps=5,
-        )
-
-        assert samples.shape == (30, 1)
-
     def test_hmc_sampling_with_distribution(self):
-        """Test HMC sampling with Distribution object."""
+        """A distribution with independent coordinates is a target as the sum of its log_prob."""
         dist = Normal(loc=jnp.zeros(2), scale=jnp.ones(2))
         init_state = jnp.zeros(2)
         key = jax.random.key(42)
 
         samples = hmc_sampling(
-            dist,
+            lambda x: dist.log_prob(x).sum(),
             init_state,
-            key,
+            key=key,
             n_samples=30,
             n_burnin=10,
             step_size=0.1,
@@ -588,14 +106,13 @@ class TestHMCSamplingFunction:
         samples = hmc_sampling(
             scalar_log_prob,
             init_state,
-            key,
+            key=key,
             n_samples=30,
             n_burnin=10,
             step_size=0.1,
             num_integration_steps=5,
         )
 
-        # Should squeeze back to 1D
         assert samples.shape == (30,)
 
     def test_hmc_sampling_with_thinning(self):
@@ -607,7 +124,7 @@ class TestHMCSamplingFunction:
         samples = hmc_sampling(
             log_prob_fn,
             init_state,
-            key,
+            key=key,
             n_samples=20,
             n_burnin=10,
             step_size=0.1,
@@ -626,7 +143,7 @@ class TestHMCSamplingFunction:
         samples = hmc_sampling(
             log_prob_fn,
             init_state,
-            key,
+            key=key,
             n_samples=20,
             n_burnin=0,
             step_size=0.1,
@@ -644,7 +161,7 @@ class TestHMCSamplingFunction:
         samples = hmc_sampling(
             log_prob_fn,
             init_state,
-            key,
+            key=key,
             n_samples=20,
             n_burnin=10,
             step_size=0.1,
@@ -667,7 +184,7 @@ class TestHMCSamplingFunction:
         samples = hmc_sampling(
             multidim_log_prob,
             init_state,
-            key,
+            key=key,
             n_samples=10,
             n_burnin=5,
             step_size=0.1,
@@ -694,7 +211,7 @@ class TestNUTSSamplingFunction:
         samples = nuts_sampling(
             log_prob_fn,
             init_state,
-            key,
+            key=key,
             n_samples=30,
             n_burnin=10,
             step_size=0.1,
@@ -702,40 +219,6 @@ class TestNUTSSamplingFunction:
 
         assert samples.shape == (30, 1)
         assert jnp.all(jnp.isfinite(samples))
-
-    def test_nuts_sampling_with_rngs(self):
-        """Test NUTS sampling with nnx.Rngs key."""
-        log_prob_fn = simple_log_prob
-        init_state = jnp.array([0.0])
-        rngs = nnx.Rngs(sample=42)
-
-        samples = nuts_sampling(
-            log_prob_fn,
-            init_state,
-            rngs,
-            n_samples=20,
-            n_burnin=5,
-            step_size=0.1,
-        )
-
-        assert samples.shape == (20, 1)
-
-    def test_nuts_sampling_default_step_size(self):
-        """Test NUTS sampling with default step size."""
-        log_prob_fn = simple_log_prob
-        init_state = jnp.array([0.0])
-        key = jax.random.key(42)
-
-        samples = nuts_sampling(
-            log_prob_fn,
-            init_state,
-            key,
-            n_samples=20,
-            n_burnin=5,
-            step_size=None,  # Uses default
-        )
-
-        assert samples.shape == (20, 1)
 
     def test_nuts_sampling_with_thinning(self):
         """Test NUTS sampling with thinning."""
@@ -746,7 +229,7 @@ class TestNUTSSamplingFunction:
         samples = nuts_sampling(
             log_prob_fn,
             init_state,
-            key,
+            key=key,
             n_samples=20,
             n_burnin=5,
             step_size=0.1,
@@ -764,7 +247,7 @@ class TestNUTSSamplingFunction:
         samples = nuts_sampling(
             log_prob_fn,
             init_state,
-            key,
+            key=key,
             n_samples=20,
             n_burnin=0,
             step_size=0.1,
@@ -784,13 +267,13 @@ class TestNUTSSamplingFunction:
         samples = nuts_sampling(
             scalar_log_prob,
             init_state,
-            key,
+            key=key,
             n_samples=15,
             n_burnin=5,
             step_size=0.1,
         )
 
-        assert samples.shape == (15,) or samples.shape == (15, 1)
+        assert samples.shape == (15,)
 
 
 # =============================================================================
@@ -810,7 +293,7 @@ class TestMALASamplingFunction:
         samples = mala_sampling(
             log_prob_fn,
             init_state,
-            key,
+            key=key,
             n_samples=50,
             n_burnin=20,
             step_size=0.05,
@@ -818,23 +301,6 @@ class TestMALASamplingFunction:
 
         assert samples.shape == (50, 1)
         assert jnp.all(jnp.isfinite(samples))
-
-    def test_mala_sampling_with_rngs(self):
-        """Test MALA sampling with nnx.Rngs key."""
-        log_prob_fn = simple_log_prob
-        init_state = jnp.array([0.0])
-        rngs = nnx.Rngs(sample=42)
-
-        samples = mala_sampling(
-            log_prob_fn,
-            init_state,
-            rngs,
-            n_samples=30,
-            n_burnin=10,
-            step_size=0.05,
-        )
-
-        assert samples.shape == (30, 1)
 
     def test_mala_sampling_with_thinning(self):
         """Test MALA sampling with thinning."""
@@ -845,7 +311,7 @@ class TestMALASamplingFunction:
         samples = mala_sampling(
             log_prob_fn,
             init_state,
-            key,
+            key=key,
             n_samples=20,
             n_burnin=10,
             step_size=0.05,
@@ -863,7 +329,7 @@ class TestMALASamplingFunction:
         samples = mala_sampling(
             log_prob_fn,
             init_state,
-            key,
+            key=key,
             n_samples=20,
             n_burnin=0,
             step_size=0.05,
@@ -880,7 +346,7 @@ class TestMALASamplingFunction:
         samples = mala_sampling(
             log_prob_fn,
             init_state,
-            key,
+            key=key,
             n_samples=30,
             n_burnin=10,
             step_size=0.05,
@@ -912,10 +378,11 @@ class TestMixtureSampling:
         init_state = jnp.array([0.0])
         key = jax.random.key(42)
 
+        # One coordinate, so the sum over coordinates is this mixture's own log-density.
         samples = hmc_sampling(
-            mixture,
+            lambda x: mixture.log_prob(x).sum(),
             init_state,
-            key,
+            key=key,
             n_samples=100,
             n_burnin=50,
             step_size=0.2,
@@ -950,7 +417,7 @@ class TestPyTreeStateHandling:
         samples = hmc_sampling(
             dict_log_prob,
             init_state,
-            key,
+            key=key,
             n_samples=10,
             n_burnin=5,
             step_size=0.1,
@@ -974,7 +441,7 @@ class TestPyTreeStateHandling:
         samples = hmc_sampling(
             dict_log_prob,
             init_state,
-            key,
+            key=key,
             n_samples=10,
             n_burnin=5,
             step_size=0.1,
@@ -996,7 +463,7 @@ class TestPyTreeStateHandling:
         samples = nuts_sampling(
             dict_log_prob,
             init_state,
-            key,
+            key=key,
             n_samples=10,
             n_burnin=5,
             step_size=0.1,
@@ -1006,30 +473,6 @@ class TestPyTreeStateHandling:
         assert "b" in samples
         assert samples["a"].shape == (10, 2)
         assert samples["b"].shape == (10, 3)
-
-
-class TestEdgeCases:
-    """Test edge cases for BlackJAX samplers."""
-
-    def test_sampler_classes_do_not_accept_dead_rngs_constructor_knobs(self):
-        assert "rngs" not in inspect.signature(BlackJAXHMC).parameters
-        assert "rngs" not in inspect.signature(BlackJAXNUTS).parameters
-        assert "rngs" not in inspect.signature(BlackJAXMALA).parameters
-
-    def test_scalar_log_prob_wrapper(self):
-        """Test that _scalar_log_prob_fn properly handles multi-dim output."""
-        hmc = BlackJAXHMC(
-            lambda x: -0.5 * x**2,  # Returns array, not scalar
-            step_size=0.1,
-            num_integration_steps=5,
-        )
-
-        x = jnp.array([1.0, 2.0])
-        result = hmc._scalar_log_prob_fn(x)
-
-        # Should sum to scalar
-        assert result.shape == ()
-        assert result == pytest.approx(-2.5)
 
 
 class TestPublicSamplerSignatures:

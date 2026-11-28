@@ -6,11 +6,10 @@ models and stochastic processes like Brownian motion.
 """
 
 from collections.abc import Callable
-from typing import cast, Literal
+from typing import Literal
 
 import jax
 import jax.numpy as jnp
-from flax import nnx
 
 
 Time = jax.Array | float
@@ -24,9 +23,10 @@ def euler_maruyama_step(
     state: jax.Array,
     t: Time,
     dt: float,
-    key: jax.Array,
     drift_fn: Coefficient,
     diffusion_fn: Coefficient,
+    *,
+    key: jax.Array,
 ) -> jax.Array:
     """Perform a single Euler-Maruyama integration step for an SDE.
 
@@ -34,9 +34,9 @@ def euler_maruyama_step(
         state: Current state.
         t: Current time.
         dt: Time step.
-        key: JAX random key.
         drift_fn: Function defining the drift term.
         diffusion_fn: Function defining the diffusion term.
+        key: The step's key.
 
     Returns:
         New state after the Euler-Maruyama step.
@@ -58,10 +58,11 @@ def milstein_step(
     state: jax.Array,
     t: Time,
     dt: float,
-    key: jax.Array,
     drift_fn: Coefficient,
     diffusion_fn: Coefficient,
     diffusion_grad_fn: Coefficient | None = None,
+    *,
+    key: jax.Array,
 ) -> jax.Array:
     """Perform a single Milstein integration step for an SDE.
 
@@ -71,11 +72,11 @@ def milstein_step(
         state: Current state.
         t: Current time.
         dt: Time step.
-        key: JAX random key.
         drift_fn: Function defining the drift term.
         diffusion_fn: Function defining the diffusion term.
         diffusion_grad_fn: Function for diffusion gradient with respect to state.
             If None, approximated using finite differences.
+        key: The step's key.
 
     Returns:
         New state after the Milstein step.
@@ -108,38 +109,13 @@ def milstein_step(
     return next_state
 
 
-def _euler_maruyama_wrapper(
-    state: jax.Array,
-    t: Time,
-    dt: float,
-    key: jax.Array,
-    drift_fn: Coefficient,
-    diffusion_fn: Coefficient,
-    *args,
-) -> jax.Array:
-    """Wrapper for euler_maruyama_step to match the same interface as milstein."""
-    return euler_maruyama_step(state, t, dt, key, drift_fn, diffusion_fn)
-
-
-def _milstein_wrapper(
-    state: jax.Array,
-    t: Time,
-    dt: float,
-    key: jax.Array,
-    drift_fn: Coefficient,
-    diffusion_fn: Coefficient,
-    diffusion_grad_fn: Coefficient | None = None,
-) -> jax.Array:
-    """Wrapper for milstein_step to have a uniform interface."""
-    return milstein_step(state, t, dt, key, drift_fn, diffusion_fn, diffusion_grad_fn)
-
-
 def sde_sampling(
     drift_fn: Coefficient,
     diffusion_fn: Coefficient,
     init_state: jax.Array,
     t_span: tuple[float, float],
-    key: jax.Array | nnx.Rngs,
+    *,
+    key: jax.Array,
     n_steps: int = 100,
     method: Literal["euler_maruyama", "milstein"] = "euler_maruyama",
     return_trajectory: bool = False,
@@ -152,7 +128,7 @@ def sde_sampling(
         diffusion_fn: Function defining the diffusion term.
         init_state: Initial state.
         t_span: Time span as (t_start, t_end).
-        key: JAX random key or nnx.Rngs object.
+        key: The run's key; every step gets a key of its own from it.
         n_steps: Number of integration steps.
         method: Integration method, either "euler_maruyama" or "milstein".
         return_trajectory: Whether to return the entire trajectory.
@@ -161,41 +137,31 @@ def sde_sampling(
     Returns:
         If return_trajectory is False, returns final state after integration.
         If return_trajectory is True, returns (trajectory, time_points) tuple.
-    """
-    # Handle nnx.Rngs if provided
-    if isinstance(key, nnx.Rngs):
-        if hasattr(key, "params"):
-            key = key.params()
-        elif hasattr(key, "default"):
-            key = key.default()
-        else:
-            # Use the first available key
-            for k in dir(key):
-                if not k.startswith("_") and callable(getattr(key, k)):
-                    key = getattr(key, k)()
-                    break
-    rng_key: jax.Array = cast(jax.Array, key)
 
+    Raises:
+        ValueError: If ``method`` names no integration method.
+    """
     t_start, t_end = t_span
     dt = (t_end - t_start) / n_steps
 
-    if method == "euler_maruyama":
-        step_fn = _euler_maruyama_wrapper
-    elif method == "milstein":
-        step_fn = _milstein_wrapper
-    else:
+    if method not in ("euler_maruyama", "milstein"):
         raise ValueError(f"Unknown method: {method}")
 
     # One key per step, all from the run's key, and the time from the step's index: no key and
     # no accumulated time is carried through the loop.
-    step_keys = jax.random.split(rng_key, n_steps)
+    step_keys = jax.random.split(key, n_steps)
 
     def advance(
         state: jax.Array, step: tuple[jax.Array, jax.Array]
     ) -> tuple[jax.Array, jax.Array | None]:
         index, step_key = step
         time = t_start + index * dt
-        new_state = step_fn(state, time, dt, step_key, drift_fn, diffusion_fn, diffusion_grad_fn)
+        if method == "milstein":
+            new_state = milstein_step(
+                state, time, dt, drift_fn, diffusion_fn, diffusion_grad_fn, key=step_key
+            )
+        else:
+            new_state = euler_maruyama_step(state, time, dt, drift_fn, diffusion_fn, key=step_key)
         return new_state, (new_state if return_trajectory else None)
 
     final_state, later_states = jax.lax.scan(advance, init_state, (jnp.arange(n_steps), step_keys))

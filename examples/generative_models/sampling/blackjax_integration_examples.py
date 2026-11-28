@@ -310,7 +310,7 @@ use cases.
 Key points:
 - Single function call replaces manual state management
 - Automatic burn-in handling
-- Direct integration with Artifex distributions
+- An Artifex distribution's log-density as the target
 - Cleaner, more concise code
 """
 
@@ -326,6 +326,11 @@ def example_normal_hmc_function():
     true_scale = jnp.array([1.5, 0.8])
     normal_dist = Normal(loc=true_mean, scale=true_scale)
 
+    # The sampler's target is the scalar log-density of one position: the coordinates are
+    # independent, so it is the sum of the per-coordinate log-probabilities.
+    def normal_log_density(x):
+        return normal_dist.log_prob(x).sum()
+
     # Initial position
     init_position = jnp.zeros(2)
 
@@ -337,9 +342,9 @@ def example_normal_hmc_function():
     # Warm-up run to compile JIT (don't count in timing)
     print("Warming up JIT compilation...")
     _ = hmc_sampling(
-        normal_dist,
+        normal_log_density,
         init_position,
-        jax.random.key(999999),
+        key=jax.random.key(999999),
         n_samples=10,
         n_burnin=5,
         step_size=0.1,
@@ -351,9 +356,9 @@ def example_normal_hmc_function():
 
     # Call the functional API (already JIT-compiled from warm-up)
     samples = hmc_sampling(
-        normal_dist,
+        normal_log_density,
         init_position,
-        key,
+        key=key,
         n_samples=n_samples,
         n_burnin=n_burnin,
         step_size=0.1,
@@ -586,6 +591,10 @@ def example_mixture_mala_function():
 
     mixture = Mixture(components, weights)
 
+    # One coordinate, so the sum over coordinates is this mixture's own log-density.
+    def mixture_log_density(x):
+        return mixture.log_prob(x).sum()
+
     # Initial position
     init_position = jnp.array([-2.0])  # Start at first mode
 
@@ -597,9 +606,9 @@ def example_mixture_mala_function():
     # Warm-up run to compile JIT (don't count in timing)
     print("Warming up JIT compilation...")
     _ = mala_sampling(
-        mixture,
+        mixture_log_density,
         init_position,
-        jax.random.key(999999),
+        key=jax.random.key(999999),
         n_samples=10,
         n_burnin=5,
         step_size=0.05,
@@ -610,9 +619,9 @@ def example_mixture_mala_function():
 
     # Call the functional API (already JIT-compiled from warm-up)
     samples = mala_sampling(
-        mixture,  # Directly pass the mixture distribution
+        mixture_log_density,
         init_position,
-        key,
+        key=key,
         n_samples=n_samples,
         n_burnin=n_burnin,
         step_size=0.05,
@@ -709,6 +718,10 @@ def example_mixture_nuts_function():
 
     mixture = Mixture(components, weights)
 
+    # One coordinate, so the sum over coordinates is this mixture's own log-density.
+    def mixture_log_density(x):
+        return mixture.log_prob(x).sum()
+
     # Initial position
     init_position = jnp.array([-2.0])  # Start at first mode
 
@@ -720,26 +733,26 @@ def example_mixture_nuts_function():
     # Warm-up run to compile JIT (don't count in timing)
     print("Warming up JIT compilation...")
     _ = nuts_sampling(
-        mixture,
+        mixture_log_density,
         init_position,
-        jax.random.key(999999),
+        key=jax.random.key(999999),
         n_samples=10,
         n_burnin=5,
-        step_size=0.5,  # Initial step size; NUTS adapts this
+        step_size=0.5,  # fixed: nuts_sampling does not adapt its step size
     )
 
     print(f"Sampling {n_samples} samples with {n_burnin} burn-in...")
-    print("(NUTS automatically adapts step size and trajectory length)")
+    print("(NUTS chooses each trajectory's length; the step size is fixed)")
     start_time = time.time()
 
     # Call the functional API (already JIT-compiled from warm-up)
     samples = nuts_sampling(
-        mixture,  # Directly pass the mixture distribution
+        mixture_log_density,
         init_position,
-        key,
+        key=key,
         n_samples=n_samples,
         n_burnin=n_burnin,
-        step_size=0.5,  # Initial step size; NUTS adapts during burn-in
+        step_size=0.5,  # fixed: nuts_sampling does not adapt its step size
     )
 
     total_time = time.time() - start_time

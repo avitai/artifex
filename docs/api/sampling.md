@@ -7,10 +7,7 @@ package exports.
 
 ```python
 from artifex.generative_models.core.sampling import (
-    BlackJAXHMC,
-    BlackJAXMALA,
-    BlackJAXNUTS,
-    BlackJAXSamplerState,
+    effective_sample_size,
     euler_maruyama_step,
     hmc_sampling,
     mala_sampling,
@@ -21,27 +18,55 @@ from artifex.generative_models.core.sampling import (
 )
 ```
 
+## The Call Contract
+
+Every function here is a pure JAX function. Each takes its randomness as
+`key=`, a JAX key passed by keyword, with no default:
+
+```python
+import jax
+import jax.numpy as jnp
+
+from artifex.generative_models.core.sampling import hmc_sampling
+
+
+def log_density(x):
+    return -0.5 * jnp.sum(x**2)
+
+
+draws = hmc_sampling(log_density, jnp.zeros(2), 1000, key=jax.random.key(0), step_size=0.3)
+```
+
+Two runs with one key are the same run. For several chains, map a run over
+keys and starting positions with `jax.vmap`; wrap a repeated run in `jax.jit`.
+
+A target is a callable that returns the scalar log-density of one position, in
+the space the chain moves in. For a distribution with independent coordinates
+that is `lambda x: dist.log_prob(x).sum()`; a variable with a constrained
+support is sampled in an unconstrained parameterisation, with the log-Jacobian
+added to the target. A target that returns one value per coordinate, and a
+distribution object passed in place of a function, are refused.
+
 ## Current Top-Level Surface
 
-### BlackJAX wrappers
+### Markov chains
 
-- `BlackJAXHMC`
-- `BlackJAXMALA`
-- `BlackJAXNUTS`
-- `BlackJAXSamplerState`
-- `hmc_sampling(...)`
-- `mala_sampling(...)`
-- `nuts_sampling(...)`
+- `hmc_sampling(log_density_fn, init_state, n_samples, *, key, ...)`
+- `nuts_sampling(log_density_fn, init_state, n_samples, *, key, step_size, ...)`
+- `mala_sampling(log_density_fn, init_state, n_samples, *, key, ...)`
+- `mcmc_sampling(log_density_fn, init_state, n_samples, *, key, ...)`
+- `effective_sample_size(...)`
 
-### Generic sampling helpers
+The chains run BlackJAX's kernels. For a kernel, an adaptation scheme or a
+per-step diagnostic that is not offered here, use BlackJAX directly.
 
-- `mcmc_sampling(...)`
-- `sde_sampling(...)`
-- `euler_maruyama_step(...)`
-- `milstein_step(...)`
+### Stochastic differential equations
+
+- `sde_sampling(drift_fn, diffusion_fn, init_state, t_span, *, key, ...)`
+- `euler_maruyama_step(state, t, dt, drift_fn, diffusion_fn, *, key)`
+- `milstein_step(state, t, dt, drift_fn, diffusion_fn, diffusion_grad_fn=None, *, key)`
 
 ## Submodule Note
 
-Helpers that are not exported from the top-level package should be imported
-from their owning submodules directly, for example `core.sampling.ancestral`
-or `core.sampling.ode`.
+Helpers that are not exported from the top-level package are imported from
+their owning submodules directly, for example `core.sampling.ode`.

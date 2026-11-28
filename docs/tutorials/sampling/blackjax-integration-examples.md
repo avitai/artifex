@@ -6,7 +6,7 @@
 
 ## Overview
 
-This example demonstrates advanced integration patterns between BlackJAX samplers and Artifex's distribution framework. It compares two approaches: using BlackJAX's API directly for maximum control and visual feedback, versus using Artifex's functional API for simplicity and maximum performance. Pass an explicit JAX key or `nnx.Rngs` to every Artifex helper call; the wrapper layer does not fabricate fallback RNG state.
+This example demonstrates advanced integration patterns between BlackJAX samplers and Artifex's distribution framework. It compares two approaches: using BlackJAX's API directly for maximum control and visual feedback, versus using Artifex's functional API for simplicity and maximum performance. Every sampling function takes its randomness as `key=`, a JAX key passed by keyword, and has no default key.
 
 ## Files
 
@@ -174,11 +174,16 @@ from artifex.generative_models.core.sampling.blackjax_samplers import hmc_sampli
 # Create distribution (same as above)
 normal_dist = Normal(loc=true_mean, scale=true_scale)
 
-# Single function call - fully JIT-compiled
+# The target is the scalar log-density of one position: the coordinates are
+# independent, so it is the sum of the per-coordinate log-probabilities.
+def normal_log_density(x):
+    return normal_dist.log_prob(x).sum()
+
+# Single function call: one compiled scan per phase
 samples = hmc_sampling(
-    normal_dist,
+    normal_log_density,
     init_position,
-    key,
+    key=key,
     n_samples=1000,
     n_burnin=500,
     step_size=0.1,
@@ -269,10 +274,14 @@ components = [Normal(loc=means[0], scale=scales[0]),
               Normal(loc=means[1], scale=scales[1])]
 mixture = Mixture(components, weights)
 
+# One coordinate, so the sum over coordinates is this mixture's own log-density.
+def mixture_log_density(x):
+    return mixture.log_prob(x).sum()
+
 # Sample with MALA
 samples = mala_sampling(
-    mixture,
-    init_position=jnp.array([-2.0]),  # Start at first mode
+    mixture_log_density,
+    jnp.array([-2.0]),  # Start at first mode
     key=key,
     n_samples=10000,
     n_burnin=5000,
@@ -308,12 +317,12 @@ mixture = Mixture(components, weights)
 
 # Sample with NUTS
 samples = nuts_sampling(
-    mixture,
-    init_position=jnp.array([-2.0]),
+    mixture_log_density,
+    jnp.array([-2.0]),
     key=key,
     n_samples=10000,
     n_burnin=5000,
-    step_size=0.5,  # NUTS adapts this
+    step_size=0.5,  # fixed: nuts_sampling does not adapt its step size
 )
 ```
 
@@ -323,7 +332,7 @@ samples = nuts_sampling(
 **Key Teaching Points**:
 
 - NUTS uses **Hamiltonian dynamics** - momentum enables distant exploration
-- Automatically adapts step size and trajectory length (no-U-turn criterion)
+- Chooses each trajectory's length automatically (no-U-turn criterion); the step size is fixed
 - Handles moderate multimodality better than local samplers
 - Still faces challenges with very distant modes (energy conservation constraints)
 - For extreme multimodality: need parallel tempering, SMC, or tempered transitions

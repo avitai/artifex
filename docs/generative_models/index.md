@@ -120,7 +120,7 @@ Foundational abstractions and utilities.
 | [Configuration](../core/unified.md) | Unified configuration system |
 | [Losses](../core/reconstruction.md) | Loss functions |
 | [Distributions](../core/continuous.md) | Probability distributions |
-| [Sampling](../core/ancestral.md) | Sampling methods |
+| [Sampling](../api/sampling.md) | Sampling methods |
 | [Metrics](../core/metrics.md) | Evaluation metrics |
 | [Layers](../core/flash_attention.md) | Neural network layers |
 

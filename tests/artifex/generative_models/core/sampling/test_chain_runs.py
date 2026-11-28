@@ -209,20 +209,20 @@ RUN = {"n_samples": 6, "n_burnin": 3, "thinning": 2}
 RUN_FUNCTIONS: dict[str, tuple[Runner, SamplingAlgorithm]] = {
     "hmc": (
         lambda key, start: hmc_sampling(
-            unit_log_density, start, key, step_size=0.3, num_integration_steps=5, **RUN
+            unit_log_density, start, key=key, step_size=0.3, num_integration_steps=5, **RUN
         ),
         blackjax.hmc(unit_log_density, 0.3, jnp.ones(2), 5),
     ),
     "nuts": (
-        lambda key, start: nuts_sampling(unit_log_density, start, key, step_size=0.3, **RUN),
+        lambda key, start: nuts_sampling(unit_log_density, start, key=key, step_size=0.3, **RUN),
         blackjax.nuts(unit_log_density, 0.3, jnp.ones(2)),
     ),
     "mala": (
-        lambda key, start: mala_sampling(unit_log_density, start, key, step_size=0.3, **RUN),
+        lambda key, start: mala_sampling(unit_log_density, start, key=key, step_size=0.3, **RUN),
         blackjax.mala(unit_log_density, 0.3),
     ),
     "random walk": (
-        lambda key, start: mcmc_sampling(unit_log_density, start, key, step_size=0.3, **RUN),
+        lambda key, start: mcmc_sampling(unit_log_density, start, key=key, step_size=0.3, **RUN),
         normal_random_walk(unit_log_density, jnp.asarray(0.3)),
     ),
 }
@@ -277,12 +277,12 @@ def test_a_run_compiles_and_maps_over_keys(name: str) -> None:
 
 
 LENGTH_RUNS: dict[str, Callable[[jax.Array, int], jax.Array]] = {
-    "hmc": lambda key, n: hmc_sampling(unit_log_density, START, key, n, n_burnin=2),
+    "hmc": lambda key, n: hmc_sampling(unit_log_density, START, n, key=key, n_burnin=2),
     "nuts": lambda key, n: nuts_sampling(
-        unit_log_density, START, key, n, n_burnin=2, step_size=0.3
+        unit_log_density, START, n, key=key, n_burnin=2, step_size=0.3
     ),
-    "mala": lambda key, n: mala_sampling(unit_log_density, START, key, n, n_burnin=2),
-    "random walk": lambda key, n: mcmc_sampling(unit_log_density, START, key, n, n_burnin=2),
+    "mala": lambda key, n: mala_sampling(unit_log_density, START, n, key=key, n_burnin=2),
+    "random walk": lambda key, n: mcmc_sampling(unit_log_density, START, n, key=key, n_burnin=2),
 }
 
 
@@ -326,7 +326,9 @@ def test_a_compiled_run_is_compiled_once_for_every_key(name: str) -> None:
 def test_a_gradient_passes_through_a_run() -> None:
     def mean_draw(shift: jax.Array) -> jax.Array:
         target = lambda x: -0.5 * jnp.sum((x - shift) ** 2)
-        return hmc_sampling(target, START, jax.random.key(0), 20, n_burnin=5, step_size=0.3).mean()
+        return hmc_sampling(
+            target, START, 20, key=jax.random.key(0), n_burnin=5, step_size=0.3
+        ).mean()
 
     gradient = jax.grad(mean_draw)(jnp.array(1.0))
     assert bool(jnp.isfinite(gradient))
@@ -336,16 +338,18 @@ def test_a_gradient_passes_through_a_run() -> None:
 def test_a_scalar_start_runs_under_jit_and_returns_scalars() -> None:
     target = lambda x: -0.5 * x**2
     run = jax.jit(
-        lambda key: hmc_sampling(target, jnp.array(0.0), key, 5, n_burnin=2, step_size=0.3)
+        lambda key: hmc_sampling(target, jnp.array(0.0), 5, key=key, n_burnin=2, step_size=0.3)
     )
     assert run(jax.random.key(0)).shape == (5,)
-    nuts = nuts_sampling(target, jnp.array(0.0), jax.random.key(0), 5, n_burnin=2, step_size=0.3)
+    nuts = nuts_sampling(
+        target, jnp.array(0.0), 5, key=jax.random.key(0), n_burnin=2, step_size=0.3
+    )
     assert nuts.shape == (5,)
 
 
 def test_a_matrix_start_returns_matrices() -> None:
     samples = hmc_sampling(
-        unit_log_density, jnp.zeros((3, 4)), jax.random.key(0), 5, n_burnin=2, step_size=0.3
+        unit_log_density, jnp.zeros((3, 4)), 5, key=jax.random.key(0), n_burnin=2, step_size=0.3
     )
     assert samples.shape == (5, 3, 4)
 
@@ -372,14 +376,14 @@ def test_the_random_walk_starts_from_the_given_state() -> None:
     """With a proposal of zero width the chain cannot leave its start."""
     start = jnp.array([0.25, -1.5])
     samples = mcmc_sampling(
-        unit_log_density, start, jax.random.key(0), 3, n_burnin=0, step_size=0.0
+        unit_log_density, start, 3, key=jax.random.key(0), n_burnin=0, step_size=0.0
     )
     np.testing.assert_array_equal(np.asarray(samples), np.tile(np.asarray(start), (3, 1)))
 
 
 def test_the_random_walk_accepts_or_rejects_a_whole_state() -> None:
     samples = mcmc_sampling(
-        unit_log_density, jnp.zeros(3), jax.random.key(4), 200, n_burnin=0, step_size=1.5
+        unit_log_density, jnp.zeros(3), 200, key=jax.random.key(4), n_burnin=0, step_size=1.5
     )
     changed = np.asarray(samples[1:] != samples[:-1])
     assert np.all(changed.all(axis=1) | ~changed.any(axis=1))
@@ -394,12 +398,16 @@ LAW_RUN = {"n_samples": 3, "n_burnin": 2, "thinning": 2}
 
 KERNELS: dict[str, Callable[[Callable, jax.Array, jax.Array], jax.Array]] = {
     "hmc": lambda target, key, start: hmc_sampling(
-        target, start, key, step_size=0.8, num_integration_steps=5, **LAW_RUN
+        target, start, key=key, step_size=0.8, num_integration_steps=5, **LAW_RUN
     ),
-    "nuts": lambda target, key, start: nuts_sampling(target, start, key, step_size=0.8, **LAW_RUN),
-    "mala": lambda target, key, start: mala_sampling(target, start, key, step_size=0.8, **LAW_RUN),
+    "nuts": lambda target, key, start: nuts_sampling(
+        target, start, key=key, step_size=0.8, **LAW_RUN
+    ),
+    "mala": lambda target, key, start: mala_sampling(
+        target, start, key=key, step_size=0.8, **LAW_RUN
+    ),
     "random walk": lambda target, key, start: mcmc_sampling(
-        target, start, key, step_size=1.5, **LAW_RUN
+        target, start, key=key, step_size=1.5, **LAW_RUN
     ),
 }
 

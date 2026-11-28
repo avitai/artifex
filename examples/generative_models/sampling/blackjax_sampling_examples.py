@@ -217,7 +217,7 @@ def example_hmc_artifex():
     hmc_samples = hmc_sampling(
         mixture_logprob,
         init_state,
-        key_hmc,
+        key=key_hmc,
         n_samples=n_samples,
         n_burnin=n_burnin,
         step_size=0.1,
@@ -260,7 +260,7 @@ def example_mala_artifex():
     mala_samples = mala_sampling(
         mixture_logprob,
         init_state,
-        key_mala,
+        key=key_mala,
         n_samples=n_samples,
         n_burnin=n_burnin,
         step_size=0.05,
@@ -309,7 +309,7 @@ def example_nuts_artifex():
         nuts_samples = nuts_sampling(
             simple_logprob,
             init_state,
-            key_nuts,
+            key=key_nuts,
             n_samples=n_samples,
             n_burnin=n_burnin,
             step_size=0.8,

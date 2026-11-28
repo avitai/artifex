@@ -101,7 +101,7 @@ def multimodal_distribution_example():
 
     # Regular Metropolis-Hastings (our implementation)
     mh_samples = mcmc_sampling(
-        log_prob_fn=log_prob_fn,
+        log_density_fn=log_prob_fn,
         init_state=init_state,
         key=key,
         n_samples=n_samples,
@@ -111,7 +111,7 @@ def multimodal_distribution_example():
 
     # HMC sampling (BlackJAX)
     hmc_samples = hmc_sampling(
-        log_prob_fn=log_prob_fn,
+        log_density_fn=log_prob_fn,
         init_state=init_state,
         key=key,
         n_samples=n_samples,
@@ -122,16 +122,17 @@ def multimodal_distribution_example():
 
     # NUTS sampling (BlackJAX)
     nuts_samples = nuts_sampling(
-        log_prob_fn=log_prob_fn,
+        log_density_fn=log_prob_fn,
         init_state=init_state,
         key=key,
         n_samples=n_samples,
         n_burnin=500,
+        step_size=1e-3,  # fixed: nuts_sampling does not adapt its step size
     )
 
     # MALA sampling (BlackJAX)
     mala_samples = mala_sampling(
-        log_prob_fn=log_prob_fn,
+        log_density_fn=log_prob_fn,
         init_state=init_state,
         key=key,
         n_samples=n_samples,
@@ -240,11 +241,12 @@ def bayesian_regression_example():
     # Sample using NUTS (the best choice for this problem)
     key = jax.random.key(1)  # New key for sampling
     nuts_samples = nuts_sampling(
-        log_prob_fn=log_prob_fn,
+        log_density_fn=log_prob_fn,
         init_state=init_state,
         key=key,
         n_samples=2000,
         n_burnin=1000,
+        step_size=1e-3,  # fixed: nuts_sampling does not adapt its step size
     )
 
     # Extract samples

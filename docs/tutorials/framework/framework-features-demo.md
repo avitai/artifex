@@ -175,7 +175,7 @@ def log_prob_fn(x):
     return -0.5 * jnp.sum(x**2)  # Log probability
 
 samples = mcmc_sampling(
-    log_prob_fn=log_prob_fn,
+    log_density_fn=log_prob_fn,
     init_state=jnp.zeros(10),
     key=jax.random.key(42),
     n_samples=1000,
@@ -304,7 +304,7 @@ Each section is self-contained and can be run independently.
    ```python
    # Try different MCMC settings
    samples = mcmc_sampling(
-       log_prob_fn=log_prob_fn,
+       log_density_fn=log_prob_fn,
        init_state=x0,
        key=key,
        n_samples=5000,  # More samples
