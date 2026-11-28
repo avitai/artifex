@@ -94,6 +94,33 @@ def _counting_algorithm() -> SamplingAlgorithm:
     return SamplingAlgorithm(init, step)
 
 
+ChainRun = Callable[[jax.Array, jax.Array], jax.Array]
+
+
+def _eagerly(run: ChainRun, start: jax.Array, key: jax.Array) -> jax.Array:
+    return run(start, key)
+
+
+def _compiled(run: ChainRun, start: jax.Array, key: jax.Array) -> jax.Array:
+    return jax.jit(run)(start, key)
+
+
+def _first_of_a_mapped_batch(run: ChainRun, start: jax.Array, key: jax.Array) -> jax.Array:
+    keys = jnp.stack([key, jax.random.fold_in(key, 1)])
+    return jax.vmap(run, in_axes=(None, 0))(start, keys)[0]
+
+
+CALLS = {"eager": _eagerly, "jit": _compiled, "vmap": _first_of_a_mapped_batch}
+"""The step counts and the keys are integers, so they are compared exactly under each call.
+
+Positions of a real kernel are not compared across compilations: an accept-reject decision is
+discontinuous in rounded values, so no rounding bound holds between two compilations of one
+chain. What a compiled or mapped run must share with an eager one is its structure, which
+these tests pin; the law of its draws is tested below through ``jax.jit(jax.vmap(...))``.
+"""
+
+
+@pytest.mark.parametrize("call", CALLS)
 @pytest.mark.parametrize(
     ("n_samples", "n_burnin", "thinning", "expected"),
     [
@@ -104,10 +131,14 @@ def _counting_algorithm() -> SamplingAlgorithm:
     ],
 )
 def test_burn_in_steps_are_dropped_and_thinning_keeps_the_last_of_each_block(
-    n_samples: int, n_burnin: int, thinning: int, expected: list[int]
+    n_samples: int, n_burnin: int, thinning: int, expected: list[int], call: str
 ) -> None:
     length = ChainLength(n_samples=n_samples, n_burnin=n_burnin, thinning=thinning)
-    positions = run_chain(_counting_algorithm(), jnp.array(0), length, key=jax.random.key(0))
+
+    def run(start: jax.Array, key: jax.Array) -> jax.Array:
+        return run_chain(_counting_algorithm(), start, length, key=key)
+
+    positions = CALLS[call](run, jnp.array(0), jax.random.key(0))
     assert np.asarray(positions).tolist() == expected
 
 
@@ -146,13 +177,21 @@ def _rows(keys: jax.Array) -> list[tuple[int, ...]]:
     return [tuple(row) for row in np.asarray(keys).tolist()]
 
 
-def test_no_key_is_given_to_two_steps_and_the_phases_use_different_keys() -> None:
+@pytest.mark.parametrize("call", CALLS)
+def test_no_key_is_given_to_two_steps_and_the_phases_use_different_keys(call: str) -> None:
     key = jax.random.key(11)
     start = jax.random.key_data(key)
     algorithm = _key_recording_algorithm()
 
     length = ChainLength(n_samples=6, n_burnin=5)
-    sampling_keys = _rows(run_chain(algorithm, start, length, key=key))
+
+    def run(start: jax.Array, key: jax.Array) -> jax.Array:
+        return run_chain(algorithm, start, length, key=key)
+
+    sampling_keys = _rows(CALLS[call](run, start, key))
+    # The keys the documented scheme gives the sampling steps, compared exactly.
+    expected = jax.random.split(jax.random.split(key, 3)[2], 6)
+    assert sampling_keys == _rows(jax.random.key_data(expected))
     # The burn-in keys are not returned, so they are read from the phase run on its own key.
     key_init, key_burn_in, _ = jax.random.split(key, 3)
     _, burn_in = run_inference_algorithm(
@@ -244,36 +283,24 @@ def test_the_same_key_repeats_a_run_and_another_key_changes_it(name: str) -> Non
     assert not jnp.array_equal(first, run(jax.random.key(2), START))
 
 
-ROUNDING_PER_STEP = 64
-"""Float32 operations in one kernel step, generously: five leapfrog steps of a few operations
-each, or a NUTS trajectory, and the accept-reject arithmetic.
-
-A compiled run, a run mapped over keys and an eager run are the same arithmetic rounded
-differently, so they are compared to this many units of float32 rounding per step on the size
-of the positions, summed over the chain's steps. Another key moves the draws by many orders of
-magnitude more (``test_the_same_key_repeats_a_run_and_another_key_changes_it``).
-"""
-
-
-def _rounding_bound(positions: jax.Array) -> float:
-    steps = RUN["n_burnin"] + RUN["n_samples"] * RUN["thinning"]
-    scale = max(1.0, float(jnp.abs(positions).max()))
-    return steps * ROUNDING_PER_STEP * float(np.finfo(np.float32).eps) * scale
-
-
 @pytest.mark.parametrize("name", RUN_FUNCTIONS)
 def test_a_run_compiles_and_maps_over_keys(name: str) -> None:
+    """One compiled run repeats itself for a key, and a mapped run has a chain per key."""
     run, _ = RUN_FUNCTIONS[name]
-    key = jax.random.key(5)
-    keys = jax.random.split(key, 3)
-    eager = run(key, START)
-    bound = _rounding_bound(eager)
+    keys = jax.random.split(jax.random.key(5), 3)
+    compiled = jax.jit(run)
 
-    assert float(jnp.abs(jax.jit(run)(key, START) - eager).max()) <= bound
-    mapped = jax.vmap(run, in_axes=(0, None))(keys, START)
+    first = compiled(keys[0], START)
+    assert first.shape == (6, 2)
+    assert bool(jnp.all(jnp.isfinite(first)))
+    np.testing.assert_array_equal(np.asarray(compiled(keys[0], START)), np.asarray(first))
+    assert not jnp.array_equal(compiled(keys[1], START), first)
+
+    mapped = jax.jit(jax.vmap(run, in_axes=(0, None)))(keys, START)
     assert mapped.shape == (3, 6, 2)
-    assert float(jnp.abs(mapped[0] - run(keys[0], START)).max()) <= bound
-    assert float(jnp.abs(run(jax.random.key(6), START) - eager).max()) > 1e3 * bound
+    assert bool(jnp.all(jnp.isfinite(mapped)))
+    assert not jnp.array_equal(mapped[0], mapped[1])
+    assert not jnp.array_equal(mapped[1], mapped[2])
 
 
 LENGTH_RUNS: dict[str, Callable[[jax.Array, int], jax.Array]] = {
