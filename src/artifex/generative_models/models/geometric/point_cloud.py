@@ -57,14 +57,6 @@ class PointCloudModel(GeometricModel):
         self.num_heads = network.num_heads
         self.dropout = config.dropout_rate
 
-        # Ensure rngs has both params and dropout keys
-        if not hasattr(rngs, "dropout") and hasattr(rngs, "params"):
-            # Create dropout key from params key
-            params_key = rngs.params()
-            dropout_key = jax.random.fold_in(params_key, 0)
-            # Create a new rngs with both keys
-            rngs = nnx.Rngs(params=params_key, dropout=dropout_key)
-
         # Initialize transformer blocks using nnx.List for proper pytree handling
         self.transformer_blocks = nnx.List(
             [
@@ -80,14 +72,14 @@ class PointCloudModel(GeometricModel):
 
         # Initialize coordinate projection
         self.coord_proj = nnx.Linear(
-            in_features=self.embed_dim, out_features=3, rngs=rngs or nnx.Rngs()
+            in_features=self.embed_dim, out_features=3, rngs=rngs
         )  # project to 3D coordinates
 
         # Initialize embeddings
         self.pos_embedding = nnx.Embed(
             num_embeddings=self.num_points,
             features=self.embed_dim,
-            rngs=rngs or nnx.Rngs(),
+            rngs=rngs,
         )
 
     def __call__(

@@ -54,6 +54,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `GraphModel` and `PointCloudModel` draw their parameters from the caller's `rngs`. Given an
+  `nnx.Rngs` with a `params` stream and no `dropout` stream, each replaced it with a new one
+  built from a single `params` draw and a derived dropout key that nothing reads, since dropout
+  takes its key at call time. The parameters such a caller gets change; with a `default` or a
+  `dropout` stream present they are unchanged. `PointCloudModel` also built two layers with
+  `rngs or nnx.Rngs()`, a fallback its required `rngs` never reached.
+- The custom-layer and attention examples in the architectures guide build `nnx.Dropout(rate)`
+  and pass `rngs` at call time, in place of a dropout layer holding its own stream and a
+  `deterministic` flag.
 - `hmc_sampling`, `nuts_sampling`, `mala_sampling` and `mcmc_sampling` take
   `return_info=True` to return `(positions, info)`, where `info` is blackjax's own step
   information for every sampling step (`acceptance_rate`, and `is_divergent` for HMC and NUTS),

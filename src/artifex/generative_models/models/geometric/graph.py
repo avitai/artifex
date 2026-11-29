@@ -88,12 +88,6 @@ class GraphModel(GeometricModel):
         self.norm_coordinates = network_config.norm_coordinates
         self.residual = network_config.residual
 
-        # Ensure we have all required RNG keys
-        if not hasattr(rngs, "dropout") and hasattr(rngs, "params"):
-            params_key = rngs.params()
-            dropout_key = jax.random.fold_in(params_key, 0)
-            rngs = nnx.Rngs(params=params_key, dropout=dropout_key)
-
         # Initialize EGNN layers
         self.egnn_layers = nnx.List(
             [
