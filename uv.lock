@@ -774,7 +774,7 @@ requires-dist = [
     { name = "beartype", marker = "extra == 'test'", specifier = ">=0.14.1" },
     { name = "blackjax", specifier = ">=1.6.2" },
     { name = "build", marker = "extra == 'dev'", specifier = ">=1.0.3" },
-    { name = "calibrax", specifier = "==0.1.21" },
+    { name = "calibrax", specifier = "==0.1.24" },
     { name = "coverage", marker = "extra == 'dev'", specifier = ">=7" },
     { name = "coverage", marker = "extra == 'test'", specifier = ">=7" },
     { name = "dacite", specifier = ">=1.8.0" },
@@ -1013,7 +1013,7 @@ wheels = [
 
 [[package]]
 name = "calibrax"
-version = "0.1.21"
+version = "0.1.24"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
@@ -1028,9 +1028,9 @@ dependencies = [
     { name = "scipy" },
     { name = "substrax" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ac/47/e449b833dccab2b3647647023d46fa10a9087aeacfbfab5590e7607f6867/calibrax-0.1.21.tar.gz", hash = "sha256:3bf906685d9b257f2f6e96e4e49862dae221b30652fbea25d1b325ae473fba27", size = 241974, upload-time = "2026-11-20T03:39:28.313Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a4/43/7849ea071d61dd2c14ce8b7557a6c287225943efa84544e3d27e20052322/calibrax-0.1.24.tar.gz", hash = "sha256:5638434be243ff0545d58389a2d6b6bcd848aa8e0d80e21ac95d8716b16ecf20", size = 259932, upload-time = "2026-11-29T18:10:41.053Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/29/09/fda8b33573d0f36f4ed25e09fe2e7805267d8690316cfe273a380ae09666/calibrax-0.1.21-py3-none-any.whl", hash = "sha256:688dea4a87ef816f87594982ce310f26353f6258c77bae47961169d0072546ac", size = 305429, upload-time = "2026-11-20T03:39:26.105Z" },
+    { url = "https://files.pythonhosted.org/packages/72/5b/53142fe2d3e1c6073d4dbc65a77a689847be8d55e2a4d2ae1d2cb280d2bb/calibrax-0.1.24-py3-none-any.whl", hash = "sha256:ff4d0a2fa9117805877d6fa2ddd45c69e407912b6113199533fab51ba773c3a0", size = 326607, upload-time = "2026-11-29T18:10:39.179Z" },
 ]
 
 [[package]]

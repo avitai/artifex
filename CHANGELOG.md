@@ -225,11 +225,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing and the `not blackjax` filter in the unit leg and the upstream-compatibility job
   deselected nothing; both now run `-m "not slow"`. The sampling tests are run by directory,
   and the two near-identical READMEs beside them are one.
-- The Avitai siblings are pinned exactly at their latest releases: `calibrax==0.1.21`,
-  `datarax==0.1.17` and `substrax==0.1.31`, the test extra's `substrax[testing]` included, so
-  the latest versions always install together and each sibling release is followed by an artifex
-  release that only moves the pins. The lock moves calibrax from 0.1.20 to 0.1.21 and nothing
-  else.
+- The Avitai siblings are pinned exactly at their latest releases: `calibrax==0.1.24`,
+  `datarax==0.1.17` and substrax (next entry), so the latest versions always install together
+  and each sibling release is followed by an artifex release that only moves the pins. The lock
+  moves calibrax from 0.1.20 to 0.1.24.
 - `substrax==0.1.40`, the test extra's `substrax[notebooks,testing]` included. From 0.1.32 its gradient
   checks take their float64 finite differences with a step of 1e-6 instead of `check_grads`'
   1e-4, and two correct gradients the old step failed now pass their conformance check,
