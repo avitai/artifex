@@ -37,7 +37,9 @@ def log_density(x):
 draws = hmc_sampling(log_density, jnp.zeros(2), 1000, key=jax.random.key(0), step_size=0.3)
 ```
 
-Two runs with one key are the same run. For several chains, map a run over
+Anything that is not one key, an `nnx.Rngs` or a batch of keys included, is
+refused with a `TypeError` that names what was passed. Two runs with one key are
+the same run. For several chains, map a run over
 keys and starting positions with `jax.vmap`; wrap a repeated run in `jax.jit`.
 
 A target is a callable that returns the scalar log-density of one position, in

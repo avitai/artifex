@@ -10,6 +10,7 @@ from typing import Literal
 
 import jax
 import jax.numpy as jnp
+from substrax.rng import require_key
 
 
 Time = jax.Array | float
@@ -41,6 +42,7 @@ def euler_maruyama_step(
     Returns:
         New state after the Euler-Maruyama step.
     """
+    key = require_key(key)
     # Compute the drift and diffusion at the current state and time
     drift = drift_fn(state, t)
     diffusion = diffusion_fn(state, t)
@@ -85,6 +87,7 @@ def milstein_step(
     Returns:
         New state after the Milstein step.
     """
+    key = require_key(key)
     drift = drift_fn(state, t)
     diffusion = diffusion_fn(state, t)
     dw = jax.random.normal(key, state.shape) * jnp.sqrt(dt)
@@ -129,6 +132,7 @@ def sde_sampling(
     Raises:
         ValueError: If ``method`` names no integration method.
     """
+    key = require_key(key)
     t_start, t_end = t_span
     dt = (t_end - t_start) / n_steps
 

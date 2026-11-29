@@ -10,6 +10,7 @@ from typing import Any
 
 import blackjax
 import jax
+from substrax.rng import require_key
 
 from artifex.generative_models.core.sampling._chain import (
     ChainLength,
@@ -41,7 +42,7 @@ def hmc_sampling(
         log_density_fn: The scalar log-density of one position.
         init_state: Where the chain starts; an array or a pytree of arrays.
         n_samples: Number of positions returned.
-        key: The run's key.
+        key: The run's key: one JAX key.
         n_burnin: Steps taken and discarded first.
         step_size: Step size of the leapfrog integrator.
         num_integration_steps: Leapfrog steps per proposal.
@@ -54,6 +55,7 @@ def hmc_sampling(
         The positions, stacked on a leading axis of length ``n_samples``; with ``return_info``,
         the pair ``(positions, info)``.
     """
+    key = require_key(key)
     require_scalar_log_density(log_density_fn, init_state)
     if inverse_mass_matrix is None:
         inverse_mass_matrix = identity_inverse_mass_matrix(init_state)
@@ -87,7 +89,7 @@ def nuts_sampling(
         log_density_fn: The scalar log-density of one position.
         init_state: Where the chain starts; an array or a pytree of arrays.
         n_samples: Number of positions returned.
-        key: The run's key.
+        key: The run's key: one JAX key.
         step_size: Step size of the leapfrog integrator.
         n_burnin: Steps taken and discarded first.
         inverse_mass_matrix: Inverse mass matrix; the identity when ``None``.
@@ -99,6 +101,7 @@ def nuts_sampling(
         The positions, stacked on a leading axis of length ``n_samples``; with ``return_info``,
         the pair ``(positions, info)``.
     """
+    key = require_key(key)
     require_scalar_log_density(log_density_fn, init_state)
     if inverse_mass_matrix is None:
         inverse_mass_matrix = identity_inverse_mass_matrix(init_state)
@@ -124,7 +127,7 @@ def mala_sampling(
         log_density_fn: The scalar log-density of one position.
         init_state: Where the chain starts; an array or a pytree of arrays.
         n_samples: Number of positions returned.
-        key: The run's key.
+        key: The run's key: one JAX key.
         n_burnin: Steps taken and discarded first.
         step_size: Step size of the Langevin proposal.
         thinning: Steps per returned position; the last of each block is kept.
@@ -135,6 +138,7 @@ def mala_sampling(
         The positions, stacked on a leading axis of length ``n_samples``; with ``return_info``,
         the pair ``(positions, info)``.
     """
+    key = require_key(key)
     require_scalar_log_density(log_density_fn, init_state)
     algorithm = blackjax.mala(log_density_fn, step_size=step_size)
     length = ChainLength(n_samples=n_samples, n_burnin=n_burnin, thinning=thinning)

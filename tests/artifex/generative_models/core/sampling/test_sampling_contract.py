@@ -1,9 +1,10 @@
 """What every sampling function asks of its caller: a key by keyword, and a scalar target.
 
 * **Keys.** The run functions and the SDE steps are pure JAX functions, so each takes
-  ``key`` by keyword, with no default and no second way to pass one. Nothing is checked by
-  hand: ``jax.random.split`` refuses whatever is not a key, an ``nnx.Rngs`` included, and its
-  error is the one a caller sees.
+  ``key`` by keyword, with no default and no second way to pass one. The key goes through
+  ``substrax.rng.require_key``, the stack's one guard for a pure function's key, so whatever
+  is not one key (an ``nnx.Rngs``, ``None``, a batch of keys) is refused with one ``TypeError``
+  before any work is done.
 * **Targets.** A target is a callable returning the scalar log-density of one position, in the
   space the kernel moves in (blackjax's ``logdensity_fn``). A distribution whose ``log_prob``
   reduces over its event dimensions is a target as ``dist.log_prob``; one that returns a value
@@ -113,12 +114,18 @@ def test_a_call_without_a_key_is_refused(name: str) -> None:
 
 @pytest.mark.parametrize("name", KEYED)
 @pytest.mark.parametrize(
-    "not_a_key",
-    [nnx.Rngs(0), None, 3, jnp.zeros(2)],
-    ids=["an nnx.Rngs", "None", "an int", "a float array"],
+    ("not_a_key", "named"),
+    [
+        (nnx.Rngs(0), r"an nnx\.Rngs"),
+        (None, "NoneType"),
+        (3, "int"),
+        (jnp.zeros(2), "an array of dtype float32"),
+        (jax.random.split(jax.random.key(0), 2), "a batch of keys"),
+    ],
+    ids=["an nnx.Rngs", "None", "an int", "a float array", "a batch of keys"],
 )
-def test_what_is_not_a_key_is_refused_by_jax(name: str, not_a_key: Any) -> None:
-    with pytest.raises(TypeError, match="PRNG key"):
+def test_what_is_not_one_key_is_refused_in_one_way(name: str, not_a_key: Any, named: str) -> None:
+    with pytest.raises(TypeError, match=rf"key must be one JAX key.*got {named}"):
         KEYED[name](key=not_a_key)
 
 

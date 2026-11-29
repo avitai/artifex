@@ -190,9 +190,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   log-density. `hmc_sampling`, `nuts_sampling`, `mala_sampling` and `mcmc_sampling` are called
   `f(log_density_fn, init_state, n_samples, *, key, ...)`, `sde_sampling` takes `*, key` after
   `t_span`, and `euler_maruyama_step` and `milstein_step` take `*, key` last; every option is a
-  keyword. They are pure JAX functions, so the key is a JAX key with no default, and an
-  `nnx.Rngs` is refused by `jax.random.split` (it was accepted, and `sde_sampling` drew from its
-  `params` stream). `nuts_sampling` requires `step_size`: it does not adapt it, and its default
+  keyword. They are pure JAX functions, so the key is one JAX key with no default, checked
+  first by `substrax.rng.require_key`: an `nnx.Rngs` (which was accepted, and from which
+  `sde_sampling` drew its `params` stream), `None`, a batch of keys and anything else that is
+  not one key raise one `TypeError` naming what was passed. `nuts_sampling` requires `step_size`: it does not adapt it, and its default
   was `1e-3`. A target is a callable returning the scalar log-density of one position, as
   blackjax's `logdensity_fn` is, and the parameter is named `log_density_fn`: a target returning
   one value per coordinate was summed silently and is now refused with a message naming the
@@ -220,7 +221,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the latest versions always install together and each sibling release is followed by an artifex
   release that only moves the pins. The lock moves calibrax from 0.1.20 to 0.1.21 and nothing
   else.
-- `substrax==0.1.38`, the test extra's `substrax[notebooks,testing]` included. From 0.1.32 its gradient
+- `substrax==0.1.39`, the test extra's `substrax[notebooks,testing]` included. From 0.1.32 its gradient
   checks take their float64 finite differences with a step of 1e-6 instead of `check_grads`'
   1e-4, and two correct gradients the old step failed now pass their conformance check,
   `SE3EquivariantLayer`'s (truncation error) and `StyleGAN3Generator`'s (a step across a
@@ -235,8 +236,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from a stored stream, fails it. 0.1.37 adds `[tool.substrax.examples] pending`, which holds an
   example back with a stated reason until the fix it waits on lands. 0.1.38 adds
   `substrax.rng.stream_key` and the stream-name constants, and a conformance case kind for calls
-  that draw (`Case(draws=True)`), checked by `output_follows_key`. The lock moves substrax from
-  0.1.31 and nothing else.
+  that draw (`Case(draws=True)`), checked by `output_follows_key`. 0.1.39 adds
+  `substrax.rng.require_key`, the guard a pure function puts on its key, which the sampling
+  functions call. The lock moves substrax from 0.1.31 and nothing else.
 - **Breaking:** `ModelTypeRegistry` is built on calibrax's `Registry`, so registering a model
   type twice raises calibrax's `DuplicateRegistrationError` (a `ValueError`, exported from
   `calibrax.core`) and keeps the builder registered first. `DuplicateBuilderError` is removed, and
