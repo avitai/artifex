@@ -10,6 +10,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from blackjax.mcmc.random_walk import normal_random_walk
+from substrax.rng import require_key
 
 from artifex.generative_models.core.sampling._chain import (
     ChainLength,
@@ -38,7 +39,7 @@ def mcmc_sampling(
         log_density_fn: The scalar log-density of one position.
         init_state: Where the chain starts.
         n_samples: Number of positions returned.
-        key: The run's key.
+        key: The run's key: one JAX key.
         n_burnin: Steps taken and discarded first.
         step_size: Standard deviation of the proposal.
         thinning: Steps per returned position; the last of each block is kept.
@@ -49,6 +50,7 @@ def mcmc_sampling(
         The positions, stacked on a leading axis of length ``n_samples``; with ``return_info``,
         the pair ``(positions, info)``.
     """
+    key = require_key(key)
     require_scalar_log_density(log_density_fn, init_state)
     algorithm = normal_random_walk(log_density_fn, jnp.asarray(step_size))
     length = ChainLength(n_samples=n_samples, n_burnin=n_burnin, thinning=thinning)
