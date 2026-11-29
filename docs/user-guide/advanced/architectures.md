@@ -157,11 +157,8 @@ class RegularizedLinear(nnx.Module):
 
         self.bias = nnx.Param(jnp.zeros(out_features))
 
-        # Dropout
-        if dropout_rate > 0:
-            self.dropout = nnx.Dropout(rate=dropout_rate, rngs=rngs)
-        else:
-            self.dropout = None
+        # Dropout holds no key: it takes one at call time. A rate of 0 passes its input through.
+        self.dropout = nnx.Dropout(rate=dropout_rate)
 
     def _apply_spectral_norm(self, weight: jax.Array) -> jax.Array:
         """Apply spectral normalization to weight."""
@@ -177,13 +174,14 @@ class RegularizedLinear(nnx.Module):
         self,
         x: jax.Array,
         *,
-        deterministic: bool = False,
+        rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Forward pass with regularization.
 
         Args:
             x: Input tensor
-            deterministic: If True, disable dropout
+            rngs: Source of the dropout key. Needed in training mode when the rate is
+                above 0; unused after ``.eval()``.
 
         Returns:
             Output tensor
@@ -198,11 +196,8 @@ class RegularizedLinear(nnx.Module):
         # Linear transformation
         output = x @ weight + self.bias[...]
 
-        # Apply dropout
-        if self.dropout is not None and not deterministic:
-            output = self.dropout(output)
-
-        return output
+        # Dropout follows the module's mode: on after .train(), off after .eval()
+        return self.dropout(output, rngs=rngs)
 
     def get_regularization_loss(self) -> jax.Array:
         """Compute regularization loss for this layer."""
@@ -222,9 +217,13 @@ layer = RegularizedLinear(
     rngs=nnx.Rngs(0)
 )
 
-# Forward pass
+# Forward pass in training mode: dropout draws its key from the stream passed here
 x = jnp.ones((32, 784))
-output = layer(x, deterministic=False)
+output = layer(x, rngs=nnx.Rngs(dropout=1))
+
+# After .eval() dropout is off and no key is needed
+layer.eval()
+output = layer(x)
 
 # Get regularization loss
 reg_loss = layer.get_regularization_loss()
@@ -260,25 +259,23 @@ class MultiHeadAttention(nnx.Module):
         # Output projection
         self.out_proj = nnx.Linear(hidden_size, hidden_size, rngs=rngs)
 
-        # Dropout
-        if dropout_rate > 0:
-            self.dropout = nnx.Dropout(rate=dropout_rate, rngs=rngs)
-        else:
-            self.dropout = None
+        # Dropout holds no key: it takes one at call time. A rate of 0 passes its input through.
+        self.dropout = nnx.Dropout(rate=dropout_rate)
 
     def __call__(
         self,
         x: jax.Array,
         mask: jax.Array | None = None,
         *,
-        deterministic: bool = False,
+        rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Multi-head attention forward pass.
 
         Args:
             x: Input tensor (batch, seq_len, hidden_size)
             mask: Optional attention mask (batch, seq_len, seq_len)
-            deterministic: If True, disable dropout
+            rngs: Source of the dropout key. Needed in training mode when the rate is
+                above 0; unused after ``.eval()``.
 
         Returns:
             Output tensor (batch, seq_len, hidden_size)
@@ -313,9 +310,8 @@ class MultiHeadAttention(nnx.Module):
         # Softmax
         attention_weights = nnx.softmax(scores, axis=-1)
 
-        # Apply dropout
-        if self.dropout is not None and not deterministic:
-            attention_weights = self.dropout(attention_weights)
+        # Dropout follows the module's mode: on after .train(), off after .eval()
+        attention_weights = self.dropout(attention_weights, rngs=rngs)
 
         # Attend to values
         context = jnp.einsum("bhqk,bhkd->bhqd", attention_weights, v)
@@ -339,7 +335,7 @@ attention = MultiHeadAttention(
 )
 
 x = jnp.ones((2, 10, 512))  # (batch=2, seq_len=10, hidden=512)
-output = attention(x, deterministic=False)
+output = attention(x, rngs=nnx.Rngs(dropout=1))
 print(f"Output shape: {output.shape}")  # (2, 10, 512)
 ```
 
