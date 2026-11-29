@@ -861,8 +861,8 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.1.5" },
     { name = "scikit-learn", specifier = ">=1.6.1" },
     { name = "scipy", specifier = ">=1.12.1" },
-    { name = "substrax", specifier = "==0.1.39" },
-    { name = "substrax", extras = ["notebooks", "testing"], marker = "extra == 'test'", specifier = "==0.1.39" },
+    { name = "substrax", specifier = "==0.1.40" },
+    { name = "substrax", extras = ["notebooks", "testing"], marker = "extra == 'test'", specifier = "==0.1.40" },
     { name = "tensorboard", marker = "extra == 'dev'", specifier = ">=2.16" },
     { name = "tensorboard", marker = "extra == 'logging'", specifier = ">=2.16" },
     { name = "tqdm", specifier = ">=4.67" },
@@ -6114,9 +6114,10 @@ wheels = [
 
 [[package]]
 name = "substrax"
-version = "0.1.39"
+version = "0.1.40"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
+    { name = "chex" },
     { name = "etils", extra = ["epath"] },
     { name = "flax" },
     { name = "jax" },
@@ -6126,9 +6127,9 @@ dependencies = [
     { name = "orbax-checkpoint" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d9/17/94396af6533202ceb9c8131b0b8836737fb65fd8939f51d828682ec8d856/substrax-0.1.39.tar.gz", hash = "sha256:1d5cfb16074129315bde55c6428b492e69524f017b132c50ba9fea4b8e43a367", size = 226196, upload-time = "2026-11-29T02:47:08.627Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/3e/94/3c754a53a1928ca45b6c79f8ef4d496f6f81d64207505ac23fe6f6d06181/substrax-0.1.40.tar.gz", hash = "sha256:65ceb914c353581d1ee8b13830814fa9e3c093640def6173edf7635b0b064005", size = 229231, upload-time = "2026-11-29T04:50:46.215Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/40/92/cbaff483db979f4511d85e09d4165dacbfb73907875e629e8f15ea6f3923/substrax-0.1.39-py3-none-any.whl", hash = "sha256:2eb820fe100db0ce2b684f737aad4a6fd4b71beb5610e900be90a8b931e6e35f", size = 271550, upload-time = "2026-11-29T02:47:06.906Z" },
+    { url = "https://files.pythonhosted.org/packages/ae/f9/26a12736259dc62ac755b2f98f3af4a26e7bca8db7fa601b1783d488ed5f/substrax-0.1.40-py3-none-any.whl", hash = "sha256:121106b19cfa1bda243adec432b8a01eb0675ccc32d8725108762f198a9d9fcd", size = 275031, upload-time = "2026-11-29T04:50:44.512Z" },
 ]
 
 [package.optional-dependencies]

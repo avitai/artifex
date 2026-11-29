@@ -8,6 +8,12 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from flax import nnx
+from substrax.testing.accuracy import (
+    assert_forward_error,
+    assert_ulp_against_reference,
+    THRESHOLD,
+    unit_roundoff,
+)
 
 
 class TestNoiseScheduleConfig:
@@ -470,14 +476,33 @@ class TestSchedulePrecision:
         assert float(schedule.posterior_mean_coef1[0]) == pytest.approx(1.0, rel=1e-5)
 
 
-FLOAT32_EPS = float(np.finfo(np.float32).eps)
-ROUNDING_STEPS = 8
-"""Float32 operations between the schedule's stored tables and a posterior mean or an x_0 prediction.
+TABLE_ULP = 1
+"""How far a stored table may sit from the float64 derivation rounded to float32.
 
-Two table lookups, two products and one sum or difference each; eight leaves room for the
-rounding of the tables themselves. A comparison allows that many units of float32 rounding
-on the magnitude of the terms that were added.
+The tables are derived in float64 and rounded once. A second float64 derivation of the same
+quantity differs from the first by a few units of float64 rounding, so the two rounded values
+agree unless that difference straddles a float32 rounding boundary, where they are one unit
+apart. Nothing about how the tables are computed enters the number. The argument needs both
+derivations to start from the same betas, so the reference takes the schedule's stored
+float32 betas, widened exactly, and never builds its own.
 """
+
+
+def _sum_condition(terms: list[np.ndarray], result: np.ndarray) -> float:
+    """Condition number of a sum: the 1-norm of its terms' magnitudes over that of the result.
+
+    A relative perturbation of size ``u`` in each term moves the sum by at most ``u`` times the
+    summed magnitudes (Higham, *Accuracy and Stability of Numerical Algorithms*, section 4.2).
+    It is computed from the float64 quantities that define the problem.
+
+    A condition number is at least 1; one computed in float64 can come out a rounding below
+    it, which is clamped. Anything further below 1 is a defect in this function, so it is
+    refused first.
+    """
+    magnitude = sum(float(np.abs(term).sum()) for term in terms)
+    condition = magnitude / float(np.abs(result).sum())
+    assert condition > 1.0 - THRESHOLD * unit_roundoff(np.float64), condition
+    return max(1.0, condition)
 
 
 def _linear_schedule(num_timesteps: int = 100, beta_start: float = 1e-4):
@@ -520,8 +545,10 @@ class TestScheduleIdentities:
     def test_alphas_cumprod_is_the_running_product_and_strictly_decreases(self):
         schedule = _linear_schedule()
         expected = _float64_tables(schedule)["alphas_cumprod"]
+        assert_ulp_against_reference(
+            schedule.alphas_cumprod, expected, max_ulp=TABLE_ULP, what="alphas_cumprod"
+        )
         stored = np.asarray(schedule.alphas_cumprod, dtype=np.float64)
-        np.testing.assert_allclose(stored, expected, rtol=FLOAT32_EPS)
         assert np.all(np.diff(stored) < 0.0)
         assert np.all(stored > 0.0)
         assert np.all(stored <= 1.0)
@@ -529,23 +556,26 @@ class TestScheduleIdentities:
     def test_alphas_cumprod_prev_is_one_then_the_product_shifted_by_a_step(self):
         schedule = _linear_schedule()
         expected = _float64_tables(schedule)["alphas_cumprod_prev"]
-        stored = np.asarray(schedule.alphas_cumprod_prev, dtype=np.float64)
-        assert stored[0] == 1.0
-        np.testing.assert_allclose(stored, expected, rtol=FLOAT32_EPS)
+        assert float(schedule.alphas_cumprod_prev[0]) == 1.0
+        assert_ulp_against_reference(
+            schedule.alphas_cumprod_prev, expected, max_ulp=TABLE_ULP, what="alphas_cumprod_prev"
+        )
 
     def test_the_square_root_tables_are_square_roots(self):
         schedule = _linear_schedule()
         alphas_cumprod = _float64_tables(schedule)["alphas_cumprod"]
-        np.testing.assert_allclose(
-            np.asarray(schedule.sqrt_alphas_cumprod, dtype=np.float64),
+        assert_ulp_against_reference(
+            schedule.sqrt_alphas_cumprod,
             np.sqrt(alphas_cumprod),
-            rtol=FLOAT32_EPS,
+            max_ulp=TABLE_ULP,
+            what="sqrt_alphas_cumprod",
         )
         # The complement is formed in float64: in float32 it loses digits at low timesteps.
-        np.testing.assert_allclose(
-            np.asarray(schedule.sqrt_one_minus_alphas_cumprod, dtype=np.float64),
+        assert_ulp_against_reference(
+            schedule.sqrt_one_minus_alphas_cumprod,
             np.sqrt(1.0 - alphas_cumprod),
-            rtol=FLOAT32_EPS,
+            max_ulp=TABLE_ULP,
+            what="sqrt_one_minus_alphas_cumprod",
         )
 
     def test_the_posterior_variance_is_beta_times_the_ratio_of_complements(self):
@@ -557,11 +587,9 @@ class TestScheduleIdentities:
             / (1.0 - tables["alphas_cumprod"])
         )
         assert expected[0] == 0.0
-        np.testing.assert_allclose(
-            np.asarray(schedule.posterior_variance, dtype=np.float64),
-            expected,
-            rtol=FLOAT32_EPS,
-            atol=0.0,
+        assert float(schedule.posterior_variance[0]) == 0.0
+        assert_ulp_against_reference(
+            schedule.posterior_variance, expected, max_ulp=TABLE_ULP, what="posterior_variance"
         )
 
     def test_a_single_step_schedule_builds_and_its_posterior_is_a_point_mass(self):
@@ -609,12 +637,12 @@ class TestPosteriorAgainstClosedForm:
         complement = 1.0 - tables["alphas_cumprod"][t]
         expected = (x64 - beta / np.sqrt(complement) * eps64) / np.sqrt(alpha)
 
-        coef1 = float(schedule.posterior_mean_coef1[t])
-        coef2 = float(schedule.posterior_mean_coef2[t])
-        start64 = np.asarray(predicted_start, np.float64)
-        added = np.abs(coef1 * start64) + np.abs(coef2 * x64)
-        bound = ROUNDING_STEPS * FLOAT32_EPS * (added + np.abs(start64))
-        assert np.all(np.abs(np.asarray(mean, np.float64) - expected) <= bound)
+        # The problem is the noise form itself: a difference of two terms, scaled.
+        scale = 1.0 / np.sqrt(alpha)
+        condition = _sum_condition(
+            [scale * x64, scale * beta / np.sqrt(complement) * eps64], expected
+        )
+        assert_forward_error(mean, expected, condition=condition, what=f"posterior mean at t={t}")
 
     def test_swapped_posterior_coefficients_break_the_noise_form(self):
         """Control: the comparison above tells the two coefficients apart."""
@@ -646,12 +674,14 @@ class TestPosteriorAgainstClosedForm:
 
         alpha_bar = tables["alphas_cumprod"][t]
         start64, eps64 = np.asarray(x_start, np.float64), np.asarray(noise, np.float64)
-        # Rounding made while forming x_t is divided by sqrt(alpha_bar) on the way back.
-        added = (
-            np.sqrt(alpha_bar) * np.abs(start64) + np.sqrt(1.0 - alpha_bar) * np.abs(eps64)
-        ) / (np.sqrt(alpha_bar))
-        bound = 2 * ROUNDING_STEPS * FLOAT32_EPS * added
-        assert np.all(np.abs(np.asarray(recovered, np.float64) - start64) <= bound)
+        # Recovering x_0 from x_t and the noise is the difference
+        # (x_t - sqrt(1 - alpha_bar) eps) / sqrt(alpha_bar), whose terms are x_0 and the noise
+        # term over sqrt(alpha_bar): the less of x_0 the noised sample holds, the worse.
+        noise_term = np.sqrt(1.0 - alpha_bar) / np.sqrt(alpha_bar) * eps64
+        condition = _sum_condition([start64, noise_term, noise_term], start64)
+        assert_forward_error(
+            recovered, start64, condition=condition, what=f"x_0 recovered at t={t}"
+        )
 
     def test_at_the_first_timestep_the_posterior_mean_is_the_predicted_start(self):
         schedule = _linear_schedule()
