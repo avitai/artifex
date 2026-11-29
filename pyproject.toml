@@ -36,7 +36,7 @@ dependencies = [
   # The Avitai siblings (calibrax, datarax, substrax) are pinned exactly at their latest
   # releases, so the latest versions always install together; a sibling release is followed
   # by an artifex release that only moves these pins.
-  "calibrax==0.1.21",
+  "calibrax==0.1.24",
   "dacite>=1.8.0",
   "datarax==0.1.17",
   # 0.1.7 calls jax.core.is_concrete and jax.core.valid_jaxtype, which jax deprecated in
