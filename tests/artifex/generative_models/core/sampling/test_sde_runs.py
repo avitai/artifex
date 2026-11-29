@@ -2,8 +2,9 @@
 
 A fixed-step solver may draw independent Brownian increments (Kidger et al. 2021, "Efficient and
 accurate gradients for neural SDEs"); each step's key comes from the run's key in one split, and
-the time of step ``i`` is ``t_start + i * dt``. The run is compared with that loop written out,
-and its law with the scheme's own: for ``dX = -theta X dt + sigma dW`` from a fixed start,
+the time of step ``i`` is ``t_start + i * dt``. The run is compared with that recursion
+evaluated in float64, at the float32 limit for the recursion's condition, and its law with the
+scheme's own: for ``dX = -theta X dt + sigma dW`` from a fixed start,
 Euler-Maruyama gives exactly ``X_n ~ N(a^n x_0, sigma^2 h (1 - a^(2n)) / (1 - a^2))`` with
 ``a = 1 - theta h`` (a linear Gaussian recursion; valid for ``theta h`` not in ``{0, 2}``), so
 the comparison needs no discretisation tolerance.
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -20,6 +22,12 @@ import numpy as np
 import pytest
 from scipy import stats
 from substrax.testing import by_package, counted_calls, per_iteration
+from substrax.testing.accuracy import (
+    assert_forward_error,
+    forward_error_ratio,
+    THRESHOLD,
+    unit_roundoff,
+)
 from substrax.testing.compiles import expect_compiles
 from substrax.testing.jax_calls import JAX_CALL_WEIGHTS
 
@@ -47,94 +55,156 @@ def diffusion_gradient(x: jax.Array, t: jax.Array) -> jax.Array:
     return 0.3 * jnp.sign(x) * (2.0 - t)
 
 
-ROUNDING_STEPS = 8
-"""Float32 operations in one step of either scheme, with room for the scheme's own terms.
+class Reference(NamedTuple):
+    """The recursion evaluated in float64, and how sensitive each of its states is."""
 
-A compiled scan and the same steps run one by one round differently, so the comparison allows
-this many units of float32 rounding per step on the size of the path, summed over the steps.
-"""
+    path: np.ndarray
+    conditions: np.ndarray
 
 
-def _reference(key: jax.Array, n_steps: int, step: Callable[..., jax.Array]) -> jax.Array:
-    """The documented loop: one key per step from one split, time from the step's index."""
+def _reference(key: jax.Array, n_steps: int, *, milstein: bool) -> Reference:
+    """The documented recursion in float64 NumPy, with the draws the run makes.
+
+    One key per step from one split, the time of step ``i`` as ``t_start + i * dt``, and each
+    increment ``sqrt(dt)`` times the standard normal that key gives. Nothing here calls the
+    functions under test.
+
+    The condition of state ``n`` is that of the recursion as a problem: a relative perturbation
+    ``u`` of the terms added at step ``i`` (their summed magnitudes) reaches state ``n``
+    multiplied by the later steps' derivatives, so the condition is the sum over ``i`` of
+    ``magnitudes_i * prod_{j > i} |d x_{j+1} / d x_j|`` over the size of state ``n`` (the running
+    condition of a recurrence; Higham, *Accuracy and Stability of Numerical Algorithms*, ch. 3).
+    Every quantity in it comes from this float64 evaluation.
+
+    The number of steps is in it because it is the size of the problem, as a matrix's
+    dimension is: the problem is the n-step map the scheme defines, the reference is that map
+    in float64, and what is tested is that each way of running it computes the map to the
+    float32 limit. The condition is the same whichever implementation runs.
+    """
     t_start, t_end = SPAN
     dt = (t_end - t_start) / n_steps
     keys = jax.random.split(key, n_steps)
-    states = [START]
+    state = np.asarray(START, np.float64)
+    path, carried, conditions = [state], np.zeros_like(state), [1.0]
+    for index in range(n_steps):
+        time = t_start + index * dt
+        increment = math.sqrt(dt) * np.asarray(
+            jax.random.normal(keys[index], START.shape), np.float64
+        )
+        slope = 0.3 * np.sign(state) * (2.0 - time)
+        value = 0.3 * (1.0 + np.abs(state)) * (2.0 - time)
+        terms = [state, -state * (1.0 + time) * dt, value * increment]
+        derivative = 1.0 - (1.0 + time) * dt + slope * increment
+        if milstein:
+            terms.append(0.5 * value * slope * (increment**2 - dt))
+            derivative = derivative + 0.5 * slope * slope * (increment**2 - dt)
+        magnitudes = sum(np.abs(term) for term in terms)
+        carried = carried * np.abs(derivative) + magnitudes
+        state = sum(terms)
+        path.append(state)
+        condition = float(carried.sum() / np.abs(state).sum())
+        # At least 1: the last step's own terms already sum to at least the state's size.
+        assert condition > 1.0 - THRESHOLD * unit_roundoff(np.float64), condition
+        conditions.append(max(1.0, condition))
+    return Reference(np.stack(path), np.asarray(conditions))
+
+
+def _eagerly(key: jax.Array, n_steps: int, *, milstein: bool) -> jax.Array:
+    """The steps applied one by one from Python, each its own call."""
+    t_start, t_end = SPAN
+    dt = (t_end - t_start) / n_steps
+    keys = jax.random.split(key, n_steps)
+    state = START
     for index in range(n_steps):
         time = t_start + jnp.asarray(index) * dt
-        states.append(step(states[-1], time, dt, keys[index]))
-    return jnp.stack(states)
+        if milstein:
+            state = milstein_step(state, time, dt, drift, diffusion, key=keys[index])
+        else:
+            state = euler_maruyama_step(state, time, dt, drift, diffusion, key=keys[index])
+    return state
 
 
-def _euler_maruyama(x: jax.Array, t: jax.Array, dt: float, key: jax.Array) -> jax.Array:
-    return euler_maruyama_step(x, t, dt, drift, diffusion, key=key)
+SCHEMES = {
+    "euler_maruyama": {"milstein": False, "gradient": None},
+    "milstein": {"milstein": True, "gradient": None},
+    "milstein with its derivative given": {"milstein": True, "gradient": diffusion_gradient},
+}
 
 
-def _milstein(x: jax.Array, t: jax.Array, dt: float, key: jax.Array) -> jax.Array:
-    return milstein_step(x, t, dt, drift, diffusion, key=key)
-
-
-def _milstein_with_derivative(x: jax.Array, t: jax.Array, dt: float, key: jax.Array) -> jax.Array:
-    return milstein_step(x, t, dt, drift, diffusion, diffusion_gradient, key=key)
-
-
-@pytest.mark.parametrize(
-    ("method", "step", "gradient"),
-    [
-        ("euler_maruyama", _euler_maruyama, None),
-        ("milstein", _milstein, None),
-        ("milstein", _milstein_with_derivative, diffusion_gradient),
-    ],
-)
-def test_a_run_is_the_step_applied_on_the_grid_with_one_key_per_step(
-    method: str, step: Callable[..., jax.Array], gradient: Callable[..., jax.Array] | None
+@pytest.mark.parametrize("scheme", SCHEMES)
+@pytest.mark.parametrize("n_steps", [7, 50])
+def test_a_run_is_the_recursion_on_the_grid_with_one_key_per_step(
+    scheme: str, n_steps: int
 ) -> None:
+    """Every way of running it, against the float64 recursion, at the float32 limit.
+
+    The scan, the scan under ``jax.jit``, a row of ``jax.vmap`` and the steps called one by one
+    are each compared with the reference; none is compared with another.
+    """
+    milstein, gradient = SCHEMES[scheme]["milstein"], SCHEMES[scheme]["gradient"]
+    method = "milstein" if milstein else "euler_maruyama"
     key = jax.random.key(2)
-    n_steps = 7
-    expected = np.asarray(_reference(key, n_steps, step), dtype=np.float64)
-    options = {"n_steps": n_steps, "method": method, "diffusion_grad_fn": gradient}
+    reference = _reference(key, n_steps, milstein=milstein)
 
-    final = sde_sampling(drift, diffusion, START, SPAN, key=key, **options)
+    def run(key: jax.Array) -> jax.Array:
+        return sde_sampling(
+            drift, diffusion, START, SPAN, key=key, n_steps=n_steps, method=method,
+            diffusion_grad_fn=gradient,
+        )  # fmt: skip
+
     path, times = sde_sampling(
-        drift, diffusion, START, SPAN, key=key, return_trajectory=True, **options
-    )
+        drift, diffusion, START, SPAN, key=key, n_steps=n_steps, method=method,
+        diffusion_grad_fn=gradient, return_trajectory=True,
+    )  # fmt: skip
+    finals = {
+        "the scan": run(key),
+        "the scan under jit": jax.jit(run)(key),
+        "a row of vmap": jax.vmap(run)(jnp.stack([key, jax.random.key(9)]))[0],
+        "the steps one by one": _eagerly(key, n_steps, milstein=milstein),
+    }
+    for what, final in finals.items():
+        assert_forward_error(
+            final, reference.path[-1], condition=reference.conditions[-1], what=what
+        )
 
-    bound = (
-        n_steps
-        * ROUNDING_STEPS
-        * float(np.finfo(np.float32).eps)
-        * max(1.0, np.abs(expected).max())
-    )
     assert path.shape == (n_steps + 1, 2)
     np.testing.assert_array_equal(np.asarray(path[0]), np.asarray(START))
-    assert np.abs(np.asarray(path, np.float64) - expected).max() <= bound
-    np.testing.assert_array_equal(np.asarray(final), np.asarray(path[-1]))
-    np.testing.assert_allclose(
-        np.asarray(times), np.linspace(SPAN[0], SPAN[1], n_steps + 1), rtol=1e-6
+    np.testing.assert_array_equal(np.asarray(path[-1]), np.asarray(finals["the scan"]))
+    for index in range(1, n_steps + 1):
+        assert_forward_error(
+            path[index],
+            reference.path[index],
+            condition=reference.conditions[index],
+            what=f"state {index} of the path",
+        )
+    assert_forward_error(
+        times,
+        np.linspace(SPAN[0], SPAN[1], n_steps + 1),
+        condition=1.0,
+        what="the time grid",
     )
 
 
-def test_a_run_with_another_keys_noise_is_outside_the_rounding_bound() -> None:
-    """Control: the bound above tells one key scheme from another."""
+def test_a_run_with_another_keys_noise_fails_the_comparison() -> None:
+    """Control: the comparison above refuses a run made with other keys."""
     n_steps = 7
-    expected = np.asarray(_reference(jax.random.key(2), n_steps, _euler_maruyama), np.float64)
-    other = sde_sampling(
-        drift,
-        diffusion,
-        START,
-        SPAN,
-        key=jax.random.key(3),
+    reference = _reference(jax.random.key(2), n_steps, milstein=False)
+    other = sde_sampling(drift, diffusion, START, SPAN, key=jax.random.key(3), n_steps=n_steps)
+    ratio = forward_error_ratio(other, reference.path[-1], condition=reference.conditions[-1])
+    assert ratio > THRESHOLD
+
+
+def test_a_run_whose_time_is_one_step_late_fails_the_comparison() -> None:
+    """Control: the comparison refuses a run whose every step is given the next step's time."""
+    n_steps = 50
+    reference = _reference(jax.random.key(2), n_steps, milstein=False)
+    dt = (SPAN[1] - SPAN[0]) / n_steps
+    late = sde_sampling(
+        drift, diffusion, START, (SPAN[0] + dt, SPAN[1] + dt), key=jax.random.key(2),
         n_steps=n_steps,
-        return_trajectory=True,
-    )[0]
-    bound = (
-        n_steps
-        * ROUNDING_STEPS
-        * float(np.finfo(np.float32).eps)
-        * max(1.0, np.abs(expected).max())
-    )
-    assert np.abs(np.asarray(other, np.float64) - expected).max() > 1e4 * bound
+    )  # fmt: skip
+    ratio = forward_error_ratio(late, reference.path[-1], condition=reference.conditions[-1])
+    assert ratio > THRESHOLD
 
 
 def test_the_same_key_repeats_a_run_and_another_key_changes_it() -> None:
@@ -156,14 +226,11 @@ def test_a_run_compiles_maps_over_keys_and_differentiates() -> None:
 
     key = jax.random.key(4)
     keys = jax.random.split(key, 3)
-    eager = run(key)
-    bound = (
-        6 * ROUNDING_STEPS * float(np.finfo(np.float32).eps) * max(1.0, float(jnp.abs(eager).max()))
-    )
-    assert float(jnp.abs(jax.jit(run)(key) - eager).max()) <= bound
+    # What a compiled or mapped run returns is compared with the float64 recursion above.
+    assert jax.jit(run)(key).shape == (2,)
     mapped = jax.vmap(run)(keys)
     assert mapped.shape == (3, 2)
-    assert float(jnp.abs(mapped[0] - run(keys[0])).max()) <= bound
+    assert not jnp.array_equal(mapped[0], mapped[1])
 
     def final_sum(rate: jax.Array) -> jax.Array:
         return sde_sampling(

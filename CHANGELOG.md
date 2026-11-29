@@ -221,7 +221,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the latest versions always install together and each sibling release is followed by an artifex
   release that only moves the pins. The lock moves calibrax from 0.1.20 to 0.1.21 and nothing
   else.
-- `substrax==0.1.39`, the test extra's `substrax[notebooks,testing]` included. From 0.1.32 its gradient
+- `substrax==0.1.40`, the test extra's `substrax[notebooks,testing]` included. From 0.1.32 its gradient
   checks take their float64 finite differences with a step of 1e-6 instead of `check_grads`'
   1e-4, and two correct gradients the old step failed now pass their conformance check,
   `SE3EquivariantLayer`'s (truncation error) and `StyleGAN3Generator`'s (a step across a
@@ -238,7 +238,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `substrax.rng.stream_key` and the stream-name constants, and a conformance case kind for calls
   that draw (`Case(draws=True)`), checked by `output_follows_key`. 0.1.39 adds
   `substrax.rng.require_key`, the guard a pure function puts on its key, which the sampling
-  functions call. The lock moves substrax from 0.1.31 and nothing else.
+  functions call. 0.1.40 adds `substrax.testing.accuracy`, assertions that accept a result by
+  its error in units of its dtype's rounding (LAPACK's test ratios, threshold 30), which the
+  sampling and noise-schedule tests use against float64 references in place of bounds that
+  counted the tested code's operations; it requires `chex`, which the lock already held. The
+  lock moves substrax from 0.1.31 and nothing else.
 - **Breaking:** `ModelTypeRegistry` is built on calibrax's `Registry`, so registering a model
   type twice raises calibrax's `DuplicateRegistrationError` (a `ValueError`, exported from
   `calibrax.core`) and keeps the builder registered first. `DuplicateBuilderError` is removed, and
