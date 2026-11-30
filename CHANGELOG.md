@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.16] - 2026-11-29
+
 ### Added
 
 - `tests/artifex/nnx_conformance/` runs substrax's NNX conformance checks over every NNX module
