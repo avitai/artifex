@@ -68,6 +68,7 @@ class TestTransformerAutoregressiveModel:
     def test_forward_pass_shapes(self, transformer_config, rngs: nnx.Rngs):
         """Test forward pass produces correct output shapes."""
         model = TransformerAutoregressiveModel(transformer_config, rngs=rngs)
+        model.eval()
 
         batch_size = 2
         seq_len = 64
@@ -193,6 +194,7 @@ class TestTransformerAutoregressiveModel:
     def test_compute_loss(self, transformer_config, rngs: nnx.Rngs):
         """Test loss computation."""
         model = TransformerAutoregressiveModel(transformer_config, rngs=rngs)
+        model.eval()
 
         batch_size = 2
         seq_len = 32
@@ -221,16 +223,18 @@ class TestTransformerAutoregressiveModel:
         inputs = jax.random.randint(jax.random.key(0), (1, 16), 0, transformer_config.vocab_size)
 
         # Deterministic mode (evaluation)
-        output1_det = model(inputs, training=False)
-        output2_det = model(inputs, training=False)
+        model.eval()
+        output1_det = model(inputs)
+        output2_det = model(inputs)
 
         # Should be identical in deterministic mode
         assert jnp.allclose(output1_det["logits"], output2_det["logits"], atol=1e-6)
 
         # Non-deterministic mode (training) with dropout
         if transformer_config.dropout_rate > 0:
-            output1_nondet = model(inputs, training=True, rngs=rngs)
-            output2_nondet = model(inputs, training=True, rngs=rngs)
+            model.train()
+            output1_nondet = model(inputs, rngs=rngs)
+            output2_nondet = model(inputs, rngs=rngs)
 
             # Outputs should be valid but may differ due to dropout
             assert jnp.isfinite(output1_nondet["logits"]).all()
@@ -239,6 +243,7 @@ class TestTransformerAutoregressiveModel:
     def test_attention_mask_handling(self, transformer_config, rngs: nnx.Rngs):
         """Test proper handling of attention masks."""
         model = TransformerAutoregressiveModel(transformer_config, rngs=rngs)
+        model.eval()
 
         batch_size = 2
         seq_len = 16
@@ -275,8 +280,10 @@ class TestTransformerAutoregressiveModel:
         inputs = jnp.array([[1, 2, 3, 4, 5]])
 
         # Outputs should be identical
-        output1 = model1(inputs, training=False)
-        output2 = model2(inputs, training=False)
+        model1.eval()
+        output1 = model1(inputs)
+        model2.eval()
+        output2 = model2(inputs)
 
         assert jnp.allclose(output1["logits"], output2["logits"], atol=1e-6)
 
@@ -435,7 +442,7 @@ class TestTransformerIntegration:
         )
 
         # Forward pass
-        outputs = model(inputs, training=True, rngs=rngs)
+        outputs = model(inputs, rngs=rngs)
         logits = outputs["logits"]
         loss = model.compute_loss(logits, targets)
 
@@ -472,7 +479,8 @@ class TestTransformerIntegration:
         model_f32 = TransformerAutoregressiveModel(transformer_config, rngs=rngs)
         inputs = jax.random.randint(jax.random.key(0), (2, 16), 0, 100)
 
-        outputs_f32 = model_f32(inputs, training=False)
+        model_f32.eval()
+        outputs_f32 = model_f32(inputs)
         assert outputs_f32["logits"].dtype == jnp.float32
         assert jnp.isfinite(outputs_f32["logits"]).all()
 
@@ -481,7 +489,7 @@ class TestTransformerIntegration:
         model = TransformerAutoregressiveModel(transformer_config, rngs=rngs)
 
         def loss_fn(model, rngs, inputs, targets):
-            outputs = model(inputs, training=True, rngs=rngs)
+            outputs = model(inputs, rngs=rngs)
             logits = outputs["logits"]
             return model.compute_loss(logits, targets)
 

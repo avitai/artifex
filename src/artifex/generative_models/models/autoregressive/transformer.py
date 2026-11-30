@@ -112,7 +112,7 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         self.causal_mask = create_causal_mask(config.sequence_length)
 
     def __call__(
-        self, x: jax.Array, *args, rngs: nnx.Rngs | None = None, training: bool = False, **kwargs
+        self, x: jax.Array, *args, rngs: nnx.Rngs | None = None, **kwargs
     ) -> dict[str, Any]:
         """Forward pass through transformer.
 
@@ -120,7 +120,6 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
             x: Input token indices [batch, seq_len]
             *args: Additional positional arguments for interface compatibility
             rngs: Random number generators
-            training: Whether in training mode
             **kwargs: Additional keyword arguments
 
         Returns:
@@ -131,11 +130,11 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
 
         # Add positional encoding
         if self.use_positional_encoding:
-            embeddings = self.pos_encoding(embeddings, deterministic=not training, rngs=rngs)
+            embeddings = self.pos_encoding(embeddings, rngs=rngs)
 
         # Apply dropout
         if self.dropout_rate > 0:
-            embeddings = self.dropout(embeddings, deterministic=not training, rngs=rngs)
+            embeddings = self.dropout(embeddings, rngs=rngs)
 
         # Create attention mask for current sequence length
         seq_len = x.shape[1]
@@ -150,7 +149,6 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
             hidden_states = layer(
                 hidden_states,
                 mask=attention_mask,
-                deterministic=not training,
                 rngs=rngs,
             )
 
@@ -166,21 +164,18 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
             "embeddings": embeddings,
         }
 
-    def encode(
-        self, x: jax.Array, *, rngs: nnx.Rngs | None = None, training: bool = False, **kwargs
-    ) -> jax.Array:
+    def encode(self, x: jax.Array, *, rngs: nnx.Rngs | None = None, **kwargs) -> jax.Array:
         """Encode sequences to hidden representations.
 
         Args:
             x: Input token indices [batch, seq_len]
             rngs: Random number generators
-            training: Whether in training mode
             **kwargs: Additional keyword arguments
 
         Returns:
             Hidden representations [batch, seq_len, embed_dim]
         """
-        outputs = self(x, rngs=rngs, training=training, **kwargs)
+        outputs = self(x, rngs=rngs, **kwargs)
         return outputs["hidden_states"]
 
     def generate(
@@ -256,7 +251,7 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
             current_seq = sequences[:, : pos + 1]
 
             # Get logits for current position
-            outputs = self(current_seq, rngs=rngs, training=False, **kwargs)
+            outputs = self(current_seq, rngs=rngs, **kwargs)
             logits = cast(jax.Array, outputs["logits"])
 
             # Extract logits for current position
@@ -363,7 +358,7 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
             current_seq = sequences[:, : pos + 1]
 
             # Get logits for current position
-            outputs = self(current_seq, rngs=rngs, training=False, **kwargs)
+            outputs = self(current_seq, rngs=rngs, **kwargs)
             logits = cast(jax.Array, outputs["logits"])
 
             # Extract logits for current position
@@ -425,7 +420,7 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
             Perplexity values [batch]
         """
         # Get model outputs
-        outputs = self(sequences, rngs=rngs, training=False, **kwargs)
+        outputs = self(sequences, rngs=rngs, **kwargs)
         logits = outputs["logits"]
 
         # Compute negative log likelihood
@@ -492,7 +487,7 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         for pos in range(start_pos, max_length):
             # Get logits for all beams
             current_seq = sequences[:, : pos + 1]
-            outputs = self(current_seq, rngs=rngs, training=False, **kwargs)
+            outputs = self(current_seq, rngs=rngs, **kwargs)
             logits = outputs["logits"]
 
             # Extract logits for current position

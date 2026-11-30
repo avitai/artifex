@@ -102,7 +102,8 @@ class TestVoxelModel:
         batch_size = 2
         latent = jnp.ones((batch_size, voxel_model.latent_dim))
 
-        output, aux_outputs = voxel_model(latent, deterministic=True)
+        voxel_model.eval()
+        output, aux_outputs = voxel_model(latent)
 
         expected_shape = (
             batch_size,
@@ -128,7 +129,7 @@ class TestVoxelModel:
         assert jnp.max(jnp.abs(generated_a - generated_b)) > 0.0
 
     def test_with_deterministic(self, voxel_model):
-        """Test model with deterministic flag."""
+        """Test model in eval mode."""
         batch_size = 2
 
         # Create input voxel grid
@@ -142,8 +143,9 @@ class TestVoxelModel:
             )
         )
 
-        # Run with deterministic=True (for inference)
-        output_det, aux_det = voxel_model(voxel_grid, deterministic=True)
+        # Run in eval mode (for inference)
+        voxel_model.eval()
+        output_det, aux_det = voxel_model(voxel_grid)
 
         # Check shape
         assert output_det.shape == voxel_grid.shape[:-1]

@@ -83,13 +83,14 @@ class TestFeedForwardNetwork:
         x = jnp.ones((2, 4))
 
         # Test forward pass
-        y = ffn(x, deterministic=True)
+        ffn.eval()
+        y = ffn(x)
 
         # Check shape
         assert y.shape == (2, 4)
 
         # The output should be deterministic given the same input
-        y2 = ffn(x, deterministic=True)
+        y2 = ffn(x)
         assert jnp.allclose(y, y2)
 
     def test_forward_with_rngs(self, rng_keys):
@@ -103,7 +104,7 @@ class TestFeedForwardNetwork:
         x = jnp.ones((2, 4))
 
         # Test forward pass with explicit rngs
-        y = ffn(x, deterministic=False, rngs=rngs)
+        y = ffn(x, rngs=rngs)
         assert y.shape == (2, 4)
 
     def test_dropout_behavior(self, rng_keys):
@@ -118,10 +119,12 @@ class TestFeedForwardNetwork:
         x = jax.random.normal(key, (3, 8))
 
         # Test without dropout (deterministic=True)
-        y_no_dropout = ffn(x, deterministic=True, rngs=rngs)
+        ffn.eval()
+        y_no_dropout = ffn(x, rngs=rngs)
 
         # Test with dropout (deterministic=False)
-        y_with_dropout = ffn(x, deterministic=False, rngs=rngs)
+        ffn.train()
+        y_with_dropout = ffn(x, rngs=rngs)
 
         # Verify shapes are the same
         assert y_no_dropout.shape == y_with_dropout.shape
@@ -143,11 +146,11 @@ class TestFeedForwardNetwork:
         # swallowed into a silently disabled dropout layer.
         ffn = FeedForwardNetwork(in_features=4, dropout_rate=0.1, rngs=rngs_params_only)
         with pytest.raises(KeyError, match="dropout"):
-            ffn(x, deterministic=False, rngs=rngs_params_only)
+            ffn(x, rngs=rngs_params_only)
 
         # The same Rngs is fine when no dropout is requested.
         ffn_no_dropout = FeedForwardNetwork(in_features=4, dropout_rate=0.0, rngs=rngs_params_only)
-        y = ffn_no_dropout(x, deterministic=False)
+        y = ffn_no_dropout(x)
         assert y.shape == (2, 4)
 
         # Test parameter validation during initialization
@@ -323,14 +326,15 @@ class TestTransformerEncoderBlock:
         x = jnp.ones((batch_size, seq_len, hidden_dim))
 
         # Test forward pass without mask
-        y = block(x, deterministic=True)
+        block.eval()
+        y = block(x)
 
         # Check shape
         assert y.shape == (batch_size, seq_len, hidden_dim)
 
         # Test forward pass with mask
         mask = jnp.ones((batch_size, seq_len))
-        y = block(x, mask=mask, deterministic=True)
+        y = block(x, mask=mask)
 
         # Check shape
         assert y.shape == (batch_size, seq_len, hidden_dim)
@@ -349,7 +353,7 @@ class TestTransformerEncoderBlock:
         x = jnp.ones((batch_size, seq_len, hidden_dim))
 
         # Test forward pass with explicit rngs
-        y = block(x, deterministic=False, rngs=rngs)
+        y = block(x, rngs=rngs)
         assert y.shape == (batch_size, seq_len, hidden_dim)
 
     def test_dropout_behavior(self, rng_keys):
@@ -373,10 +377,12 @@ class TestTransformerEncoderBlock:
         x = jax.random.normal(key, shape=(batch_size, seq_len, hidden_dim))
 
         # Test without dropout
-        y_no_dropout = block(x, deterministic=True, rngs=rngs)
+        block.eval()
+        y_no_dropout = block(x, rngs=rngs)
 
         # Test with dropout
-        y_with_dropout = block(x, deterministic=False, rngs=rngs)
+        block.train()
+        y_with_dropout = block(x, rngs=rngs)
 
         # Verify shapes are the same
         assert y_no_dropout.shape == y_with_dropout.shape
@@ -397,12 +403,13 @@ class TestTransformerEncoderBlock:
 
         # Test with 2D mask
         mask_2d = jnp.array([[1, 1, 0], [1, 0, 0]])
-        y = block(x, mask=mask_2d, deterministic=True)
+        block.eval()
+        y = block(x, mask=mask_2d)
         assert y.shape == (batch_size, seq_len, hidden_dim)
 
         # Test with pre-computed 4D mask
         mask_4d = jnp.ones((batch_size, 2, seq_len, seq_len))  # 2 heads
-        y = block(x, mask=mask_4d, deterministic=True)
+        y = block(x, mask=mask_4d)
         assert y.shape == (batch_size, seq_len, hidden_dim)
 
 
@@ -461,7 +468,8 @@ class TestTransformerDecoderBlock:
         encoder_output = jnp.ones((batch_size, enc_len, hidden_dim))
 
         # Test forward pass without masks
-        y = block(x, encoder_output, deterministic=True)
+        block.eval()
+        y = block(x, encoder_output)
         assert y.shape == (batch_size, seq_len, hidden_dim)
 
     def test_forward_with_masks(self, rng_keys):
@@ -479,12 +487,13 @@ class TestTransformerDecoderBlock:
 
         # Test with self-attention mask only
         self_mask = jnp.ones((batch_size, seq_len))
-        y = block(x, encoder_output, self_attention_mask=self_mask, deterministic=True)
+        block.eval()
+        y = block(x, encoder_output, self_attention_mask=self_mask)
         assert y.shape == (batch_size, seq_len, hidden_dim)
 
         # Test with cross-attention mask only
         cross_mask = jnp.ones((batch_size, seq_len, enc_len))
-        y = block(x, encoder_output, cross_attention_mask=cross_mask, deterministic=True)
+        y = block(x, encoder_output, cross_attention_mask=cross_mask)
         assert y.shape == (batch_size, seq_len, hidden_dim)
 
         # Test with both masks
@@ -493,7 +502,6 @@ class TestTransformerDecoderBlock:
             encoder_output,
             self_attention_mask=self_mask,
             cross_attention_mask=cross_mask,
-            deterministic=True,
         )
         assert y.shape == (batch_size, seq_len, hidden_dim)
 
@@ -514,7 +522,8 @@ class TestTransformerDecoderBlock:
         block.self_attention.init_cache(x.shape)
 
         # Test with decode=True
-        y = block(x, encoder_output, deterministic=True, decode=True)
+        block.eval()
+        y = block(x, encoder_output, decode=True)
         assert y.shape == (batch_size, seq_len, hidden_dim)
 
     def test_dropout_behavior(self, rng_keys):
@@ -541,10 +550,12 @@ class TestTransformerDecoderBlock:
         encoder_output = jax.random.normal(key2, shape=(batch_size, enc_len, hidden_dim))
 
         # Test without dropout
-        y_no_dropout = block(x, encoder_output, deterministic=True, rngs=rngs)
+        block.eval()
+        y_no_dropout = block(x, encoder_output, rngs=rngs)
 
         # Test with dropout
-        y_with_dropout = block(x, encoder_output, deterministic=False, rngs=rngs)
+        block.train()
+        y_with_dropout = block(x, encoder_output, rngs=rngs)
 
         # Verify shapes are the same
         assert y_no_dropout.shape == y_with_dropout.shape
@@ -610,12 +621,13 @@ class TestTransformerEncoder:
         x = jnp.ones((batch_size, seq_len, hidden_dim))
 
         # Test forward pass without mask
-        y = encoder(x, deterministic=True)
+        encoder.eval()
+        y = encoder(x)
         assert y.shape == (batch_size, seq_len, hidden_dim)
 
         # Test forward pass with mask
         mask = jnp.ones((batch_size, seq_len))
-        y = encoder(x, mask=mask, deterministic=True)
+        y = encoder(x, mask=mask)
         assert y.shape == (batch_size, seq_len, hidden_dim)
 
     def test_positional_encodings(self, rng_keys):
@@ -641,7 +653,8 @@ class TestTransformerEncoder:
             )
 
             # Forward pass should work
-            y = encoder(x, deterministic=True)
+            encoder.eval()
+            y = encoder(x)
             assert y.shape == (batch_size, seq_len, hidden_dim)
 
             # Check pos_encoding attribute
@@ -671,8 +684,9 @@ class TestTransformerEncoder:
         x = jnp.ones((batch_size, seq_len, hidden_dim))
 
         # Should raise ValueError due to sequence length validation
+        encoder.eval()
         with pytest.raises(ValueError, match="Sequence length.*exceeds maximum length"):
-            encoder(x, deterministic=True)
+            encoder(x)
 
     def test_layer_consistency(self, rng_keys):
         """Test that all layers have consistent parameters."""
@@ -751,7 +765,8 @@ class TestTransformerDecoder:
         encoder_output = jnp.ones((batch_size, enc_len, hidden_dim))
 
         # Test forward pass without masks
-        y = decoder(x, encoder_output, deterministic=True)
+        decoder.eval()
+        y = decoder(x, encoder_output)
         assert y.shape == (batch_size, seq_len, hidden_dim)
 
     def test_forward_with_masks(self, rng_keys):
@@ -770,12 +785,12 @@ class TestTransformerDecoder:
         # Test with masks
         self_mask = jnp.ones((batch_size, seq_len))
         cross_mask = jnp.ones((batch_size, seq_len, enc_len))
+        decoder.eval()
         y = decoder(
             x,
             encoder_output,
             self_attention_mask=self_mask,
             cross_attention_mask=cross_mask,
-            deterministic=True,
         )
         assert y.shape == (batch_size, seq_len, hidden_dim)
 
@@ -798,7 +813,8 @@ class TestTransformerDecoder:
         decoder.init_cache((batch_size, max_length, hidden_dim))
 
         # Test decode mode
-        y = decoder(x, encoder_output, deterministic=True, decode=True)
+        decoder.eval()
+        y = decoder(x, encoder_output, decode=True)
         assert y.shape == (batch_size, seq_len, hidden_dim)
 
     def test_positional_encodings(self, rng_keys):
@@ -825,7 +841,8 @@ class TestTransformerDecoder:
             )
 
             # Forward pass should work
-            y = decoder(x, encoder_output, deterministic=True)
+            decoder.eval()
+            y = decoder(x, encoder_output)
             assert y.shape == (batch_size, seq_len, hidden_dim)
 
 
@@ -948,11 +965,13 @@ class TestCreateTransformer:
         tgt = jnp.ones((batch_size, tgt_len, hidden_dim))
 
         # Test encoder forward pass
-        enc_output = encoder(src, deterministic=True, rngs=rngs)
+        encoder.eval()
+        enc_output = encoder(src, rngs=rngs)
         assert enc_output.shape == (batch_size, src_len, hidden_dim)
 
         # Test decoder forward pass with encoder output
-        dec_output = decoder(tgt, enc_output, deterministic=True, rngs=rngs)
+        decoder.eval()
+        dec_output = decoder(tgt, enc_output, rngs=rngs)
         assert dec_output.shape == (batch_size, tgt_len, hidden_dim)
 
         # Test with masks
@@ -960,13 +979,12 @@ class TestCreateTransformer:
         tgt_self_mask = jnp.ones((batch_size, tgt_len))
         tgt_cross_mask = jnp.ones((batch_size, tgt_len, src_len))
 
-        enc_output = encoder(src, mask=src_mask, deterministic=True, rngs=rngs)
+        enc_output = encoder(src, mask=src_mask, rngs=rngs)
         dec_output = decoder(
             tgt,
             enc_output,
             self_attention_mask=tgt_self_mask,
             cross_attention_mask=tgt_cross_mask,
-            deterministic=True,
             rngs=rngs,
         )
         assert dec_output.shape == (batch_size, tgt_len, hidden_dim)
@@ -1040,20 +1058,18 @@ class TestIntegration:
         )
 
         # Forward pass (training mode)
-        enc_output = encoder(src, mask=src_mask, deterministic=False, rngs=rngs)
-        dec_output = decoder(
-            tgt, enc_output, self_attention_mask=tgt_mask, deterministic=False, rngs=rngs
-        )
+        enc_output = encoder(src, mask=src_mask, rngs=rngs)
+        dec_output = decoder(tgt, enc_output, self_attention_mask=tgt_mask, rngs=rngs)
 
         # Check outputs
         assert enc_output.shape == (batch_size, src_len, hidden_dim)
         assert dec_output.shape == (batch_size, tgt_len, hidden_dim)
 
         # Forward pass (evaluation mode)
-        enc_output_eval = encoder(src, mask=src_mask, deterministic=True, rngs=rngs)
-        dec_output_eval = decoder(
-            tgt, enc_output_eval, self_attention_mask=tgt_mask, deterministic=True, rngs=rngs
-        )
+        encoder.eval()
+        enc_output_eval = encoder(src, mask=src_mask, rngs=rngs)
+        decoder.eval()
+        dec_output_eval = decoder(tgt, enc_output_eval, self_attention_mask=tgt_mask, rngs=rngs)
 
         # Shapes should be the same
         assert enc_output_eval.shape == enc_output.shape
@@ -1082,7 +1098,8 @@ class TestIntegration:
         src_len = 4
         hidden_dim = 8
         src = jnp.ones((batch_size, src_len, hidden_dim))
-        enc_output = encoder(src, deterministic=True)
+        encoder.eval()
+        enc_output = encoder(src)
 
         # Test without decode mode (simpler approach)
         max_decode_len = 3
@@ -1098,10 +1115,10 @@ class TestIntegration:
                 tgt = jnp.concatenate(generated, axis=1)
 
             # Decode without using cache (simpler for testing)
+            decoder.eval()
             dec_output = decoder(
                 tgt,
                 enc_output,
-                deterministic=True,
                 decode=False,  # Don't use caching for this test
             )
 
@@ -1123,7 +1140,7 @@ class TestIntegration:
                 layer.self_attention.init_cache(single_token.shape)
 
         # Process single token with decode=True
-        dec_output = decoder(single_token, enc_output, deterministic=True, decode=True)
+        dec_output = decoder(single_token, enc_output, decode=True)
         assert dec_output.shape == (batch_size, 1, hidden_dim)
 
 
@@ -1165,10 +1182,11 @@ class TestDropoutStreamResolution:
 
         rngs = nnx.Rngs(0)  # no named 'dropout' stream: the key falls back to 'default'
         block.train()
-        first = block(x, deterministic=False, rngs=rngs)
-        second = block(x, deterministic=False, rngs=rngs)
+        first = block(x, rngs=rngs)
+        second = block(x, rngs=rngs)
         block.eval()
-        evaluated = block(x, deterministic=True)
+        block.eval()
+        evaluated = block(x)
 
         assert not jnp.allclose(first, second)
         assert not jnp.allclose(first, evaluated)
@@ -1196,8 +1214,9 @@ class TestDecoderCacheLifetime:
         token = jnp.ones((1, 1, 8))
         encoder_output = jnp.ones((1, 4, 8))
 
+        decoder.eval()
         with pytest.raises(ValueError, match="init_cache"):
-            decoder(token, encoder_output, deterministic=True, decode=True)
+            decoder(token, encoder_output, decode=True)
 
     def test_cache_index_advances_across_decode_steps(self, rng_keys):
         """Each decode step must append to the cache instead of rebuilding it."""
@@ -1217,5 +1236,6 @@ class TestDecoderCacheLifetime:
 
         for expected_index in range(1, 4):
             token = jnp.ones((1, 1, 8))
-            decoder(token, encoder_output, deterministic=True, decode=True)
+            decoder.eval()
+            decoder(token, encoder_output, decode=True)
             assert int(self_attention.cache_index[...]) == expected_index

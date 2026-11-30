@@ -142,14 +142,12 @@ class MeshModel(GeometricModel):
         x: jax.Array | dict[str, Any] | None = None,
         *,
         rngs: nnx.Rngs | None = None,
-        deterministic: bool = False,
     ) -> dict[str, jax.Array]:
         """Process input and generate a mesh.
 
         Args:
             x: Input data, either latent vector or dictionary with 'z' key
             rngs: Optional RNG keys for stochastic operations
-            deterministic: Whether to run in deterministic mode
 
         Returns:
             dictionary containing 'vertices' and 'faces' for the generated mesh
@@ -228,7 +226,7 @@ class MeshModel(GeometricModel):
         latents = jax.random.normal(key, shape=(n_samples, self.latent_dim))
 
         # Forward pass for all samples at once (batched)
-        outputs = self(latents, deterministic=True)
+        outputs = self(latents)
         return outputs["vertices"]
 
     def generate(self, n_samples: int = 1, *, rngs: nnx.Rngs | None = None, **kwargs) -> jax.Array:

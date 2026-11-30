@@ -99,14 +99,12 @@ class FeedForwardNetwork(nnx.Module):
         self,
         x: jax.Array,
         *,
-        deterministic: bool = False,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Apply feed-forward network to input.
 
         Args:
             x: Input tensor of shape [batch, ..., in_features].
-            deterministic: Whether to apply dropout.
             rngs: Dropout keys for this call; required to train with dropout.
 
         Returns:
@@ -117,14 +115,14 @@ class FeedForwardNetwork(nnx.Module):
         x = nnx.gelu(x)  # Use nnx.gelu instead of nnx.gelu
 
         # Apply dropout after first layer if needed
-        if self.dropout is not None and not deterministic:
+        if self.dropout is not None:
             x = self.dropout(x, rngs=rngs)
 
         # Second layer
         x = self.fc2(x)
 
         # Apply dropout after second layer if needed
-        if self.dropout is not None and not deterministic:
+        if self.dropout is not None:
             x = self.dropout(x, rngs=rngs)
 
         return x
@@ -239,6 +237,8 @@ class TransformerEncoderBlock(nnx.Module):
             normalize_qk=normalize_qk,
             attention_fn=flash_dot_product_attention,
             keep_rngs=False,
+            # A fresh block trains, as nnx.Dropout does; .eval() and nnx.view switch it.
+            deterministic=False,
             rngs=rngs,
         )
 
@@ -269,7 +269,6 @@ class TransformerEncoderBlock(nnx.Module):
         x: jax.Array,
         mask: jax.Array | None = None,
         *,
-        deterministic: bool = False,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Apply transformer encoder block to input.
@@ -277,7 +276,6 @@ class TransformerEncoderBlock(nnx.Module):
         Args:
             x: Input tensor of shape [batch, length, hidden_dim].
             mask: Attention mask.
-            deterministic: Whether to apply dropout.
             rngs: Random number generators.
 
         Returns:
@@ -293,12 +291,11 @@ class TransformerEncoderBlock(nnx.Module):
         x = self.attention(
             inputs_q=x,  # Explicit parameter name
             mask=mask,
-            deterministic=deterministic,
             rngs=rngs,
         )
 
         # Apply dropout if needed
-        if self.dropout is not None and not deterministic:
+        if self.dropout is not None:
             x = self.dropout(x, rngs=rngs)
 
         # Add residual connection
@@ -307,7 +304,7 @@ class TransformerEncoderBlock(nnx.Module):
         # Feed-forward network with pre-normalization
         residual = x
         x = self.norm2(x)
-        x = self.mlp(x, deterministic=deterministic, rngs=rngs)
+        x = self.mlp(x, rngs=rngs)
 
         # Add residual connection
         x = residual + x
@@ -379,6 +376,8 @@ class TransformerDecoderBlock(nnx.Module):
             normalize_qk=normalize_qk,
             attention_fn=flash_dot_product_attention,
             keep_rngs=False,
+            # A fresh block trains, as nnx.Dropout does; .eval() and nnx.view switch it.
+            deterministic=False,
             rngs=rngs,
         )
 
@@ -397,6 +396,8 @@ class TransformerDecoderBlock(nnx.Module):
             normalize_qk=normalize_qk,
             attention_fn=flash_dot_product_attention,
             keep_rngs=False,
+            # A fresh block trains, as nnx.Dropout does; .eval() and nnx.view switch it.
+            deterministic=False,
             rngs=rngs,
         )
 
@@ -444,7 +445,6 @@ class TransformerDecoderBlock(nnx.Module):
         self_attention_mask: jax.Array | None = None,
         cross_attention_mask: jax.Array | None = None,
         *,
-        deterministic: bool = False,
         rngs: nnx.Rngs | None = None,
         decode: bool = False,
     ) -> jax.Array:
@@ -455,7 +455,6 @@ class TransformerDecoderBlock(nnx.Module):
             encoder_output: Encoder output of shape [batch, enc_length, hidden_dim].
             self_attention_mask: Mask for self-attention.
             cross_attention_mask: Mask for cross-attention.
-            deterministic: Whether to apply dropout.
             rngs: Random number generators.
             decode: Whether to use autoregressive decoding.
 
@@ -479,13 +478,12 @@ class TransformerDecoderBlock(nnx.Module):
         x = self.self_attention(
             inputs_q=x,  # Explicit parameter name for self-attention
             mask=self_attention_mask,
-            deterministic=deterministic,
             rngs=rngs,
             decode=decode,
         )
 
         # Apply dropout if needed
-        if self.dropout is not None and not deterministic:
+        if self.dropout is not None:
             x = self.dropout(x, rngs=rngs)
 
         # Add residual connection
@@ -499,12 +497,11 @@ class TransformerDecoderBlock(nnx.Module):
             inputs_k=encoder_output,  # key from encoder
             inputs_v=encoder_output,  # value from encoder
             mask=cross_attention_mask,
-            deterministic=deterministic,
             rngs=rngs,
         )
 
         # Apply dropout if needed
-        if self.dropout is not None and not deterministic:
+        if self.dropout is not None:
             x = self.dropout(x, rngs=rngs)
 
         # Add residual connection
@@ -513,7 +510,7 @@ class TransformerDecoderBlock(nnx.Module):
         # Feed-forward network with pre-normalization
         residual = x
         x = self.norm3(x)
-        x = self.mlp(x, deterministic=deterministic, rngs=rngs)
+        x = self.mlp(x, rngs=rngs)
 
         # Add residual connection
         x = residual + x
@@ -651,7 +648,6 @@ class TransformerEncoder(nnx.Module):
         x: jax.Array,
         mask: jax.Array | None = None,
         *,
-        deterministic: bool = False,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Apply transformer encoder to input.
@@ -659,7 +655,6 @@ class TransformerEncoder(nnx.Module):
         Args:
             x: Input tensor of shape [batch, length, hidden_dim].
             mask: Attention mask.
-            deterministic: Whether to apply dropout.
             rngs: Random number generators.
 
         Returns:
@@ -667,14 +662,13 @@ class TransformerEncoder(nnx.Module):
         """
         # Apply positional encoding if enabled
         if hasattr(self, "pos_encoding"):
-            x = self.pos_encoding(x, deterministic=deterministic, rngs=rngs)
+            x = self.pos_encoding(x, rngs=rngs)
 
         # Apply encoder layers
         for layer in self.layers:
             x = layer(
                 x,
                 mask=mask,
-                deterministic=deterministic,
                 rngs=rngs,
             )
 
@@ -831,7 +825,6 @@ class TransformerDecoder(nnx.Module):
         self_attention_mask: jax.Array | None = None,
         cross_attention_mask: jax.Array | None = None,
         *,
-        deterministic: bool = False,
         rngs: nnx.Rngs | None = None,
         decode: bool = False,
     ) -> jax.Array:
@@ -842,7 +835,6 @@ class TransformerDecoder(nnx.Module):
             encoder_output: Encoder output of shape [batch, enc_length, hidden_dim].
             self_attention_mask: Mask for self-attention.
             cross_attention_mask: Mask for cross-attention.
-            deterministic: Whether to apply dropout.
             rngs: Random number generators.
             decode: Whether to use autoregressive decoding.
 
@@ -851,7 +843,7 @@ class TransformerDecoder(nnx.Module):
         """
         # Apply positional encoding if enabled
         if hasattr(self, "pos_encoding"):
-            x = self.pos_encoding(x, deterministic=deterministic, rngs=rngs)
+            x = self.pos_encoding(x, rngs=rngs)
 
         # The cache is deliberately not (re)allocated here. Doing so per call
         # reset cache_index to zero on every step, so an incremental decode
@@ -866,7 +858,6 @@ class TransformerDecoder(nnx.Module):
                 encoder_output,
                 self_attention_mask=self_attention_mask,
                 cross_attention_mask=cross_attention_mask,
-                deterministic=deterministic,
                 rngs=rngs,
                 decode=decode,
             )

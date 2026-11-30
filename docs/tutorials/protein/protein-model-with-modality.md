@@ -189,7 +189,8 @@ protein_input = {
 }
 
 # Generate output
-outputs = model(protein_input, deterministic=True)
+model.eval()
+outputs = model(protein_input)
 
 # Inspect results
 for key, value in outputs.items():

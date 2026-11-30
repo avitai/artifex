@@ -27,15 +27,10 @@ _BENCHMARK_METRICS = "artifex.benchmarks.metrics"
 
 _EVAL_OVERRIDE = "a deterministic=False default forwarded to {target} overrides .eval() ({where})"
 
-TRANSFORMERS = "R005 " + _EVAL_OVERRIDE.format(
-    target="nnx.MultiHeadAttention", where="transformers.py:228-241, 292-297, 475-500"
-)
-POSITIONAL = "R010 " + _EVAL_OVERRIDE.format(target="nnx.Dropout", where="positional.py:{line}")
 RESNET_BATCH_NORM = (
     "R011 BatchNorm is built with use_running_average=True and called with deterministic=True by"
     " default, so .train() never updates its statistics (layers/_utils.py:60, 94; resnet.py:{line})"
 )
-EGNN = "R013 " + _EVAL_OVERRIDE.format(target="nnx.Dropout", where="egnn.py:85, 104")
 CLIFFORD_BATCH_NORM = (
     "R017 CliffordBatchNorm takes its mode from a call-time deterministic=False and has no"
     " set_view, so .eval() still normalises with batch statistics and updates them"
@@ -111,10 +106,6 @@ STABLE_DIFFUSION_SHARED_RNGS = STORED_RNGS_TWICE.format(
     where="stable_diffusion.py:62",
     holder="each GenerativeModule block of its UNet2DCondition (.unet.down_blocks[0].block1)",
 )
-CLIP_TRANSFORMER = (
-    "R005 inherited: CLIPTextEncoder calls its TransformerEncoder with no mode"
-    " (clip_text_encoder.py:161), whose deterministic=False default overrides .eval() (R197)"
-)
 LDM_SAMPLING = (
     "R527 LDMModel.__call__ falls back to the Rngs the module stores (latent.py:443-444) for its"
     " reparameterisation, timestep and forward-diffusion draws (latent.py:400, 456; ddpm.py:85),"
@@ -130,11 +121,6 @@ AUTOREGRESSIVE_SHARED_RNGS = (
     " beside the self.rngs GenerativeModule stores (core/base.py:122), so the two paths share one"
     " RngCount and tree mode refuses the module"
 )
-TRAINING_FLAG = (
-    "R144 TransformerAutoregressiveModel takes a training=False call flag (transformer.py:115) and"
-    " passes deterministic=not training to its dropout, positional encoding and blocks"
-    " (transformer.py:134, 138, 153), so .train() leaves dropout off"
-)
 ENERGY_SHARED_RNGS = (
     "R207 EnergyFunction stores the Rngs it is built from (energy/base.py:36), and the"
     " EnergyBasedModel built from the same Rngs stores it again (core/base.py:122), so"
@@ -144,33 +130,27 @@ ENERGY_MODE = (
     "R139 EnergyBasedModel.score sets its energy function to .eval() and then to .train()"
     " (energy/base.py:126, 134), so after one call an .eval() model's dropout is on again; {effect}"
 )
-GRAPH_EVAL = "R273 " + _EVAL_OVERRIDE.format(target="its EGNNLayers' dropout", where="{where}")
 GRAPH_COUPLED_ROWS = (
     "R270 _normalize_coordinates scales every graph by one deviation taken over the whole batch"
-    " (graph.py:35, 43-44), so a graph's output depends on the others: with dropout off"
-    " (deterministic=True), scaling only row 1 by 100 moves row 0 by {moved}"
+    " (graph.py:35, 43-44), so a graph's output depends on the others: in .eval(),"
+    " scaling only row 1's coordinates by 100 moves row 0 by {moved}"
 )
 POINT_CLOUD_EMBED = EMBED_LOOKUP.format(
-    embed="PointCloudModel's pos_embedding (point_cloud.py:87)"
+    embed="PointCloudModel's pos_embedding (point_cloud.py:79)"
 ) + (
     "; per parameter group in float64, only pos_embedding's finite differences fail to converge"
     " (FD-AD {spread} at steps 1e-5 and 1e-6), while the transformer and coordinate projection"
     " agree to 1e-9"
 )
 PROTEIN_AA_PROJ = (
-    "R279 ProteinPointCloudModel builds aa_proj on its first call (protein_point_cloud.py:204), so"
+    "R279 ProteinPointCloudModel builds aa_proj on its first call (protein_point_cloud.py:206), so"
     " a forward pass adds two nnx.Param leaves, changes the graph definition, and nnx.jit traces"
     " again"
 )
 MESH_FACES = (
     "R547 MeshModel returns the template faces (int32, no batch axis) beside batched vertices"
-    " (geometric/mesh.py:164, 207), so its output is not vmap-consistent: vmap over single samples"
+    " (geometric/mesh.py:162, 205), so its output is not vmap-consistent: vmap over single samples"
     " gives faces of shape (B, F, 3) where the batched call gives (F, 3)"
-)
-VOXEL_BATCH_NORM = (
-    "R286 VoxelModel calls its BatchNorm with use_running_average=deterministic (voxel.py:176),"
-    " whose False default overrides .eval(), so an .eval() forward normalises with batch"
-    " statistics and updates the running ones"
 )
 WAVENET_AUDIO_EMBED = EMBED_LOOKUP.format(
     embed="WaveNetAudioModel's input_embedding (audio/wavenet.py:208)"
@@ -279,10 +259,6 @@ _HOST_VALUE_SITES = {
 BATCH_OF_ONE = (
     "{row} {name} drops the batch axis for a batch of one ({where}), so a row mapped alone has"
     " another rank than the batched output{extra}"
-)
-MULTI_MODAL_EVAL = (
-    "R544 {name} forwards a deterministic=False call default to its dropout"
-    " (multi_modal/representations.py:{where}), so .eval() still draws dropout keys{effect}"
 )
 _BENCHMARK_HOST_VALUE_METRICS = {
     "audio.SpectralMetric": "audio.py:67-69",
@@ -418,47 +394,6 @@ def _eval_draws_held_keys(name: str, defect: str, draws: str) -> dict[tuple[str,
     }
 
 
-def _transformers() -> dict[tuple[str, str], str]:
-    failures: dict[tuple[str, str], str] = {}
-    for block in (
-        "TransformerEncoderBlock",
-        "TransformerEncoder",
-        "TransformerDecoderBlock",
-        "TransformerDecoder",
-    ):
-        failures |= _eval_dropout_on(f"{_LAYERS}.transformers.{block}", TRANSFORMERS)
-    # The blocks' rows agree: their eval-time dropout is the attention's, whose mask flax
-    # broadcasts over the batch (broadcast_dropout=True). The stacks add positional encodings.
-    for stack in ("TransformerEncoder", "TransformerDecoder"):
-        failures[(f"{_LAYERS}.transformers.{stack}", "rows_independent")] = (
-            EVAL_DROPOUT_ROWS.format(defect=TRANSFORMERS + " and R010 in its positional encoding")
-        )
-    return failures
-
-
-def _positional() -> dict[tuple[str, str], str]:
-    failures: dict[tuple[str, str], str] = {}
-    for encoding, line in (
-        ("SinusoidalPositionalEncoding", 159),
-        ("LearnedPositionalEncoding", 238),
-        ("RotaryPositionalEncoding", 353),
-    ):
-        name = f"{_LAYERS}.positional.{encoding}"
-        defect = POSITIONAL.format(line=line)
-        failures |= _eval_dropout_on(name, defect)
-        failures[(name, "rows_independent")] = EVAL_DROPOUT_ROWS.format(defect=defect)
-    return failures
-
-
-def _egnn() -> dict[tuple[str, str], str]:
-    failures: dict[tuple[str, str], str] = {}
-    for module in ("EGNNLayer", "EGNNBlock"):
-        name = f"{_LAYERS}.egnn.{module}"
-        failures |= _eval_dropout_on(name, EGNN)
-        failures[(name, "rows_independent")] = EVAL_DROPOUT_ROWS.format(defect=EGNN)
-    return failures
-
-
 def _clifford() -> dict[tuple[str, str], str]:
     batch_norm = f"{_LAYERS}.clifford.norm.CliffordBatchNorm"
     return {
@@ -589,7 +524,6 @@ def _diffusion() -> dict[tuple[str, str], str]:
         failures |= {(model, check): defect for check in shared}
 
     clip = f"{_DIFFUSION}.clip_text_encoder.CLIPTextEncoder"
-    failures |= _eval_dropout_on(clip, CLIP_TRANSFORMER)
     failures[(clip, "gradient_matches_finite_differences")] = EMBED_LOOKUP.format(
         embed="its token_embedding (clip_text_encoder.py:88)"
     )
@@ -617,9 +551,6 @@ def _autoregressive() -> dict[tuple[str, str], str]:
         )
         for check in ("tree_mode_split", "gradient_matches_finite_differences")
     }
-    failures[
-        (f"{_AUTOREGRESSIVE}.transformer.TransformerAutoregressiveModel", "train_dropout_varies")
-    ] = TRAINING_FLAG
     return failures
 
 
@@ -643,14 +574,13 @@ def _energy() -> dict[tuple[str, str], str]:
 
 def _geometric() -> dict[tuple[str, str], str]:
     failures: dict[tuple[str, str], str] = {}
-    for model, where, moved in (
-        ("graph.GraphModel", "graph.py:146", "0.70"),
-        ("protein_graph.ProteinGraphModel", "protein_graph.py:87", "0.92"),
+    for model, moved in (
+        ("graph.GraphModel", "0.58"),
+        ("protein_graph.ProteinGraphModel", "0.63"),
     ):
-        name = f"{_GEOMETRIC}.{model}"
-        defect = GRAPH_EVAL.format(where=where)
-        failures[(name, "eval_deterministic")] = defect
-        failures[(name, "rows_independent")] = GRAPH_COUPLED_ROWS.format(moved=moved)
+        failures[(f"{_GEOMETRIC}.{model}", "rows_independent")] = GRAPH_COUPLED_ROWS.format(
+            moved=moved
+        )
     failures[
         (f"{_GEOMETRIC}.protein_graph.ProteinGraphModel", "gradient_matches_finite_differences")
     ] = EMBED_LOOKUP.format(embed="its aatype_embedding (protein_graph.py:67)")
@@ -665,13 +595,6 @@ def _geometric() -> dict[tuple[str, str], str]:
         failures[(f"{_GEOMETRIC}.protein_point_cloud.ProteinPointCloudModel", check)] = (
             PROTEIN_AA_PROJ
         )
-    for check in (
-        "batch_stats",
-        "gradient_finite",
-        "gradient_matches_finite_differences",
-        "rows_independent",
-    ):
-        failures[(f"{_GEOMETRIC}.voxel.VoxelModel", check)] = VOXEL_BATCH_NORM
     failures[(f"{_GEOMETRIC}.mesh.MeshModel", "rows_independent")] = MESH_FACES
     return failures
 
@@ -854,26 +777,11 @@ def _modalities() -> dict[tuple[str, str], str]:
     )
 
     mm = f"{_MODALITIES}.multi_modal.representations"
-    for name, where in (("MultiModalProcessor", "101, 126"), ("CrossModalAttention", "447, 478")):
-        failures[(f"{mm}.{name}", "eval_deterministic")] = MULTI_MODAL_EVAL.format(
-            name=name, where=where, effect=""
-        )
-    failures[(f"{mm}.MultiModalProcessor", "rows_independent")] = MULTI_MODAL_EVAL.format(
-        name="MultiModalProcessor", where="101, 126", effect=", so rows draw other masks"
-    )
     failures[(f"{mm}.CrossModalAttention", "rows_independent")] = BATCH_OF_ONE.format(
         row="R543",
         name="CrossModalAttention",
-        where="multi_modal/representations.py:482-483",
-        extra="; and R544, with dropout still on a row mapped alone draws its own mask",
-    )
-    modality_dropout = "R307 ModalityDropout {what} (multi_modal/representations.py:{where})"
-    failures[(f"{mm}.ModalityDropout", "eval_deterministic")] = modality_dropout.format(
-        what="drops modalities under .eval(): its deterministic=False default overrides the mode",
-        where="627",
-    )
-    failures[(f"{mm}.ModalityDropout", "jit_matches_eager")] = modality_dropout.format(
-        what="branches in Python on a traced keep decision (if keep:)", where="654"
+        where="multi_modal/representations.py:480-481",
+        extra="",
     )
 
     audio = f"{_MODALITIES}.audio.representations"
@@ -923,10 +831,7 @@ def _views() -> dict[tuple[str, str], str]:
 
 
 KNOWN_FAILURES: dict[tuple[str, str], str] = (
-    _transformers()
-    | _positional()
-    | _egnn()
-    | _clifford()
+    _clifford()
     | _resnet()
     | _base()
     | _backbones()

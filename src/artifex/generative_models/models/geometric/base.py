@@ -59,14 +59,11 @@ class GeometricModel(GenerativeModel):
     def __call__(
         self,
         x: jax.Array,
-        *,
-        deterministic: bool = False,
     ) -> dict[str, Any]:
         """Forward pass through the model.
 
         Args:
             x: Input array.
-            deterministic: Whether to run in deterministic mode.
 
         Returns:
             dictionary of model outputs.

@@ -86,14 +86,12 @@ class PointCloudModel(GeometricModel):
         self,
         x: jax.Array | dict[str, jax.Array] | None = None,
         *,
-        deterministic: bool = False,
         rngs: nnx.Rngs | None = None,
     ) -> dict[str, Any]:
         """Forward pass through the model.
 
         Args:
             x: Optional input array or dict.
-            deterministic: Whether to run in deterministic mode.
             rngs: Random number generator keys for stochastic operations.
 
         Returns:
@@ -199,7 +197,6 @@ class PointCloudModel(GeometricModel):
             embeddings = block(
                 embeddings,
                 mask=attention_mask,
-                deterministic=deterministic,
                 rngs=rngs,
             )
 
@@ -216,9 +213,7 @@ class PointCloudModel(GeometricModel):
 
         # Apply extensions (constraints) if any
         if self.extension_modules:
-            processed_coords, extension_outputs = self.apply_extensions(
-                x or {}, model_outputs, deterministic=deterministic
-            )
+            processed_coords, extension_outputs = self.apply_extensions(x or {}, model_outputs)
         else:
             processed_coords = model_outputs
             extension_outputs = {}
@@ -269,7 +264,7 @@ class PointCloudModel(GeometricModel):
         # Process all samples as a batch through transformer blocks
         embedded = random_vectors
         for block in self.transformer_blocks:
-            embedded = block(embedded, deterministic=True)
+            embedded = block(embedded)
 
         # Project to 3D coordinates
         return self.coord_proj(embedded)
@@ -436,6 +431,8 @@ class TransformerBlock(nnx.Module):
             out_features=embed_dim,
             attention_fn=flash_dot_product_attention,
             keep_rngs=False,
+            # A fresh block trains, as nnx.Dropout does; .eval() and nnx.view switch it.
+            deterministic=False,
             rngs=rngs,
         )
 
@@ -454,7 +451,6 @@ class TransformerBlock(nnx.Module):
         x: jax.Array,
         *,
         mask: jax.Array | None = None,
-        deterministic: bool = False,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Forward pass through the transformer block.
@@ -462,7 +458,6 @@ class TransformerBlock(nnx.Module):
         Args:
             x: Input tensor with shape [batch, num_points, embed_dim] or [num_points, embed_dim].
             mask: Optional attention mask with shape [batch, 1, 1, num_points].
-            deterministic: Whether to run in deterministic mode.
             rngs: Dropout keys for this call; required to train with dropout.
 
         Returns:
@@ -474,7 +469,6 @@ class TransformerBlock(nnx.Module):
             x,
             x,
             mask=mask,
-            deterministic=deterministic,
             rngs=rngs,
         )
 
@@ -486,9 +480,9 @@ class TransformerBlock(nnx.Module):
         ffn_input = self.ffn_norm(x)
         ffn_output = self.ffn_linear1(ffn_input)
         ffn_output = nnx.gelu(ffn_output)
-        ffn_output = self.ffn_dropout1(ffn_output, deterministic=deterministic, rngs=rngs)
+        ffn_output = self.ffn_dropout1(ffn_output, rngs=rngs)
         ffn_output = self.ffn_linear2(ffn_output)
-        ffn_output = self.ffn_dropout2(ffn_output, deterministic=deterministic, rngs=rngs)
+        ffn_output = self.ffn_dropout2(ffn_output, rngs=rngs)
 
         # Add & norm
         x = x + ffn_output

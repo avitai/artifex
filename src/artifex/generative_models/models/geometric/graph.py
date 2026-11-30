@@ -137,7 +137,6 @@ class GraphModel(GeometricModel):
         x: jax.Array | dict[str, jax.Array] | None = None,
         *,
         rngs: nnx.Rngs | None = None,
-        deterministic: bool = False,
         batch_size: int = 1,
     ) -> dict[str, Any]:
         """Forward pass through the model.
@@ -150,7 +149,6 @@ class GraphModel(GeometricModel):
                 - adjacency: Adjacency matrix [batch, num_nodes, num_nodes]
                 - mask: Node mask [batch, num_nodes]
             rngs: Optional random number generator keys
-            deterministic: Whether to run in deterministic mode
             batch_size: Batch size for generated inputs when x is None
 
         Returns:
@@ -162,7 +160,6 @@ class GraphModel(GeometricModel):
         outputs = self._forward_graph_core(
             x,
             rngs=rngs,
-            deterministic=deterministic,
             batch_size=batch_size,
         )
 
@@ -178,7 +175,6 @@ class GraphModel(GeometricModel):
         x: jax.Array | dict[str, jax.Array] | None = None,
         *,
         rngs: nnx.Rngs | None = None,
-        deterministic: bool = False,
         batch_size: int = 1,
     ) -> dict[str, Any]:
         """Run the graph backbone without applying extensions.
@@ -275,7 +271,6 @@ class GraphModel(GeometricModel):
                 edge_index=adjacency,
                 edge_features=e,
                 mask=mask,
-                deterministic=deterministic,
                 rngs=rngs,
             )
 
@@ -317,7 +312,7 @@ class GraphModel(GeometricModel):
         # Process through the model directly (the __call__ method will handle input creation)
         # Pass None as input to trigger the automatic input generation
         # Pass n_samples as batch_size to generate the correct number of samples
-        outputs = self(None, rngs=rngs, deterministic=True, batch_size=n_samples)
+        outputs = self(None, rngs=rngs, batch_size=n_samples)
 
         # Return the generated coordinates
         return outputs["coordinates"]

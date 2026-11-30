@@ -18,7 +18,7 @@ class ConcreteGeometricModel(GeometricModel):
         self.output_dim = getattr(config, "output_dim", 3)
         self.model = nnx.Linear(in_features=4, out_features=self.output_dim, rngs=rngs)
 
-    def __call__(self, x, auxiliary=None, *, deterministic=False):
+    def __call__(self, x, auxiliary=None):
         """Forward pass of the model."""
         return self.model(x)
 
@@ -64,12 +64,13 @@ class TestGeometricModel:
         assert output.shape == expected_shape
 
     def test_with_deterministic(self, geometric_model):
-        """Test that the model can be called with deterministic flag."""
+        """Test that the model can be called in eval mode."""
         batch_size = 2
         num_points = 5
         x = jnp.ones((batch_size, num_points, 4))
 
-        output_det = geometric_model(x, deterministic=True)
+        geometric_model.eval()
+        output_det = geometric_model(x)
 
         expected_shape = (batch_size, num_points, geometric_model.output_dim)
         assert output_det.shape == expected_shape

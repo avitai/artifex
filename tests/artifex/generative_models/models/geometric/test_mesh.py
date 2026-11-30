@@ -79,16 +79,17 @@ class TestMeshModel:
         assert generated.shape == (batch_size, mesh_model.num_vertices, 3)
 
     def test_with_deterministic(self, mesh_model):
-        """Test model with deterministic flag."""
+        """Test model in eval mode."""
         batch_size = 2
         input_dim = 3
 
         # Create input mesh
         vertices = jnp.ones((batch_size, mesh_model.num_vertices, input_dim))
 
-        # Run with deterministic=True (for inference)
-        outputs1 = mesh_model(vertices, deterministic=True)
-        outputs2 = mesh_model(vertices, deterministic=True)
+        # Run in eval mode (for inference)
+        mesh_model.eval()
+        outputs1 = mesh_model(vertices)
+        outputs2 = mesh_model(vertices)
 
         # Check output shape matches input shape
         assert outputs1["vertices"].shape == vertices.shape
@@ -183,7 +184,8 @@ class TestMeshModel:
         """Mesh runtime loss should work with typed configs and return total_loss."""
         batch_size = 2
         target_vertices = jnp.zeros((batch_size, mesh_model.num_vertices, 3))
-        outputs = mesh_model(target_vertices, deterministic=True)
+        mesh_model.eval()
+        outputs = mesh_model(target_vertices)
 
         losses = mesh_model.get_loss_fn()({"vertices": target_vertices}, outputs)
 

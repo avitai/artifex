@@ -251,7 +251,7 @@ model = TransformerAutoregressiveModel(config, rngs=rngs)
 
 # Training
 sequences = jnp.zeros((8, 512), dtype=jnp.int32)  # [batch, seq_len]
-outputs = model(sequences, rngs=rngs, training=True)
+outputs = model(sequences, rngs=rngs)
 logits = outputs['logits']
 
 # Compute loss
@@ -333,7 +333,7 @@ def train_step(model, batch, optimizer_state):
 
     def loss_fn(model):
         # Forward pass with ground truth input
-        outputs = model(batch['sequences'], training=True, rngs=rngs)
+        outputs = model(batch['sequences'], rngs=rngs)
 
         # Compute loss
         loss_dict = model.loss_fn(batch, outputs, rngs=rngs)
@@ -370,7 +370,7 @@ def train_with_monitoring(model, train_loader, val_loader, num_epochs):
         train_perplexities = []
 
         for step, batch in enumerate(train_loader):
-            outputs = model(batch['sequences'], training=True, rngs=rngs)
+            outputs = model(batch['sequences'], rngs=rngs)
             loss_dict = model.loss_fn(batch, outputs, rngs=rngs)
 
             train_losses.append(loss_dict['total_loss'])
@@ -395,7 +395,8 @@ def evaluate(model, val_loader):
     total_tokens = 0
 
     for batch in val_loader:
-        outputs = model(batch['sequences'], training=False, rngs=rngs)
+        model.eval()
+        outputs = model(batch['sequences'], rngs=rngs)
         loss_dict = model.loss_fn(batch, outputs, rngs=rngs)
 
         batch_size, seq_len = batch['sequences'].shape
@@ -984,7 +985,7 @@ for epoch in range(num_epochs):
         sequences = preprocess_batch(batch)
 
         # Forward pass
-        outputs = model(sequences, training=True, rngs=rngs)
+        outputs = model(sequences, rngs=rngs)
 
         # Compute loss
         loss_dict = model.loss_fn(

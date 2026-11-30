@@ -281,6 +281,7 @@ class PointCloudGenerationBenchmark(Benchmark):
         training_metrics = []
         epoch_times = []
 
+        self.model.train()
         for epoch in range(num_epochs):
             epoch_start = time.time()
 
@@ -289,7 +290,7 @@ class PointCloudGenerationBenchmark(Benchmark):
 
             # Simplified training step
             # In real implementation, this would include proper optimization
-            model_output = self.model(batch["point_clouds"], deterministic=False)
+            model_output = self.model(batch["point_clouds"], rngs=self.rngs)
 
             # Calculate basic training metrics
             loss = jnp.mean((model_output["positions"] - batch["point_clouds"]) ** 2)
@@ -347,7 +348,8 @@ class PointCloudGenerationBenchmark(Benchmark):
 
         # Generate samples (using the existing point clouds as input for demo)
         if isinstance(active_model, PointCloudModel):
-            generated_samples = active_model(eval_batch["point_clouds"], deterministic=True)
+            active_model.eval()
+            generated_samples = active_model(eval_batch["point_clouds"])
         else:
             generated_samples = {
                 "positions": active_model.predict(eval_batch["point_clouds"], rngs=self.rngs)

@@ -225,7 +225,8 @@ def main():
 
     # Generate output using model1 (PointCloudModel)
     echo("  Generating output...")
-    model_outputs = model1(dummy_input, deterministic=True)
+    model1.eval()
+    model_outputs = model1(dummy_input)
 
     echo("  Output shapes:")
     for key, value in model_outputs.items():

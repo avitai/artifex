@@ -279,14 +279,11 @@ class MultiModalAdapter(nnx.Module):
     def encode(
         self,
         inputs: dict[str, jax.Array],
-        *,
-        deterministic: bool = False,
     ) -> dict[str, jax.Array]:
         """Encode multi-modal inputs.
 
         Args:
             inputs: Dictionary of modality inputs
-            deterministic: Whether to apply dropout
 
         Returns:
             Encoded representation
@@ -312,7 +309,7 @@ class MultiModalAdapter(nnx.Module):
                     encoded[modality] = encoder(x)
 
             # Fuse encoded modalities
-            fused = self.fusion_processor(encoded, deterministic=deterministic)
+            fused = self.fusion_processor(encoded)
 
             # Split into mean and log_var
             latent_dim = self.shared_latent_dim
@@ -326,22 +323,19 @@ class MultiModalAdapter(nnx.Module):
             }
         else:
             # For other model types, just process
-            processed = self.multi_modal_processor(inputs, deterministic=deterministic)
+            processed = self.multi_modal_processor(inputs)
             return {"latent": processed}
 
     def decode(
         self,
         latent: jax.Array,
         target_modalities: list[str] | None = None,
-        *,
-        deterministic: bool = False,
     ) -> dict[str, jax.Array]:
         """Decode latent to multiple modalities.
 
         Args:
             latent: Latent representation
             target_modalities: Specific modalities to decode
-            deterministic: Whether to apply dropout
 
         Returns:
             Decoded outputs for each modality
@@ -396,15 +390,12 @@ class MultiModalAdapter(nnx.Module):
     def forward(
         self,
         inputs: dict[str, jax.Array] | jax.Array,
-        *,
-        deterministic: bool = False,
         **kwargs,
     ) -> dict[str, jax.Array]:
         """Forward pass through the adapter.
 
         Args:
             inputs: Multi-modal inputs or latent
-            deterministic: Whether to apply dropout
             **kwargs: Additional arguments
 
         Returns:
@@ -412,13 +403,13 @@ class MultiModalAdapter(nnx.Module):
         """
         if isinstance(inputs, dict):
             # Encode-decode pipeline
-            encoded = self.encode(inputs, deterministic=deterministic)
-            outputs = self.decode(encoded["latent"], deterministic=deterministic)
+            encoded = self.encode(inputs)
+            outputs = self.decode(encoded["latent"])
             outputs["latent"] = encoded["latent"]
             return outputs
         else:
             # Just decode from latent
-            return self.decode(inputs, deterministic=deterministic)
+            return self.decode(inputs)
 
 
 def create_multi_modal_adapter(
