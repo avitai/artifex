@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `RELEASING.md` gains two steps before the changelog is cut: the `griffe` API diff against the
+  previous tag, and a downstream import check that parses every sibling checkout declaring
+  `avitai-artifex` and executes each `artifex` import against the tree being released.
+
 ## [0.1.16] - 2026-11-29
 
 ### Added
