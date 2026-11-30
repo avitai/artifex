@@ -1,0 +1,80 @@
+name: CodSpeed
+
+# Speed is measured here and nowhere gated on seconds: CodSpeed times the benchmarks under
+# tests/artifex/benchmarks/performance/ and reports a pull request against its base commit.
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  # A push to main gets a group of its own commit, so a burst of merges never cancels or
+  # replaces a run and every main commit keeps its CodSpeed measurement. Pull requests
+  # and manual runs share a group per ref, where only the newest run matters.
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmarks:
+    name: Run Benchmarks
+    # One machine type for every run: CodSpeed compares a run with its baseline only as far as
+    # both were measured on the same machine. On ubuntu-latest, which assigns different CPUs,
+    # these benchmarks read up to 2.25 times apart between runs of unchanged benchmark code
+    # (nine pushes to main, 2026-11-25 to 30). The macro runner is CodSpeed's bare-metal arm64
+    # Graviton machine, measured in walltime mode.
+    runs-on: codspeed-macro-arm64-graviton-ubuntu-22-04
+    # The runner is self-hosted, so a pull request from a fork never runs on it.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      # Only whether a token exists, never the token itself: the CodSpeed runner reads
+      # CODSPEED_TOKEN from the environment, and a set-but-empty value counts as a static
+      # token, so it would skip OIDC and upload with an empty key.
+      HAS_CODSPEED_TOKEN: ${{ secrets.CODSPEED_TOKEN != '' }}
+      CODSPEED_OIDC_ENABLED: ${{ vars.CODSPEED_OIDC_ENABLED }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # The machine each measurement came from, so a changed benchmark can be read against it.
+      - name: Record the machine
+        run: |
+          lscpu
+          nproc
+
+      - name: Set up Artifex
+        uses: ./.github/actions/setup-artifex
+        with:
+          python-version: "3.12"
+          cache-suffix: codspeed
+          linux-editable-target: ".[test,performance]"
+
+      # Without CodSpeed credentials the benchmarks still run, as tests of what they assert.
+      - name: Run the benchmarks as a smoke test
+        if: env.HAS_CODSPEED_TOKEN != 'true' && env.CODSPEED_OIDC_ENABLED != 'true'
+        run: uv run pytest tests/artifex/benchmarks/performance/ --benchmark-only --no-cov
+
+      - name: Run CodSpeed benchmarks with token
+        if: env.HAS_CODSPEED_TOKEN == 'true'
+        uses: CodSpeedHQ/action@v5
+        with:
+          mode: walltime
+          token: ${{ secrets.CODSPEED_TOKEN }}
+          run: uv run pytest tests/artifex/benchmarks/performance/ --codspeed --no-cov
+
+      - name: Run CodSpeed benchmarks with OIDC
+        if: env.HAS_CODSPEED_TOKEN != 'true' && env.CODSPEED_OIDC_ENABLED == 'true'
+        uses: CodSpeedHQ/action@v5
+        with:
+          mode: walltime
+          run: uv run pytest tests/artifex/benchmarks/performance/ --codspeed --no-cov
+
+      - name: Explain the skipped CodSpeed upload
+        if: env.HAS_CODSPEED_TOKEN != 'true' && env.CODSPEED_OIDC_ENABLED != 'true'
+        run: |
+          echo "CodSpeed upload skipped: neither CODSPEED_TOKEN nor CODSPEED_OIDC_ENABLED=true is configured."
+          echo "The benchmarks still ran as tests."

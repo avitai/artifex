@@ -55,6 +55,7 @@ def test_pyproject_declares_reviewed_ci_roles() -> None:
         ".github/workflows/security.yml",
     ]
     assert policy["informational_workflows"] == [
+        ".github/workflows/codspeed.yml",
         ".github/workflows/examples-nightly.yml",
         ".github/workflows/macos.yml",
         ".github/workflows/quality-checks.yml",
@@ -423,14 +424,26 @@ def test_build_verification_matches_compatibility_matrix_and_install_smoke_polic
 
 
 MACOS_WORKFLOW = ".github/workflows/macos.yml"
+CODSPEED_WORKFLOW = ".github/workflows/codspeed.yml"
+# CodSpeed's bare-metal runner: a run is comparable with its baseline only when both were
+# measured on one machine type, and ubuntu-latest hands out different CPUs.
+CODSPEED_RUNNER = "codspeed-macro-arm64-graviton-ubuntu-22-04"
+CODSPEED_ACTION = re.compile(r"^CodSpeedHQ/action@v\d+$")
+BENCHMARKS = "tests/artifex/benchmarks/performance/"
 MACOS_RUNNER = "macos-15"
 INPUT_RUNNER = "${{ inputs.os || 'ubuntu-latest' }}"
 MAIN_MOVED = re.compile(r"^avitai/substrax/\.github/actions/main-moved@[0-9a-f]{40}$")
 NIGHT_RUNS = "needs.main_moved.outputs.unchanged != 'true'"
 
 
-def macos_on_push_violations(workflow: dict) -> list[str]:
-    """Return the jobs of a push or pull-request workflow that could take a macOS runner."""
+def macos_on_push_violations(
+    workflow: dict, measured_on: frozenset[str] = frozenset()
+) -> list[str]:
+    """Return the jobs of a push or pull-request workflow that could take a macOS runner.
+
+    ``measured_on`` names the runners a workflow may also use because its result is only
+    comparable on one machine type (the CodSpeed benchmarks).
+    """
     if not set(workflow["on"]) & {"push", "pull_request"}:
         return []
     called_with_a_runner = "os" in (workflow["on"].get("workflow_call") or {}).get("inputs", {})
@@ -439,7 +452,9 @@ def macos_on_push_violations(workflow: dict) -> list[str]:
         if "steps" not in job:
             continue
         runner = job.get("runs-on")
-        allowed = {"ubuntu-latest", INPUT_RUNNER} if called_with_a_runner else {"ubuntu-latest"}
+        allowed = {"ubuntu-latest", *measured_on}
+        if called_with_a_runner:
+            allowed.add(INPUT_RUNNER)
         if runner not in allowed:
             problems.append(f"{name} runs on {runner}")
         if "macos" in json.dumps(job.get("strategy", {})):
@@ -459,8 +474,9 @@ def test_no_push_or_pull_request_takes_a_macos_runner(path: Path) -> None:
     workflow that macos.yml calls takes its runner as an input that defaults to ubuntu.
     """
     workflow = _load_yaml(str(path.relative_to(REPO_ROOT)))
+    measured_on = frozenset({CODSPEED_RUNNER}) if path.name == "codspeed.yml" else frozenset()
 
-    assert macos_on_push_violations(workflow) == []
+    assert macos_on_push_violations(workflow, measured_on) == []
 
 
 def _a_macos_leg_on_main(workflow: dict) -> None:
@@ -549,6 +565,74 @@ def test_the_macos_night_runs_the_unit_selection_and_the_build_under_a_runner_ca
     assert build["with"] == {"os": MACOS_RUNNER}
     assert "unit_tests" in _needs(build)
     assert "!cancelled()" in build["if"], "a red test leg still reports the build"
+
+
+def test_benchmarks_are_measured_on_one_machine_type_by_codspeed() -> None:
+    """Speed is measured on CodSpeed's own runner, in walltime mode, never gated on seconds here.
+
+    On ubuntu-latest the same benchmarks read up to 2.25 times apart between runs of unchanged
+    benchmark code (nine main pushes, 2026-11-25 to 30), so a baseline kept there detects nothing
+    smaller. A pull request from a fork never runs on the self-hosted runner. Until the
+    repository is enabled in CodSpeed (a token, or ``CODSPEED_OIDC_ENABLED``) the job runs the
+    benchmarks as a smoke test and says the upload was skipped.
+    """
+    workflow = _load_yaml(CODSPEED_WORKFLOW)
+    job = workflow["jobs"]["benchmarks"]
+    steps = {step.get("name"): step for step in job["steps"]}
+    uploads = [step for step in job["steps"] if CODSPEED_ACTION.match(step.get("uses", ""))]
+    configured = "env.HAS_CODSPEED_TOKEN != 'true' && env.CODSPEED_OIDC_ENABLED != 'true'"
+
+    assert set(workflow["on"]) == {"push", "pull_request", "workflow_dispatch"}
+    assert job["runs-on"] == CODSPEED_RUNNER
+    assert job["if"] == (
+        "github.event_name != 'pull_request'"
+        " || github.event.pull_request.head.repo.full_name == github.repository"
+    )
+    assert job["permissions"] == {"contents": "read", "id-token": "write"}
+    assert job["env"] == {
+        "HAS_CODSPEED_TOKEN": "${{ secrets.CODSPEED_TOKEN != '' }}",
+        "CODSPEED_OIDC_ENABLED": "${{ vars.CODSPEED_OIDC_ENABLED }}",
+    }
+    assert [step["if"] for step in uploads] == [
+        "env.HAS_CODSPEED_TOKEN == 'true'",
+        "env.HAS_CODSPEED_TOKEN != 'true' && env.CODSPEED_OIDC_ENABLED == 'true'",
+    ]
+    for step in uploads:
+        assert step["with"]["mode"] == "walltime"
+        assert step["with"]["run"] == f"uv run pytest {BENCHMARKS} --codspeed --no-cov"
+    assert uploads[0]["with"]["token"] == "${{ secrets.CODSPEED_TOKEN }}"
+    assert "token" not in uploads[1]["with"]
+    smoke = steps["Run the benchmarks as a smoke test"]
+    assert smoke["if"] == configured
+    assert smoke["run"] == f"uv run pytest {BENCHMARKS} --benchmark-only --no-cov"
+    assert steps["Explain the skipped CodSpeed upload"]["if"] == configured
+
+
+def test_the_codspeed_job_installs_the_performance_extra() -> None:
+    """pytest-codspeed comes from the ``performance`` extra, which only this job installs."""
+    extras = _load_pyproject()["project"]["optional-dependencies"]
+    job = _load_yaml(CODSPEED_WORKFLOW)["jobs"]["benchmarks"]
+    setup = [step for step in job["steps"] if step.get("uses") == SETUP_ACTION]
+
+    assert [name for name in extras["performance"] if name.startswith("pytest-codspeed")]
+    assert not [name for name in extras["test"] if name.startswith("pytest-codspeed")]
+    assert len(setup) == 1
+    assert setup[0]["with"]["linux-editable-target"] == ".[test,performance]"
+
+
+def test_the_benchmark_directory_holds_benchmarks_that_wait_and_assert() -> None:
+    """CodSpeed times every test in the directory that takes ``benchmark`` or carries its marker.
+
+    With ``--codspeed`` a test marked ``benchmark`` has its whole body timed and every other
+    test is deselected (pytest-codspeed's ``should_benchmark_item``), so the marker is not used
+    here: a benchmark takes the fixture and times one call.
+    """
+    directory = REPO_ROOT / BENCHMARKS
+    sources = {path: path.read_text(encoding="utf-8") for path in sorted(directory.glob("*.py"))}
+    with_fixture = [path.name for path, text in sources.items() if "(self, benchmark)" in text]
+
+    assert with_fixture == ["test_model_performance.py"]
+    assert not [path.name for path, text in sources.items() if "mark.benchmark" in text]
 
 
 def test_the_build_takes_its_runner_from_the_caller() -> None:
@@ -773,6 +857,9 @@ def test_every_uv_cache_is_pruned_before_it_is_saved() -> None:
 
 
 PULL_REQUEST_RUNS_ONLY = "${{ github.event_name == 'pull_request' }}"
+CODSPEED_GROUP = (
+    "${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}"
+)
 
 
 def _workflow_paths() -> list[Path]:
@@ -796,6 +883,11 @@ def test_a_newer_push_cancels_the_run_it_supersedes(path: Path) -> None:
     # called carries its own name: it would otherwise be its caller's group, and the call would
     # be cancelled as a deadlock.
     own = f"-{path.stem}" if "workflow_call" in workflow["on"] else ""
+    if path.name == "codspeed.yml":
+        # CodSpeed reports a pull request against its base commit's measurement, so a push to
+        # main is a group of its own commit: a burst of merges never replaces a pending run.
+        assert concurrency == {"group": CODSPEED_GROUP, "cancel-in-progress": "true"}
+        return
     assert concurrency.get("group") == f"${{{{ github.workflow }}}}{own}-${{{{ github.ref }}}}", (
         path.name
     )
