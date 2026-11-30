@@ -268,17 +268,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          uv run pytest tests/ -v -m "benchmark or performance" --benchmark-autosave --benchmark-columns=mean,stddev,min,max --no-cov
-
-      - name: Upload benchmark results
-        uses: actions/upload-artifact@v4
-        with:
-          name: benchmark-results
-          path: |
-            benchmark-results/
-            benchmark.json
-            histogram.svg
-        if: always()
+          uv run pytest tests/ -v -m "benchmark or performance" --benchmark-columns=mean,stddev,min,max --no-cov
 
   coverage:
     name: Test Coverage

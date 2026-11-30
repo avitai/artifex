@@ -19,6 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repository variable `CODSPEED_OIDC_ENABLED=true`) the job runs the benchmarks as tests and
   skips the upload.
 
+### Removed
+
+- The performance leg's benchmark upload and the `[tool.pytest-benchmark]` table. The upload
+  step read `benchmark-results/` while pytest-benchmark saved under `.benchmarks/`, so each of
+  27 performance jobs on `main` (2026-10-10 to 11-30) logged "No files were found with the
+  provided path" and no benchmark data was ever kept; nothing read it. pytest-benchmark reads
+  no such table: those jobs ran with `disable_gc=False` and `warmup=False` against the table's
+  `true` for both. CodSpeed keeps the benchmark history now.
+
 ### Changed
 
 - No push or pull request runs on macOS any more. Pushes to `main` added eight macOS unit-test
