@@ -25,7 +25,7 @@ class TestPositionalEncoding:
         """Test initialization of the base class."""
 
         class DummyPositionalEncoding(PositionalEncoding):
-            def __call__(self, x, *, deterministic=False, rngs=None):
+            def __call__(self, x, *, rngs=None):
                 return x
 
         # Test with default parameters (no dropout)
@@ -51,7 +51,7 @@ class TestPositionalEncoding:
         """Test that dropout is created when dropout_rate > 0."""
 
         class DummyPositionalEncoding(PositionalEncoding):
-            def __call__(self, x, *, deterministic=False, rngs=None):
+            def __call__(self, x, *, rngs=None):
                 return x
 
         # Test without dropout
@@ -72,7 +72,7 @@ class TestPositionalEncoding:
         """Test that rngs is required when dropout_rate > 0."""
 
         class DummyPositionalEncoding(PositionalEncoding):
-            def __call__(self, x, *, deterministic=False, rngs=None):
+            def __call__(self, x, *, rngs=None):
                 return x
 
         with pytest.raises(ValueError, match="rngs must be provided.*dropout_rate > 0"):
@@ -150,12 +150,13 @@ class TestSinusoidalPositionalEncoding:
         key = jax.random.key(0)
         rngs = nnx.Rngs(default=key)
         pe = SinusoidalPositionalEncoding(dim=dim, max_len=10, rngs=rngs)
-        y = pe(x, deterministic=True)
+        pe.eval()
+        y = pe(x)
         assert jnp.allclose(y, pe.pe[...][:seq_len, :])  # Broadcasting handles batch
         assert y.shape == (batch_size, seq_len, dim)
 
         x = jnp.ones((batch_size, seq_len, dim))
-        y = pe(x, deterministic=True)
+        y = pe(x)
         expected = x + pe.pe[...][:seq_len, :]
         assert jnp.allclose(y, expected)
         assert y.shape == (batch_size, seq_len, dim)
@@ -173,12 +174,14 @@ class TestSinusoidalPositionalEncoding:
         pe = SinusoidalPositionalEncoding(dim=dim, max_len=10, dropout_rate=dropout_rate, rngs=rngs)
 
         # Test deterministic mode
-        y_deterministic = pe(x, deterministic=True, rngs=rngs)
+        pe.eval()
+        y_deterministic = pe(x, rngs=rngs)
         expected = x + pe.pe[...][:seq_len, :]
         assert jnp.allclose(y_deterministic, expected)
 
         # Test with dropout (non-deterministic)
-        y_with_dropout = pe(x, deterministic=False, rngs=rngs)
+        pe.train()
+        y_with_dropout = pe(x, rngs=rngs)
         assert y_with_dropout.shape == (batch_size, seq_len, dim)
         # With dropout, output should be different (most of the time)
         # Note: This is probabilistic, but with 50% dropout it's very likely to be different
@@ -197,7 +200,7 @@ class TestSinusoidalPositionalEncoding:
 
         # Test that calling without rngs in non-deterministic mode still works
         # (should use the rngs from initialization)
-        y = pe(x, deterministic=False, rngs=rngs)
+        y = pe(x, rngs=rngs)
         assert y.shape == (batch_size, seq_len, dim)
 
     def test_sequence_length_validation(self):
@@ -211,8 +214,9 @@ class TestSinusoidalPositionalEncoding:
         key = jax.random.key(0)
         rngs = nnx.Rngs(default=key)
         pe = SinusoidalPositionalEncoding(dim=dim, max_len=max_len, rngs=rngs)
+        pe.eval()
         with pytest.raises(ValueError, match="Sequence length.*exceeds maximum length"):
-            pe(x, deterministic=True)
+            pe(x)
 
     def test_keyword_only_arguments(self):
         """Test that deterministic and rngs are keyword-only arguments."""
@@ -226,7 +230,8 @@ class TestSinusoidalPositionalEncoding:
         pe = SinusoidalPositionalEncoding(dim=dim, max_len=10, rngs=rngs)
 
         # This should work (keyword arguments)
-        y = pe(x, deterministic=True)
+        pe.eval()
+        y = pe(x)
         assert y.shape == (batch_size, seq_len, dim)
 
         # This should fail (positional arguments)
@@ -299,12 +304,13 @@ class TestLearnedPositionalEncoding:
         key = jax.random.key(0)
         rngs = nnx.Rngs(params=key)
         pe = LearnedPositionalEncoding(dim=dim, max_len=10, rngs=rngs)
-        y = pe(x, deterministic=True)
+        pe.eval()
+        y = pe(x)
         assert jnp.allclose(y, pe.pe[...][:seq_len, :])
         assert y.shape == (batch_size, seq_len, dim)
 
         x = jnp.ones((batch_size, seq_len, dim))
-        y = pe(x, deterministic=True)
+        y = pe(x)
         expected = x + pe.pe[...][:seq_len, :]
         assert jnp.allclose(y, expected)
         assert y.shape == (batch_size, seq_len, dim)
@@ -322,11 +328,13 @@ class TestLearnedPositionalEncoding:
         rngs = nnx.Rngs(params=key_params, dropout=key_dropout)
         pe = LearnedPositionalEncoding(dim=dim, max_len=10, dropout_rate=dropout_rate, rngs=rngs)
 
-        y_deterministic = pe(x, deterministic=True, rngs=rngs)
+        pe.eval()
+        y_deterministic = pe(x, rngs=rngs)
         expected = x + pe.pe[...][:seq_len, :]
         assert jnp.allclose(y_deterministic, expected)
 
-        y_with_dropout = pe(x, deterministic=False, rngs=rngs)
+        pe.train()
+        y_with_dropout = pe(x, rngs=rngs)
         assert y_with_dropout.shape == (batch_size, seq_len, dim)
 
     def test_sequence_length_validation(self):
@@ -340,8 +348,9 @@ class TestLearnedPositionalEncoding:
         key = jax.random.key(0)
         rngs = nnx.Rngs(params=key)
         pe = LearnedPositionalEncoding(dim=dim, max_len=max_len, rngs=rngs)
+        pe.eval()
         with pytest.raises(ValueError, match="Sequence length.*exceeds maximum length"):
-            pe(x, deterministic=True)
+            pe(x)
 
     def test_different_initializations(self):
         """Test that different random keys produce different initializations."""
@@ -449,7 +458,8 @@ class TestRotaryPositionalEncoding:
         key = jax.random.key(0)
         rngs = nnx.Rngs(default=key)
         pe = RotaryPositionalEncoding(dim=dim, max_len=10, base=10000, rngs=rngs)
-        y = pe(x_val, deterministic=True)
+        pe.eval()
+        y = pe(x_val)
         assert y.shape == (batch_size, seq_len, dim)
 
         # Manually verify the computation for the first position
@@ -479,12 +489,14 @@ class TestRotaryPositionalEncoding:
         rngs = nnx.Rngs(dropout=key)
         pe = RotaryPositionalEncoding(dim=dim, max_len=10, dropout_rate=dropout_rate, rngs=rngs)
 
-        y_deterministic = pe(x, deterministic=True, rngs=rngs)
+        pe.eval()
+        y_deterministic = pe(x, rngs=rngs)
         # Verify deterministic mode produces consistent results
-        y_deterministic2 = pe(x, deterministic=True, rngs=rngs)
+        y_deterministic2 = pe(x, rngs=rngs)
         assert jnp.allclose(y_deterministic, y_deterministic2)
 
-        y_with_dropout = pe(x, deterministic=False, rngs=rngs)
+        pe.train()
+        y_with_dropout = pe(x, rngs=rngs)
         assert y_with_dropout.shape == (batch_size, seq_len, dim)
 
     def test_sequence_length_validation(self):
@@ -498,8 +510,9 @@ class TestRotaryPositionalEncoding:
         key = jax.random.key(0)
         rngs = nnx.Rngs(default=key)
         pe = RotaryPositionalEncoding(dim=dim, max_len=max_len, rngs=rngs)
+        pe.eval()
         with pytest.raises(ValueError, match="Sequence length.*exceeds maximum length"):
-            pe(x, deterministic=True)
+            pe(x)
 
     def test_rotation_properties(self):
         """Test mathematical properties of the rotation."""
@@ -513,7 +526,8 @@ class TestRotaryPositionalEncoding:
         pe = RotaryPositionalEncoding(dim=dim, max_len=10, rngs=rngs)
 
         # Apply RoPE
-        y = pe(x, deterministic=True)
+        pe.eval()
+        y = pe(x)
 
         # Check that the norm is preserved (RoPE is a rotation, so it preserves norms)
         x_norm = jnp.linalg.norm(x, axis=-1)
@@ -552,19 +566,22 @@ class TestIntegration:
         key1 = jax.random.key(0)
         rngs1 = nnx.Rngs(default=key1)
         sin_pe = SinusoidalPositionalEncoding(dim=dim, max_len=10, rngs=rngs1)
-        y_sin = sin_pe(x, deterministic=True)
+        sin_pe.eval()
+        y_sin = sin_pe(x)
 
         # Learned
         key = jax.random.key(0)
         rngs = nnx.Rngs(params=key)
         learned_pe = LearnedPositionalEncoding(dim=dim, max_len=10, rngs=rngs)
-        y_learned = learned_pe(x, deterministic=True)
+        learned_pe.eval()
+        y_learned = learned_pe(x)
 
         # Rotary
         key3 = jax.random.key(2)
         rngs3 = nnx.Rngs(default=key3)
         rotary_pe = RotaryPositionalEncoding(dim=dim, max_len=10, rngs=rngs3)
-        y_rotary = rotary_pe(x, deterministic=True)
+        rotary_pe.eval()
+        y_rotary = rotary_pe(x)
 
         # All should have the same shape
         assert y_sin.shape == y_learned.shape == y_rotary.shape == (batch_size, seq_len, dim)
@@ -581,17 +598,20 @@ class TestIntegration:
         key1 = jax.random.key(0)
         rngs1 = nnx.Rngs(default=key1)
         sin_pe = SinusoidalPositionalEncoding(dim=dim, max_len=10, rngs=rngs1)
-        y_sin = sin_pe(x, deterministic=True)
+        sin_pe.eval()
+        y_sin = sin_pe(x)
 
         key = jax.random.key(0)
         rngs = nnx.Rngs(params=key)
         learned_pe = LearnedPositionalEncoding(dim=dim, max_len=10, rngs=rngs)
-        y_learned = learned_pe(x, deterministic=True)
+        learned_pe.eval()
+        y_learned = learned_pe(x)
 
         key3 = jax.random.key(2)
         rngs3 = nnx.Rngs(default=key3)
         rotary_pe = RotaryPositionalEncoding(dim=dim, max_len=10, rngs=rngs3)
-        y_rotary = rotary_pe(x, deterministic=True)
+        rotary_pe.eval()
+        y_rotary = rotary_pe(x)
 
         # They should produce different outputs
         assert not jnp.allclose(y_sin, y_learned)

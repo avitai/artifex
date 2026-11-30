@@ -98,14 +98,12 @@ class MultiModalProcessor(nnx.Module):
         self,
         inputs: dict[str, jax.Array],
         *,
-        deterministic: bool = False,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Process multi-modal inputs.
 
         Args:
             inputs: Dictionary of modality inputs
-            deterministic: Whether to apply dropout
             rngs: Dropout keys for this call; required to train with dropout.
 
         Returns:
@@ -125,8 +123,8 @@ class MultiModalProcessor(nnx.Module):
                 x = self.encoders[modality](x)
                 x = self.activation(x)
 
-                if self.dropout is not None and not deterministic:
-                    x = self.dropout(x, deterministic=deterministic, rngs=rngs)
+                if self.dropout is not None:
+                    x = self.dropout(x, rngs=rngs)
 
                 encoded.append(x)
 
@@ -219,15 +217,12 @@ class CrossModalProcessor(nnx.Module):
         self,
         source_features: jax.Array,
         target_features: jax.Array,
-        *,
-        deterministic: bool = False,
     ) -> tuple[jax.Array, jax.Array]:
         """Align source and target modality features.
 
         Args:
             source_features: Source modality features
             target_features: Target modality features
-            deterministic: Whether to apply dropout
 
         Returns:
             Tuple of aligned source and target features
@@ -243,7 +238,6 @@ class CrossModalProcessor(nnx.Module):
                 query=source_aligned.reshape(1, -1),
                 key=target_aligned.reshape(1, -1),
                 value=target_aligned.reshape(1, -1),
-                deterministic=deterministic,
             ).reshape(-1)
 
         return source_aligned, target_aligned
@@ -292,6 +286,8 @@ class ModalityFusionProcessor(nnx.Module):
                 out_features=output_dim,
                 attention_fn=flash_dot_product_attention,
                 keep_rngs=False,
+                # A fresh module trains, as nnx.Dropout does; .eval() and nnx.view switch it.
+                deterministic=False,
                 rngs=rngs,
             )
         elif fusion_method == "gated":
@@ -321,14 +317,11 @@ class ModalityFusionProcessor(nnx.Module):
     def __call__(
         self,
         inputs: dict[str, jax.Array],
-        *,
-        deterministic: bool = False,
     ) -> jax.Array:
         """Fuse multiple modalities.
 
         Args:
             inputs: Dictionary of modality features
-            deterministic: Whether to apply dropout
 
         Returns:
             Fused representation
@@ -355,7 +348,6 @@ class ModalityFusionProcessor(nnx.Module):
             attended = self.attention(
                 stacked.reshape(1, len(features), -1),
                 decode=False,
-                deterministic=deterministic,
             )
             # attended shape: [1, num_modalities, output_dim]
             # Average pool across modalities
@@ -433,6 +425,8 @@ class CrossModalAttention(nnx.Module):
             out_features=query_dim,
             attention_fn=flash_dot_product_attention,
             keep_rngs=False,
+            # A fresh module trains, as nnx.Dropout does; .eval() and nnx.view switch it.
+            deterministic=False,
             rngs=rngs,
         )
 
@@ -448,7 +442,6 @@ class CrossModalAttention(nnx.Module):
         key: jax.Array,
         value: jax.Array,
         *,
-        deterministic: bool = False,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Apply cross-modal attention.
@@ -457,7 +450,6 @@ class CrossModalAttention(nnx.Module):
             query: Query features from one modality
             key: Key features from another modality
             value: Value features
-            deterministic: Whether to apply dropout
             rngs: Dropout keys for this call; required to train with dropout.
 
         Returns:
@@ -477,13 +469,12 @@ class CrossModalAttention(nnx.Module):
             key,
             value,
             decode=False,
-            deterministic=deterministic,
             rngs=rngs,
         )
 
         # Apply dropout if needed
-        if self.dropout is not None and not deterministic:
-            attended = self.dropout(attended, deterministic=deterministic, rngs=rngs)
+        if self.dropout is not None:
+            attended = self.dropout(attended, rngs=rngs)
 
         # Remove batch dimension if it was added
         if attended.shape[0] == 1:
@@ -555,20 +546,15 @@ class HierarchicalFusion(nnx.Module):
     def __call__(
         self,
         inputs: dict[str, jax.Array],
-        *,
-        deterministic: bool = False,
     ) -> jax.Array:
         """Apply hierarchical fusion.
 
         Args:
             inputs: Dictionary of modality features
-            deterministic: Whether to apply dropout (unused, for interface compatibility)
 
         Returns:
             Hierarchically fused representation
         """
-        del deterministic  # Unused
-
         group_outputs = []
 
         # Fuse each group
@@ -626,25 +612,35 @@ class ModalityDropout(nnx.Module):
         self.modalities = modalities
         self.dropout_rate = dropout_rate
         self.rngs = rngs
+        # The mode, as nnx.Dropout keeps it: a fresh module trains; .train(), .eval() and
+        # nnx.view set it.
+        self.deterministic = False
+
+    def set_view(self, deterministic: bool | None = None) -> None:
+        """Set the mode for ``nnx.view``.
+
+        Args:
+            deterministic: If True, modalities pass through unchanged; ``None`` keeps the mode.
+        """
+        if deterministic is not None:
+            self.deterministic = deterministic
 
     def __call__(
         self,
         inputs: dict[str, jax.Array],
         *,
-        deterministic: bool = False,
         rngs: nnx.Rngs | None = None,
     ) -> dict[str, jax.Array]:
         """Apply modality dropout.
 
         Args:
             inputs: Dictionary of modality features
-            deterministic: Whether to apply dropout
             rngs: Dropout keys for this call; ``None`` draws from the module's own ``nnx.Rngs``.
 
         Returns:
             Dictionary with some modalities potentially dropped
         """
-        if deterministic or self.dropout_rate == 0:
+        if self.deterministic or self.dropout_rate == 0:
             return inputs
 
         # Generate dropout mask for each modality

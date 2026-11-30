@@ -118,8 +118,9 @@ def test_protein_graph_model_forward(model_config, protein_data):
     # Initialize model
     model = ProteinGraphModel(model_config, rngs=rngs)
 
-    # Run forward pass with deterministic=True to avoid dropout randomness
-    outputs = model(protein_data, deterministic=True)
+    # Run forward pass in eval mode to avoid dropout randomness
+    model.eval()
+    outputs = model(protein_data)
 
     # Check that outputs have the expected structure
     assert "atom_positions" in outputs
@@ -219,7 +220,8 @@ def test_protein_graph_model_loss_fn(model_config, protein_data):
     model = ProteinGraphModel(model_config, rngs=rngs)
 
     # Run forward pass to get outputs
-    outputs = model(protein_data, deterministic=True)
+    model.eval()
+    outputs = model(protein_data)
 
     # Get loss function
     loss_fn = model.get_loss_fn()

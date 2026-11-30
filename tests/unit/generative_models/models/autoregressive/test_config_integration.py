@@ -114,7 +114,8 @@ class TestTransformerWithConfig:
         )
 
         # Forward pass
-        outputs = model(x, training=False)
+        model.eval()
+        outputs = model(x)
         assert "logits" in outputs
         assert outputs["logits"].shape == (batch_size, seq_len, transformer_config.vocab_size)
 
@@ -189,6 +190,7 @@ class TestPixelCNNWithConfig:
         x = jax.random.randint(jax.random.key(0), (batch_size, h, w, c), 0, 256)
 
         # Forward pass
-        outputs = model(x, training=False)
+        model.eval()
+        outputs = model(x)
         assert "logits" in outputs
         assert "logits_spatial" in outputs

@@ -84,7 +84,6 @@ class ProteinGraphModel(GraphModel):
         x: jax.Array | dict[str, Any] | None = None,
         *,
         rngs: nnx.Rngs | None = None,
-        deterministic: bool = False,
         batch_size: int = 1,
     ) -> dict[str, Any]:
         """Forward pass through the model.
@@ -95,7 +94,6 @@ class ProteinGraphModel(GraphModel):
                 - atom_positions: Atom positions [batch, num_res, num_atoms, 3]
                 - atom_mask: Atom mask [batch, num_residues, num_atoms]
             rngs: Optional random number generator keys
-            deterministic: Whether to run in deterministic mode
             batch_size: Batch size for generated inputs when x is None
 
         Returns:
@@ -105,7 +103,6 @@ class ProteinGraphModel(GraphModel):
             base_outputs = self._forward_graph_core(
                 None,
                 rngs=rngs,
-                deterministic=deterministic,
                 batch_size=batch_size,
             )
             protein_outputs = self._graph_to_protein(base_outputs)
@@ -124,7 +121,7 @@ class ProteinGraphModel(GraphModel):
         if isinstance(x, dict) and "node_features" in x and "coordinates" in x:
             try:
                 # Try direct mode for non-protein inputs (e.g. from test cases)
-                outputs = super().__call__(x, rngs=rngs, deterministic=deterministic)
+                outputs = super().__call__(x, rngs=rngs)
                 return outputs
             except (RuntimeError, ValueError, TypeError, AttributeError) as e:
                 # Log the error but don't fail, try protein format instead
@@ -137,9 +134,7 @@ class ProteinGraphModel(GraphModel):
         graph_inputs = self._protein_to_graph(x)
 
         # Process through the base graph model
-        base_outputs: dict[str, Any] = self._forward_graph_core(
-            graph_inputs, rngs=rngs, deterministic=deterministic
-        )
+        base_outputs: dict[str, Any] = self._forward_graph_core(graph_inputs, rngs=rngs)
 
         # Convert graph outputs back to protein format
         protein_outputs = self._graph_to_protein(base_outputs)

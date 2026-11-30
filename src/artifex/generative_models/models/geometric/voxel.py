@@ -123,7 +123,6 @@ class VoxelModel(GeometricModel):
         x: jax.Array | None = None,
         *,
         rngs: nnx.Rngs | None = None,
-        deterministic: bool = False,
     ) -> tuple[jax.Array, dict[str, Any]]:
         """Forward pass through the model.
 
@@ -132,7 +131,6 @@ class VoxelModel(GeometricModel):
                - Latent vector with shape [batch, latent_dim], or
                - Voxel grid with shape [batch, res, res, res, 1]
             rngs: Optional random number generator keys
-            deterministic: Whether to run in deterministic mode
 
         Returns:
             Tuple of voxel grid and auxiliary outputs
@@ -173,7 +171,7 @@ class VoxelModel(GeometricModel):
 
             # Apply batch norm if available
             if bn is not None:
-                x_val = bn(x_val, use_running_average=deterministic)
+                x_val = bn(x_val)
 
             # Apply activation if available
             if act is not None:
@@ -212,7 +210,7 @@ class VoxelModel(GeometricModel):
 
         # Sample latent vectors and decode them through the learned voxel model.
         latents = jax.random.normal(key, shape=(n_samples, self.latent_dim))
-        voxels, _ = self(latents, rngs=rngs, deterministic=True)
+        voxels, _ = self(latents, rngs=rngs)
 
         # Apply optional threshold
         if threshold is not None:

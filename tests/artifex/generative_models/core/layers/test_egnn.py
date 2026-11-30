@@ -59,7 +59,8 @@ class TestEGNNBlock:
             rngs=rngs,
         )
         x = jnp.ones((4, 16))
-        y = block(x, deterministic=True)
+        block.eval()
+        y = block(x)
         assert y.shape == (4, 8)
 
     def test_forward_batched(self, rngs):
@@ -71,7 +72,8 @@ class TestEGNNBlock:
             rngs=rngs,
         )
         x = jnp.ones((2, 5, 5, 16))
-        y = block(x, deterministic=True)
+        block.eval()
+        y = block(x)
         assert y.shape == (2, 5, 5, 8)
 
     def test_deterministic_mode(self, rngs):
@@ -84,8 +86,9 @@ class TestEGNNBlock:
             rngs=rngs,
         )
         x = jnp.ones((4, 16))
-        y1 = block(x, deterministic=True)
-        y2 = block(x, deterministic=True)
+        block.eval()
+        y1 = block(x)
+        y2 = block(x)
         npt.assert_array_equal(y1, y2)
 
     def test_no_layer_norm(self, rngs):
@@ -99,7 +102,8 @@ class TestEGNNBlock:
         )
         assert len(block.norms) == 0
         x = jnp.ones((4, 16))
-        y = block(x, deterministic=True)
+        block.eval()
+        y = block(x)
         assert y.shape == (4, 8)
 
     def test_single_layer(self, rngs):
@@ -113,7 +117,8 @@ class TestEGNNBlock:
         )
         assert len(block.layers) == 1
         x = jnp.ones((4, 16))
-        y = block(x, deterministic=True)
+        block.eval()
+        y = block(x)
         assert y.shape == (4, 8)
 
 
@@ -160,7 +165,8 @@ class TestEGNNLayer:
     def test_forward_shapes(self, layer, inputs):
         """Test output shapes match expected dimensions."""
         nf, coord, ei, ef = inputs
-        new_nf, new_coord, new_ef = layer(nf, coord, ei, ef, deterministic=True)
+        layer.eval()
+        new_nf, new_coord, new_ef = layer(nf, coord, ei, ef)
         assert new_nf.shape == nf.shape
         assert new_coord.shape == coord.shape
         # Edge features are the edge messages
@@ -179,7 +185,8 @@ class TestEGNNLayer:
         coord = jnp.ones((batch, n_nodes, 3))
         ei = jnp.ones((batch, n_nodes, n_nodes)) - jnp.eye(n_nodes)
 
-        new_nf, new_coord, _ = layer(nf, coord, ei, deterministic=True)
+        layer.eval()
+        new_nf, new_coord, _ = layer(nf, coord, ei)
         assert new_nf.shape == (batch, n_nodes, 8)
         assert new_coord.shape == (batch, n_nodes, 3)
 
@@ -198,7 +205,8 @@ class TestEGNNLayer:
         ef = jnp.ones((1, 4, 4, 4))
 
         with pytest.raises(ValueError, match="hidden_dim"):
-            layer(nf, coord, ei, ef, deterministic=True)
+            layer.eval()
+            layer(nf, coord, ei, ef)
 
     def test_no_attention(self, rngs, inputs):
         """Test forward pass without attention."""
@@ -210,7 +218,8 @@ class TestEGNNLayer:
             rngs=rngs,
         )
         nf, coord, ei, ef = inputs
-        new_nf, new_coord, _ = layer(nf, coord, ei, ef, deterministic=True)
+        layer.eval()
+        new_nf, new_coord, _ = layer(nf, coord, ei, ef)
         assert new_nf.shape == nf.shape
         assert new_coord.shape == coord.shape
 
@@ -224,7 +233,8 @@ class TestEGNNLayer:
             rngs=rngs,
         )
         nf, coord, ei, ef = inputs
-        new_nf, _, _ = layer(nf, coord, ei, ef, deterministic=True)
+        layer.eval()
+        new_nf, _, _ = layer(nf, coord, ei, ef)
         assert new_nf.shape == nf.shape
 
     def test_with_mask(self, layer, inputs):
@@ -234,7 +244,8 @@ class TestEGNNLayer:
         mask = jnp.ones((batch, n_nodes))
         mask = mask.at[:, -1].set(0)  # Mask out last node
 
-        new_nf, new_coord, _ = layer(nf, coord, ei, ef, mask=mask, deterministic=True)
+        layer.eval()
+        new_nf, new_coord, _ = layer(nf, coord, ei, ef, mask=mask)
         assert new_nf.shape == nf.shape
         assert new_coord.shape == coord.shape
 
@@ -243,8 +254,9 @@ class TestEGNNLayer:
         nf, coord, ei, ef = inputs
         translation = jnp.array([1.0, 2.0, 3.0])
 
-        _, new_coord_orig, _ = layer(nf, coord, ei, ef, deterministic=True)
-        _, new_coord_translated, _ = layer(nf, coord + translation, ei, ef, deterministic=True)
+        layer.eval()
+        _, new_coord_orig, _ = layer(nf, coord, ei, ef)
+        _, new_coord_translated, _ = layer(nf, coord + translation, ei, ef)
 
         # f(x + t) should equal f(x) + t
         npt.assert_allclose(
@@ -258,8 +270,9 @@ class TestEGNNLayer:
         nf, coord, ei, ef = inputs
         translation = jnp.array([5.0, -3.0, 2.0])
 
-        new_nf_orig, _, _ = layer(nf, coord, ei, ef, deterministic=True)
-        new_nf_translated, _, _ = layer(nf, coord + translation, ei, ef, deterministic=True)
+        layer.eval()
+        new_nf_orig, _, _ = layer(nf, coord, ei, ef)
+        new_nf_translated, _, _ = layer(nf, coord + translation, ei, ef)
 
         npt.assert_allclose(new_nf_orig, new_nf_translated, atol=1e-5)
 
@@ -269,7 +282,8 @@ class TestEGNNLayer:
 
         @jax.jit
         def forward(nf_, coord_, ei_, ef_):
-            return layer(nf_, coord_, ei_, ef_, deterministic=True)
+            layer.eval()
+            return layer(nf_, coord_, ei_, ef_)
 
         new_nf, new_coord, new_ef = forward(nf, coord, ei, ef)
         assert new_nf.shape == nf.shape
@@ -280,7 +294,8 @@ class TestEGNNLayer:
         nf, coord, ei, ef = inputs
 
         def loss_fn(nf_):
-            new_nf, new_coord, _ = layer(nf_, coord, ei, ef, deterministic=True)
+            layer.eval()
+            new_nf, new_coord, _ = layer(nf_, coord, ei, ef)
             return jnp.sum(new_nf**2) + jnp.sum(new_coord**2)
 
         grads = jax.grad(loss_fn)(nf)
@@ -288,7 +303,7 @@ class TestEGNNLayer:
         assert jnp.isfinite(grads).all()
 
     def test_deterministic_mode(self, rngs, inputs):
-        """Test deterministic flag disables randomness."""
+        """Test eval mode disables randomness."""
         layer = EGNNLayer(
             edge_dim=4,
             hidden_dim=16,
@@ -297,6 +312,7 @@ class TestEGNNLayer:
         )
         nf, coord, ei, ef = inputs
 
-        new_nf1, _, _ = layer(nf, coord, ei, ef, deterministic=True)
-        new_nf2, _, _ = layer(nf, coord, ei, ef, deterministic=True)
+        layer.eval()
+        new_nf1, _, _ = layer(nf, coord, ei, ef)
+        new_nf2, _, _ = layer(nf, coord, ei, ef)
         npt.assert_array_equal(new_nf1, new_nf2)

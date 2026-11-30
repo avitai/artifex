@@ -10,7 +10,7 @@
 The public surface is intentionally small:
 
 - `VoxelConfig` defines the typed voxel-model configuration
-- `VoxelModel.__call__(latent, *, deterministic=False)` decodes latent vectors
+- `VoxelModel.__call__(latent)` decodes latent vectors
   into voxel occupancy grids
 - `VoxelModel.sample(...)` and `generate(...)` draw Gaussian latents and decode
   them through the learned 3D deconvolution stack
@@ -36,7 +36,7 @@ Learned voxel decoder baseline.
 
 Retained behavior:
 
-- `__call__(latent, *, deterministic=False)` decodes latent vectors to voxel
+- `__call__(latent)` decodes latent vectors to voxel
   occupancy grids and returns `(voxels, auxiliary)`
 - `sample(n_samples, *, rngs, threshold=None)` samples Gaussian latents and
   decodes them through the model parameters

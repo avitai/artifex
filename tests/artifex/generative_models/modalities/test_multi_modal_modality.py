@@ -5,6 +5,7 @@ Following TDD principles - write tests first, then implement.
 
 import dataclasses
 
+import jax
 import jax.numpy as jnp
 import pytest
 from flax import nnx
@@ -470,11 +471,12 @@ class TestMultiModalModality:
         }
 
         # Test dropout
-        outputs_train = dropout(inputs, deterministic=False)
+        outputs_train = dropout(inputs)
         assert len(outputs_train) <= len(inputs)  # Some modalities dropped
 
         # Test deterministic mode
-        outputs_eval = dropout(inputs, deterministic=True)
+        dropout.eval()
+        outputs_eval = dropout(inputs)
         assert len(outputs_eval) == len(inputs)  # All modalities preserved
 
     def test_hierarchical_fusion(self, rngs):
@@ -534,11 +536,11 @@ class TestCrossModalAttentionDimensions:
         """A 16-wide query must attend over an 8-wide context."""
         attention = self._attention(query_dim=16, key_dim=8, value_dim=8)
 
+        attention.eval()
         attended = attention(
             query=jnp.ones((4, 16)),
             key=jnp.ones((6, 8)),
             value=jnp.ones((6, 8)),
-            deterministic=True,
         )
 
         assert attended.shape == (4, 16)
@@ -547,11 +549,11 @@ class TestCrossModalAttentionDimensions:
         """The common case where all three widths agree keeps working."""
         attention = self._attention(query_dim=16, key_dim=16, value_dim=16)
 
+        attention.eval()
         attended = attention(
             query=jnp.ones((4, 16)),
             key=jnp.ones((6, 16)),
             value=jnp.ones((6, 16)),
-            deterministic=True,
         )
 
         assert attended.shape == (4, 16)
@@ -560,3 +562,33 @@ class TestCrossModalAttentionDimensions:
         """Key and value project from one shared width, so a mismatch must fail."""
         with pytest.raises(ValueError, match="key_dim"):
             self._attention(query_dim=16, key_dim=8, value_dim=12)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=jax.errors.TracerBoolConversionError,
+    reason=(
+        "R307 ModalityDropout branches in Python on a traced keep decision (if keep:)"
+        " (multi_modal/representations.py:660), so a training-mode call cannot be traced"
+    ),
+)
+def test_modality_dropout_trains_under_jit() -> None:
+    """A training-mode ``ModalityDropout`` call compiles.
+
+    In ``.eval()`` the module returns its inputs before the branch, so only a training-mode call
+    reaches it.
+    """
+    from artifex.generative_models.modalities.multi_modal.representations import ModalityDropout
+
+    dropout = ModalityDropout(["image", "text"], rngs=nnx.Rngs(0))
+    inputs = {"image": jnp.ones((2, 4)), "text": jnp.ones((2, 4))}
+
+    @nnx.jit
+    def forward(
+        module: ModalityDropout, features: dict[str, jax.Array], rngs: nnx.Rngs
+    ) -> dict[str, jax.Array]:
+        return module(features, rngs=rngs)
+
+    outputs = forward(dropout, inputs, nnx.Rngs(dropout=jax.random.key(0)))
+
+    assert outputs

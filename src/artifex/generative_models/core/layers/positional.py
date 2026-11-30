@@ -59,14 +59,12 @@ class PositionalEncoding(nnx.Module):
         self,
         x: jax.Array,
         *,
-        deterministic: bool = False,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Apply positional encoding to input. To be implemented by subclasses.
 
         Args:
             x: Input tensor of shape [batch, length, dim].
-            deterministic: Whether to apply dropout. If True, dropout is not applied.
             rngs: Random number generators for dropout.
 
         Returns:
@@ -126,14 +124,12 @@ class SinusoidalPositionalEncoding(PositionalEncoding):
         self,
         x: jax.Array,
         *,
-        deterministic: bool = False,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Apply sinusoidal positional encoding to input.
 
         Args:
             x: Input tensor of shape [batch, length, dim].
-            deterministic: Whether to apply dropout.
             rngs: Random number generators for dropout.
 
         Returns:
@@ -152,11 +148,11 @@ class SinusoidalPositionalEncoding(PositionalEncoding):
         # Broadcasting takes care of the batch dimension.
         x = x + self.pe[:seq_len, :]
 
-        # Apply dropout if not in deterministic mode and dropout_rate > 0
-        if self.dropout_rate > 0 and not deterministic:
+        # The dropout layer follows the mode .train() and .eval() set.
+        if self.dropout_rate > 0:
             if self.dropout is None:
                 raise RuntimeError("Dropout layer not initialized")
-            x = self.dropout(x, deterministic=deterministic, rngs=rngs)
+            x = self.dropout(x, rngs=rngs)
 
         return x
 
@@ -208,14 +204,12 @@ class LearnedPositionalEncoding(PositionalEncoding):
         self,
         x: jax.Array,
         *,
-        deterministic: bool = False,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Apply learned positional encoding to input.
 
         Args:
             x: Input tensor of shape [batch, length, dim].
-            deterministic: Whether to apply dropout.
             rngs: Random number generators for dropout.
 
         Returns:
@@ -231,11 +225,11 @@ class LearnedPositionalEncoding(PositionalEncoding):
         # to the input embeddings.
         x = x + self.pe[:seq_len, :]
 
-        # Apply dropout if not in deterministic mode and dropout_rate > 0
-        if self.dropout_rate > 0 and not deterministic:
+        # The dropout layer follows the mode .train() and .eval() set.
+        if self.dropout_rate > 0:
             if self.dropout is None:
                 raise RuntimeError("Dropout layer not initialized")
-            x = self.dropout(x, deterministic=deterministic, rngs=rngs)
+            x = self.dropout(x, rngs=rngs)
 
         return x
 
@@ -313,14 +307,12 @@ class RotaryPositionalEncoding(PositionalEncoding):
         self,
         x: jax.Array,  # Input shape: [batch, length, dim]
         *,
-        deterministic: bool = False,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Apply rotary positional encoding to input.
 
         Args:
             x: Input tensor of shape [batch, length, dim].
-            deterministic: Whether to apply dropout.
             rngs: Random number generators for dropout.
 
         Returns:
@@ -346,10 +338,10 @@ class RotaryPositionalEncoding(PositionalEncoding):
 
         x_rotated = x * cos_full + self._rotate_half(x) * sin_full
 
-        # Apply dropout if not in deterministic mode and dropout_rate > 0
-        if self.dropout_rate > 0 and not deterministic:
+        # The dropout layer follows the mode .train() and .eval() set.
+        if self.dropout_rate > 0:
             if self.dropout is None:
                 raise RuntimeError("Dropout layer not initialized")
-            x_rotated = self.dropout(x_rotated, deterministic=deterministic, rngs=rngs)
+            x_rotated = self.dropout(x_rotated, rngs=rngs)
 
         return x_rotated

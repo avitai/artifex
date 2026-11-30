@@ -150,8 +150,9 @@ def test_protein_point_cloud_call(model_config, protein_data):
     # Initialize model
     model = ProteinPointCloudModel(model_config, rngs=rngs)
 
-    # Run forward pass with deterministic=True to avoid dropout
-    outputs = model(protein_data, deterministic=True)
+    # Run forward pass in eval mode to avoid dropout
+    model.eval()
+    outputs = model(protein_data)
 
     # Check that outputs have the expected structure
     assert "positions" in outputs
@@ -254,7 +255,8 @@ def test_amino_acid_encoding(model_config):
 
     # Feed amino acid data through the model
     inputs = {"aatype": aatype}
-    outputs = model(inputs, deterministic=True)
+    model.eval()
+    outputs = model(inputs)
 
     # Verify output structure includes positions
     assert "positions" in outputs
@@ -276,7 +278,8 @@ def test_loss_function(model_config, protein_data):
     model = ProteinPointCloudModel(model_config, rngs=rngs)
 
     # Get outputs
-    outputs = model(protein_data, deterministic=True)
+    model.eval()
+    outputs = model(protein_data)
     loss_dict = model.loss_fn(protein_data, outputs)
 
     # Verify loss structure
@@ -298,7 +301,8 @@ def test_structure_loss_accepts_protein_point_cloud_outputs(model_config, protei
     rngs = nnx.Rngs(params=key, dropout=dropout_key)
 
     model = ProteinPointCloudModel(model_config, rngs=rngs)
-    outputs = model(protein_data, deterministic=True)
+    model.eval()
+    outputs = model(protein_data)
 
     loss_fn = create_protein_structure_loss(
         rmsd_weight=1.0,
@@ -320,7 +324,8 @@ def test_loss_function_does_not_swallow_extension_errors(model_config, protein_d
     rngs = nnx.Rngs(params=key, dropout=dropout_key)
 
     model = ProteinPointCloudModel(model_config, rngs=rngs)
-    outputs = model(protein_data, deterministic=True)
+    model.eval()
+    outputs = model(protein_data)
 
     def fail_loss_fn(*args, **kwargs):
         raise RuntimeError("extension failure")
@@ -340,7 +345,8 @@ def test_loss_function_passes_protein_shaped_tensors_to_extensions(
     rngs = nnx.Rngs(params=key, dropout=dropout_key)
 
     model = ProteinPointCloudModel(model_config, rngs=rngs)
-    outputs = model(protein_data, deterministic=True)
+    model.eval()
+    outputs = model(protein_data)
 
     def assert_shape(batch, model_outputs, **kwargs):
         del kwargs

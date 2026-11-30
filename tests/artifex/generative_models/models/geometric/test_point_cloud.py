@@ -78,16 +78,17 @@ class TestPointCloudModel:
         assert generated.shape[2] == 3  # 3D coordinates
 
     def test_with_deterministic(self, point_cloud_model):
-        """Test model with deterministic flag."""
+        """Test model in eval mode."""
         batch_size = 2
         input_dim = 3
 
         # Create input point cloud
         x = jnp.ones((batch_size, point_cloud_model.num_points, input_dim))
 
-        # Run with deterministic=True (for inference)
-        outputs1 = point_cloud_model(x, deterministic=True)
-        outputs2 = point_cloud_model(x, deterministic=True)
+        # Run in eval mode (for inference)
+        point_cloud_model.eval()
+        outputs1 = point_cloud_model(x)
+        outputs2 = point_cloud_model(x)
 
         # Check shape
         assert outputs1["positions"].shape == x.shape
@@ -122,7 +123,8 @@ class TestPointCloudModel:
         """Point-cloud runtime loss should stay on the generic reconstruction contract."""
         batch_size = 2
         target = jnp.zeros((batch_size, point_cloud_model.num_points, 3))
-        outputs = point_cloud_model(jnp.ones_like(target), deterministic=True)
+        point_cloud_model.eval()
+        outputs = point_cloud_model(jnp.ones_like(target))
 
         losses = point_cloud_model.get_loss_fn()({"target": target}, outputs)
 

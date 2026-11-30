@@ -15,9 +15,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** a layer's mode comes from `.train()`, `.eval()` or `nnx.view`, and no longer
+  from a call argument. The `deterministic` argument is removed from `__call__` on
+  `FeedForwardNetwork`, `TransformerEncoderBlock`, `TransformerDecoderBlock`,
+  `TransformerEncoder`, `TransformerDecoder`, `PositionalEncoding` and its sinusoidal, learned
+  and rotary subclasses, `EGNNBlock`, `EGNNLayer`, the multi-modal `MultiModalProcessor`,
+  `CrossModalProcessor`, `ModalityFusionProcessor`, `CrossModalAttention`, `HierarchicalFusion`
+  and `ModalityDropout` and the adapter's `encode`, `decode` and `forward`, and the geometric
+  models `GeometricModel`, `GraphModel`, `MeshModel`, `PointCloudModel` and its
+  `TransformerBlock`, `ProteinGraphModel`, `ProteinPointCloudModel` and `VoxelModel`.
+  `TransformerAutoregressiveModel.__call__` and `encode` lose `training`. Passing either
+  argument to a layer raises `TypeError`. A freshly built layer trains, as `nnx.Dropout` does:
+  it applies dropout and needs the caller's `rngs`; after `.eval()` a call takes no `rngs` and
+  repeats exactly. `ModalityDropout` keeps its mode as `deterministic` and defines `set_view`.
+  `sample` and `generate` on these models follow the module's mode where they used to force
+  dropout off, so call `.eval()` before sampling; `VoxelModel` would otherwise update its batch
+  statistics while sampling. Sibling call sites that pass the flag: DiffBio
+  `operators/epigenomics/contextual.py` and `operators/foundation_models/transformer_encoder.py`
+  (`TransformerEncoder`); DiffAV `data/encoders/agent.py`, `fusion.py`, `lidar.py`
+  (`TransformerEncoderBlock`) and `models/factorized_backbone.py` (`FeedForwardNetwork`).
 - **Breaking:** the mode arguments no call ever read are removed: `deterministic` on
   `CliffordConv`, `CliffordLinear` and `CliffordSpectralConv` layers, and `training` on the
   `IAF`, `MAF`, `RealNVP` and `ConditionalNormalizingFlow` forward calls and `IAF.log_prob`.
+
+### Fixed
+
+- `.eval()` now turns off the attention dropout of the transformer blocks and the dropout of
+  the positional encodings, the EGNN layers and the multi-modal attention. Their
+  `deterministic=False` default was forwarded to `nnx.MultiHeadAttention` and `nnx.Dropout`,
+  where a call argument takes precedence over the mode, so an evaluated model still drew
+  dropout masks and two evaluation calls disagreed.
 
 ## [0.1.16] - 2026-11-29
 

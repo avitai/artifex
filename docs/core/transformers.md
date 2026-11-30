@@ -34,7 +34,7 @@ follows the `nnx.MultiHeadAttention` contract:
 decoder.init_cache((batch_size, max_length, hidden_dim))
 
 for _ in range(max_length):
-    output = decoder(next_token, encoder_output, deterministic=True, decode=True)
+    output = decoder(next_token, encoder_output, decode=True)
 ```
 
 Calling `init_cache(...)` again discards everything decoded so far, so do not

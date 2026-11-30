@@ -72,14 +72,12 @@ class ProteinPointCloudModel(PointCloudModel):
         self,
         x: jax.Array | dict[str, jax.Array] | None = None,
         *,
-        deterministic: bool = False,
         rngs: nnx.Rngs | None = None,
     ) -> dict[str, Any]:
         """Forward pass through protein point cloud model.
 
         Args:
             x: Input data, either point cloud array or dictionary with keys.
-            deterministic: Whether to run in deterministic mode.
             rngs: Dropout keys for this call; required to train with dropout.
 
         Returns:
@@ -128,7 +126,7 @@ class ProteinPointCloudModel(PointCloudModel):
                 x["features"] = aa_embeddings
 
         # Call parent class
-        outputs = super().__call__(x, deterministic=deterministic, rngs=rngs)
+        outputs = super().__call__(x, rngs=rngs)
 
         # Reshape positions to protein-specific format [batch, residues, atoms, 3]
         if "positions" in outputs:

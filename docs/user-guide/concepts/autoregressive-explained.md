@@ -1167,7 +1167,7 @@ model = TransformerAutoregressiveModel(config, rngs=rngs)
 # Training
 sequences = jax.random.randint(jax.random.key(0), (4, 8), 0, config.vocab_size)
 batch = {"sequences": sequences}  # [batch_size, seq_len]
-outputs = model(batch["sequences"], rngs=rngs, training=True)
+outputs = model(batch["sequences"], rngs=rngs)
 loss_dict = model.loss_fn(batch, outputs, rngs=rngs)
 
 # Generation
