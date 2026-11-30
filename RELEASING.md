@@ -23,9 +23,21 @@ path.
    uv lock
    ```
 
-3. Update `CHANGELOG.md` by moving unreleased entries under the new version and
-   date.
-4. Run the release checks.
+3. Check the release against the previous one. A break is not a reason to hold a release
+   (see Compatibility in `README.md`), but every sibling repository it reaches moves in the
+   same release wave, so the list has to exist before the tag does.
+
+   ```bash
+   previous=vX.Y.Z   # Name the tag: griffe's default baseline is the latest tag reachable
+                     # from HEAD, which is the wrong one on a branch cut before a release.
+   uv run griffe check artifex -s src -a "$previous" -f oneline
+   ```
+
+   Then run the downstream import check below, which answers what `griffe` cannot: which of
+   those breaks a sibling imports.
+4. Update `CHANGELOG.md` by moving unreleased entries under the new version and
+   date. What step 3 reported belongs there, with the sibling repositories it reaches.
+5. Run the release checks.
 
    ```bash
    uv lock --check
@@ -36,9 +48,9 @@ path.
    uv run twine check --strict dist/*
    ```
 
-5. Commit the version, lock and changelog updates, push, and read CI at the job level
+6. Commit the version, lock and changelog updates, push, and read CI at the job level
    for that commit. Every workflow must be green before the tag exists.
-6. Create and push an annotated tag from the exact release commit.
+7. Create and push an annotated tag from the exact release commit.
 
    ```bash
    target_sha=$(git rev-parse HEAD)
@@ -46,7 +58,7 @@ path.
    git push origin main vX.Y.Z
    ```
 
-7. In GitHub Actions, manually run `Publish to PyPI` with:
+8. In GitHub Actions, manually run `Publish to PyPI` with:
 
    - `target=github-release`
    - `version_tag=vX.Y.Z`
@@ -54,11 +66,92 @@ path.
    The workflow verifies that the tag exists, creates the GitHub Release with
    generated release notes, then publishes to PyPI.
 
-8. Confirm the upload from a throwaway environment.
+9. Confirm the upload from a throwaway environment.
 
    ```bash
    uv venv /tmp/artifex-smoke && uv pip install --python /tmp/artifex-smoke avitai-artifex==X.Y.Z
    ```
+
+## Downstream Import Check
+
+Resolve every import the sibling checkouts make against the tree being released. Every
+repository beside this one is examined; those whose manifest declares an `avitai-artifex`
+dependency have their `artifex` imports collected by parsing their source, and each statement
+is then executed. Run it from inside this checkout, or point `ARTIFEX_SIBLINGS` at the
+directory holding the sibling repositories.
+
+```bash
+uv run python - "${ARTIFEX_SIBLINGS:-$(dirname "$PWD")}" <<'PY'
+import ast
+import pathlib
+import re
+import subprocess
+import sys
+import tomllib
+
+root = pathlib.Path(sys.argv[1])
+unresolved = 0
+for manifest in sorted(root.glob("*/pyproject.toml")):
+    repo = manifest.parent
+    if not (repo / ".git").exists():
+        continue
+    project = tomllib.loads(manifest.read_text(encoding="utf-8")).get("project", {})
+    if project.get("name") == "avitai-artifex":
+        continue
+    required = list(project.get("dependencies", []))
+    for group in project.get("optional-dependencies", {}).values():
+        required.extend(group)
+    if not any(re.match(r"avitai-artifex\b", spec.strip()) for spec in required):
+        continue
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "--", "*.py"],
+        cwd=repo, capture_output=True, text=True, check=True,
+    ).stdout.split("\0")
+    statements = set()
+    for name in filter(None, listed):
+        try:
+            tree = ast.parse((repo / name).read_text(encoding="utf-8"))
+        except (SyntaxError, UnicodeDecodeError, OSError):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.level == 0:
+                if (node.module or "").split(".")[0] == "artifex":
+                    bound = ", ".join(alias.name for alias in node.names)
+                    statements.add(f"from {node.module} import {bound}")
+            elif isinstance(node, ast.Import):
+                statements.update(
+                    f"import {alias.name}"
+                    for alias in node.names
+                    if alias.name.split(".")[0] == "artifex"
+                )
+    print(f"swept {repo.name}: {len(statements)} statements")
+    for statement in sorted(statements):
+        try:
+            exec(statement, {})
+        except Exception as error:
+            unresolved += 1
+            print(f"{repo.name}: {statement}\n    {type(error).__name__}: {error}")
+print(f"unresolved: {unresolved}")
+sys.exit(1 if unresolved else 0)
+PY
+```
+
+A repository pinned to an exact older version cannot be reached by this release, so an
+unresolved import there is the change its re-pin has to carry. One on an open floor (`>=`)
+resolves to the new version, and an unresolved import there is a break the release ships to
+anyone installing that repository's published version. Stale checkouts of a repository that
+has since been renamed report breaks of their own, so read the list against what is still
+maintained.
+
+The source is parsed, not searched line by line, because an import statement can span several
+lines inside parentheses. The statements are executed, not matched against module paths,
+because a removed name inside a module that still exists is found only by importing it. An
+import that resolves does not show that a call still works: a changed signature appears in
+the `griffe` list, not here.
+
+The repositories swept are printed whether or not they fail, because a sweep that matched
+nothing and a release that breaks nothing both end in `unresolved: 0`. Reject a run whose list
+omits a repository known to consume this package.
 
 ## Manual Release Recovery
 
