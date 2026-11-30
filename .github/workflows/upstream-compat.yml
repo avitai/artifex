@@ -15,11 +15,25 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # The unit selection runs in this many shards (pytest-split), as it does in ci.yml.
+  UNIT_TEST_SHARDS: 4
+
 jobs:
   latest-jax-stack:
-    name: Latest jax, flax, optax and orbax-checkpoint
+    name: Latest jax, flax, optax and orbax-checkpoint (shard ${{ matrix.group }})
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # One job ran the whole selection under a 90-minute limit until the suite outgrew it: 47,
+    # 55 and 72 minutes over three weeks, then cancelled at 90 minutes 98% through 8,764
+    # tests, the longest of which took 154 s. The work is divided as ci.yml divides it, and
+    # each shard has 45 minutes, so the job as a whole may take 180: the same split took 23.8
+    # to 34.5 minutes a shard on ubuntu-latest with coverage (eight jobs), and 45 flags a
+    # shard about 30% slower than the slowest of those.
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        group: [1, 2, 3, 4]
+      fail-fast: false
 
     steps:
       - uses: actions/checkout@v4
@@ -28,7 +42,7 @@ jobs:
         uses: ./.github/actions/setup-artifex
         with:
           python-version: "3.12"
-          cache-suffix: upstream-compat
+          cache-suffix: upstream-compat-${{ matrix.group }}
           linux-editable-target: ".[dev,test]"
           # Resolved with the dev and test extras' requirements, so the newest JAX stack brings
           # only releases every installed package admits (wandb, from the logging extra, holds
@@ -39,6 +53,10 @@ jobs:
         run: |
           uv run python -c "import jax, flax, optax, orbax.checkpoint as ocp, google.protobuf as pb; print('jax', jax.__version__, 'flax', flax.__version__, 'optax', optax.__version__, 'orbax-checkpoint', ocp.__version__, 'protobuf', pb.__version__)"
 
+      # pytest-randomly orders the collection before pytest-split assigns it, so every shard of
+      # a run takes the run's id as its seed: one order, each test in exactly one shard.
       - name: Run the unit test subset
         run: |
-          uv run pytest tests/ -m "not slow" --no-cov
+          uv run pytest tests/ -m "not slow" --no-cov \
+            --splits "$UNIT_TEST_SHARDS" --group ${{ matrix.group }} \
+            --splitting-algorithm least_duration --randomly-seed=${{ github.run_id }}
