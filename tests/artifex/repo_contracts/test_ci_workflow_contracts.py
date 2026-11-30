@@ -428,7 +428,9 @@ CODSPEED_WORKFLOW = ".github/workflows/codspeed.yml"
 # CodSpeed's bare-metal runner: a run is comparable with its baseline only when both were
 # measured on one machine type, and ubuntu-latest hands out different CPUs.
 CODSPEED_RUNNER = "codspeed-macro-arm64-graviton-ubuntu-22-04"
-CODSPEED_ACTION = re.compile(r"^CodSpeedHQ/action@v\d+$")
+# Pinned by commit, as every third-party action that receives a token is: the job holds
+# id-token: write, and a tag can be moved to other code.
+CODSPEED_ACTION = re.compile(r"^CodSpeedHQ/action@[0-9a-f]{40}$")
 BENCHMARKS = "tests/artifex/benchmarks/performance/"
 MACOS_RUNNER = "macos-15"
 INPUT_RUNNER = "${{ inputs.os || 'ubuntu-latest' }}"
