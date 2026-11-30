@@ -484,20 +484,6 @@ python_functions = "test_*"
 # Main pytest configuration
 testpaths = ["tests"]
 
-[tool.pytest-benchmark]
-compare = [
-  "last",
-  "base"
-]
-disable_gc = true
-histogram = "histogram.svg"
-min_rounds = 5
-min_time = 0.1
-save = "benchmark-results"
-save_data = true
-warmup = true
-warmup_iterations = 3
-
 [tool.pytest_env]
 JAX_ENABLE_X64 = "0"
 PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION = "python"

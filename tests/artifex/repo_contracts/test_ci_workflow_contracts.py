@@ -637,6 +637,23 @@ def test_the_benchmark_directory_holds_benchmarks_that_wait_and_assert() -> None
     assert not [path.name for path, text in sources.items() if "mark.benchmark" in text]
 
 
+def test_the_performance_leg_keeps_no_benchmark_data_of_its_own() -> None:
+    """CodSpeed keeps the benchmark history; the performance leg uploads none.
+
+    pytest-benchmark saved its data under ``.benchmarks/`` while an upload step read
+    ``benchmark-results/``: each of 27 performance jobs on main (2026-10-10 to 11-30) logged
+    "No files were found with the provided path", so nothing was ever kept, and no code read
+    it. ``[tool.pytest-benchmark]`` is not a table pytest-benchmark reads: the jobs ran with
+    ``disable_gc=False`` and ``warmup=False`` against the table's ``true`` for both.
+    """
+    job = _ci_jobs()["performance_tests"]
+    commands = " ".join(step.get("run", "") for step in job["steps"])
+
+    assert "--benchmark-autosave" not in commands
+    assert not [step for step in job["steps"] if "upload-artifact" in step.get("uses", "")]
+    assert "pytest-benchmark" not in _load_pyproject()["tool"]
+
+
 def test_the_build_takes_its_runner_from_the_caller() -> None:
     """build-verification.yml builds on ubuntu unless macos.yml calls it with another runner."""
     workflow = _load_yaml(".github/workflows/build-verification.yml")
