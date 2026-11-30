@@ -290,13 +290,11 @@
       "RET504": 1
     },
     "src/artifex/generative_models/core/layers/clifford/conv.py": {
-      "ARG002": 1,
       "C901": 1,
       "PLR0912": 1,
       "PLR0913": 4
     },
     "src/artifex/generative_models/core/layers/clifford/linear.py": {
-      "ARG002": 1,
       "RET504": 1
     },
     "src/artifex/generative_models/core/layers/clifford/norm.py": {
@@ -306,7 +304,6 @@
     "src/artifex/generative_models/core/layers/clifford/spectral.py": {
       "ANN001": 9,
       "ANN202": 3,
-      "ARG002": 2,
       "PLR0913": 3,
       "PLR0915": 1,
       "RET504": 2
@@ -891,7 +888,7 @@
     "src/artifex/generative_models/models/flow/conditional.py": {
       "ANN001": 2,
       "ANN003": 2,
-      "ARG002": 11
+      "ARG002": 10
     },
     "src/artifex/generative_models/models/flow/glow.py": {
       "ANN003": 2,
@@ -903,7 +900,7 @@
       "ANN002": 1,
       "ANN003": 3,
       "ANN204": 2,
-      "ARG002": 10
+      "ARG002": 8
     },
     "src/artifex/generative_models/models/flow/made.py": {
       "ANN003": 2,
@@ -916,7 +913,7 @@
       "ANN002": 1,
       "ANN003": 3,
       "ANN204": 2,
-      "ARG002": 9
+      "ARG002": 8
     },
     "src/artifex/generative_models/models/flow/neural_spline.py": {
       "ANN204": 2,
@@ -929,7 +926,7 @@
       "ANN201": 1,
       "ANN202": 1,
       "ANN204": 2,
-      "ARG002": 4
+      "ARG002": 3
     },
     "src/artifex/generative_models/models/flow/se3_molecular.py": {
       "ANN003": 2,

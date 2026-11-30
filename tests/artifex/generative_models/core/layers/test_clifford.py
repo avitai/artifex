@@ -978,7 +978,7 @@ class TestCliffordBatchNorm:
 
         layer = CliffordBatchNorm(metric=(1, 1), channels=4, rngs=rngs)
         x = jnp.ones((2, 8, 8, 4, 4))  # (B, H, W, C, I)
-        out = layer(x, deterministic=False)
+        out = layer(x)
         assert out.shape == x.shape
 
     def test_deterministic_mode(self, rngs) -> None:
@@ -987,8 +987,9 @@ class TestCliffordBatchNorm:
 
         layer = CliffordBatchNorm(metric=(1,), channels=4, rngs=rngs)
         x = jax.random.normal(jax.random.key(0), (4, 8, 4, 2))
-        out1 = layer(x, deterministic=True)
-        out2 = layer(x, deterministic=True)
+        layer.eval()
+        out1 = layer(x)
+        out2 = layer(x)
         npt.assert_allclose(out1, out2, atol=1e-6)
 
     def test_training_updates_running_stats(self, rngs) -> None:
@@ -998,7 +999,7 @@ class TestCliffordBatchNorm:
         layer = CliffordBatchNorm(metric=(1,), channels=4, rngs=rngs)
         old_mean = layer.running_mean[...].copy()
         x = jax.random.normal(jax.random.key(0), (4, 8, 4, 2))
-        layer(x, deterministic=False)
+        layer(x)
         # Running mean should have changed
         assert not jnp.allclose(layer.running_mean[...], old_mean)
 
@@ -1010,7 +1011,7 @@ class TestCliffordBatchNorm:
         assert layer.weight is None
         assert layer.bias is None
         x = jnp.ones((2, 8, 4, 2))
-        out = layer(x, deterministic=False)
+        out = layer(x)
         assert out.shape == x.shape
 
     def test_no_running_stats(self, rngs) -> None:
@@ -1035,7 +1036,8 @@ class TestCliffordBatchNorm:
 
         @nnx.jit
         def forward(m, x):
-            return m(x, deterministic=True)
+            m.eval()
+            return m(x)
 
         assert forward(layer, x).shape == (2, 8, 4, 2)
 
@@ -1047,7 +1049,7 @@ class TestCliffordBatchNorm:
         x = jax.random.normal(jax.random.key(0), (4, 8, 8, 4, 4))
 
         def loss_fn(m):
-            return jnp.sum(m(x, deterministic=False))
+            return jnp.sum(m(x))
 
         grads = nnx.grad(loss_fn)(layer)
         assert grads.weight[...].shape == layer.weight[...].shape

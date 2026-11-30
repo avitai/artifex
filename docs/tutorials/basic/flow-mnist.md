@@ -318,7 +318,7 @@ Define the training step for maximum likelihood training:
 def train_step(model, optimizer, batch):
     """Training step for RealNVP (maximum likelihood)."""
     def loss_fn(model):
-        outputs = model(batch, training=True)
+        outputs = model(batch)
         log_prob = outputs["log_prob"]
         loss = -jnp.mean(log_prob)  # Negative log-likelihood
         return loss, {"nll": loss, "log_prob": jnp.mean(log_prob)}

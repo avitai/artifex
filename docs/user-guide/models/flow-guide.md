@@ -356,7 +356,7 @@ def train_step(model, optimizer, batch, rngs):
     """Single training step."""
     def loss_fn(model):
         # Forward pass through flow
-        outputs = model(batch, rngs=rngs, training=True)
+        outputs = model(batch, rngs=rngs)
 
         # Negative log-likelihood loss
         log_prob = outputs["log_prob"]
@@ -412,7 +412,7 @@ optimizer = nnx.Optimizer(model, optimizer_chain, wrt=nnx.Param)
 @nnx.jit
 def train_step_clipped(model, optimizer, batch, rngs):
     def loss_fn(model):
-        outputs = model(batch, rngs=rngs, training=True)
+        outputs = model(batch, rngs=rngs)
         loss = -jnp.mean(outputs["log_prob"])
         return loss
 

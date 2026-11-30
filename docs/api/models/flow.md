@@ -216,7 +216,7 @@ Dictionary containing:
 **Example:**
 
 ```python
-outputs = model(x, rngs=rngs, training=True)
+outputs = model(x, rngs=rngs)
 loss = -jnp.mean(outputs["log_prob"])
 ```
 
@@ -1363,7 +1363,7 @@ optimizer = nnx.Optimizer(model, optax.adam(1e-4), wrt=nnx.Param)
 @nnx.jit
 def train_step(model, optimizer, batch, rngs):
     def loss_fn(model):
-        outputs = model(batch, rngs=rngs, training=True)
+        outputs = model(batch, rngs=rngs)
         return -jnp.mean(outputs["log_prob"])
 
     loss, grads = nnx.value_and_grad(loss_fn)(model)

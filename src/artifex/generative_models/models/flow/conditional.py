@@ -455,7 +455,6 @@ class ConditionalNormalizingFlow(NormalizingFlow):
         condition: jax.Array | None = None,
         *,
         rngs: nnx.Rngs | None = None,
-        training: bool = False,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """Forward pass through the conditional flow model.
@@ -464,7 +463,6 @@ class ConditionalNormalizingFlow(NormalizingFlow):
             x: Input data
             condition: Conditioning information
             rngs: Random number generators
-            training: Whether in training mode
             **kwargs: Additional keyword arguments
 
         Returns:

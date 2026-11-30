@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   previous tag, and a downstream import check that parses every sibling checkout declaring
   `avitai-artifex` and executes each `artifex` import against the tree being released.
 
+### Changed
+
+- **Breaking:** the mode arguments no call ever read are removed: `deterministic` on
+  `CliffordConv`, `CliffordLinear` and `CliffordSpectralConv` layers, and `training` on the
+  `IAF`, `MAF`, `RealNVP` and `ConditionalNormalizingFlow` forward calls and `IAF.log_prob`.
+
 ## [0.1.16] - 2026-11-29
 
 ### Added
