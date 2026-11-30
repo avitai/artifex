@@ -265,6 +265,7 @@ blocking_workflows = [
 compatibility_python = ["3.12", "3.13"]
 informational_workflows = [
   ".github/workflows/examples-nightly.yml",
+  ".github/workflows/macos.yml",
   ".github/workflows/quality-checks.yml",
   ".github/workflows/upstream-compat.yml"
 ]

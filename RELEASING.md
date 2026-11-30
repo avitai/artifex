@@ -50,15 +50,31 @@ path.
 
 6. Commit the version, lock and changelog updates, push, and read CI at the job level
    for that commit. Every workflow must be green before the tag exists.
-7. Create and push an annotated tag from the exact release commit.
+7. Run the macOS workflow on the release commit `main` now holds and wait for it to pass. No push
+   or pull request runs on macOS, so this is the release's macOS check. A rebase merge gives the
+   release commit a new SHA, so `main` is pulled first, and the run watched is the dispatch on
+   that commit; `--exit-status` makes a failed run fail the step (`gh run watch` exits 0
+   without it).
 
    ```bash
+   git switch main
+   git pull --ff-only
    target_sha=$(git rev-parse HEAD)
+   gh workflow run macos.yml --ref main
+   sleep 15   # the dispatched run takes a few seconds to appear
+   run_id=$(gh run list --workflow macos.yml --event workflow_dispatch --branch main \
+     --commit "$target_sha" --limit 1 --json databaseId --jq '.[0].databaseId')
+   gh run watch "$run_id" --exit-status
+   ```
+
+8. Create and push an annotated tag from the exact release commit.
+
+   ```bash
    git tag -a vX.Y.Z -m "artifex X.Y.Z"
    git push origin main vX.Y.Z
    ```
 
-8. In GitHub Actions, manually run `Publish to PyPI` with:
+9. In GitHub Actions, manually run `Publish to PyPI` with:
 
    - `target=github-release`
    - `version_tag=vX.Y.Z`
@@ -66,7 +82,7 @@ path.
    The workflow verifies that the tag exists, creates the GitHub Release with
    generated release notes, then publishes to PyPI.
 
-9. Confirm the upload from a throwaway environment.
+10. Confirm the upload from a throwaway environment.
 
    ```bash
    uv venv /tmp/artifex-smoke && uv pip install --python /tmp/artifex-smoke avitai-artifex==X.Y.Z

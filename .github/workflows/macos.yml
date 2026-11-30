@@ -1,0 +1,84 @@
+name: Artifex macOS
+
+# macOS runners are scarce and slow, so no push or pull request runs on them. This workflow runs
+# the unit tests and the build on macOS nightly when main has moved, and on demand: RELEASING.md
+# runs it on the release commit before the tag.
+on:
+  schedule:
+    - cron: "0 7 * * *" # 07:00 UTC
+  workflow_dispatch:
+
+concurrency:
+  # The event is part of the group, so the 07:00 night never cancels a release check in flight.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# actions: main-moved reads this workflow's runs.
+permissions:
+  contents: read
+  actions: read
+
+env:
+  # The unit tests run in this many shards per Python (pytest-split), as they do on ubuntu.
+  UNIT_TEST_SHARDS: 4
+
+jobs:
+  main_moved:
+    name: Main moved since the last green night
+    runs-on: ubuntu-latest
+    outputs:
+      unchanged: ${{ steps.compare.outputs.unchanged }}
+    steps:
+      # Only a scheduled run compares; a manual run, a failed lookup or a first night always runs.
+      # Pinned by commit (substrax 4fbb06f).
+      - id: compare
+        uses: avitai/substrax/.github/actions/main-moved@4fbb06fc389402fe1a633623bdaaff8da9f324b5
+        with:
+          workflow: macos.yml
+
+  unit_tests:
+    name: Unit Tests (macos-15, Python ${{ matrix.python-version }}, shard ${{ matrix.group }})
+    needs: main_moved
+    if: needs.main_moved.outputs.unchanged != 'true'
+    runs-on: macos-15
+    # A shard ran 26 to 42 minutes on macos-15 on pushes to main (three runs, 2026-11-29 and 30);
+    # 90 minutes clears the slowest with margin while bounding a hang.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      # At most two macOS runners at a time, so the other repositories' macOS jobs get through.
+      max-parallel: 2
+      matrix:
+        python-version: ["3.12", "3.13"]
+        group: [1, 2, 3, 4]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Artifex
+        uses: ./.github/actions/setup-artifex
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache-suffix: unit-${{ matrix.python-version }}-macos-15
+          linux-editable-target: ".[dev,test]"
+          macos-editable-target: ".[all-cpu]"
+
+      - name: Run unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The selection and the sharding of ci.yml's unit tests: every shard takes the run's id
+          # as its seed, so each test runs in exactly one shard. Coverage is the ubuntu legs' job.
+          uv run pytest tests/ -v -m "not slow" --no-cov \
+            --splits "$UNIT_TEST_SHARDS" --group ${{ matrix.group }} \
+            --splitting-algorithm least_duration --randomly-seed=${{ github.run_id }}
+
+  # After the tests, so the night holds at most two macOS runners at a time; `!cancelled()` keeps
+  # the order without the gate, so a red test leg still reports the build.
+  build:
+    name: Build on macOS
+    needs: [main_moved, unit_tests]
+    if: ${{ !cancelled() && needs.main_moved.outputs.unchanged != 'true' }}
+    uses: ./.github/workflows/build-verification.yml
+    with:
+      os: macos-15

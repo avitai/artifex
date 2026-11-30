@@ -13,6 +13,8 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SETUP_ACTION = "./.github/actions/setup-artifex"
 REUSABLE_WORKFLOW = re.compile(r"^avitai/substrax/\.github/workflows/[\w-]+\.yml@[0-9a-f]{40}$")
+# A workflow of this repository called from another one of them, at the caller's commit.
+LOCAL_WORKFLOW = re.compile(r"^\./(?P<path>\.github/workflows/[\w-]+\.yml)$")
 # substrax's examples workflow takes the gate's answer as an input and stands its job down only
 # on 'true' (`if: ${{ inputs.already-tested != 'true' }}`), the rule this file holds ci.yml to.
 GATE_PASSTHROUGH = "${{ needs.already_tested.outputs.skip }}"
@@ -54,6 +56,7 @@ def test_pyproject_declares_reviewed_ci_roles() -> None:
     ]
     assert policy["informational_workflows"] == [
         ".github/workflows/examples-nightly.yml",
+        ".github/workflows/macos.yml",
         ".github/workflows/quality-checks.yml",
         ".github/workflows/upstream-compat.yml",
     ]
@@ -95,9 +98,14 @@ def test_policy_workflows_use_checked_in_setup_action_instead_of_inline_bootstra
 
         for name, job in workflow["jobs"].items():
             if "steps" not in job:
-                # A job calling a shared reusable workflow sets up in that workflow, which is
-                # substrax's and pinned by commit, as every other shared action here is.
-                assert REUSABLE_WORKFLOW.match(job.get("uses", "")), f"{relative_path}: {name}"
+                # A job calling a reusable workflow sets up in that workflow: substrax's, pinned
+                # by commit as every other shared action here is, or one of this repository's
+                # own, which this loop holds to the same rule when it reaches it.
+                called = job.get("uses", "")
+                local = LOCAL_WORKFLOW.match(called)
+                assert REUSABLE_WORKFLOW.match(called) or local, f"{relative_path}: {name}"
+                if local:
+                    assert local["path"] in policy["blocking_workflows"], f"{relative_path}: {name}"
                 continue
             setup_steps = [step for step in job["steps"] if step.get("uses") == SETUP_ACTION]
             runs_uv = any("uv " in step.get("run", "") for step in job["steps"])
@@ -163,7 +171,12 @@ def test_workflow_roles_and_blocking_quality_commands_are_explicit() -> None:
     security_contents = _read(".github/workflows/security.yml")
 
     assert set(ci_workflow["on"]) == {"push", "pull_request", "workflow_dispatch"}
-    assert set(build_workflow["on"]) == {"push", "pull_request", "workflow_dispatch"}
+    assert set(build_workflow["on"]) == {
+        "push",
+        "pull_request",
+        "workflow_dispatch",
+        "workflow_call",
+    }
     assert set(quality_workflow["on"]) == {"workflow_dispatch"}
     assert set(security_workflow["on"]) == {"push", "pull_request", "schedule", "workflow_dispatch"}
 
@@ -281,7 +294,9 @@ def unit_coverage_violations(workflow: dict) -> list[str]:
         problems.append("unit_coverage does not run once per unit test leg")
     if "unit_tests" not in _needs(gate):
         problems.append("unit_coverage does not wait on the unit tests")
-    if "if" in gate:
+    # As for the unit tests: only a merge of a tree its pull request already held to the cap
+    # may stand the leg's report down.
+    if gate.get("if", GATE_CONDITION) != GATE_CONDITION:
         problems.append(f"unit_coverage only runs when {gate['if']}")
     if "uv run coverage report" not in command or "--fail-under" in command:
         problems.append("unit_coverage does not run coverage report against fail_under")
@@ -407,43 +422,154 @@ def test_build_verification_matches_compatibility_matrix_and_install_smoke_polic
     assert "uv run pyright" not in _read(".github/workflows/build-verification.yml")
 
 
-def _platform_matrix(expression: str) -> tuple[str, list[str], list[str]]:
-    """Split a conditional runner matrix into its condition and its two platform lists."""
-    match = re.fullmatch(
-        r"\$\{\{ fromJSON\((?P<condition>.+?) && '(?P<when_true>\[.*?\])'"
-        r" \|\| '(?P<when_false>\[.*?\])'\) \}\}",
-        expression,
-    )
-    assert match is not None, expression
-    return match["condition"], json.loads(match["when_true"]), json.loads(match["when_false"])
+MACOS_WORKFLOW = ".github/workflows/macos.yml"
+MACOS_RUNNER = "macos-15"
+INPUT_RUNNER = "${{ inputs.os || 'ubuntu-latest' }}"
+MAIN_MOVED = re.compile(r"^avitai/substrax/\.github/actions/main-moved@[0-9a-f]{40}$")
+NIGHT_RUNS = "needs.main_moved.outputs.unchanged != 'true'"
 
 
-def test_macos_runners_join_the_platform_matrix_on_main_only() -> None:
-    """macOS runners queue for hours; pushes to main measure both platforms, branches ubuntu only."""
-    job = _load_yaml(".github/workflows/build-verification.yml")["jobs"]["build"]
+def macos_on_push_violations(workflow: dict) -> list[str]:
+    """Return the jobs of a push or pull-request workflow that could take a macOS runner."""
+    if not set(workflow["on"]) & {"push", "pull_request"}:
+        return []
+    called_with_a_runner = "os" in (workflow["on"].get("workflow_call") or {}).get("inputs", {})
+    problems = []
+    for name, job in workflow["jobs"].items():
+        if "steps" not in job:
+            continue
+        runner = job.get("runs-on")
+        allowed = {"ubuntu-latest", INPUT_RUNNER} if called_with_a_runner else {"ubuntu-latest"}
+        if runner not in allowed:
+            problems.append(f"{name} runs on {runner}")
+        if "macos" in json.dumps(job.get("strategy", {})):
+            problems.append(f"{name} has a macOS matrix leg")
+    return problems
 
-    condition, on_main, elsewhere = _platform_matrix(job["strategy"]["matrix"]["os"])
 
-    assert condition == "github.ref == 'refs/heads/main'"
-    assert on_main == ["ubuntu-latest", "macos-15"]
-    assert elsewhere == ["ubuntu-latest"]
+@pytest.mark.parametrize(
+    "path",
+    sorted((REPO_ROOT / ".github" / "workflows").glob("*.yml")),
+    ids=lambda path: path.name,
+)
+def test_no_push_or_pull_request_takes_a_macos_runner(path: Path) -> None:
+    """macOS runners are scarce and queue for hours, so a push or pull request never waits on one.
 
-
-def test_unit_tests_on_an_already_tested_tree_run_only_the_platform_no_pull_request_ran() -> None:
-    """A merge of a tree its pull request tested repeats ubuntu; macOS it has never measured.
-
-    Pull requests run ubuntu only, so the merge narrows to macOS rather than skipping, which
-    also keeps the main-only performance job (it waits on the unit tests) running.
+    The suite and the build run there nightly, on demand and before a release (macos.yml). A
+    workflow that macos.yml calls takes its runner as an input that defaults to ubuntu.
     """
-    expression = _load_yaml(".github/workflows/ci.yml")["jobs"]["unit_tests"]["strategy"]["matrix"][
-        "os"
-    ]
+    workflow = _load_yaml(str(path.relative_to(REPO_ROOT)))
 
-    assert expression == (
-        "${{ fromJSON(needs.already_tested.outputs.skip == 'true' && '[\"macos-15\"]'"
-        " || (github.ref == 'refs/heads/main' && '[\"ubuntu-latest\", \"macos-15\"]'"
-        " || '[\"ubuntu-latest\"]')) }}"
+    assert macos_on_push_violations(workflow) == []
+
+
+def _a_macos_leg_on_main(workflow: dict) -> None:
+    workflow["jobs"]["unit_tests"]["strategy"]["matrix"]["os"] = (
+        "${{ fromJSON(github.ref == 'refs/heads/main' && '[\"ubuntu-latest\", \"macos-15\"]'"
+        " || '[\"ubuntu-latest\"]') }}"
     )
+
+
+def _a_job_on_a_macos_runner(workflow: dict) -> None:
+    workflow["jobs"]["unit_tests"]["runs-on"] = MACOS_RUNNER
+
+
+def _a_runner_input_nothing_declares(workflow: dict) -> None:
+    workflow["jobs"]["unit_tests"]["runs-on"] = INPUT_RUNNER
+
+
+@pytest.mark.parametrize(
+    "weaken",
+    [_a_macos_leg_on_main, _a_job_on_a_macos_runner, _a_runner_input_nothing_declares],
+)
+def test_the_macos_check_fails_a_push_workflow_that_takes_a_macos_runner(
+    weaken: Callable[[dict], None],
+) -> None:
+    """The control: each way of putting a push or pull request on macOS is reported."""
+    workflow = _load_yaml(".github/workflows/ci.yml")
+    weaken(workflow)
+
+    assert macos_on_push_violations(workflow) != []
+
+
+def test_macos_runs_nightly_when_main_has_moved_and_on_demand() -> None:
+    """The macOS workflow runs on a schedule and by hand, and stands down on a quiet night.
+
+    The compare is substrax's main-moved action, pinned by commit: only a scheduled run compares,
+    so the release's manual run always measures.
+    """
+    workflow = _load_yaml(MACOS_WORKFLOW)
+    jobs = workflow["jobs"]
+    compare = jobs["main_moved"]["steps"]
+
+    assert set(workflow["on"]) == {"schedule", "workflow_dispatch"}
+    assert len(compare) == 1
+    assert MAIN_MOVED.match(compare[0]["uses"]), compare[0]["uses"]
+    assert compare[0]["with"] == {"workflow": "macos.yml"}
+    assert jobs["main_moved"]["outputs"]["unchanged"] == (
+        f"${{{{ steps.{compare[0]['id']}.outputs.unchanged }}}}"
+    )
+    assert workflow["permissions"]["actions"] == "read", "main-moved reads this workflow's runs"
+    for name in ("unit_tests", "build"):
+        assert "main_moved" in _needs(jobs[name]), name
+        assert NIGHT_RUNS in jobs[name]["if"], name
+
+
+def test_the_macos_night_runs_the_unit_selection_and_the_build_under_a_runner_cap() -> None:
+    """macOS measures what a pull request measures on ubuntu, two runners at a time.
+
+    The unit tests take the same selection and the same sharding as ci.yml's; coverage is the
+    ubuntu legs' job. The build is build-verification.yml itself, called with the macOS runner
+    after the tests, so the night never holds more than the cap.
+    """
+    ci = _load_yaml(".github/workflows/ci.yml")
+    workflow = _load_yaml(MACOS_WORKFLOW)
+    unit, build = workflow["jobs"]["unit_tests"], workflow["jobs"]["build"]
+    step_name = "Run unit tests"
+    command = next(step["run"] for step in unit["steps"] if step.get("name") == step_name)
+    ci_command = next(
+        step["run"]
+        for step in ci["jobs"]["unit_tests"]["steps"]
+        if step.get("name") == "Run unit tests with coverage"
+    )
+    selection = re.compile(r'pytest tests/ -v -m "([^"]+)"')
+    shards = int(workflow["env"]["UNIT_TEST_SHARDS"])
+
+    assert unit["runs-on"] == MACOS_RUNNER
+    assert unit["strategy"]["max-parallel"] == "2"
+    assert unit["strategy"]["fail-fast"] == "false"
+    assert unit["strategy"]["matrix"]["python-version"] == _ci_policy()["compatibility_python"]
+    assert unit["strategy"]["matrix"]["group"] == [str(group) for group in range(1, shards + 1)]
+    assert selection.search(command)[1] == selection.search(ci_command)[1]
+    assert '--splits "$UNIT_TEST_SHARDS"' in command
+    assert "--group ${{ matrix.group }}" in command
+    assert "--randomly-seed=${{ github.run_id }}" in command
+    assert "--no-cov" in command
+    assert build["uses"] == "./.github/workflows/build-verification.yml"
+    assert build["with"] == {"os": MACOS_RUNNER}
+    assert "unit_tests" in _needs(build)
+    assert "!cancelled()" in build["if"], "a red test leg still reports the build"
+
+
+def test_the_build_takes_its_runner_from_the_caller() -> None:
+    """build-verification.yml builds on ubuntu unless macos.yml calls it with another runner."""
+    workflow = _load_yaml(".github/workflows/build-verification.yml")
+    runner = workflow["on"]["workflow_call"]["inputs"]["os"]
+    job = workflow["jobs"]["build"]
+
+    assert runner["default"] == "ubuntu-latest"
+    assert job["runs-on"] == INPUT_RUNNER
+    assert "os" not in job["strategy"]["matrix"]
+
+
+def test_a_release_runs_macos_on_the_release_commit_before_the_tag() -> None:
+    """No push runs on macOS, so the release procedure dispatches the macOS workflow itself."""
+    releasing = _read("RELEASING.md")
+    dispatch = releasing.index("gh workflow run macos.yml --ref main")
+
+    assert dispatch < releasing.index("git tag -a")
+    assert "gh run watch" in releasing[dispatch : releasing.index("git tag -a")]
+    assert "--exit-status" in releasing[dispatch : releasing.index("git tag -a")]
 
 
 GATE_JOB = "already_tested"
@@ -573,15 +699,15 @@ def test_a_job_that_repeats_the_pull_request_consults_the_gate() -> None:
 
     ungated = sorted(name for name in repeated if not _consults_the_gate(jobs[name]))
 
-    assert repeated >= {"unit_tests", "integration_tests", "e2e_tests", "coverage"}
+    assert repeated >= {"unit_tests", "unit_coverage", "integration_tests", "e2e_tests", "coverage"}
     assert ungated == [], f"these repeat the pull request without consulting the gate: {ungated}"
 
 
 def test_nothing_a_main_only_job_waits_on_is_skipped_by_the_gate() -> None:
     """A job confined to main must not be skipped because something it needs was.
 
-    The unit tests consult the gate only to narrow their platforms, so they still run and the
-    performance job that waits on them still runs.
+    The unit tests stand down on a merge of a tree its pull request tested, so the performance
+    job waits on the quality gate, which always runs.
     """
     jobs = _ci_jobs()
     main_only = [name for name, job in jobs.items() if _runs_only_on_main(job)]
@@ -666,7 +792,13 @@ def test_a_newer_push_cancels_the_run_it_supersedes(path: Path) -> None:
         return
     concurrency = workflow.get("concurrency")
     assert isinstance(concurrency, dict), f"{path.name} declares no concurrency group"
-    assert concurrency.get("group") == "${{ github.workflow }}-${{ github.ref }}", path.name
+    # In a called workflow github.workflow names the caller, so the group of one that is also
+    # called carries its own name: it would otherwise be its caller's group, and the call would
+    # be cancelled as a deadlock.
+    own = f"-{path.stem}" if "workflow_call" in workflow["on"] else ""
+    assert concurrency.get("group") == f"${{{{ github.workflow }}}}{own}-${{{{ github.ref }}}}", (
+        path.name
+    )
     assert concurrency.get("cancel-in-progress") == PULL_REQUEST_RUNS_ONLY, path.name
 
 
@@ -743,7 +875,9 @@ def test_every_python_matrix_leg_runs_its_matrix_version() -> None:
     """
     jobs = _python_matrix_jobs()
 
-    assert {"ci.yml:unit_tests", "build-verification.yml:build"} <= set(jobs)
+    assert {"ci.yml:unit_tests", "macos.yml:unit_tests", "build-verification.yml:build"} <= set(
+        jobs
+    )
     assert setup_action_python_violations(_load_yaml(SETUP_ACTION_FILE)) == []
     assert [
         problem for name, job in jobs.items() for problem in matrix_job_python_violations(name, job)
