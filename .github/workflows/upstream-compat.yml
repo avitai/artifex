@@ -26,10 +26,11 @@ jobs:
     # One job ran the whole selection under a 90-minute limit until the suite outgrew it: 47,
     # 55 and 72 minutes over three weeks, then cancelled at 90 minutes 98% through 8,764
     # tests, the longest of which took 154 s. The work is divided as ci.yml divides it, and
-    # each shard has 45 minutes, so the job as a whole may take 180: the same split took 23.8
-    # to 34.5 minutes a shard on ubuntu-latest with coverage (eight jobs), and 45 flags a
-    # shard about 30% slower than the slowest of those.
-    timeout-minutes: 45
+    # each shard has 60 minutes, so the job as a whole may take 240. Over 152 ubuntu-latest
+    # shard jobs of the same split in ci.yml (19 runs, 2026-11-20 to 30, with coverage) a
+    # shard took 15.5 to 43.5 minutes, so 60 is 38% over the slowest observed. The split is by
+    # test count; a durations file would rebalance it, and this limit is derived again then.
+    timeout-minutes: 60
     strategy:
       matrix:
         group: [1, 2, 3, 4]

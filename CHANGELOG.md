@@ -33,8 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The weekly Upstream Compatibility job runs the unit selection in four shards, as `ci.yml`
   does. One job ran all of it until the suite outgrew the job's 90-minute limit: 47, 55 and
   72 minutes over three weeks, then cancelled at the limit 98% of the way through 8,764 tests,
-  the longest of which took 154 s. Each shard has 45 minutes, so the job may take 180 in all:
-  the same split took 23.8 to 34.5 minutes a shard in `ci.yml`, with coverage.
+  the longest of which took 154 s. Each shard has 60 minutes, so the job may take 240 in all:
+  over 152 shard jobs of the same split in `ci.yml` (19 runs, with coverage) a shard took 15.5
+  to 43.5 minutes.
 - No push or pull request runs on macOS any more. Pushes to `main` added eight macOS unit-test
   shards and a macOS build, about 250 runner-minutes a push (three runs, 2026-11-29 and 30), on
   runners that queue for hours. A new `macos.yml` runs the same unit selection and the build on
