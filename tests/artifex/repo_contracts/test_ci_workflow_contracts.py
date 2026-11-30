@@ -141,8 +141,11 @@ UPSTREAM_WORKFLOW = ".github/workflows/upstream-compat.yml"
 # the total at 90, so the total allowance is now four times this: 240 minutes. Over 152
 # ubuntu-latest shard jobs of the same split in ci.yml (19 runs, 2026-11-20 to 30, with
 # coverage) a shard took 15.5 to 43.5 minutes, median 27.6, and each run's slowest took 25.9
-# to 43.5, so 60 is 38% over the slowest shard observed. The split is by test count: with a
-# durations file the shards rebalance and this figure is derived again.
+# to 43.5, so 60 is 38% over the slowest shard observed. The band is not stationary: tests
+# were added over those ten days, and a shard's mean went from 24.8 minutes (first six runs)
+# to 30.4 (last six). A shard reaching this limit therefore means the suite grew, which is
+# a reason to divide it further or to find what slowed, never to raise the figure. The split
+# is by test count: with a durations file the shards rebalance and this is derived again.
 UPSTREAM_TIMEOUT_MINUTES = "60"
 
 
