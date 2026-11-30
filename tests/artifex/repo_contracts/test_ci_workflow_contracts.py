@@ -138,10 +138,12 @@ UPSTREAM_WORKFLOW = ".github/workflows/upstream-compat.yml"
 # A shard's limit, a decision of 2026-11-30. One job ran the whole selection under 90 minutes
 # until the suite outgrew it (47, 55 and 72 minutes over three weeks, then cancelled at 90
 # minutes 98% through 8,764 tests, the longest of which took 154 s). No per-shard limit keeps
-# the total at 90, so the total allowance is now four times this: 180 minutes. The same
-# four-way split took 23.8 to 34.5 minutes a shard on ubuntu-latest with coverage (eight
-# jobs), so 45 flags a shard about 30% slower than the slowest of those.
-UPSTREAM_TIMEOUT_MINUTES = "45"
+# the total at 90, so the total allowance is now four times this: 240 minutes. Over 152
+# ubuntu-latest shard jobs of the same split in ci.yml (19 runs, 2026-11-20 to 30, with
+# coverage) a shard took 15.5 to 43.5 minutes, median 27.6, and each run's slowest took 25.9
+# to 43.5, so 60 is 38% over the slowest shard observed. The split is by test count: with a
+# durations file the shards rebalance and this figure is derived again.
+UPSTREAM_TIMEOUT_MINUTES = "60"
 
 
 def test_the_upstream_compatibility_job_runs_the_unit_selection_in_shards() -> None:
