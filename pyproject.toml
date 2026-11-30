@@ -225,6 +225,11 @@ metal = [
   # Provides GPU-like acceleration on macOS
   "jax-metal>=0.1.0; sys_platform == 'darwin' and platform_machine == 'arm64'"
 ]
+performance = [
+  # CodSpeed's pytest plugin, for the benchmarks job alone: with --codspeed it times the
+  # benchmark fixture's call and deselects every test that is not a benchmark.
+  "pytest-codspeed>=4.4.0"
+]
 test = [
   # The tracker callback tests patch `wandb.init`, and patching an attribute imports the real
   # module, so the suite needs the logging stack even though src/ imports it lazily. Declared
@@ -264,6 +269,7 @@ blocking_workflows = [
 ]
 compatibility_python = ["3.12", "3.13"]
 informational_workflows = [
+  ".github/workflows/codspeed.yml",
   ".github/workflows/examples-nightly.yml",
   ".github/workflows/macos.yml",
   ".github/workflows/quality-checks.yml",
