@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- No push or pull request runs on macOS any more. Pushes to `main` added eight macOS unit-test
+  shards and a macOS build, about 250 runner-minutes a push (three runs, 2026-11-29 and 30), on
+  runners that queue for hours. A new `macos.yml` runs the same unit selection and the build on
+  `macos-15` nightly when `main` has moved since the last green night, and on demand, two runners
+  at a time. `RELEASING.md` runs it on the release commit before the tag.
+  `build-verification.yml` takes its runner from the caller, and a merge of a tree its pull
+  request already tested now skips the unit tests instead of narrowing them to macOS.
+
 ## [0.1.17] - 2026-11-30
 
 ### Added
