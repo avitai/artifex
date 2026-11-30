@@ -175,7 +175,7 @@ class MAF(NormalizingFlow):
             self.flow_layers.append(layer)
 
     def __call__(
-        self, x: jax.Array, *args, rngs: nnx.Rngs | None = None, training: bool = False, **kwargs
+        self, x: jax.Array, *args, rngs: nnx.Rngs | None = None, **kwargs
     ) -> dict[str, Any]:
         """Forward pass through MAF.
 
@@ -183,7 +183,6 @@ class MAF(NormalizingFlow):
             x: Input tensor
             *args: Additional positional arguments for interface compatibility
             rngs: Optional random number generators
-            training: Whether in training mode
             **kwargs: Additional keyword arguments
 
         Returns:

@@ -69,12 +69,11 @@ class CliffordSpectralConv2d(nnx.Module):
                 )
             )
 
-    def __call__(self, x: jax.Array, *, deterministic: bool = False) -> jax.Array:
+    def __call__(self, x: jax.Array) -> jax.Array:
         """Forward pass.
 
         Args:
             x: Input ``(B, H, W, C_in, 4)``.
-            deterministic: Unused.
 
         Returns:
             Output ``(B, H, W, C_out, 4)``.
@@ -208,12 +207,11 @@ class CliffordSpectralConv3d(nnx.Module):
                 )
             )
 
-    def __call__(self, x: jax.Array, *, deterministic: bool = False) -> jax.Array:
+    def __call__(self, x: jax.Array) -> jax.Array:
         """Forward pass.
 
         Args:
             x: Input ``(B, D, H, W, C_in, 8)``.
-            deterministic: Unused.
 
         Returns:
             Output ``(B, D, H, W, C_out, 8)``.

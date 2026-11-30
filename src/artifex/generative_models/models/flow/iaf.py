@@ -236,7 +236,6 @@ class IAF(NormalizingFlow):
         x: jax.Array,
         *args,
         rngs: nnx.Rngs | None = None,
-        training: bool = False,
         **kwargs,
     ) -> dict[str, jax.Array]:
         """Forward pass through IAF.
@@ -245,7 +244,6 @@ class IAF(NormalizingFlow):
             x: Input latent tensor (using x for compatibility with base class)
             *args: Additional positional arguments for interface compatibility
             rngs: Optional random number generators
-            training: Whether in training mode
             **kwargs: Additional keyword arguments
 
         Returns:
@@ -288,7 +286,7 @@ class IAF(NormalizingFlow):
         z = jax.random.normal(key, (n_samples, self.iaf_input_dim))
 
         # Transform through flow
-        result = self(z, rngs=rngs, training=False)
+        result = self(z, rngs=rngs)
         return result["x"]
 
     def log_prob(
@@ -296,7 +294,6 @@ class IAF(NormalizingFlow):
         x: jax.Array,
         *,
         rngs: nnx.Rngs | None = None,
-        training: bool = False,
         **kwargs,
     ) -> jax.Array:
         """Compute log probability of data.
@@ -304,7 +301,6 @@ class IAF(NormalizingFlow):
         Args:
             x: Input data
             rngs: Optional random number generators
-            training: Whether in training mode
             **kwargs: Additional log-probability options for interface compatibility
 
         Returns:

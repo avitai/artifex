@@ -87,12 +87,11 @@ class CliffordLinear(nnx.Module):
         else:
             self.bias = None
 
-    def __call__(self, x: jax.Array, *, deterministic: bool = False) -> jax.Array:
+    def __call__(self, x: jax.Array) -> jax.Array:
         """Forward pass.
 
         Args:
             x: Input ``(B, C_in, n_blades)``.
-            deterministic: Unused, kept for API consistency.
 
         Returns:
             Output ``(B, C_out, n_blades)``.

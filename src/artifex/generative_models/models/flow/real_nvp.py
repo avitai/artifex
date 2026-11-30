@@ -333,15 +333,12 @@ class RealNVP(NormalizingFlow):
 
         return x
 
-    def __call__(
-        self, x: jax.Array, *, rngs: nnx.Rngs | None = None, training: bool = False, **kwargs
-    ) -> dict[str, Any]:
+    def __call__(self, x: jax.Array, *, rngs: nnx.Rngs | None = None, **kwargs) -> dict[str, Any]:
         """Forward pass through the RealNVP model.
 
         Args:
             x: Input data
             rngs: Optional random number generators
-            training: Whether in training mode
             **kwargs: Additional keyword arguments
 
         Returns:
