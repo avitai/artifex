@@ -134,6 +134,48 @@ def test_the_upstream_compatibility_job_upgrades_through_the_setup_action() -> N
     assert not [step for step in job["steps"] if "uv pip install" in step.get("run", "")]
 
 
+UPSTREAM_WORKFLOW = ".github/workflows/upstream-compat.yml"
+# A shard's limit, a decision of 2026-11-30. One job ran the whole selection under 90 minutes
+# until the suite outgrew it (47, 55 and 72 minutes over three weeks, then cancelled at 90
+# minutes 98% through 8,764 tests, the longest of which took 154 s). No per-shard limit keeps
+# the total at 90, so the total allowance is now four times this: 180 minutes. The same
+# four-way split took 23.8 to 34.5 minutes a shard on ubuntu-latest with coverage (eight
+# jobs), so 45 flags a shard about 30% slower than the slowest of those.
+UPSTREAM_TIMEOUT_MINUTES = "45"
+
+
+def test_the_upstream_compatibility_job_runs_the_unit_selection_in_shards() -> None:
+    """The newest JAX stack runs ci.yml's unit selection, split as ci.yml splits it.
+
+    Each shard takes its group of one collection in one order (the run's id is every shard's
+    seed), so each test runs in exactly one shard, and a red shard does not stop the others.
+    """
+    ci = _load_yaml(".github/workflows/ci.yml")
+    workflow = _load_yaml(UPSTREAM_WORKFLOW)
+    job = workflow["jobs"]["latest-jax-stack"]
+    command = next(
+        step["run"] for step in job["steps"] if step.get("name") == "Run the unit test subset"
+    )
+    ci_command = next(
+        step["run"]
+        for step in ci["jobs"]["unit_tests"]["steps"]
+        if step.get("name") == "Run unit tests with coverage"
+    )
+    selection = re.compile(r'pytest tests/ (?:-v )?-m "([^"]+)"')
+    shards = int(workflow["env"]["UNIT_TEST_SHARDS"])
+
+    assert shards == int(ci["env"]["UNIT_TEST_SHARDS"])
+    assert job["strategy"]["matrix"] == {"group": [str(group) for group in range(1, shards + 1)]}
+    assert job["strategy"]["fail-fast"] == "false"
+    assert selection.search(command)[1] == selection.search(ci_command)[1]
+    assert '--splits "$UNIT_TEST_SHARDS"' in command
+    assert "--group ${{ matrix.group }}" in command
+    assert "--splitting-algorithm least_duration" in command
+    assert "--randomly-seed=${{ github.run_id }}" in command
+    assert "--no-cov" in command
+    assert job["timeout-minutes"] == UPSTREAM_TIMEOUT_MINUTES
+
+
 def test_the_setup_action_upgrades_named_packages_with_the_project_s_requirements() -> None:
     """Each named package is upgraded in one resolution of the editable target, then checked."""
     action = _load_yaml(".github/actions/setup-artifex/action.yml")
