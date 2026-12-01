@@ -112,7 +112,7 @@ def pytest_runtest_setup(item):
         item: Pytest item
     """
     # Record the start time
-    _start_times[item.nodeid] = time.time()
+    _start_times[item.nodeid] = time.time()  # noqa: TID251  reports a duration, asserts nothing
 
 
 @pytest.hookimpl(trylast=True)
@@ -141,7 +141,7 @@ def pytest_runtest_logreport(report):
     # Get the execution time
     if report.nodeid in _start_times:
         start_time = _start_times[report.nodeid]
-        execution_time = time.time() - start_time
+        execution_time = time.time() - start_time  # noqa: TID251  reported, never asserted
     else:
         execution_time = getattr(report, "duration", 0)
 
