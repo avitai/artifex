@@ -57,16 +57,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The unit selection of `ci.yml` runs in six shards per Python version, balanced by the
+  durations recorded in `.test_durations`. A run waits for its slowest unit shard (run
+  46512079815: 45.5 minutes, with shards of 22.5 to 38.8), and split by test count the slowest
+  of four shards took 1.24 times the average (median of 38 shard sets, 2026-11-20 to 11-30).
+  Setting up a shard takes seconds, so six cost the tests' own time and no more. Refresh
+  `.test_durations` with pytest-split's `--store-durations` when the suite changes shape.
+  `macos.yml` keeps four shards: it runs two jobs at a time, so more would not shorten it.
 - The integration and end-to-end jobs of `ci.yml` start with the unit tests. They ran after them,
   one after the other, and added about four and a half minutes to the end of every run (run
   46512079815: integration at +40.8 minutes, end-to-end at +42.8); neither reads anything the
   unit tests produce.
-- The weekly Upstream Compatibility job runs the unit selection in four shards, as `ci.yml`
+- The weekly Upstream Compatibility job runs the unit selection in shards, as `ci.yml`
   does. One job ran all of it until the suite outgrew the job's 90-minute limit: 47, 55 and
   72 minutes over three weeks, then cancelled at the limit 98% of the way through 8,764 tests,
-  the longest of which took 154 s. Each shard has 60 minutes, so the job may take 240 in all:
-  over 152 shard jobs of the same split in `ci.yml` (19 runs, with coverage) a shard took 15.5
-  to 43.5 minutes.
+  the longest of which took 154 s. Each shard has 60 minutes, a limit set when the selection ran
+  in four shards split by count: over 152 such shard jobs in `ci.yml` (19 runs, with coverage)
+  a shard took 15.5 to 43.5 minutes.
 - No push or pull request runs on macOS any more. Pushes to `main` added eight macOS unit-test
   shards and a macOS build, about 250 runner-minutes a push (three runs, 2026-11-29 and 30), on
   runners that queue for hours. A new `macos.yml` runs the same unit selection and the build on

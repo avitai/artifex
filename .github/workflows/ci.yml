@@ -15,7 +15,7 @@ concurrency:
 env:
   # The unit tests run in this many shards per leg (pytest-split), and unit_coverage checks that
   # every one of them reported coverage.
-  UNIT_TEST_SHARDS: 4
+  UNIT_TEST_SHARDS: 6
 
 jobs:
   already_tested:
@@ -93,12 +93,14 @@ jobs:
     # hours, so no push or pull request waits on one.
     runs-on: ubuntu-latest
     # pytest-split divides one collection into UNIT_TEST_SHARDS groups, one per matrix leg; the
-    # group list below is 1..UNIT_TEST_SHARDS. With no durations file it balances by test count
-    # (least_duration gives every test the same weight). Unsharded, a leg took 43 to 58 minutes.
+    # group list below is 1..UNIT_TEST_SHARDS. It balances the groups by the durations recorded in
+    # .test_durations, which pytest-split reads by default; a test the file does not name weighs
+    # the average. Split by count, the slowest of four shards took 1.24 times the average (median
+    # of 38 shard sets, 2026-11-20 to 11-30). Refresh the file with --store-durations.
     strategy:
       matrix:
         python-version: ["3.12", "3.13"]
-        group: [1, 2, 3, 4]
+        group: [1, 2, 3, 4, 5, 6]
       fail-fast: false
 
     steps:
