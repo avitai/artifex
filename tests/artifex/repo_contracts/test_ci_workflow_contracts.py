@@ -684,20 +684,23 @@ def test_the_benchmark_directory_holds_benchmarks_that_wait_and_assert() -> None
     assert not [path.name for path, text in sources.items() if "mark.benchmark" in text]
 
 
-def test_the_performance_leg_keeps_no_benchmark_data_of_its_own() -> None:
-    """CodSpeed keeps the benchmark history; the performance leg uploads none.
+def test_ci_has_no_performance_leg_and_keeps_no_benchmark_data() -> None:
+    """Speed is measured by ``codspeed.yml`` on its own runner; ``ci.yml`` times nothing.
 
-    pytest-benchmark saved its data under ``.benchmarks/`` while an upload step read
-    ``benchmark-results/``: each of 27 performance jobs on main (2026-10-10 to 11-30) logged
-    "No files were found with the provided path", so nothing was ever kept, and no code read
-    it. ``[tool.pytest-benchmark]`` is not a table pytest-benchmark reads: the jobs ran with
-    ``disable_gc=False`` and ``warmup=False`` against the table's ``true`` for both.
+    The performance leg ran the benchmarks on ``ubuntu-latest``, where the same benchmark code
+    read up to 2.25 times apart between runs, and kept none of the data: pytest-benchmark saved
+    under ``.benchmarks/`` while an upload step read ``benchmark-results/``, so each of 27 jobs
+    on main (2026-10-10 to 11-30) logged "No files were found with the provided path". Its tests
+    with a pass or fail limit in seconds are gone, the benchmarks run in ``codspeed.yml``, and
+    every other test it selected also runs in the unit leg.
     """
-    job = _ci_jobs()["performance_tests"]
-    commands = " ".join(step.get("run", "") for step in job["steps"])
+    jobs = _ci_jobs()
+    steps = [step for job in jobs.values() for step in job.get("steps", [])]
+    commands = " ".join(step.get("run", "") for step in steps)
 
+    assert "performance_tests" not in jobs
+    assert "benchmark or performance" not in commands
     assert "--benchmark-autosave" not in commands
-    assert not [step for step in job["steps"] if "upload-artifact" in step.get("uses", "")]
     assert "pytest-benchmark" not in _load_pyproject()["tool"]
 
 
@@ -853,23 +856,15 @@ def test_a_job_that_repeats_the_pull_request_consults_the_gate() -> None:
     assert ungated == [], f"these repeat the pull request without consulting the gate: {ungated}"
 
 
-def test_nothing_a_main_only_job_waits_on_is_skipped_by_the_gate() -> None:
-    """A job confined to main must not be skipped because something it needs was.
+def test_no_ci_job_is_confined_to_main() -> None:
+    """Every job of ``ci.yml`` can run on a pull request, so a pull request may skip none.
 
-    The unit tests stand down on a merge of a tree its pull request tested, so the performance
-    job waits on the quality gate, which always runs.
+    A job confined to main is first measured after the merge, and it must not wait on anything
+    the already-tested gate stands down.
     """
     jobs = _ci_jobs()
-    main_only = [name for name, job in jobs.items() if _runs_only_on_main(job)]
 
-    assert main_only == ["performance_tests"]
-    for name in main_only:
-        skipped = sorted(
-            dependency
-            for dependency in _transitive_needs(name, jobs)
-            if _skipped_by_the_gate(jobs[dependency])
-        )
-        assert skipped == [], f"{name} runs only on main but waits on gated {skipped}"
+    assert [name for name, job in jobs.items() if _runs_only_on_main(job)] == []
 
 
 def test_an_unanswered_gate_leaves_the_work_running() -> None:

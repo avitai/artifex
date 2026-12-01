@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- A `CodSpeed` workflow times the five model benchmarks under
+- A `CodSpeed` workflow times the model benchmarks under
   `tests/artifex/benchmarks/performance/` on CodSpeed's bare-metal runner, in walltime mode, for
   every pull request from this repository and every push to `main`, as calibrax's does. On
   `ubuntu-latest` the same benchmarks read up to 2.25 times apart between runs of unchanged
@@ -21,6 +21,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- Every pass or fail limit on elapsed time in the tests, and the `Performance Tests` job of
+  `ci.yml`. A limit in seconds, or a ratio of two timings, measures the machine as well as the
+  code: `test_ddpm_performance` failed on a macOS runner at 3.45 s against 2.0 s while the same
+  construction measured 39 ms on Linux at v0.1.15, v0.1.16 and `main` alike, and one callback
+  limit had been raised from 1.5 to 2.5 microseconds after a 1.527 reading. What each limit
+  stood for is now held by a count that is the same on any machine, or measured by CodSpeed:
+  - an idle `ModelCheckpoint`, `JAXProfiler` or `MemoryProfiler` step starts its own hooks and
+    nothing else (function starts counted with `substrax.testing.counted_calls`), each with a
+    control showing a save or a collection is counted;
+  - a second UNet call at the same shapes compiles nothing (`expect_compiles`), with a control
+    at a new shape;
+  - the VAE training step and the UNet forward pass and training step are CodSpeed benchmarks
+    beside the five existing ones.
+  Removed without a replacement: the three tests that timed `CallbackList` dispatch, which is
+  substrax's code; the compile-time limits (a repeated ahead-of-time compile is served from
+  JAX's cache, 23 ms then 0.1 ms measured, so rounds of it time the cache); the batched-versus-
+  per-row timing ratio, whose property `test_batched_encoding_is_one_vectorized_computation`
+  holds by counting compiled kernels; and the unused timing helpers
+  (`ModelTestRunner.timing_test`, `timing_utils`, the `timing_context` fixture,
+  `run_performance_tests`).
 - The performance leg's benchmark upload and the `[tool.pytest-benchmark]` table. The upload
   step read `benchmark-results/` while pytest-benchmark saved under `.benchmarks/`, so each of
   27 performance jobs on `main` (2026-10-10 to 11-30) logged "No files were found with the

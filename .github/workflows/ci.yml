@@ -246,30 +246,6 @@ jobs:
           include-hidden-files: true
         if: always()
 
-  performance_tests:
-    name: Performance Tests
-    # On the quality gate, which always runs: a merge of a tree its pull request tested skips
-    # the unit tests, and a skipped dependency would take this job down with it.
-    needs: quality
-    runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Artifex
-        uses: ./.github/actions/setup-artifex
-        with:
-          python-version: "3.12"
-          cache-suffix: perf
-          linux-editable-target: ".[dev,test]"
-
-      - name: Run performance tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          uv run pytest tests/ -v -m "benchmark or performance" --benchmark-columns=mean,stddev,min,max --no-cov
-
   coverage:
     name: Test Coverage
     needs: [unit_tests, integration_tests, e2e_tests, already_tested]
@@ -323,8 +299,8 @@ jobs:
   required:
     name: required
     # The one check the main ruleset names. It runs whatever the jobs above did and fails unless
-    # each succeeded or was skipped on purpose: a pull request may skip only the job that runs on
-    # main alone, and a push may also skip what the already-tested gate stands down.
+    # each succeeded or was skipped on purpose: a pull request may skip none, and a push may skip
+    # what the already-tested gate stands down.
     if: always()
     needs:
       - already_tested
@@ -334,12 +310,11 @@ jobs:
       - unit_coverage
       - integration_tests
       - e2e_tests
-      - performance_tests
       - coverage
     runs-on: ubuntu-latest
     steps:
       - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
         with:
           jobs: ${{ toJSON(needs) }}
-          # `&&` and `||` return an operand and '' is falsy, so both lists are non-empty.
-          allowed-skips: ${{ github.event_name != 'pull_request' && 'performance_tests, examples, unit_tests, unit_coverage, integration_tests, e2e_tests, coverage' || 'performance_tests' }}
+          # `&&` and `||` return an operand: the list on a push, and '' on a pull request.
+          allowed-skips: ${{ github.event_name != 'pull_request' && 'examples, unit_tests, unit_coverage, integration_tests, e2e_tests, coverage' || '' }}
