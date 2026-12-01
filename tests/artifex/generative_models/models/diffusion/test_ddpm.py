@@ -320,19 +320,16 @@ class TestDDPMModel:
         model = DDPMModel(config=config, rngs=base_rngs)
 
         if hasattr(model, "sample"):
-            with ModelTestRunner.timing_test(
-                "Full sampling", max_time=120.0
-            ):  # Increased to 120s for slower CPU execution
-                sample_shape = (1, *config.input_shape)  # Reduced batch size from 2 to 1
-                samples = model.sample(sample_shape)
+            sample_shape = (1, *config.input_shape)  # Reduced batch size from 2 to 1
+            samples = model.sample(sample_shape)
 
-                # Check output properties
-                assert samples.shape == sample_shape
-                assert jnp.all(jnp.isfinite(samples))
+            # Check output properties
+            assert samples.shape == sample_shape
+            assert jnp.all(jnp.isfinite(samples))
 
-                # Should be different from pure noise
-                noise = jax.random.normal(jax.random.PRNGKey(42), sample_shape)
-                assert not jnp.allclose(samples, noise, atol=0.1)
+            # Should be different from pure noise
+            noise = jax.random.normal(jax.random.PRNGKey(42), sample_shape)
+            assert not jnp.allclose(samples, noise, atol=0.1)
 
     @pytest.mark.parametrize("schedule", ["linear", "cosine"])
     def test_different_schedules(self, ddpm_config, base_rngs, diffusion_test_data, schedule):
@@ -371,81 +368,6 @@ class TestDDPMModel:
                 assert jnp.all(jnp.isfinite(value)), f"Output[{key}] must be finite"
         else:
             assert jnp.all(jnp.isfinite(output))
-
-    @pytest.mark.benchmark
-    @pytest.mark.parametrize("variant", ["fast", "realistic"])
-    def test_ddpm_performance(self, ddpm_config, base_rngs, diffusion_test_data, variant):
-        """Benchmark DDPM performance."""
-        # Configure based on variant for CPU-optimized testing
-        if variant == "fast":
-            # Create minimal config for fast testing
-            backbone = UNetBackboneConfig(
-                name="test_unet_fast",
-                hidden_dims=(8, 16),
-                activation="relu",
-                in_channels=1,
-                out_channels=1,
-                channel_mult=(1, 2),
-                num_res_blocks=1,
-            )
-            noise_schedule = NoiseScheduleConfig(
-                name="test_schedule_fast",
-                num_timesteps=10,  # Very minimal for CPU
-                schedule_type="linear",
-                beta_start=1e-4,
-                beta_end=0.02,
-            )
-            config = DDPMConfig(
-                name="test_ddpm_fast",
-                backbone=backbone,
-                noise_schedule=noise_schedule,
-                input_shape=(28, 28, 1),  # (H, W, C) format - JAX convention
-                loss_type="mse",
-                clip_denoised=True,
-            )
-            init_time_limit = 1.0
-            forward_time_limit = 5.5  # Increased for CPU reality
-            batch_size = 1
-        else:  # realistic
-            # Create moderate config for realistic testing
-            backbone = UNetBackboneConfig(
-                name="test_unet_realistic",
-                hidden_dims=(16, 32),
-                activation="relu",
-                in_channels=1,
-                out_channels=1,
-                channel_mult=(1, 2),
-                num_res_blocks=1,
-            )
-            noise_schedule = NoiseScheduleConfig(
-                name="test_schedule_realistic",
-                num_timesteps=30,  # Moderate for CPU
-                schedule_type="linear",
-                beta_start=1e-4,
-                beta_end=0.02,
-            )
-            config = DDPMConfig(
-                name="test_ddpm_realistic",
-                backbone=backbone,
-                noise_schedule=noise_schedule,
-                input_shape=(28, 28, 1),  # (H, W, C) format - JAX convention
-                loss_type="mse",
-                clip_denoised=True,
-            )
-            init_time_limit = 2.0  # Reduced from 3.0s
-            forward_time_limit = 6.0  # Increased for CPU reality
-            batch_size = 1  # Reduced from 2
-
-        model = DDPMModel(config=config, rngs=base_rngs)
-
-        # Test initialization time
-        with ModelTestRunner.timing_test("DDPM initialization", max_time=init_time_limit):
-            DDPMModel(config=config, rngs=base_rngs)
-
-        # Test forward pass time
-        test_data = diffusion_test_data[:batch_size]
-        with ModelTestRunner.timing_test("DDPM forward pass", max_time=forward_time_limit):
-            ModelTestRunner.test_forward_pass(model, test_data)
 
 
 class TestDDPMForwardDiffusion:

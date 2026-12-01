@@ -5,9 +5,6 @@ in the generative models package. It includes standardized test runners,
 assertion helpers, and specialized utilities for different model families.
 """
 
-import time
-from contextlib import contextmanager
-
 import jax
 import jax.numpy as jnp
 import pytest
@@ -258,35 +255,6 @@ class ModelTestRunner:
             compare_shapes(expected_param_shapes, actual_shapes)
 
         return actual_shapes
-
-    @staticmethod
-    @contextmanager
-    def timing_test(operation_name: str, max_time: float):
-        """Context manager for timing tests.
-
-        Args:
-            operation_name: Name of the operation being timed
-            max_time: Maximum allowed time in seconds
-
-        Yields:
-            Dictionary with timing information
-
-        Raises:
-            AssertionError: If operation takes longer than max_time
-        """
-        start_time = time.time()
-        timing_info = {"start": start_time}
-
-        try:
-            yield timing_info
-        finally:
-            end_time = time.time()
-            duration = end_time - start_time
-            timing_info.update({"end": end_time, "duration": duration})
-
-            assert duration <= max_time, (
-                f"{operation_name} took {duration:.3f}s, max allowed: {max_time}s"
-            )
 
     @staticmethod
     def test_batch_consistency(model, single_data, batch_data):

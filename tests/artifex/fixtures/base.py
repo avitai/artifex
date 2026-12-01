@@ -294,27 +294,6 @@ def assert_helpers():
 
 
 @pytest.fixture
-def timing_context():
-    """Context manager for timing operations.
-
-    Returns:
-        function: Context manager function for timing
-    """
-    import time
-    from contextlib import contextmanager
-
-    @contextmanager
-    def timer():
-        start_time = time.time()
-        times = {"start": start_time}
-        yield times
-        times["end"] = time.time()
-        times["duration"] = times["end"] - times["start"]
-
-    return timer
-
-
-@pytest.fixture
 def memory_monitor():
     """Memory monitoring utilities.
 

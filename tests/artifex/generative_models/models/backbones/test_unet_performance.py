@@ -1,15 +1,15 @@
-"""Performance and benchmark tests for UNet implementation.
+"""Compilation, scaling and stability tests for the UNet; its speed is benchmarked under
+``tests/artifex/benchmarks/performance/``.
 
 UNet uses the (config, *, rngs) signature pattern.
 """
-
-import time
 
 import jax
 import jax.numpy as jnp
 import optax
 import pytest
 from flax import nnx
+from substrax.testing.compiles import expect_compiles
 
 from artifex.generative_models.core.configuration import UNetBackboneConfig
 from artifex.generative_models.models.backbones.unet import UNet
@@ -39,85 +39,7 @@ def rngs():
 
 
 class TestUNetPerformance:
-    """Performance benchmarks for UNet."""
-
-    @pytest.mark.slow
-    def test_forward_pass_speed(self, rngs):
-        """Benchmark forward pass speed."""
-        config = create_unet_config()
-        unet = UNet(config, rngs=rngs)
-
-        # Standard inputs
-        batch_size = 4
-        image_size = 64
-        x = jnp.ones((batch_size, image_size, image_size, 3))
-        t = jnp.array([10, 20, 30, 40])
-
-        # JIT compile first
-        @nnx.jit
-        def forward_jit(model, x, t):
-            return model(x, t, deterministic=True)
-
-        # Warmup
-        _ = forward_jit(unet, x, t)
-
-        # Benchmark
-        num_runs = 100
-        start_time = time.time()
-
-        for _ in range(num_runs):
-            _ = forward_jit(unet, x, t).block_until_ready()
-
-        end_time = time.time()
-        avg_time = (end_time - start_time) / num_runs
-
-        print(f"Average forward pass time: {avg_time * 1000:.2f}ms")
-
-        # Should complete in reasonable time (adjust threshold as needed)
-        assert avg_time < 0.5  # Less than 500ms per forward pass (CPU-only)
-
-    @pytest.mark.slow
-    def test_backward_pass_speed(self, rngs):
-        """Benchmark backward pass speed."""
-        # Use smaller model for realistic CPU performance
-        config = create_unet_config(hidden_dims=(32, 64))
-        unet = UNet(config, rngs=rngs)  # Reduced complexity
-        optimizer = nnx.Optimizer(unet, optax.adam(1e-4), wrt=nnx.Param)
-
-        batch_size = 2  # Reduced from 4
-        image_size = 32  # Reduced from 64
-        x = jnp.ones((batch_size, image_size, image_size, 3))
-        t = jnp.array([10, 20])  # Reduced batch
-
-        def loss_fn(model, x, t):
-            pred = model(x, t, deterministic=True)
-            return jnp.mean(pred**2)
-
-        # JIT compile - Flax 0.11.0+ requires optimizer.update(model, grads)
-        @nnx.jit
-        def train_step(model, optimizer, x, t):
-            loss, grads = nnx.value_and_grad(loss_fn, argnums=0)(model, x, t)
-            optimizer.update(model, grads)
-            return loss
-
-        # Warmup
-        _ = train_step(unet, optimizer, x, t)
-
-        # Benchmark
-        num_runs = 20  # Reduced from 50 for faster testing
-        start_time = time.time()
-
-        for _ in range(num_runs):
-            loss = train_step(unet, optimizer, x, t)
-            loss.block_until_ready()
-
-        end_time = time.time()
-        avg_time = (end_time - start_time) / num_runs
-
-        print(f"Average training step time: {avg_time * 1000:.2f}ms")
-
-        # More realistic threshold for CPU-only execution
-        assert avg_time < 1.0  # Increased from 0.5s to 1.0s for CPU
+    """Memory scaling and compilation of the UNet."""
 
     @pytest.mark.slow
     def test_memory_usage_scaling(self, rngs):
@@ -153,70 +75,30 @@ class TestUNetPerformance:
             if isinstance(memory_or_shape, tuple):
                 assert memory_or_shape[0] == batch_size
 
-    @pytest.mark.slow
-    def test_batch_size_scaling(self, rngs):
-        """Test performance scaling with batch size."""
-        config = create_unet_config(hidden_dims=(32, 64))
-        unet = UNet(config, rngs=rngs)  # Use 32 instead of 16
-        image_size = 32
-
-        @nnx.jit
-        def forward_jit(model, x, t):
-            return model(x, t, deterministic=True)
-
-        batch_times = {}
-
-        for batch_size in [1, 2, 4, 8]:
-            x = jnp.ones((batch_size, image_size, image_size, 3))
-            t = jnp.ones((batch_size,), dtype=jnp.int32) * 10
-
-            # Warmup
-            _ = forward_jit(unet, x, t)
-
-            # Time multiple runs
-            num_runs = 20
-            start_time = time.time()
-
-            for _ in range(num_runs):
-                output = forward_jit(unet, x, t)
-                output.block_until_ready()
-
-            end_time = time.time()
-            avg_time = (end_time - start_time) / num_runs
-            batch_times[batch_size] = avg_time
-
-            print(f"Batch size {batch_size}: {avg_time * 1000:.2f}ms")
-
-        # Check that larger batches don't scale poorly
-        # Time per sample should not increase dramatically
-        time_per_sample_1 = batch_times[1] / 1
-        time_per_sample_8 = batch_times[8] / 8
-
-        # Allow some overhead but not too much
-        assert time_per_sample_8 < time_per_sample_1 * 2
-
-    def test_compilation_time(self, rngs):
-        """Test JIT compilation time."""
-        config = create_unet_config()
-        unet = UNet(config, rngs=rngs)
-
+    def test_a_second_call_at_the_same_shapes_compiles_nothing(self, rngs):
+        """One compilation serves every call at the same shapes, whatever the values."""
+        unet = UNet(create_unet_config(), rngs=rngs)
+        unet.eval()
         x = jnp.ones((2, 32, 32, 3))
-        t = jnp.array([10, 20])
+        forward = nnx.jit(lambda model, x, t: model(x, t))
+        jax.block_until_ready(forward(unet, x, jnp.array([10, 20])))
+        # The second call's inputs are made first: building them compiles eager operations.
+        other_x, other_t = 2.0 * x, jnp.array([30, 40])
 
-        @nnx.jit
-        def forward_jit(model, x, t):
-            return model(x, t, deterministic=True)
+        with expect_compiles(0):
+            output = jax.block_until_ready(forward(unet, other_x, other_t))
 
-        # Time compilation (first call)
-        start_time = time.time()
-        output = forward_jit(unet, x, t)
-        output.block_until_ready()
-        compile_time = time.time() - start_time
+        assert output.shape == x.shape
 
-        print(f"JIT compilation time: {compile_time:.2f}s")
+    def test_a_call_at_a_new_shape_is_counted_as_a_compilation(self, rngs):
+        """The check above can fail: a new batch size compiles again."""
+        unet = UNet(create_unet_config(), rngs=rngs)
+        unet.eval()
+        forward = nnx.jit(lambda model, x, t: model(x, t))
+        jax.block_until_ready(forward(unet, jnp.ones((2, 32, 32, 3)), jnp.array([10, 20])))
 
-        # Compilation should complete in reasonable time
-        assert compile_time < 30  # Less than 30 seconds
+        with pytest.raises(AssertionError), expect_compiles(0):
+            jax.block_until_ready(forward(unet, jnp.ones((3, 32, 32, 3)), jnp.array([1, 2, 3])))
 
 
 class TestUNetScaling:
