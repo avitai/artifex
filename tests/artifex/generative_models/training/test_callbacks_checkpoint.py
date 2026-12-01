@@ -5,14 +5,14 @@ for the ModelCheckpoint callback.
 """
 
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import jax.numpy as jnp
 import pytest
 from flax import nnx
-
-from tests.artifex.generative_models.training.timing_utils import best_average_us_per_call
+from substrax.testing import by_package, counted_calls, per_iteration
 
 
 STEPS_PER_EPOCH = 10
@@ -489,47 +489,50 @@ class TestModelCheckpointBestStepTracking:
             assert callback.best_checkpoint_step == step_of(1)
 
 
-class TestModelCheckpointOverhead:
-    """Test that ModelCheckpoint has minimal overhead when not saving."""
+class TestModelCheckpointIdleWork:
+    """An epoch with nothing to save reads the metric and compares it, on any machine."""
 
-    def test_overhead_is_minimal_when_not_saving(self):
-        """ModelCheckpoint overhead should be minimal when not saving."""
+    @staticmethod
+    def _counts(tmp_path: Path, loss_at: Callable[[int], float]) -> Callable[[int], dict[str, int]]:
+        """Return a counter of the function starts of a pass of epochs after a first save."""
         from artifex.generative_models.training.callbacks import (
             CheckpointConfig,
             ModelCheckpoint,
         )
 
-        with tempfile.TemporaryDirectory() as tmpdir:
+        def count(epochs: int) -> dict[str, int]:
             callback = ModelCheckpoint(
-                CheckpointConfig(
-                    dirpath=tmpdir,
-                    monitor="loss",
-                    mode="min",
-                    save_top_k=1,  # Only save best
-                )
+                CheckpointConfig(dirpath=str(tmp_path), monitor="loss", mode="min", save_top_k=1)
             )
             trainer = SimpleTrainer(SimpleModel(rngs=nnx.Rngs(0)))
-
-            # First call establishes baseline (may save)
             end_epoch(callback, trainer, 0, {"loss": 0.5})
+            # The steps and losses are made first, so the block holds the callback's work only.
+            passes = [(epoch, step_of(epoch), loss_at(epoch)) for epoch in range(1, epochs + 1)]
+            with counted_calls(by_package("artifex", named=("artifex",))) as counts:
+                for epoch, step, loss in passes:
+                    trainer.step = step
+                    callback.on_epoch_end(trainer, epoch, {"loss": loss})
+            return dict(counts)
 
-            # Warmup
-            for i in range(100):
-                # Worse loss, should not trigger save
-                end_epoch(callback, trainer, i + 1, {"loss": 1.0})
+        return count
 
-            logs = {"loss": 1.0}
+    def test_an_epoch_that_does_not_improve_does_no_saving_work(self, tmp_path: Path):
+        """A worse metric starts the hook and its comparison, and nothing else."""
+        count = self._counts(tmp_path, lambda epoch: 1.0)
 
-            def baseline_dispatch() -> None:
-                current = float(logs[callback.config.monitor])
-                callback._is_improvement(current)
+        assert per_iteration(count, short=4, long=12) == {
+            "artifex": 2,
+            "artifex:ModelCheckpoint.on_epoch_end": 1,
+            "artifex:ModelCheckpoint._is_improvement": 1,
+        }
 
-            iterations = 20_000
-            baseline_us = best_average_us_per_call(baseline_dispatch, iterations=iterations)
-            avg_time_us = best_average_us_per_call(
-                lambda: callback.on_epoch_end(trainer, 101, logs),
-                iterations=iterations,
-            )
+    def test_an_epoch_that_improves_is_counted_as_more_work(self, tmp_path: Path):
+        """The count above can fail: a save starts functions the idle epoch does not."""
+        idle = per_iteration(self._counts(tmp_path, lambda epoch: 1.0), short=4, long=12)
+        saving = per_iteration(
+            self._counts(tmp_path, lambda epoch: 0.4 - 0.01 * epoch), short=4, long=12
+        )
 
-            overhead_us = avg_time_us - baseline_us
-            assert overhead_us < 3.0, f"ModelCheckpoint overhead too high: {overhead_us:.3f}us"
+        assert saving["artifex"] > idle["artifex"]
+        assert "other" not in idle
+        assert saving["other"] >= 1  # the store's save

@@ -15,7 +15,6 @@ from artifex.generative_models.core.configuration import (
     OptimizerConfig,
     TrainingConfig,
 )
-from tests.artifex.generative_models.training.timing_utils import best_average_us_per_call
 
 
 class TestTrainingCallbackProtocol:
@@ -535,76 +534,8 @@ class TestCallbackIntegrationWithTrainer:
         assert trainer.step == 2
 
 
-class TestCallbackOverhead:
-    """Test that callback system has minimal overhead."""
-
-    def test_empty_callback_list_overhead(self):
-        """Empty CallbackList should have near-zero overhead."""
-        from artifex.generative_models.training.callbacks import CallbackList
-
-        callback_list = CallbackList()
-        trainer_mock = None
-        logs = {}
-
-        baseline_us = best_average_us_per_call(lambda: None, iterations=100_000)
-        avg_time_us = best_average_us_per_call(
-            lambda: callback_list.on_batch_end(trainer_mock, 0, logs),
-            iterations=100_000,
-        )
-        overhead_us = avg_time_us - baseline_us
-        assert overhead_us < 1.0, f"Empty callback overhead too high: {overhead_us:.3f}us"
-
-    def test_base_callback_overhead(self):
-        """BaseCallback no-op methods should have minimal overhead."""
-        from artifex.generative_models.training.callbacks import (
-            BaseCallback,
-            CallbackList,
-        )
-
-        callback = BaseCallback()
-        callback_list = CallbackList(callbacks=[callback])
-        trainer_mock = None
-        logs = {}
-
-        direct_time_us = best_average_us_per_call(
-            lambda: callback.on_batch_end(trainer_mock, 0, logs),
-            iterations=100_000,
-        )
-        avg_time_us = best_average_us_per_call(
-            lambda: callback_list.on_batch_end(trainer_mock, 0, logs),
-            iterations=100_000,
-        )
-        overhead_us = avg_time_us - direct_time_us
-        assert overhead_us < 1.0, f"BaseCallback overhead too high: {overhead_us:.3f}us"
-
-    def test_multiple_callbacks_overhead(self):
-        """Multiple callbacks should scale linearly with minimal base overhead."""
-        from artifex.generative_models.training.callbacks import (
-            BaseCallback,
-            CallbackList,
-        )
-
-        callbacks = [BaseCallback() for _ in range(10)]
-        callback_list = CallbackList(callbacks=callbacks)
-        trainer_mock = None
-        logs = {}
-
-        def direct_dispatch() -> None:
-            for callback in callbacks:
-                callback.on_batch_end(trainer_mock, 0, logs)
-
-        direct_time_us = best_average_us_per_call(direct_dispatch, iterations=100_000)
-        avg_time_us = best_average_us_per_call(
-            lambda: callback_list.on_batch_end(trainer_mock, 0, logs),
-            iterations=100_000,
-        )
-        overhead_us = avg_time_us - direct_time_us
-        # Threshold reflects the CallbackList method-dispatch overhead on top of the
-        # 10-iteration loop. The underlying Python overhead is the same as the single-
-        # callback test (~1us), but the longer absolute call time amplifies measurement
-        # noise on slow shared CI runners (Linux GitHub-hosted), so a 2.5us ceiling is
-        # used to keep the test stable while still catching real regressions (>=5us).
-        assert overhead_us < 2.5, f"10 callbacks overhead too high: {overhead_us:.3f}us"
+class TestCallbackSlots:
+    """The re-exported callback classes keep no per-instance dictionary."""
 
     def test_slots_memory_efficiency(self):
         """CallbackList and BaseCallback should use __slots__ for memory efficiency."""

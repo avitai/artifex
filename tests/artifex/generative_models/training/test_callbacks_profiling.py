@@ -7,10 +7,12 @@ for the JAXProfiler and MemoryProfiler callbacks.
 import json
 import platform
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from substrax.testing import by_package, counted_calls, per_iteration
 
 
 class TestProfilingConfig:
@@ -575,66 +577,80 @@ class TestProfilingNoInterferenceWithJIT:
             assert float(result1) == float(result2) == float(result3)
 
 
-class TestProfilingMinimalOverhead:
-    """Test that profiling callbacks have minimal overhead."""
+class TestProfilingIdleWork:
+    """An idle profiler step starts its own hooks and nothing else, on any machine."""
 
-    def test_jax_profiler_overhead_is_minimal_outside_profiling_window(self):
-        """JAXProfiler on_batch_begin/end should have minimal overhead when not profiling."""
-        import tempfile
-        import time
-
+    def test_jax_profiler_does_no_work_outside_its_window(self, tmp_path: Path):
+        """Outside the profiling window a step starts the two hooks and nothing else."""
         from artifex.generative_models.training.callbacks.profiling import (
             JAXProfiler,
             ProfilingConfig,
         )
 
-        with tempfile.TemporaryDirectory() as tmpdir:
-            # Set profiling window to never activate (start_step > iterations)
-            config = ProfilingConfig(log_dir=tmpdir, start_step=1000, end_step=2000)
-            callback = JAXProfiler(config)
+        def count(steps: int) -> dict[str, int]:
+            callback = JAXProfiler(
+                ProfilingConfig(log_dir=str(tmp_path), start_step=1000, end_step=2000)
+            )
             trainer = MagicMock()
             callback.on_train_begin(trainer)
-
-            # Measure overhead of 1000 callback invocations
-            start = time.perf_counter()
-            for i in range(1000):
-                callback.on_batch_begin(trainer, i)
-                callback.on_batch_end(trainer, i, {"loss": 0.5})
-            elapsed = time.perf_counter() - start
-
+            with counted_calls(by_package("artifex", named=("artifex",))) as counts:
+                for step in range(steps):
+                    callback.on_batch_begin(trainer, step)
+                    callback.on_batch_end(trainer, step, {"loss": 0.5})
             callback.on_train_end(trainer)
+            return dict(counts)
 
-            # Should complete in under 100ms for 1000 iterations (< 0.1ms per call)
-            assert elapsed < 0.1, f"Overhead too high: {elapsed:.4f}s for 1000 iterations"
+        assert per_iteration(count, short=4, long=12) == {
+            "artifex": 2,
+            "artifex:JAXProfiler.on_batch_begin": 1,
+            "artifex:JAXProfiler.on_batch_end": 1,
+        }
 
-    def test_memory_profiler_overhead_is_minimal_between_intervals(self):
-        """MemoryProfiler should have minimal overhead between collection intervals."""
-        import tempfile
-        import time
-
+    @staticmethod
+    def _memory_profiler_counts(
+        tmp_path: Path, every: int
+    ) -> tuple[Callable[[int], dict[str, int]], list[int]]:
+        """Return a counter of one pass's function starts, and the history each pass left."""
         from artifex.generative_models.training.callbacks.profiling import (
             MemoryProfileConfig,
             MemoryProfiler,
         )
 
-        with tempfile.TemporaryDirectory() as tmpdir:
-            # Set large interval so collection rarely happens
-            config = MemoryProfileConfig(log_dir=tmpdir, profile_every_n_steps=10000)
-            callback = MemoryProfiler(config)
+        histories: list[int] = []
+
+        def count(steps: int) -> dict[str, int]:
+            callback = MemoryProfiler(
+                MemoryProfileConfig(log_dir=str(tmp_path), profile_every_n_steps=every)
+            )
             trainer = MagicMock()
+            with counted_calls(by_package("artifex", named=("artifex",))) as counts:
+                for step in range(1, steps + 1):  # step 0 is always an interval
+                    callback.on_batch_end(trainer, step, {"loss": 0.5})
+            histories.append(len(callback._memory_history))
+            return dict(counts)
 
-            # Measure overhead of 1000 callback invocations (none should trigger collection)
-            start = time.perf_counter()
-            for i in range(1, 1000):  # Start at 1 to avoid step 0 which would trigger
-                callback.on_batch_end(trainer, i, {"loss": 0.5})
-            elapsed = time.perf_counter() - start
+        return count, histories
 
-            callback.on_train_end(trainer)
+    def test_memory_profiler_does_no_work_between_intervals(self, tmp_path: Path):
+        """Between intervals a step starts the hook and nothing else."""
+        count, histories = self._memory_profiler_counts(tmp_path, every=10_000)
 
-            # Should complete in under 50ms for 1000 iterations (< 0.05ms per call)
-            assert elapsed < 0.05, f"Overhead too high: {elapsed:.4f}s for 1000 iterations"
-            # No memory was collected since we didn't hit the interval
-            assert len(callback._memory_history) == 0
+        assert per_iteration(count, short=4, long=12) == {
+            "artifex": 1,
+            "artifex:MemoryProfiler.on_batch_end": 1,
+        }
+        assert histories == [0, 0]
+
+    def test_a_memory_collection_on_every_step_is_counted(self, tmp_path: Path):
+        """The count above can fail: a profiler that collects each step starts work elsewhere."""
+        count, histories = self._memory_profiler_counts(tmp_path, every=1)
+        count(1)  # the first collection imports jax and initialises its devices, once
+
+        per_step = per_iteration(count, short=4, long=12)
+
+        assert per_step["artifex:MemoryProfiler.on_batch_end"] == 1
+        assert per_step.get("other", 0) >= 1
+        assert histories == [1, 4, 12]
 
 
 class TestProfilingCallbacksWithCallbackList:
