@@ -8,7 +8,6 @@ while being memory-efficient for CI/testing environments.
 
 import importlib
 
-import jax
 import jax.numpy as jnp
 import pytest
 from flax import nnx
@@ -309,43 +308,3 @@ class TestPublicLossSurface:
         assert not hasattr(losses_module, "create_weighted_loss")
         with pytest.raises(ModuleNotFoundError):
             importlib.import_module("artifex.generative_models.core.losses.composable")
-
-
-def run_performance_tests():
-    """Run performance benchmarks with memory-efficient settings."""
-    # Medium-scale test (reduced from original large scale)
-    key = jax.random.key(42)
-    medium_pred = jax.random.normal(key, (16, 64, 64, 3))  # Reduced from 100x256x256x3
-    medium_target = jax.random.normal(key, (16, 64, 64, 3))
-
-    # Time MSE computation
-    import time
-
-    @nnx.jit
-    def compute_loss(pred, target):
-        return mse_loss(pred, target)
-
-    # Warmup
-    _ = compute_loss(medium_pred, medium_target)
-
-    # Actual timing
-    start_time = time.time()
-    for _ in range(10):
-        loss = compute_loss(medium_pred, medium_target)
-        loss.block_until_ready()  # Ensure computation completes
-    end_time = time.time()
-
-    avg_time = (end_time - start_time) / 10
-
-    content_loss = mse_loss(medium_pred, medium_target)
-    style_loss = mae_loss(medium_pred, medium_target)
-    total_loss = content_loss + 0.5 * style_loss
-    loss_dict = {
-        "content": content_loss,
-        "style": style_loss,
-    }
-    return {
-        "average_mse_time_seconds": avg_time,
-        "composite_total_loss": float(total_loss),
-        "components": {name: float(value) for name, value in loss_dict.items()},
-    }
