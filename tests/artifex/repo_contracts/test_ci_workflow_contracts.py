@@ -473,12 +473,9 @@ def test_build_verification_matches_compatibility_matrix_and_install_smoke_polic
 
 MACOS_WORKFLOW = ".github/workflows/macos.yml"
 CODSPEED_WORKFLOW = ".github/workflows/codspeed.yml"
-# CodSpeed's bare-metal runner: a run is comparable with its baseline only when both were
-# measured on one machine type, and ubuntu-latest hands out different CPUs.
-CODSPEED_RUNNER = "codspeed-macro-arm64-graviton-ubuntu-22-04"
-# Pinned by commit, as every third-party action that receives a token is: the job holds
-# id-token: write, and a tag can be moved to other code.
-CODSPEED_ACTION = re.compile(r"^CodSpeedHQ/action@[0-9a-f]{40}$")
+# The stack's one CodSpeed workflow, pinned by commit: the job holds id-token: write, and a tag
+# can be moved to other code.
+CODSPEED_CALL = re.compile(r"^avitai/substrax/\.github/workflows/codspeed\.yml@[0-9a-f]{40}$")
 BENCHMARKS = "tests/artifex/benchmarks/performance/"
 MACOS_RUNNER = "macos-15"
 INPUT_RUNNER = "${{ inputs.os || 'ubuntu-latest' }}"
@@ -486,14 +483,8 @@ MAIN_MOVED = re.compile(r"^avitai/substrax/\.github/actions/main-moved@[0-9a-f]{
 NIGHT_RUNS = "needs.main_moved.outputs.unchanged != 'true'"
 
 
-def macos_on_push_violations(
-    workflow: dict, measured_on: frozenset[str] = frozenset()
-) -> list[str]:
-    """Return the jobs of a push or pull-request workflow that could take a macOS runner.
-
-    ``measured_on`` names the runners a workflow may also use because its result is only
-    comparable on one machine type (the CodSpeed benchmarks).
-    """
+def macos_on_push_violations(workflow: dict) -> list[str]:
+    """Return the jobs of a push or pull-request workflow that could take a macOS runner."""
     if not set(workflow["on"]) & {"push", "pull_request"}:
         return []
     called_with_a_runner = "os" in (workflow["on"].get("workflow_call") or {}).get("inputs", {})
@@ -502,7 +493,7 @@ def macos_on_push_violations(
         if "steps" not in job:
             continue
         runner = job.get("runs-on")
-        allowed = {"ubuntu-latest", *measured_on}
+        allowed = {"ubuntu-latest"}
         if called_with_a_runner:
             allowed.add(INPUT_RUNNER)
         if runner not in allowed:
@@ -524,9 +515,8 @@ def test_no_push_or_pull_request_takes_a_macos_runner(path: Path) -> None:
     workflow that macos.yml calls takes its runner as an input that defaults to ubuntu.
     """
     workflow = _load_yaml(str(path.relative_to(REPO_ROOT)))
-    measured_on = frozenset({CODSPEED_RUNNER}) if path.name == "codspeed.yml" else frozenset()
 
-    assert macos_on_push_violations(workflow, measured_on) == []
+    assert macos_on_push_violations(workflow) == []
 
 
 def _a_macos_leg_on_main(workflow: dict) -> None:
@@ -617,57 +607,38 @@ def test_the_macos_night_runs_the_unit_selection_and_the_build_under_a_runner_ca
     assert "!cancelled()" in build["if"], "a red test leg still reports the build"
 
 
-def test_benchmarks_are_measured_on_one_machine_type_by_codspeed() -> None:
-    """Speed is measured on CodSpeed's own runner, in walltime mode, never gated on seconds here.
+def test_benchmarks_are_measured_by_the_stacks_codspeed_workflow() -> None:
+    """Speed is measured by substrax's CodSpeed workflow, never gated on seconds here.
 
-    On ubuntu-latest the same benchmarks read up to 2.25 times apart between runs of unchanged
-    benchmark code (nine main pushes, 2026-11-25 to 30), so a baseline kept there detects nothing
-    smaller. A pull request from a fork never runs on the self-hosted runner. Until the
-    repository is enabled in CodSpeed (a token, or ``CODSPEED_OIDC_ENABLED``) the job runs the
-    benchmarks as a smoke test and says the upload was skipped.
+    That workflow owns the runner (CodSpeed's bare-metal machine, one type for every run), the
+    walltime mode, the fork guard and the run of the benchmarks as tests while the repository has
+    no CodSpeed credentials. This repository names its benchmarks, grants the OIDC upload its
+    permission and passes its secrets on.
     """
     workflow = _load_yaml(CODSPEED_WORKFLOW)
     job = workflow["jobs"]["benchmarks"]
-    steps = {step.get("name"): step for step in job["steps"]}
-    uploads = [step for step in job["steps"] if CODSPEED_ACTION.match(step.get("uses", ""))]
-    configured = "env.HAS_CODSPEED_TOKEN != 'true' && env.CODSPEED_OIDC_ENABLED != 'true'"
 
     assert set(workflow["on"]) == {"push", "pull_request", "workflow_dispatch"}
-    assert job["runs-on"] == CODSPEED_RUNNER
-    assert job["if"] == (
-        "github.event_name != 'pull_request'"
-        " || github.event.pull_request.head.repo.full_name == github.repository"
-    )
+    assert list(workflow["jobs"]) == ["benchmarks"]
+    assert CODSPEED_CALL.match(job["uses"]), job["uses"]
     assert job["permissions"] == {"contents": "read", "id-token": "write"}
-    assert job["env"] == {
-        "HAS_CODSPEED_TOKEN": "${{ secrets.CODSPEED_TOKEN != '' }}",
-        "CODSPEED_OIDC_ENABLED": "${{ vars.CODSPEED_OIDC_ENABLED }}",
-    }
-    assert [step["if"] for step in uploads] == [
-        "env.HAS_CODSPEED_TOKEN == 'true'",
-        "env.HAS_CODSPEED_TOKEN != 'true' && env.CODSPEED_OIDC_ENABLED == 'true'",
-    ]
-    for step in uploads:
-        assert step["with"]["mode"] == "walltime"
-        assert step["with"]["run"] == f"uv run pytest {BENCHMARKS} --codspeed --no-cov"
-    assert uploads[0]["with"]["token"] == "${{ secrets.CODSPEED_TOKEN }}"
-    assert "token" not in uploads[1]["with"]
-    smoke = steps["Run the benchmarks as a smoke test"]
-    assert smoke["if"] == configured
-    assert smoke["run"] == f"uv run pytest {BENCHMARKS} --benchmark-only --no-cov"
-    assert steps["Explain the skipped CodSpeed upload"]["if"] == configured
+    assert job["with"] == {"benchmarks": BENCHMARKS}
+    assert job["secrets"] == "inherit"
+    assert "steps" not in job
 
 
 def test_the_codspeed_job_installs_the_performance_extra() -> None:
-    """pytest-codspeed comes from the ``performance`` extra, which only this job installs."""
+    """pytest-codspeed comes from the ``performance`` extra, which only this job installs.
+
+    The shared workflow syncs ``--extra test --extra performance`` from the lock unless its
+    caller says otherwise, and this caller does not.
+    """
     extras = _load_pyproject()["project"]["optional-dependencies"]
     job = _load_yaml(CODSPEED_WORKFLOW)["jobs"]["benchmarks"]
-    setup = [step for step in job["steps"] if step.get("uses") == SETUP_ACTION]
 
     assert [name for name in extras["performance"] if name.startswith("pytest-codspeed")]
     assert not [name for name in extras["test"] if name.startswith("pytest-codspeed")]
-    assert len(setup) == 1
-    assert setup[0]["with"]["linux-editable-target"] == ".[test,performance]"
+    assert "sync-args" not in job["with"]
 
 
 def test_the_benchmark_directory_holds_benchmarks_that_wait_and_assert() -> None:

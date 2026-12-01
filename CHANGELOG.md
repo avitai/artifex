@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A `CodSpeed` workflow times the model benchmarks under
   `tests/artifex/benchmarks/performance/` on CodSpeed's bare-metal runner, in walltime mode, for
-  every pull request from this repository and every push to `main`, as calibrax's does. On
+  every pull request from this repository and every push to `main`. The job is substrax's
+  reusable `codspeed.yml` (0.1.41), called pinned by commit, so the stack keeps one copy. On
   `ubuntu-latest` the same benchmarks read up to 2.25 times apart between runs of unchanged
   benchmark code (nine pushes to `main`, 2026-11-25 to 30), since the runner assigns different
   CPUs, so no baseline kept there detects a smaller change. The new `performance` extra holds
