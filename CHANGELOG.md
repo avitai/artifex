@@ -57,6 +57,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The integration and end-to-end jobs of `ci.yml` start with the unit tests. They ran after them,
+  one after the other, and added about four and a half minutes to the end of every run (run
+  46512079815: integration at +40.8 minutes, end-to-end at +42.8); neither reads anything the
+  unit tests produce.
 - The weekly Upstream Compatibility job runs the unit selection in four shards, as `ci.yml`
   does. One job ran all of it until the suite outgrew the job's 90-minute limit: 47, 55 and
   72 minutes over three weeks, then cancelled at the limit 98% of the way through 8,764 tests,

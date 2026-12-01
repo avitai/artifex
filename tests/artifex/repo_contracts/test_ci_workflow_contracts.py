@@ -1035,3 +1035,16 @@ def test_every_python_matrix_leg_runs_its_matrix_version() -> None:
     assert [
         problem for name, job in jobs.items() for problem in matrix_job_python_violations(name, job)
     ] == []
+
+
+def test_integration_and_end_to_end_start_with_the_unit_tests() -> None:
+    """Neither reads anything the unit tests produce, so neither waits for them.
+
+    Run after the unit tests, the two added about four and a half minutes to the end of every
+    run (run 46512079815: integration at +40.8 minutes, end-to-end at +42.8).
+    """
+    jobs = _ci_jobs()
+
+    for name in ("integration_tests", "e2e_tests"):
+        assert set(_needs(jobs[name])) == {"quality", GATE_JOB}, name
+        assert "unit_tests" not in _transitive_needs(name, jobs), name

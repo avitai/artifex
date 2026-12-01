@@ -180,7 +180,8 @@ jobs:
 
   integration_tests:
     name: Integration Tests
-    needs: [unit_tests, already_tested]
+    # Beside the unit tests, not after them: it reads nothing they produce.
+    needs: [quality, already_tested]
     if: needs.already_tested.outputs.skip != 'true'
     runs-on: ubuntu-latest
 
@@ -214,7 +215,8 @@ jobs:
 
   e2e_tests:
     name: End-to-End Tests
-    needs: [integration_tests, already_tested]
+    # Beside the unit tests, not after them: it reads nothing they produce.
+    needs: [quality, already_tested]
     if: needs.already_tested.outputs.skip != 'true'
     runs-on: ubuntu-latest
 
