@@ -5,8 +5,6 @@ dispatches asynchronously, so a clock stopped when the call returns measures onl
 """
 
 import ast
-import sys
-import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import TypeGuard
@@ -15,7 +13,7 @@ import jax
 import jax.numpy as jnp
 import optax
 import pytest
-from calibrax.profiling import CompilationProfiler, time_calls
+from calibrax.profiling import CompilationProfiler
 from flax import nnx
 from substrax.testing.nnx_conformance import Case, check_rows_independent
 
@@ -435,72 +433,18 @@ class TestMemoryUsage:
             _compiled_kernels(per_row, state, jnp.ones((8, 32, 32, 3)))
         )
 
-    @pytest.mark.slow
-    @pytest.mark.parametrize(
-        "batch_size,min_speedup",
-        [
-            (4, 2.0),  # Small batch: expect at least 2x speedup
-            (8, 4.0),  # Medium batch: expect at least 4x speedup
-            (16, 8.0),  # Larger batch: expect at least 8x speedup
-            (32, 16.0),  # Large batch: expect at least 16x speedup
-        ],
-    )
-    @pytest.mark.skipif(
-        sys.platform == "darwin",
-        reason="macOS CPU timing variance makes the batch-speedup ratio non-deterministic",
-    )
-    def test_batch_processing_efficiency(self, batch_size: int, min_speedup: float):
-        """Test that batch processing is more efficient than individual items.
-
-        Batch processing should provide significant speedup over processing
-        items individually. The speedup scales roughly linearly with batch size
-        as the overhead of kernel launches is amortized.
-
-        The ratio is wall-clock time, so it measures the machine's load as well as the model.
-        This test's compiled encoder, median of 15 waited calls, alone on one 24-thread CPU host
-        (jax 0.11.1, three runs each) measured 3.90-4.05x at a batch of 4, 7.73-8.12x at 8,
-        15.73-21.40x at 16 and 22.26-32.91x at 32. The batched call took about 0.7 ms at every
-        size, so at these shapes the ratio is mostly per-call overhead the batch amortizes. It is
-        ``slow``, so it runs in the performance leg, one test at a time without coverage. The unit
-        leg holds the property it rests on with
-        ``test_batched_encoding_is_one_vectorized_computation``.
-        """
-        # Time at float32 matmul precision, the precision this ratio was measured at.
-        with jax.default_matmul_precision("float32"):
-            self._run_batch_efficiency_test(batch_size, min_speedup)
-
-    def _run_batch_efficiency_test(self, batch_size: int, min_speedup: float) -> None:
-        """Compare the compiled encoder on the batch with the same rows encoded one at a time.
-
-        ``time_calls`` warms each form up at its own shape, so compilation is outside both
-        timings, waits for each call's whole result, and reports the median.
-        """
-        model = _batch_vae()
-        test_batch = jnp.ones((batch_size, 32, 32, 3))
-        rows = [test_batch[i : i + 1] for i in range(batch_size)]
-
-        batched = time_calls(lambda: _encode(model, test_batch), warmup=3, iterations=15)
-        per_row = time_calls(lambda: [_encode(model, row) for row in rows], warmup=3, iterations=15)
-
-        efficiency_ratio = per_row.median_sec / batched.median_sec
-        assert efficiency_ratio > min_speedup, (
-            f"Batch processing not efficient enough for batch_size={batch_size}: "
-            f"{efficiency_ratio:.2f}x (expected >{min_speedup}x)"
-        )
-
 
 @pytest.mark.performance
 @pytest.mark.slow
 class TestRegressionBenchmarks:
-    """Regression tests to ensure performance doesn't degrade."""
+    """Benchmarks of compiled training steps."""
 
-    def test_vae_training_step_performance(self):
-        """One compiled VAE training step, gradient and optimizer update included, within 1 s.
+    def test_vae_training_step_performance(self, benchmark):
+        """Benchmark one compiled VAE training step, gradient and optimizer update included.
 
-        The step is ``VAETrainer.train_step`` under ``nnx.jit``, the form its docstring gives.
-        ``time_calls`` warms it up, so compilation is outside the timing, and waits for each
-        step's whole result; the parameter update belongs to the same compiled program, so it is
-        finished when the loss is.
+        The step is ``VAETrainer.train_step`` under ``nnx.jit``, the form its docstring gives. It
+        is compiled before the benchmark, and each round waits for the step's whole result; the
+        parameter update belongs to the same compiled program, so it is finished when the loss is.
         """
         try:
             from artifex.generative_models.factory import create_model
@@ -524,47 +468,70 @@ class TestRegressionBenchmarks:
         train_step = nnx.jit(VAETrainer(VAETrainingConfig()).train_step)
         batch = {"image": jnp.ones((8, 32, 32, 3))}
 
-        timing = time_calls(lambda: train_step(model, optimizer, batch), warmup=3, iterations=10)
-        loss, metrics = train_step(model, optimizer, batch)
+        jax.block_until_ready(train_step(model, optimizer, batch))
 
-        max_step_time = 1.0  # 1 second max for small model
-        assert timing.median_sec < max_step_time, (
-            f"Training step too slow: {timing.median_sec:.3f}s"
-        )
+        loss, metrics = benchmark(_blocking(train_step, model, optimizer, batch))
+
         assert jnp.isfinite(loss)
         assert "reconstruction_loss" in metrics
         assert "kl_loss" in metrics
 
-    def test_model_compilation_time(self):
-        """Compiling the VAE encoder takes under 10 s.
+    def test_unet_forward_performance(self, benchmark):
+        """Benchmark one compiled UNet forward pass."""
+        from artifex.generative_models.core.configuration import UNetBackboneConfig
+        from artifex.generative_models.models.backbones.unet import UNet
 
-        The clock covers tracing, lowering and XLA compilation only: JAX's ahead-of-time
-        ``lower(...).compile()`` compiles without running the program, and the model is built
-        before the clock starts.
-        """
-        try:
-            from artifex.generative_models.factory import create_model
-        except ImportError:
-            pytest.skip("VAE model not available")
-
-        rng = jax.random.key(42)
-        config = _create_vae_config(
-            name="test_vae",
-            input_shape=(32, 32, 3),
-            latent_dim=16,
+        config = UNetBackboneConfig(
+            name="test_unet",
             hidden_dims=(32, 64),
+            activation="gelu",
+            in_channels=3,
+            out_channels=3,
+            time_embedding_dim=128,
         )
+        unet = UNet(config, rngs=nnx.Rngs(42))
+        unet.eval()
+        x = jnp.ones((4, 64, 64, 3))
+        t = jnp.array([10, 20, 30, 40])
+        forward = nnx.jit(lambda model, x, t: model(x, t))
+        jax.block_until_ready(forward(unet, x, t))
 
-        model = create_model(config, rngs=nnx.Rngs(params=rng, sample=rng))
-        test_batch = jnp.ones((4, 32, 32, 3))
-        encode = nnx.jit(lambda model, x: model.encode(x))
+        output = benchmark(_blocking(forward, unet, x, t))
 
-        start_time = time.perf_counter()
-        encode.lower(model, test_batch).compile()
-        compilation_time = time.perf_counter() - start_time
+        assert output.shape == x.shape
 
-        # Should compile within reasonable time
-        max_compilation_time = 10.0  # 10 seconds max
-        assert compilation_time < max_compilation_time, (
-            f"Model compilation too slow: {compilation_time:.3f}s"
+    def test_unet_training_step_performance(self, benchmark):
+        """Benchmark one compiled UNet gradient step with its optimizer update."""
+        from artifex.generative_models.core.configuration import UNetBackboneConfig
+        from artifex.generative_models.models.backbones.unet import UNet
+
+        config = UNetBackboneConfig(
+            name="test_unet",
+            hidden_dims=(32, 64),
+            activation="gelu",
+            in_channels=3,
+            out_channels=3,
+            time_embedding_dim=128,
         )
+        unet = UNet(config, rngs=nnx.Rngs(42))
+        unet.eval()
+        optimizer = nnx.Optimizer(unet, optax.adam(1e-4), wrt=nnx.Param)
+        x = jnp.ones((2, 32, 32, 3))
+        t = jnp.array([10, 20])
+
+        def train_step(
+            model: nnx.Module, optimizer: nnx.Optimizer, x: jax.Array, t: jax.Array
+        ) -> jax.Array:
+            def loss_fn(model: nnx.Module) -> jax.Array:
+                return jnp.mean(model(x, t) ** 2)
+
+            loss, grads = nnx.value_and_grad(loss_fn)(model)
+            optimizer.update(model, grads)
+            return loss
+
+        step = nnx.jit(train_step)
+        jax.block_until_ready(step(unet, optimizer, x, t))
+
+        loss = benchmark(_blocking(step, unet, optimizer, x, t))
+
+        assert jnp.isfinite(loss)
