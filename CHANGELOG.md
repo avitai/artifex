@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repository variable `CODSPEED_OIDC_ENABLED=true`) the job runs the benchmarks as tests and
   skips the upload.
 
+- A ban on reading a clock in tests, as ruff's `banned-api` rule (TID251) applied to `tests/`
+  alone: `time.perf_counter`, `time.time`, `time.monotonic`, `time.process_time`, their `_ns`
+  forms, `timeit`, and calibrax's `time_calls` and `compare_calls`. It keeps the time limits
+  removed below from coming back; library code reads the clock as before. A read that belongs
+  in a test carries `# noqa: TID251` and its reason, as the two lines of the duration reporter
+  in `tests/utils/pytest_hooks.py` do.
+
 ### Removed
 
 - Every pass or fail limit on elapsed time in the tests, and the `Performance Tests` job of

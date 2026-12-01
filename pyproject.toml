@@ -549,10 +549,14 @@ select = [
   "PLR",
   "PTH",
   "RET",
+  # banned-api: the clock ban below, applied to tests/ alone.
+  "TID251",
   "TRY"
 ]
 
 [tool.ruff.lint.extend-per-file-ignores]
+# The clock ban is a rule for tests: a library reads the clock by design (profilers, latency).
+"!tests/**" = ["TID251"]
 # Policy exemptions. The families ANN/ARG/B/C90/PLR/PTH/RET/TRY are enforced on the
 # library under src/; tests, examples, scripts, docs, deployment probes and notebooks
 # keep the correctness rules (E/F/I/W) and drop production-only strictness.
@@ -595,6 +599,28 @@ select = [
 "tests/**/*.py" = ["D", "E501", "T201", "BLE001", "ANN", "ARG", "B", "C90", "PLR", "PTH", "RET", "TRY"] # Tests allow readable fixture names, debugging output, broad assertion wrappers, and long fixtures
 "tests/*.py" = ["D", "E501", "T201", "BLE001", "ANN", "ARG", "B", "C90", "PLR", "PTH", "RET", "TRY"] # Tests allow readable fixture names, debugging output, broad assertion wrappers, and long fixtures
 "tests/artifex/generative_models/core/sampling/test_blackjax_samplers.py" = ["E501", "E402", "T201", "BLE001"] # BlackJAX tests use custom imports and debug-style assertions
+
+# A test reads no clock (substrax docs/api/testing.md, "No clock in tests"). A pass or fail on
+# elapsed time, or on a ratio of two timings, measures the machine as well as the code: a
+# performance property is asserted through a count (substrax.testing.counted_calls,
+# compiles.expect_compiles, traces.TraceCounter), speed is measured by codspeed.yml on its named
+# runner, and a bound that only stops a hang is pytest.mark.timeout. A read that belongs in a
+# test carries `# noqa: TID251` and its reason on the line. Library code is exempt by the
+# `"!tests/**"` entry of extend-per-file-ignores.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"calibrax.profiling.compare_calls".msg = "A test asserts counts, not timings; time it in a benchmark."
+"calibrax.profiling.time_calls".msg = "A test asserts counts, not timings; time it in a benchmark."
+"calibrax.profiling.timing.compare_calls".msg = "A test asserts counts, not timings; time it in a benchmark."
+"calibrax.profiling.timing.time_calls".msg = "A test asserts counts, not timings; time it in a benchmark."
+"time.monotonic".msg = "Wait with substrax.testing.waiting.wait_until; bound a hang with pytest.mark.timeout."
+"time.monotonic_ns".msg = "Wait with substrax.testing.waiting.wait_until; bound a hang with pytest.mark.timeout."
+"time.perf_counter".msg = "A test asserts counts (substrax.testing), not elapsed time."
+"time.perf_counter_ns".msg = "A test asserts counts (substrax.testing), not elapsed time."
+"time.process_time".msg = "A test asserts counts (substrax.testing), not elapsed time."
+"time.process_time_ns".msg = "A test asserts counts (substrax.testing), not elapsed time."
+"time.time".msg = "A test asserts counts (substrax.testing), not elapsed time."
+"time.time_ns".msg = "A test asserts counts (substrax.testing), not elapsed time."
+"timeit".msg = "A test asserts counts (substrax.testing), not elapsed time."
 
 [tool.ruff.lint.isort]
 combine-as-imports = true
