@@ -144,8 +144,9 @@ UPSTREAM_WORKFLOW = ".github/workflows/upstream-compat.yml"
 # to 43.5, so 60 is 38% over the slowest shard observed. The band is not stationary: tests
 # were added over those ten days, and a shard's mean went from 24.8 minutes (first six runs)
 # to 30.4 (last six). A shard reaching this limit therefore means the suite grew, which is
-# a reason to divide it further or to find what slowed, never to raise the figure. The split
-# is by test count: with a durations file the shards rebalance and this is derived again.
+# a reason to divide it further or to find what slowed, never to raise the figure. Those
+# figures are of four shards split by count; the selection now runs in six balanced by
+# .test_durations, and the limit is derived again from the first runs of that split.
 UPSTREAM_TIMEOUT_MINUTES = "60"
 
 
@@ -1035,6 +1036,35 @@ def test_every_python_matrix_leg_runs_its_matrix_version() -> None:
     assert [
         problem for name, job in jobs.items() for problem in matrix_job_python_violations(name, job)
     ] == []
+
+
+UNIT_SHARDS = 6
+DURATIONS = REPO_ROOT / ".test_durations"
+
+
+def test_the_unit_selection_runs_in_six_shards_balanced_by_recorded_durations() -> None:
+    """A run waits for its slowest unit shard, so the shards are balanced by duration.
+
+    Split by test count, the slowest of four shards took 1.24 times the average (median of 38
+    shard sets, 2026-11-20 to 11-30; 34.3 minutes against 28.1). pytest-split balances by the
+    durations in ``.test_durations``, which it reads by default, and gives a test the file does
+    not name the average. Setting up a shard takes seconds, so six shards cost the tests' own
+    time and no more.
+    """
+    workflow = _load_yaml(".github/workflows/ci.yml")
+    (step,) = [
+        step
+        for step in workflow["jobs"]["unit_tests"]["steps"]
+        if "--splits" in step.get("run", "")
+    ]
+    durations = json.loads(DURATIONS.read_text(encoding="utf-8"))
+
+    assert int(workflow["env"]["UNIT_TEST_SHARDS"]) == UNIT_SHARDS
+    assert "--splitting-algorithm least_duration" in step["run"]
+    assert "--durations-path" not in step["run"]
+    assert len(durations) > 5000, "the file names too few tests to balance the selection"
+    assert [name for name in durations if not name.startswith("tests/")] == []
+    assert [name for name, seconds in durations.items() if not seconds >= 0] == []
 
 
 def test_integration_and_end_to_end_start_with_the_unit_tests() -> None:
