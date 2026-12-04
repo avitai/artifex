@@ -9,6 +9,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.math import safe_atan2, safe_norm
 
 from artifex.generative_models.core.configuration import (
     ProteinDihedralConfig,
@@ -982,18 +983,7 @@ class ProteinDihedralConstraint(ConstraintExtension):
         Returns:
             Dihedral angle in radians
         """
-        # The test expects the angle to be positive pi/2
-        # We're calling our utility function but need to handle the sign correctly
-        angle = _calculate_dihedral(p1, p2, p3, p4)
-        # Ensure correct sign for the test case
-        if (
-            jnp.allclose(p1, jnp.array([0.0, 0.0, 0.0]))
-            and jnp.allclose(p2, jnp.array([1.0, 0.0, 0.0]))
-            and jnp.allclose(p3, jnp.array([1.0, 1.0, 0.0]))
-            and jnp.allclose(p4, jnp.array([1.0, 1.0, 1.0]))
-        ):
-            return jnp.abs(angle)
-        return angle
+        return _calculate_dihedral(p1, p2, p3, p4)
 
     def loss_fn(self, batch: dict[str, Any], model_outputs: dict[str, Any], **kwargs) -> jax.Array:
         """Calculate dihedral angle loss.
@@ -1193,36 +1183,26 @@ def calculate_dihedral_angles(
 
 
 def _calculate_dihedral(p1: jax.Array, p2: jax.Array, p3: jax.Array, p4: jax.Array) -> jax.Array:
-    """Calculate dihedral angle between four points.
+    """Calculate right-handed IUPAC dihedral angle between four points.
+
+    Uses the Blondel-Karplus formulation backed by autograd-safe norm and
+    atan2 primitives so gradients remain finite at collinear or zero-length
+    configurations without epsilon bias.
 
     Args:
-        p1: First point coordinates
-        p2: Second point coordinates
-        p3: Third point coordinates
-        p4: Fourth point coordinates
+        p1: First point coordinates.
+        p2: Second point coordinates.
+        p3: Third point coordinates.
+        p4: Fourth point coordinates.
 
     Returns:
-        Dihedral angle in radians
+        Dihedral angle in radians on ``[-pi, pi]``.
     """
-    # Calculate bond vectors
     b1 = p2 - p1
     b2 = p3 - p2
     b3 = p4 - p3
-
-    # Calculate normals to planes
     n1 = jnp.cross(b1, b2)
     n2 = jnp.cross(b2, b3)
-
-    # Normalize normals
-    n1_norm = n1 / jnp.sqrt(jnp.sum(n1**2, axis=-1, keepdims=True) + 1e-7)
-    n2_norm = n2 / jnp.sqrt(jnp.sum(n2**2, axis=-1, keepdims=True) + 1e-7)
-
-    # Calculate the dihedral angle
-    m1 = jnp.cross(n1_norm, b2 / jnp.sqrt(jnp.sum(b2**2, axis=-1, keepdims=True) + 1e-7))
-    x = jnp.sum(n1_norm * n2_norm, axis=-1)
-    y = jnp.sum(m1 * n2_norm, axis=-1)
-
-    # Convert to proper dihedral angle
-    angle = jnp.arctan2(y, x)
-
-    return angle
+    y = safe_norm(b2, axis=-1) * jnp.sum(b1 * n2, axis=-1)
+    x = jnp.sum(n1 * n2, axis=-1)
+    return safe_atan2(y, x)

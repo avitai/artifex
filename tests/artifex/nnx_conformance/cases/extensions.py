@@ -65,9 +65,12 @@ def cases() -> dict[str, Case]:
     """Return the extension cases, by the qualified name of the class each builds."""
 
     from artifex.generative_models.core.configuration.extension_config import (  # noqa: PLC0415
+        BoxConstraintConfig,
         ChemicalConstraintConfig,
         ExtensionConfig,
+        FlatBottomConstraintConfig,
         ImageAugmentationConfig,
+        PotentialGuidanceConfig,
         ProteinDihedralConfig,
         ProteinExtensionConfig,
         ProteinMixinConfig,
@@ -77,7 +80,10 @@ def cases() -> dict[str, Case]:
         spectral,
         temporal,
     )
-    from artifex.generative_models.extensions.base import extensions  # noqa: PLC0415
+    from artifex.generative_models.extensions.base import (  # noqa: PLC0415
+        constraints as base_constraints,
+        extensions,
+    )
     from artifex.generative_models.extensions.chemical import (  # noqa: PLC0415
         constraints as chemical,
         features,  # noqa: PLC0415
@@ -106,6 +112,42 @@ def cases() -> dict[str, Case]:
         f"{_EXTENSIONS}.base.extensions.SamplingExtension": Case(
             build=lambda r: extensions.SamplingExtension(
                 SamplingExtensionConfig(name="sampling"), rngs=r
+            ),
+            inputs=lambda key: (
+                jax.random.normal(key, (BATCH, 5)),
+                jax.random.uniform(jax.random.fold_in(key, 1), (BATCH,)),
+            ),
+            call=_sampling,
+            is_differentiable=False,
+        ),
+        f"{_EXTENSIONS}.base.constraints.BoxConstraintExtension": Case(
+            build=lambda r: base_constraints.BoxConstraintExtension(
+                BoxConstraintConfig(name="box", lower=-1.0, upper=1.0), rngs=r
+            ),
+            inputs=normal(5),
+            call=lambda module, x: (module({}, x), module.loss_fn({}, x), module.project(x)),
+            is_differentiable=False,
+            is_rowwise=False,
+        ),
+        f"{_EXTENSIONS}.base.constraints.FlatBottomConstraintExtension": Case(
+            build=lambda r: base_constraints.FlatBottomConstraintExtension(
+                FlatBottomConstraintConfig(
+                    name="flat_bottom", lower=-1.0, upper=1.0, tolerance=0.1
+                ),
+                rngs=r,
+            ),
+            inputs=normal(5),
+            call=lambda module, x: (module({}, x), module.loss_fn({}, x), module.project(x)),
+            is_differentiable=False,
+            is_rowwise=False,
+        ),
+        f"{_EXTENSIONS}.base.constraints.PotentialGuidanceExtension": Case(
+            build=lambda r: base_constraints.PotentialGuidanceExtension(
+                PotentialGuidanceConfig(
+                    name="potential_guidance", guidance_scale=0.5, gradient_clip=1.0, step_scale=0.1
+                ),
+                potential_fn=lambda x, _ctx: -0.5 * jax.numpy.sum(jax.numpy.square(x)),
+                rngs=r,
             ),
             inputs=lambda key: (
                 jax.random.normal(key, (BATCH, 5)),

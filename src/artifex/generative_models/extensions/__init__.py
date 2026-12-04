@@ -12,9 +12,16 @@ from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from artifex.generative_models.extensions.base import (
+        box_project,
+        BoxConstraintExtension,
         ConstraintExtension,
         ExtensionDict,
+        flat_bottom_excess,
+        flat_bottom_penalty,
+        FlatBottomConstraintExtension,
         ModelExtension,
+        PotentialGuidanceExtension,
+        SamplingExtension,
     )
     from artifex.generative_models.extensions.protein import (
         BondAngleExtension,
@@ -37,6 +44,31 @@ _LAZY_EXPORTS: dict[str, str | tuple[str, str]] = {
     "ConstraintExtension": (
         "artifex.generative_models.extensions.base",
         "ConstraintExtension",
+    ),
+    "SamplingExtension": (
+        "artifex.generative_models.extensions.base",
+        "SamplingExtension",
+    ),
+    "BoxConstraintExtension": (
+        "artifex.generative_models.extensions.base",
+        "BoxConstraintExtension",
+    ),
+    "FlatBottomConstraintExtension": (
+        "artifex.generative_models.extensions.base",
+        "FlatBottomConstraintExtension",
+    ),
+    "PotentialGuidanceExtension": (
+        "artifex.generative_models.extensions.base",
+        "PotentialGuidanceExtension",
+    ),
+    "box_project": ("artifex.generative_models.extensions.base", "box_project"),
+    "flat_bottom_excess": (
+        "artifex.generative_models.extensions.base",
+        "flat_bottom_excess",
+    ),
+    "flat_bottom_penalty": (
+        "artifex.generative_models.extensions.base",
+        "flat_bottom_penalty",
     ),
     "ExtensionsRegistry": (
         "artifex.generative_models.extensions.registry",
@@ -82,6 +114,13 @@ __all__ = [
     "ExtensionDict",
     "ModelExtension",
     "ConstraintExtension",
+    "SamplingExtension",
+    "BoxConstraintExtension",
+    "FlatBottomConstraintExtension",
+    "PotentialGuidanceExtension",
+    "box_project",
+    "flat_bottom_excess",
+    "flat_bottom_penalty",
     "ExtensionsRegistry",
     "ExtensionType",
     "get_extensions_registry",
