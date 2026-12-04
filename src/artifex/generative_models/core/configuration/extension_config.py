@@ -61,6 +61,65 @@ class ConstraintExtensionConfig(ExtensionConfig):
         validate_non_negative_float(self.tolerance, "tolerance")
 
 
+def _validate_interval_bounds(
+    lower: float | None,
+    upper: float | None,
+    power: float,
+) -> None:
+    """Validate optional interval bounds and penalty exponent."""
+    if lower is not None and upper is not None and lower > upper:
+        raise ValueError(f"lower ({lower}) must be <= upper ({upper})")
+    if power <= 0.0:
+        raise ValueError(f"power must be positive, got {power}")
+
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class BoxConstraintConfig(ConstraintExtensionConfig):
+    """Configuration for box-bounded interval constraints.
+
+    Attributes:
+        lower: Optional lower bound (unbounded below when None).
+        upper: Optional upper bound (unbounded above when None).
+        power: Penalty exponent applied to bound excess (default: 2.0).
+        value_key: Optional mapping key used to extract arrays from dict outputs.
+    """
+
+    tolerance: float = 0.0
+    lower: float | None = None
+    upper: float | None = None
+    power: float = 2.0
+    value_key: str | None = None
+
+    def __post_init__(self) -> None:
+        """Validate box constraint configuration."""
+        super(BoxConstraintConfig, self).__post_init__()
+        _validate_interval_bounds(self.lower, self.upper, self.power)
+
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class FlatBottomConstraintConfig(ConstraintExtensionConfig):
+    """Configuration for flat-bottom interval constraints with deadband tolerance.
+
+    Attributes:
+        lower: Optional lower bound of the feasible interval.
+        upper: Optional upper bound of the feasible interval.
+        power: Penalty exponent applied to excess outside the deadband (default: 2.0).
+        value_key: Optional mapping key used to extract arrays from dict outputs.
+        mask_key: Optional mapping key used to extract boolean/numeric masks from batch inputs.
+    """
+
+    lower: float | None = None
+    upper: float | None = None
+    power: float = 2.0
+    value_key: str | None = None
+    mask_key: str | None = None
+
+    def __post_init__(self) -> None:
+        """Validate flat-bottom constraint configuration."""
+        super(FlatBottomConstraintConfig, self).__post_init__()
+        _validate_interval_bounds(self.lower, self.upper, self.power)
+
+
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class AugmentationExtensionConfig(ExtensionConfig):
     """Configuration for augmentation extensions.
@@ -530,6 +589,26 @@ class ConstrainedSamplingConfig(SamplingExtensionConfig):
         validate_non_negative_float(self.constraint_weight, "constraint_weight")
         if self.projection_steps < 0:
             raise ValueError(f"projection_steps must be non-negative, got {self.projection_steps}")
+
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class PotentialGuidanceConfig(SamplingExtensionConfig):
+    """Configuration for differentiable potential-gradient guidance during sampling.
+
+    Attributes:
+        gradient_clip: Optional maximum L2 norm for the potential gradient.
+        step_scale: Step multiplier applied during ``post_process_sample`` updates.
+    """
+
+    gradient_clip: float | None = None
+    step_scale: float = 0.0
+
+    def __post_init__(self) -> None:
+        """Validate potential guidance configuration."""
+        super(PotentialGuidanceConfig, self).__post_init__()
+        if self.gradient_clip is not None and self.gradient_clip <= 0.0:
+            raise ValueError(f"gradient_clip must be positive, got {self.gradient_clip}")
+        validate_non_negative_float(self.step_scale, "step_scale")
 
 
 # =============================================================================

@@ -687,14 +687,11 @@ def test_the_build_takes_its_runner_from_the_caller() -> None:
     assert "os" not in job["strategy"]["matrix"]
 
 
-def test_a_release_runs_macos_on_the_release_commit_before_the_tag() -> None:
-    """No push runs on macOS, so the release procedure dispatches the macOS workflow itself."""
+def test_macos_workflow_is_nightly_and_on_demand_not_release_blocking() -> None:
+    """macOS runs nightly and on demand without blocking release tagging."""
     releasing = _read("RELEASING.md")
-    dispatch = releasing.index("gh workflow run macos.yml --ref main")
-
-    assert dispatch < releasing.index("git tag -a")
-    assert "gh run watch" in releasing[dispatch : releasing.index("git tag -a")]
-    assert "--exit-status" in releasing[dispatch : releasing.index("git tag -a")]
+    assert "gh workflow run macos.yml --ref main" not in releasing
+    assert ".github/workflows/macos.yml" in releasing
 
 
 GATE_JOB = "already_tested"

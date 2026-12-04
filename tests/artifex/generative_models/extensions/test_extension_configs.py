@@ -13,6 +13,7 @@ from artifex.generative_models.core.configuration import (
     ArchitectureExtensionConfig,
     AudioSpectralConfig,
     AugmentationExtensionConfig,
+    BoxConstraintConfig,
     CallbackExtensionConfig,
     ChemicalConstraintConfig,
     ClassifierFreeGuidanceConfig,
@@ -21,9 +22,11 @@ from artifex.generative_models.core.configuration import (
     EvaluationExtensionConfig,
     ExtensionConfig,
     ExtensionPipelineConfig,
+    FlatBottomConstraintConfig,
     ImageAugmentationConfig,
     LossExtensionConfig,
     ModalityExtensionConfig,
+    PotentialGuidanceConfig,
     ProteinDihedralConfig,
     ProteinExtensionConfig,
     ProteinExtensionsConfig,
@@ -157,6 +160,46 @@ class TestConstraintExtensionConfig:
         """Test that ConstraintExtensionConfig inherits from ExtensionConfig."""
         config = ConstraintExtensionConfig(name="test")
         assert isinstance(config, ExtensionConfig)
+
+
+class TestBoxAndFlatBottomConstraintConfigs:
+    """Tests for BoxConstraintConfig and FlatBottomConstraintConfig."""
+
+    def test_box_constraint_defaults_and_validation(self):
+        config = BoxConstraintConfig(name="box", lower=-1.0, upper=1.0)
+        assert config.tolerance == 0.0
+        assert config.power == 2.0
+        assert config.lower == -1.0
+        assert config.upper == 1.0
+
+        with pytest.raises(ValueError, match="lower.*upper"):
+            BoxConstraintConfig(name="bad", lower=2.0, upper=1.0)
+        with pytest.raises(ValueError, match="power must be positive"):
+            BoxConstraintConfig(name="bad", power=0.0)
+
+    def test_flat_bottom_defaults_and_validation(self):
+        config = FlatBottomConstraintConfig(
+            name="fb", lower=0.5, upper=2.0, tolerance=0.05, value_key="x", mask_key="m"
+        )
+        assert config.tolerance == 0.05
+        assert config.value_key == "x"
+        assert config.mask_key == "m"
+
+        with pytest.raises(ValueError, match="lower.*upper"):
+            FlatBottomConstraintConfig(name="bad", lower=3.0, upper=1.0)
+        with pytest.raises(ValueError, match="power must be positive"):
+            FlatBottomConstraintConfig(name="bad", power=-1.0)
+
+    def test_potential_guidance_defaults_and_validation(self):
+        config = PotentialGuidanceConfig(name="guide", guidance_scale=1.5, gradient_clip=2.0)
+        assert config.guidance_scale == 1.5
+        assert config.gradient_clip == 2.0
+        assert config.step_scale == 0.0
+
+        with pytest.raises(ValueError, match="gradient_clip must be positive"):
+            PotentialGuidanceConfig(name="bad", gradient_clip=0.0)
+        with pytest.raises(ValueError, match="step_scale must be non-negative"):
+            PotentialGuidanceConfig(name="bad", step_scale=-0.1)
 
 
 # =============================================================================

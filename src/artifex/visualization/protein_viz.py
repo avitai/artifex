@@ -9,6 +9,7 @@ normalizes batched inputs to the first structure for export or visualization.
 from typing import Any, cast, TypeAlias
 
 import jax
+import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import Normalize
@@ -459,35 +460,27 @@ class ProteinVisualizer:
             atom_mask,
         )
 
-        n_pos = atom_positions[:, 0]
-        ca_pos = atom_positions[:, 1]
-        c_pos = atom_positions[:, 2]
+        n_pos = jnp.asarray(atom_positions[:, 0])
+        ca_pos = jnp.asarray(atom_positions[:, 1])
+        c_pos = jnp.asarray(atom_positions[:, 2])
 
         num_residues = atom_positions.shape[0]
-        phi_angles = np.zeros(num_residues)
-        psi_angles = np.zeros(num_residues)
-        phi_angles[0] = np.nan
-        psi_angles[-1] = np.nan
+        phi_angles = np.full(num_residues, np.nan, dtype=np.float64)
+        psi_angles = np.full(num_residues, np.nan, dtype=np.float64)
 
-        def calculate_dihedral(
-            p1: np.ndarray,
-            p2: np.ndarray,
-            p3: np.ndarray,
-            p4: np.ndarray,
-        ) -> float:
-            b1 = p2 - p1
-            b2 = p3 - p2
-            b3 = p4 - p3
-            b2_norm = b2 / np.linalg.norm(b2)
-            n1 = np.cross(b1, b2)
-            n2 = np.cross(b2, b3)
-            return np.arctan2(np.dot(np.cross(n1, n2), b2_norm), np.dot(n1, n2))
+        if num_residues > 1:
+            from artifex.generative_models.extensions.protein.constraints import (
+                _calculate_dihedral,
+            )
 
-        for i in range(1, num_residues):
-            phi_angles[i] = calculate_dihedral(c_pos[i - 1], n_pos[i], ca_pos[i], c_pos[i])
-
-        for i in range(num_residues - 1):
-            psi_angles[i] = calculate_dihedral(n_pos[i], ca_pos[i], c_pos[i], n_pos[i + 1])
+            phi_angles[1:] = np.asarray(
+                _calculate_dihedral(c_pos[:-1], n_pos[1:], ca_pos[1:], c_pos[1:]),
+                dtype=np.float64,
+            )
+            psi_angles[:-1] = np.asarray(
+                _calculate_dihedral(n_pos[:-1], ca_pos[:-1], c_pos[:-1], n_pos[1:]),
+                dtype=np.float64,
+            )
 
         if atom_mask is not None:
             valid_phi = np.ones(num_residues, dtype=bool)

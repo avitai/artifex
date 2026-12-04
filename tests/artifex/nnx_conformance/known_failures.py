@@ -289,7 +289,6 @@ VIEW_STORED_RNGS = (
 _GENERATIVE = "artifex.generative_models"
 _VIEW_RNGS_PATHS = {
     "models.audio.diffusion.AudioDiffusionModel": "backbone.time_embedding.rngs",
-    "extensions.base.extensions.SamplingExtension": "_rngs",
     "modalities.audio.base.AudioModality": "rngs",
     "modalities.image.base.ImageModality": "rngs",
     "modalities.image.representations.AugmentationProcessor": "rngs",
@@ -733,10 +732,6 @@ def _extensions() -> dict[tuple[str, str], str]:
     )
     failures[(augmentation, "view_matches_modes")] = AUGMENTATION_EVAL.format(
         effect="a view and .eval() draw different augmentations"
-    )
-    failures[(augmentation, "tree_mode_split")] = (
-        "R540 AdvancedImageAugmentation stores self.rngs (vision/augmentation.py:40) beside the"
-        " _rngs the Extension base stores (the R390 pattern), so tree mode refuses the module"
     )
     return failures
 

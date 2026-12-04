@@ -123,7 +123,11 @@ class ExtensionsRegistry:
         ]
 
     def create_extension(
-        self, name: str, config: ExtensionConfig | None = None, *, rngs: nnx.Rngs
+        self,
+        name: str,
+        config: ExtensionConfig | None = None,
+        *,
+        rngs: nnx.Rngs | None = None,
     ) -> nnx.Module:
         """Create extension instance.
 
@@ -395,7 +399,10 @@ class ExtensionsRegistry:
         return compatibility
 
     def create_extension_pipeline(
-        self, extension_configs: list[tuple[str, ExtensionConfig | None]], *, rngs: nnx.Rngs
+        self,
+        extension_configs: list[tuple[str, ExtensionConfig | None]],
+        *,
+        rngs: nnx.Rngs | None = None,
     ) -> list[nnx.Module]:
         """Create a pipeline of extensions from configuration.
 

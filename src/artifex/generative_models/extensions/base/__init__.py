@@ -1,5 +1,13 @@
 """Base extension interfaces for generative models."""
 
+from artifex.generative_models.extensions.base.constraints import (
+    box_project,
+    BoxConstraintExtension,
+    flat_bottom_excess,
+    flat_bottom_penalty,
+    FlatBottomConstraintExtension,
+    PotentialGuidanceExtension,
+)
 from artifex.generative_models.extensions.base.extensions import (
     AugmentationExtension,
     CallbackExtension,
@@ -19,6 +27,12 @@ __all__ = [
     "ExtensionDict",
     "ModelExtension",
     "ConstraintExtension",
+    "BoxConstraintExtension",
+    "FlatBottomConstraintExtension",
+    "PotentialGuidanceExtension",
+    "box_project",
+    "flat_bottom_excess",
+    "flat_bottom_penalty",
     "AugmentationExtension",
     "SamplingExtension",
     "LossExtension",

@@ -50,17 +50,18 @@ class Extension(nnx.Module):
         config: Extension configuration (frozen dataclass).
     """
 
-    def __init__(self, config: ExtensionConfig, *, rngs: nnx.Rngs) -> None:
+    def __init__(self, config: ExtensionConfig, *, rngs: nnx.Rngs | None = None) -> None:
         """Initialize the extension.
 
         Args:
             config: Extension configuration (must be ExtensionConfig dataclass).
-            rngs: Random number generator keys.
+            rngs: Optional random number generator keys for stochastic subclasses.
 
         Raises:
             TypeError: If config is not an ExtensionConfig dataclass.
         """
         super().__init__()
+        del rngs
 
         # Validate config is a frozen dataclass ExtensionConfig
         if not isinstance(config, ExtensionConfig):
@@ -69,7 +70,6 @@ class Extension(nnx.Module):
             )
 
         self.config = config
-        self._rngs = rngs
 
     def is_enabled(self) -> bool:
         """Check if the extension is enabled.
@@ -175,12 +175,12 @@ class ConstraintExtension(ModelExtension):
     Requires ConstraintExtensionConfig for tolerance and projection settings.
     """
 
-    def __init__(self, config: ConstraintExtensionConfig, *, rngs: nnx.Rngs) -> None:
+    def __init__(self, config: ConstraintExtensionConfig, *, rngs: nnx.Rngs | None = None) -> None:
         """Initialize the constraint extension.
 
         Args:
             config: Constraint extension configuration.
-            rngs: Random number generator keys.
+            rngs: Optional random number generator keys.
         """
         # Accept both ExtensionConfig and ConstraintExtensionConfig
         # for flexibility in subclasses
@@ -227,12 +227,14 @@ class AugmentationExtension(Extension):
     model robustness and generalization.
     """
 
-    def __init__(self, config: AugmentationExtensionConfig, *, rngs: nnx.Rngs) -> None:
+    def __init__(
+        self, config: AugmentationExtensionConfig, *, rngs: nnx.Rngs | None = None
+    ) -> None:
         """Initialize the augmentation extension.
 
         Args:
             config: Augmentation extension configuration.
-            rngs: Random number generator keys.
+            rngs: Optional random number generator keys.
         """
         super().__init__(config, rngs=rngs)
 
@@ -286,12 +288,12 @@ class SamplingExtension(Extension):
     - Post-process samples
     """
 
-    def __init__(self, config: SamplingExtensionConfig, *, rngs: nnx.Rngs) -> None:
+    def __init__(self, config: SamplingExtensionConfig, *, rngs: nnx.Rngs | None = None) -> None:
         """Initialize the sampling extension.
 
         Args:
             config: Sampling extension configuration.
-            rngs: Random number generator keys.
+            rngs: Optional random number generator keys.
         """
         super().__init__(config, rngs=rngs)
 
@@ -351,12 +353,12 @@ class LossExtension(Extension):
     - Dynamic loss computation
     """
 
-    def __init__(self, config: LossExtensionConfig, *, rngs: nnx.Rngs) -> None:
+    def __init__(self, config: LossExtensionConfig, *, rngs: nnx.Rngs | None = None) -> None:
         """Initialize the loss extension.
 
         Args:
             config: Loss extension configuration.
-            rngs: Random number generator keys.
+            rngs: Optional random number generator keys.
         """
         super().__init__(config, rngs=rngs)
 
@@ -427,12 +429,12 @@ class EvaluationExtension(Extension):
     EvaluationExtensions compute custom metrics during training/evaluation.
     """
 
-    def __init__(self, config: EvaluationExtensionConfig, *, rngs: nnx.Rngs) -> None:
+    def __init__(self, config: EvaluationExtensionConfig, *, rngs: nnx.Rngs | None = None) -> None:
         """Initialize the evaluation extension.
 
         Args:
             config: Evaluation extension configuration.
-            rngs: Random number generator keys.
+            rngs: Optional random number generator keys.
         """
         super().__init__(config, rngs=rngs)
 
@@ -468,12 +470,12 @@ class CallbackExtension(Extension):
     - batch_begin/end
     """
 
-    def __init__(self, config: CallbackExtensionConfig, *, rngs: nnx.Rngs) -> None:
+    def __init__(self, config: CallbackExtensionConfig, *, rngs: nnx.Rngs | None = None) -> None:
         """Initialize the callback extension.
 
         Args:
             config: Callback extension configuration.
-            rngs: Random number generator keys.
+            rngs: Optional random number generator keys.
         """
         super().__init__(config, rngs=rngs)
 
@@ -544,12 +546,12 @@ class ModalityExtension(Extension):
     model-compatible representations.
     """
 
-    def __init__(self, config: ModalityExtensionConfig, *, rngs: nnx.Rngs) -> None:
+    def __init__(self, config: ModalityExtensionConfig, *, rngs: nnx.Rngs | None = None) -> None:
         """Initialize the modality extension.
 
         Args:
             config: Modality extension configuration.
-            rngs: Random number generator keys.
+            rngs: Optional random number generator keys.
         """
         super().__init__(config, rngs=rngs)
 
