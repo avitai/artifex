@@ -101,8 +101,8 @@ The retained runtime currently includes:
 - a live flow package built around retained owners such as `RealNVP`, `Glow`,
   `MAF`, `IAF`, `NeuralSplineFlow`, and `ConditionalRealNVP`
 - retained modality exports including `ImageModality`, `TextModality`,
-  `ProteinModality`, `AudioModality`, `MolecularModality`,
-  `TabularModality`, and `TimeseriesModality`
+  `ProteinModality`, `AudioModality`, `TabularModality`, and
+  `TimeseriesModality`
 - a centralized factory layer for typed-config model creation
 
 ## Experimental But Importable Surfaces

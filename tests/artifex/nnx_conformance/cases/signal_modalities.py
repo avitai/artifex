@@ -1,6 +1,6 @@
-"""Cases for the timeseries and audio modalities, and the molecular modality's extension.
+"""Cases for the timeseries and audio modalities.
 
-``artifex.generative_models.modalities.{timeseries, audio, molecular}``.
+``artifex.generative_models.modalities.{timeseries, audio}``.
 """
 
 from __future__ import annotations
@@ -117,10 +117,5 @@ EXEMPT: dict[str, str] = {
     f"{_MODALITIES}.audio.representations.AudioProcessor": (
         "base class whose to_representation and from_representation raise"
         " NotImplementedError; WaveformProcessor's and SpectrogramProcessor's cases run it"
-    ),
-    f"{_MODALITIES}.molecular.modality.PharmacophoreExtension": (
-        "R437 placeholder: its __call__ is ModelExtension's, which raises NotImplementedError,"
-        " and apply returns its input unchanged, so no check has a computation to run; the"
-        " drug-discovery plan deletes modalities/molecular after W8"
     ),
 }

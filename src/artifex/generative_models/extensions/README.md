@@ -10,6 +10,7 @@ hard-wiring modality logic into every model implementation.
 extensions/
 ├── __init__.py
 ├── base/
+│   ├── constraints.py
 │   └── extensions.py
 ├── protein/
 │   ├── __init__.py
@@ -17,10 +18,6 @@ extensions/
 │   ├── constraints.py
 │   ├── mixin.py
 │   └── utils.py
-├── chemical/
-│   ├── __init__.py
-│   ├── constraints.py
-│   └── features.py
 ├── vision/
 │   ├── __init__.py
 │   └── augmentation.py
@@ -48,7 +45,6 @@ extension architecture. They exercise the intended system end to end:
 That curated protein flow is not the whole supported surface, though. The live
 registry also ships broader registry-backed family subpackages for:
 
-- `chemical`
 - `vision`
 - `audio_processing`
 - `nlp`
@@ -112,7 +108,6 @@ from artifex.generative_models.extensions import get_extensions_registry
 
 registry = get_extensions_registry()
 registry.get_extensions_for_modality("protein")
-registry.get_extensions_for_modality("molecular")
 registry.get_extensions_for_modality("image")
 registry.get_extensions_for_modality("audio")
 registry.get_extensions_for_modality("text")

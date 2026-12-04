@@ -443,19 +443,6 @@
       "PLR0911": 1,
       "RET505": 1
     },
-    "src/artifex/generative_models/extensions/chemical/constraints.py": {
-      "ANN202": 1,
-      "ANN204": 1,
-      "ARG002": 6,
-      "RET504": 1,
-      "RET505": 1
-    },
-    "src/artifex/generative_models/extensions/chemical/features.py": {
-      "ANN202": 1,
-      "ANN204": 1,
-      "ARG002": 5,
-      "RET504": 1
-    },
     "src/artifex/generative_models/extensions/nlp/embeddings.py": {
       "ANN204": 1,
       "C901": 1,
@@ -481,7 +468,7 @@
       "ARG002": 5,
       "C901": 1,
       "PLR0915": 1,
-      "RET504": 9,
+      "RET504": 8,
       "RET505": 2
     },
     "src/artifex/generative_models/extensions/protein/mixin.py": {
@@ -589,14 +576,6 @@
       "PLR0913": 1,
       "RET504": 2,
       "RET505": 1
-    },
-    "src/artifex/generative_models/modalities/molecular/adapters.py": {
-      "ANN001": 9,
-      "ANN204": 3,
-      "ARG002": 11
-    },
-    "src/artifex/generative_models/modalities/molecular/modality.py": {
-      "ARG002": 2
     },
     "src/artifex/generative_models/modalities/multi_modal/adapters.py": {
       "ANN003": 1,

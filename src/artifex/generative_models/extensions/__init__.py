@@ -2,8 +2,8 @@
 
 The top-level `artifex.generative_models.extensions` barrel intentionally keeps
 curated convenience exports for the registry/base types plus protein helpers.
-Other shipped registry-backed family subpackages live under `.chemical`,
-`.vision`, `.audio_processing`, and `.nlp`.
+Other shipped registry-backed family subpackages live under `.vision`,
+`.audio_processing`, and `.nlp`.
 """
 
 from importlib import import_module

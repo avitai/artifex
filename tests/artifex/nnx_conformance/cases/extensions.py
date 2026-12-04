@@ -55,18 +55,11 @@ def _analyse(module: nnx.Module, signal: jax.Array) -> PyTree:
     return module({}, signal)
 
 
-def _describe(module: nnx.Module, molecule: jax.Array) -> PyTree:
-    """Describe one molecule: every test of MolecularFeatures passes one (N, 3) molecule
-    (tests/artifex/generative_models/extensions/chemical/test_features.py:311, 503)."""
-    return module({}, molecule)
-
-
 def cases() -> dict[str, Case]:
     """Return the extension cases, by the qualified name of the class each builds."""
 
     from artifex.generative_models.core.configuration.extension_config import (  # noqa: PLC0415
         BoxConstraintConfig,
-        ChemicalConstraintConfig,
         ExtensionConfig,
         FlatBottomConstraintConfig,
         ImageAugmentationConfig,
@@ -83,10 +76,6 @@ def cases() -> dict[str, Case]:
     from artifex.generative_models.extensions.base import (  # noqa: PLC0415
         constraints as base_constraints,
         extensions,
-    )
-    from artifex.generative_models.extensions.chemical import (  # noqa: PLC0415
-        constraints as chemical,
-        features,  # noqa: PLC0415
     )
     from artifex.generative_models.extensions.nlp import (  # noqa: PLC0415
         embeddings,
@@ -181,24 +170,6 @@ def cases() -> dict[str, Case]:
             ),
             inputs=integers(0, 21, _RESIDUES),
             call=lambda module, aatype: module({"aatype": aatype}, {}),
-        ),
-        f"{_EXTENSIONS}.chemical.constraints.ChemicalConstraints": Case(
-            build=lambda r: chemical.ChemicalConstraints(
-                ChemicalConstraintConfig(name="chemical"), rngs=r
-            ),
-            # One molecule per call: validate_molecular_structure documents [n_atoms, 3]
-            # (constraints.py:111), as the module's test passes it (test_molecular_modality.py:
-            # 229). A batch, which GeometricModel.apply_extensions passes, is R538: below four
-            # molecules it scores 1.0 unchecked, from four it crashes.
-            inputs=normal(5, 3),
-            call=each_row(lambda module, molecule: module({}, molecule)),
-            is_differentiable=False,
-        ),
-        f"{_EXTENSIONS}.chemical.features.MolecularFeatures": Case(
-            build=lambda r: features.MolecularFeatures(plain, rngs=r),
-            inputs=normal(5, 3),
-            call=each_row(_describe),
-            is_differentiable=False,
         ),
         f"{_EXTENSIONS}.nlp.embeddings.TextEmbeddings": Case(
             # R534: the config cannot set the sizes, so this builds the defaults (50,000 x 512).

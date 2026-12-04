@@ -10,7 +10,7 @@
 
 Shared registry surface for the retained runtime-backed modalities.
 
-Current registry-backed modalities: `image`, `molecular`, and `protein`.
+Current registry-backed modalities: `image` and `protein`.
 
 ## Top-Level Module Exports
 

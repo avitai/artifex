@@ -72,6 +72,9 @@ extensions = create_protein_extensions(bundle, rngs=nnx.Rngs(0))
 
 - `ExtensionConfig`
 - `ConstraintExtensionConfig`
+- `BoxConstraintConfig`
+- `FlatBottomConstraintConfig`
+- `PotentialGuidanceConfig`
 - `ProteinExtensionConfig`
 - `ProteinExtensionsConfig`
 - `ProteinMixinConfig`

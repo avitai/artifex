@@ -18,10 +18,10 @@ broader than protein alone.
 ## Current Extension Scope
 
 Today Artifex ships one curated protein bundle flow plus broader registry-backed
-extension families:
+extension families and domain-agnostic base constraint/guidance primitives:
 
+- `base`: `BoxConstraintExtension`, `FlatBottomConstraintExtension`, and `PotentialGuidanceExtension`
 - `protein`: canonical typed bundle flow and the reference implementation
-- `chemical`: molecular validation and descriptor helpers
 - `vision`: image augmentation helpers
 - `audio_processing`: spectral and temporal analysis helpers
 - `nlp`: tokenization and embedding helpers
@@ -98,24 +98,23 @@ from artifex.generative_models.extensions import get_extensions_registry
 registry = get_extensions_registry()
 registry.list_all_extensions()
 registry.get_extensions_for_modality("protein")
-registry.get_extensions_for_modality("molecular")
 registry.get_extensions_for_modality("image")
 registry.get_extensions_for_modality("audio")
 registry.get_extensions_for_modality("text")
 ```
 
 `ExtensionsRegistry` currently auto-registers the canonical protein extension
-classes plus the shipped `chemical`, `vision`, `audio_processing`, and `nlp`
+classes plus the shipped `vision`, `audio_processing`, and `nlp`
 family entries so modality and factory layers can discover them without reaching
 into implementation-specific packages.
 
 ## Recommended Usage Pattern
 
-1. Use the top-level barrel for registry/base types and protein convenience
-   helpers.
+1. Use the top-level barrel for registry/base types, generic constraints/guidance,
+   and protein convenience helpers.
 2. Load or construct a `ProteinExtensionsConfig` when you need the curated
    protein bundle flow.
-3. Use family subpackages such as `extensions.chemical`, `extensions.vision`,
+3. Use family subpackages such as `extensions.vision`,
    `extensions.audio_processing`, and `extensions.nlp` when you need those
    shipped helpers directly.
 4. Use `get_extensions_registry()` when you need the authoritative discovery

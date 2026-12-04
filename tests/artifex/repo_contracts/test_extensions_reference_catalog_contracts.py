@@ -137,15 +137,25 @@ OWNER_PAGES: dict[str, dict[str, object]] = {
         },
         "banned": ["## Functions", "## Module Statistics"],
     },
-    "features.md": {
-        "module": "artifex.generative_models.extensions.chemical.features",
-        "source": "src/artifex/generative_models/extensions/chemical/features.py",
-        "top_level": ["MolecularFeatures"],
+    "base_constraints.md": {
+        "module": "artifex.generative_models.extensions.base.constraints",
+        "source": "src/artifex/generative_models/extensions/base/constraints.py",
+        "top_level": [
+            "flat_bottom_excess",
+            "flat_bottom_penalty",
+            "box_project",
+            "BoxConstraintExtension",
+            "FlatBottomConstraintExtension",
+            "PotentialGuidanceExtension",
+        ],
         "class_methods": {
-            "MolecularFeatures": [
-                "compute_descriptors",
-                "compute_drug_likeness_score",
-                "extract_fingerprint",
+            "BoxConstraintExtension": ["loss_fn", "validate", "project"],
+            "FlatBottomConstraintExtension": ["loss_fn", "validate", "project"],
+            "PotentialGuidanceExtension": [
+                "potential_grad",
+                "modify_score",
+                "filter_samples",
+                "post_process_sample",
             ],
         },
         "banned": ["## Functions", "## Module Statistics"],

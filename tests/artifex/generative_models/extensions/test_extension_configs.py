@@ -15,7 +15,6 @@ from artifex.generative_models.core.configuration import (
     AugmentationExtensionConfig,
     BoxConstraintConfig,
     CallbackExtensionConfig,
-    ChemicalConstraintConfig,
     ClassifierFreeGuidanceConfig,
     ConstrainedSamplingConfig,
     ConstraintExtensionConfig,
@@ -520,29 +519,6 @@ class TestProteinDihedralConfig:
         for ss in ["alpha_helix", "beta_sheet", "coil"]:
             config = ProteinDihedralConfig(name="test", target_secondary_structure=ss)
             assert config.target_secondary_structure == ss
-
-
-# =============================================================================
-# ChemicalConstraintConfig Tests
-# =============================================================================
-
-
-class TestChemicalConstraintConfig:
-    """Tests for ChemicalConstraintConfig class."""
-
-    def test_create_with_defaults(self):
-        """Test creating ChemicalConstraintConfig with default values."""
-        config = ChemicalConstraintConfig(name="chemical")
-
-        assert config.enforce_valence is True
-        assert config.enforce_bond_lengths is True
-        assert config.enforce_ring_closure is True
-        assert config.max_ring_size == 8
-
-    def test_max_ring_size_validation(self):
-        """Test that max_ring_size < 3 raises ValueError."""
-        with pytest.raises(ValueError, match="max_ring_size must be at least 3"):
-            ChemicalConstraintConfig(name="test", max_ring_size=2)
 
 
 # =============================================================================

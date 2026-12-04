@@ -50,10 +50,10 @@ def vae_config() -> VAEConfig:
 
 def test_default_registry_only_exposes_factory_ready_modalities() -> None:
     """The public default registry should list only factory-usable modalities."""
-    assert set(list_modalities()) == {"image", "molecular", "protein"}
+    assert set(list_modalities()) == {"image", "protein"}
 
 
-@pytest.mark.parametrize("modality", ["image", "molecular", "protein"])
+@pytest.mark.parametrize("modality", ["image", "protein"])
 def test_factory_supports_all_retained_registered_modalities(
     modality: str,
     vae_config: VAEConfig,
@@ -64,7 +64,7 @@ def test_factory_supports_all_retained_registered_modalities(
     assert model is not None
 
 
-@pytest.mark.parametrize("modality", ["audio", "text", "tabular", "timeseries"])
+@pytest.mark.parametrize("modality", ["audio", "molecular", "text", "tabular", "timeseries"])
 def test_factory_rejects_modalities_removed_from_default_registry(
     modality: str,
     vae_config: VAEConfig,

@@ -435,7 +435,7 @@ nav:
           - extensions/constraints.md
           - extensions/embeddings.md
           - extensions/extensions.md
-          - extensions/features.md
+          - extensions/base_constraints.md
           - extensions/mixin.md
           - extensions/registry.md
           - extensions/spectral.md
@@ -455,7 +455,6 @@ nav:
           - generative_models/index.md
       - Guide Addenda:
           - guides/benchmarks/protein-ligand.md
-          - guides/modalities/molecular.md
       - Inference Reference:
           - Current Inference Pages:
               - inference/index.md

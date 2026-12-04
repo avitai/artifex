@@ -92,9 +92,9 @@
     },
     "src/artifex/benchmarks/suites/geometric_suite.py:method:GeometricBenchmarkSuite.get_suite_summary": {
       "complexity": 13,
-      "endline": 568,
+      "endline": 570,
       "kind": "method",
-      "lineno": 514,
+      "lineno": 516,
       "path": "src/artifex/benchmarks/suites/geometric_suite.py",
       "qualname": "GeometricBenchmarkSuite.get_suite_summary",
       "rank": "C"
@@ -164,9 +164,9 @@
     },
     "src/artifex/generative_models/core/base.py:method:MLP.get_num_params": {
       "complexity": 14,
-      "endline": 647,
+      "endline": 658,
       "kind": "method",
-      "lineno": 620,
+      "lineno": 631,
       "path": "src/artifex/generative_models/core/base.py",
       "qualname": "MLP.get_num_params",
       "rank": "C"
@@ -353,27 +353,27 @@
     },
     "src/artifex/generative_models/core/distributions/base.py:method:Distribution._get_param_hash": {
       "complexity": 13,
-      "endline": 84,
+      "endline": 96,
       "kind": "method",
-      "lineno": 52,
+      "lineno": 64,
       "path": "src/artifex/generative_models/core/distributions/base.py",
       "qualname": "Distribution._get_param_hash",
       "rank": "C"
     },
     "src/artifex/generative_models/core/distributions/base.py:method:Distribution._validate_parameters": {
       "complexity": 11,
-      "endline": 228,
+      "endline": 240,
       "kind": "method",
-      "lineno": 204,
+      "lineno": 216,
       "path": "src/artifex/generative_models/core/distributions/base.py",
       "qualname": "Distribution._validate_parameters",
       "rank": "C"
     },
     "src/artifex/generative_models/core/distributions/discrete.py:method:Categorical.__init__": {
       "complexity": 16,
-      "endline": 114,
+      "endline": 115,
       "kind": "method",
-      "lineno": 73,
+      "lineno": 74,
       "path": "src/artifex/generative_models/core/distributions/discrete.py",
       "qualname": "Categorical.__init__",
       "rank": "C"
@@ -461,9 +461,9 @@
     },
     "src/artifex/generative_models/extensions/nlp/embeddings.py:method:TextEmbeddings.__call__": {
       "complexity": 13,
-      "endline": 660,
+      "endline": 669,
       "kind": "method",
-      "lineno": 588,
+      "lineno": 594,
       "path": "src/artifex/generative_models/extensions/nlp/embeddings.py",
       "qualname": "TextEmbeddings.__call__",
       "rank": "C"
@@ -479,36 +479,36 @@
     },
     "src/artifex/generative_models/extensions/protein/constraints.py:function:_extract_protein_coordinates": {
       "complexity": 12,
-      "endline": 94,
+      "endline": 95,
       "kind": "function",
-      "lineno": 51,
+      "lineno": 52,
       "path": "src/artifex/generative_models/extensions/protein/constraints.py",
       "qualname": "_extract_protein_coordinates",
       "rank": "C"
     },
     "src/artifex/generative_models/extensions/protein/constraints.py:function:calculate_dihedral_angles": {
       "complexity": 14,
-      "endline": 1192,
+      "endline": 1182,
       "kind": "function",
-      "lineno": 1091,
+      "lineno": 1081,
       "path": "src/artifex/generative_models/extensions/protein/constraints.py",
       "qualname": "calculate_dihedral_angles",
       "rank": "C"
     },
     "src/artifex/generative_models/extensions/registry.py:method:ExtensionsRegistry.search_extensions": {
       "complexity": 11,
-      "endline": 464,
+      "endline": 441,
       "kind": "method",
-      "lineno": 419,
+      "lineno": 396,
       "path": "src/artifex/generative_models/extensions/registry.py",
       "qualname": "ExtensionsRegistry.search_extensions",
       "rank": "C"
     },
     "src/artifex/generative_models/modalities/multi_modal/adapters.py:method:MultiModalAdapter.decode": {
       "complexity": 15,
-      "endline": 394,
+      "endline": 388,
       "kind": "method",
-      "lineno": 332,
+      "lineno": 329,
       "path": "src/artifex/generative_models/modalities/multi_modal/adapters.py",
       "qualname": "MultiModalAdapter.decode",
       "rank": "C"
@@ -614,9 +614,9 @@
     },
     "src/artifex/generative_models/models/autoregressive/transformer.py:method:TransformerAutoregressiveModel.generate": {
       "complexity": 12,
-      "endline": 305,
+      "endline": 301,
       "kind": "method",
-      "lineno": 185,
+      "lineno": 181,
       "path": "src/artifex/generative_models/models/autoregressive/transformer.py",
       "qualname": "TransformerAutoregressiveModel.generate",
       "rank": "C"
@@ -650,7 +650,7 @@
     },
     "src/artifex/generative_models/models/gan/cyclegan.py:class:CycleGANGenerator": {
       "complexity": 11,
-      "endline": 213,
+      "endline": 214,
       "kind": "class",
       "lineno": 28,
       "path": "src/artifex/generative_models/models/gan/cyclegan.py",
@@ -667,17 +667,17 @@
       "rank": "C"
     },
     "src/artifex/generative_models/models/geometric/graph.py:method:GraphModel._forward_graph_core": {
-      "complexity": 14,
-      "endline": 293,
+      "complexity": 13,
+      "endline": 287,
       "kind": "method",
-      "lineno": 182,
+      "lineno": 173,
       "path": "src/artifex/generative_models/models/geometric/graph.py",
       "qualname": "GraphModel._forward_graph_core",
       "rank": "C"
     },
     "src/artifex/generative_models/models/geometric/mesh.py:method:MeshModel.__call__": {
       "complexity": 11,
-      "endline": 207,
+      "endline": 205,
       "kind": "method",
       "lineno": 140,
       "path": "src/artifex/generative_models/models/geometric/mesh.py",
@@ -686,16 +686,16 @@
     },
     "src/artifex/generative_models/models/geometric/point_cloud.py:method:PointCloudModel.__call__": {
       "complexity": 35,
-      "endline": 253,
+      "endline": 241,
       "kind": "method",
-      "lineno": 92,
+      "lineno": 85,
       "path": "src/artifex/generative_models/models/geometric/point_cloud.py",
       "qualname": "PointCloudModel.__call__",
       "rank": "E"
     },
     "src/artifex/generative_models/models/geometric/protein_graph.py:method:ProteinGraphModel.__call__": {
       "complexity": 11,
-      "endline": 156,
+      "endline": 151,
       "kind": "method",
       "lineno": 82,
       "path": "src/artifex/generative_models/models/geometric/protein_graph.py",
@@ -802,28 +802,28 @@
       "rank": "C"
     },
     "src/artifex/visualization/protein_viz.py:method:ProteinVisualizer.calculate_dihedral_angles": {
-      "complexity": 14,
-      "endline": 518,
+      "complexity": 13,
+      "endline": 511,
       "kind": "method",
-      "lineno": 452,
+      "lineno": 453,
       "path": "src/artifex/visualization/protein_viz.py",
       "qualname": "ProteinVisualizer.calculate_dihedral_angles",
       "rank": "C"
     },
     "src/artifex/visualization/protein_viz.py:method:ProteinVisualizer.plot_ramachandran": {
       "complexity": 16,
-      "endline": 449,
+      "endline": 450,
       "kind": "method",
-      "lineno": 327,
+      "lineno": 328,
       "path": "src/artifex/visualization/protein_viz.py",
       "qualname": "ProteinVisualizer.plot_ramachandran",
       "rank": "C"
     },
     "src/artifex/visualization/protein_viz.py:method:ProteinVisualizer.to_pdb_string": {
       "complexity": 13,
-      "endline": 261,
+      "endline": 262,
       "kind": "method",
-      "lineno": 136,
+      "lineno": 137,
       "path": "src/artifex/visualization/protein_viz.py",
       "qualname": "ProteinVisualizer.to_pdb_string",
       "rank": "C"

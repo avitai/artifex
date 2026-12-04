@@ -990,8 +990,8 @@ dataset = ProteinDataset(
 ```
 
 Additional modalities exposed under
-`artifex.generative_models.modalities` include `MolecularModality`,
-`TabularModality`, and `TimeseriesModality`.
+`artifex.generative_models.modalities` include `TabularModality` and
+`TimeseriesModality`.
 
 ## Next Steps
 

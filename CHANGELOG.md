@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Domain-agnostic constraint and potential-guidance primitives in
+  `artifex.generative_models.extensions.base.constraints` (`flat_bottom_excess`,
+  `flat_bottom_penalty`, `box_project`, `BoxConstraintExtension`,
+  `FlatBottomConstraintExtension`, and `PotentialGuidanceExtension`) with frozen
+  configs (`BoxConstraintConfig`, `FlatBottomConstraintConfig`,
+  `PotentialGuidanceConfig`) exported from `artifex.configs` and
+  `artifex.generative_models.extensions`. All three modules pass NNX Tree Mode,
+  `nnx.jit`, `nnx.view`, and gradient checks without storing RNG state.
 - A `CodSpeed` workflow times the model benchmarks under
   `tests/artifex/benchmarks/performance/` on CodSpeed's bare-metal runner, in walltime mode, for
   every pull request from this repository and every push to `main`. The job is substrax's
@@ -29,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- Placeholder `artifex.generative_models.extensions.chemical` (`ChemicalConstraints`,
+  `MolecularFeatures`), `artifex.generative_models.modalities.molecular`
+  (`MolecularModality`, `PharmacophoreExtension`), and `ChemicalConstraintConfig`
+  from the core domain-agnostic generative modeling library.
 - Every pass or fail limit on elapsed time in the tests, and the `Performance Tests` job of
   `ci.yml`. A limit in seconds, or a ratio of two timings, measures the machine as well as the
   code: `test_ddpm_performance` failed on a macOS runner at 3.45 s against 2.0 s while the same
@@ -58,6 +70,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `Extension` and its base subclasses accept optional `rngs: nnx.Rngs | None = None`
+  and no longer store an unused `self._rngs` attribute, resolving `nnx.view` and
+  Tree-Mode `RngCount` duplication failures on `SamplingExtension` and
+  `AdvancedImageAugmentation`.
+- Protein dihedral angle computation in `extensions.protein.constraints` and
+  `visualization.protein_viz` now shares a single Blondel-Karplus implementation
+  backed by `substrax.math.safe_norm` and `substrax.math.safe_atan2`.
+- Updated Avitai sibling pins to `substrax==0.1.44` and `calibrax==0.1.29`, and
+  aligned `RELEASING.md` to keep `.github/workflows/macos.yml` nightly and on
+  demand rather than release-blocking.
 - The unit selection of `ci.yml` runs in six shards per Python version, balanced by the
   durations recorded in `.test_durations`. A run waits for its slowest unit shard (run
   46512079815: 45.5 minutes, with shards of 22.5 to 38.8), and split by test count the slowest

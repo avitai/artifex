@@ -103,7 +103,6 @@ for name, cls in modalities.items():
     print(f"  - {name}: {cls.__name__}")
 # Output:
 #   - image: ImageModality
-#   - molecular: MolecularModality
 #   - protein: ProteinModality
 ```
 

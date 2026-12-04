@@ -18,7 +18,6 @@ from .base import (
     validate_modality_interface,
 )
 from .image.base import ImageModality
-from .molecular.modality import MolecularModality
 from .protein.modality import ProteinModality
 from .registry import get_modality, list_modalities, register_modality
 from .tabular.base import TabularModality
@@ -47,7 +46,6 @@ __all__ = [
     # Concrete modality implementations
     "AudioModality",
     "ProteinModality",
-    "MolecularModality",
     "ImageModality",
     "TabularModality",
     "TextModality",

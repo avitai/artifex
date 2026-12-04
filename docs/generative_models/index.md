@@ -134,7 +134,7 @@ Use [Modalities Overview](../modalities/index.md) for the retained registry-back
 
 | Reference | Description |
 |-----------|-------------|
-| [Registry Owner](../modalities/registry.md) | Shared registry-backed surface for `image`, `molecular`, and `protein` |
+| [Registry Owner](../modalities/registry.md) | Shared registry-backed surface for `image` and `protein` |
 | [Timeseries Base](../modalities/base.md) | Timeseries helper owner page |
 | [Timeseries Datasets](../modalities/datasets.md) | Synthetic timeseries data factories |
 | [Protein Modality](../modalities/modality.md) | Protein-specific adapter and extension lookup |
