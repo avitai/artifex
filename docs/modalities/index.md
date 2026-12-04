@@ -1,10 +1,9 @@
 # Data Modalities
 
-The live Artifex modality registry currently exposes three runtime-backed
+The live Artifex modality registry currently exposes two runtime-backed
 modalities:
 
 - `image`
-- `molecular`
 - `protein`
 
 This page documents that retained registry surface and then separates the
@@ -19,13 +18,6 @@ Use the registry-backed image modality for the default factory-ready example
 path across VAE, GAN, diffusion, and flow-family models.
 
 [:octicons-arrow-right-24: Image Modality Guide](../user-guide/modalities/image.md)
-
-### Molecular
-
-Use the registry-backed molecular modality when you need typed chemical
-extension configuration and family-based adapter lookup.
-
-[:octicons-arrow-right-24: Protein-Ligand Benchmark Example](../tutorials/protein/protein-ligand-benchmark-demo.md)
 
 ### Protein
 
@@ -42,7 +34,7 @@ Use the registry-backed modality entrypoint:
 from artifex.generative_models.modalities import get_modality, list_modalities
 
 available = list_modalities()
-# ['image', 'molecular', 'protein']
+# ['image', 'protein']
 
 image_modality = get_modality('image', rngs=rngs)
 image_adapter = image_modality.get_adapter('vae')
@@ -88,7 +80,7 @@ from artifex.generative_models.modalities import (
 )
 
 available = list_modalities()
-# ['image', 'molecular', 'protein']
+# ['image', 'protein']
 
 protein_modality = get_modality('protein', rngs=rngs)
 register_modality('custom', CustomModality)

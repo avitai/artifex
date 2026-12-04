@@ -419,29 +419,6 @@ class ProteinExtensionsConfig(BaseConfig):
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
-class ChemicalConstraintConfig(ConstraintExtensionConfig):
-    """Configuration for chemical/molecular constraints.
-
-    Attributes:
-        enforce_valence: Whether to enforce valence constraints.
-        enforce_bond_lengths: Whether to enforce bond length constraints.
-        enforce_ring_closure: Whether to enforce ring closure constraints.
-        max_ring_size: Maximum allowed ring size.
-    """
-
-    enforce_valence: bool = True
-    enforce_bond_lengths: bool = True
-    enforce_ring_closure: bool = True
-    max_ring_size: int = 8
-
-    def __post_init__(self) -> None:
-        """Validate chemical constraint configuration."""
-        super(ChemicalConstraintConfig, self).__post_init__()
-        if self.max_ring_size < 3:
-            raise ValueError(f"max_ring_size must be at least 3, got {self.max_ring_size}")
-
-
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class ImageAugmentationConfig(AugmentationExtensionConfig):
     """Configuration for image augmentation extensions.
 

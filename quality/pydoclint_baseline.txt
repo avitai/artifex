@@ -231,12 +231,6 @@ src/artifex/generative_models/core/distributions/discrete.py
     DOC501: Method `OneHotCategorical.mode` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `OneHotCategorical.mode` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------
-src/artifex/generative_models/core/evaluation/metrics/text/perplexity.py
-    DOC501: Method `Perplexity.compute_log_probs` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `Perplexity.compute_log_probs` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC501: Method `Perplexity.compute` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `Perplexity.compute` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
---------------------
 src/artifex/generative_models/core/layers/causal.py
     DOC501: Function `create_attention_mask` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Function `create_attention_mask` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
@@ -360,16 +354,6 @@ src/artifex/generative_models/extensions/audio_processing/temporal.py
     DOC501: Method `TemporalAnalysis.__init__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `TemporalAnalysis.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError'].
 --------------------
-src/artifex/generative_models/extensions/chemical/constraints.py
-    DOC501: Method `ChemicalConstraints.__init__` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `ChemicalConstraints.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError'].
---------------------
-src/artifex/generative_models/extensions/chemical/features.py
-    DOC501: Method `MolecularFeatures.__init__` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `MolecularFeatures.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError'].
-    DOC501: Method `MolecularFeatures.__call__` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `MolecularFeatures.__call__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
---------------------
 src/artifex/generative_models/extensions/nlp/embeddings.py
     DOC501: Function `precompute_rope_freqs` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Function `precompute_rope_freqs` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
@@ -484,23 +468,6 @@ src/artifex/generative_models/modalities/image/evaluation.py
     DOC503: Method `ImageEvaluationSuite.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
     DOC501: Method `ImageEvaluationSuite.evaluate` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `ImageEvaluationSuite.evaluate` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError'].
---------------------
-src/artifex/generative_models/modalities/molecular/adapters.py
-    DOC501: Method `MolecularAdapter.create` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `MolecularAdapter.create` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['NotImplementedError'].
-    DOC107: Method `MolecularAdapter.adapt_loss`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC501: Method `MolecularDiffusionAdapter.create` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `MolecularDiffusionAdapter.create` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['NotImplementedError'].
-    DOC107: Method `MolecularDiffusionAdapter.adapt_loss`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC501: Method `MolecularGeometricAdapter.create` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `MolecularGeometricAdapter.create` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['NotImplementedError'].
-    DOC107: Method `MolecularGeometricAdapter.adapt_loss`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
---------------------
-src/artifex/generative_models/modalities/molecular/modality.py
-    DOC501: Method `PharmacophoreExtension.__init__` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `PharmacophoreExtension.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError'].
-    DOC501: Method `MolecularModality.get_extensions` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `MolecularModality.get_extensions` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError'].
 --------------------
 src/artifex/generative_models/modalities/multi_modal/adapters.py
     DOC501: Method `MultiModalAdapter._init_model_components` has raise statements, but the docstring does not have a "Raises" section

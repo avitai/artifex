@@ -11,7 +11,6 @@ from typing import Any
 from flax import nnx
 
 from artifex.generative_models.core.configuration import (
-    ChemicalConstraintConfig,
     ExtensionConfig,
     ImageAugmentationConfig,
     ProteinDihedralConfig,
@@ -169,8 +168,6 @@ class ExtensionsRegistry:
             return ProteinDihedralConfig(name=name)
         if name == "protein_mixin":
             return ProteinMixinConfig(name=name)
-        if name == "chemical_constraints":
-            return ChemicalConstraintConfig(name=name)
         if name == "image_augmentation":
             return ImageAugmentationConfig(name=name)
         return ExtensionConfig(name=name)
@@ -273,33 +270,6 @@ class ExtensionsRegistry:
 
         except ImportError:
             # Protein extensions not available
-            pass
-
-        try:
-            # Chemical Extensions
-            from .chemical.constraints import ChemicalConstraints
-            from .chemical.features import MolecularFeatures
-
-            self.register_extension(
-                "chemical_constraints",
-                ChemicalConstraints,
-                modalities=["molecular"],
-                capabilities=["validation", "constraints"],
-                extension_type=ExtensionType.CONSTRAINT,
-                description="Chemical constraint validation for molecular structures",
-            )
-
-            self.register_extension(
-                "molecular_features",
-                MolecularFeatures,
-                modalities=["molecular"],
-                capabilities=["feature_extraction", "descriptors"],
-                extension_type=ExtensionType.MODEL,
-                description="Molecular descriptor computation and feature extraction",
-            )
-
-        except ImportError:
-            # Chemical extensions not available
             pass
 
         try:

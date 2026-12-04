@@ -15,14 +15,15 @@ def test_factory_docs_only_advertise_factory_ready_modalities() -> None:
     banned_references = [
         'modality="text"',
         'modality="audio"',
+        'modality="molecular"',
         "- `text`:",
         "- `audio`:",
         "- `geometric`:",
+        "- `molecular`:",
     ]
     required_references = [
         'modality="image"',
         'modality="protein"',
-        'modality="molecular"',
     ]
 
     for banned_reference in banned_references:
@@ -39,7 +40,7 @@ def test_modality_index_registry_section_matches_retained_registry() -> None:
         "['image', 'text', 'audio', 'protein', 'multimodal', 'tabular', 'timeseries', 'molecular']"
         not in contents
     )
-    assert "['image', 'molecular', 'protein']" in contents
+    assert "['image', 'protein']" in contents
 
 
 def test_image_helper_docs_stay_on_retained_metric_and_augmentation_surface() -> None:
@@ -275,8 +276,8 @@ def test_protein_geometric_examples_use_extension_bundle_contract() -> None:
             )
 
 
-def test_molecular_constraint_docs_use_typed_extension_config() -> None:
-    """The molecular example surface should teach the typed chemical constraint path."""
+def test_protein_ligand_demo_docs_use_generic_constraint_extension() -> None:
+    """The protein-ligand demo doc should teach the domain-agnostic constraint extension."""
     contents = (REPO_ROOT / "docs/tutorials/protein/protein-ligand-benchmark-demo.md").read_text()
 
     banned_references = [
@@ -286,11 +287,11 @@ def test_molecular_constraint_docs_use_typed_extension_config() -> None:
         "'use_chemical_constraints': False",
         'metadata={"use_chemical_constraints"',
         "metadata={'use_chemical_constraints'",
+        "ChemicalConstraintConfig",
     ]
     required_references = [
-        "ChemicalConstraintConfig",
-        "extensions={",
-        '"chemical": ChemicalConstraintConfig',
+        "FlatBottomConstraintConfig",
+        "FlatBottomConstraintExtension",
     ]
 
     for banned_reference in banned_references:

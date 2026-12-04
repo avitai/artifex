@@ -104,7 +104,7 @@ def create_model(
 
     Args:
         config: Dataclass model configuration (DDPMConfig, VAEConfig, etc.)
-        modality: Optional modality for adaptation ('image', 'molecular', or 'protein')
+        modality: Optional modality for adaptation ('image' or 'protein')
         rngs: Random number generators
         **kwargs: Additional arguments passed to the builder
 
@@ -292,9 +292,6 @@ The factory supports optional modality adaptation for domain-specific models:
 # Create image-adapted model
 model = create_model(config, modality="image", rngs=rngs)
 
-# Create molecular-adapted model
-model = create_model(config, modality="molecular", rngs=rngs)
-
 # Create protein-adapted model
 model = create_model(config, modality="protein", rngs=rngs)
 ```
@@ -302,7 +299,6 @@ model = create_model(config, modality="protein", rngs=rngs)
 **Available Modalities:**
 
 - `image`: Convolutional layers, FID/IS metrics
-- `molecular`: Chemical constraints and pharmacophore features
 - `protein`: Structure prediction, sequence modeling
 
 ## Custom Builders

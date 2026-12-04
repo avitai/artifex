@@ -2,14 +2,12 @@
 
 from .base import Modality
 from .image.base import ImageModality
-from .molecular.modality import MolecularModality
 from .protein.modality import ProteinModality
 
 
 # Registry of available modalities
 _MODALITY_REGISTRY: dict[str, type] = {
     "image": ImageModality,
-    "molecular": MolecularModality,
     "protein": ProteinModality,
 }
 

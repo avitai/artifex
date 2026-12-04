@@ -61,7 +61,6 @@ drift away from the live runtime inventory.
 | Protein | Shipped | `artifex.generative_models.modalities` | `ProteinModality` |
 | Timeseries | Shipped | `artifex.generative_models.modalities` | `TimeseriesModality` |
 | Audio | Experimental | `artifex.generative_models.modalities` | `AudioModality` remains narrower than the core retained image/text surface |
-| Molecular | Experimental | `artifex.generative_models.modalities` | `MolecularModality` |
 | Tabular | Experimental | `artifex.generative_models.modalities` | `TabularModality` |
 | Multi-modal helper | Experimental | `artifex.generative_models.modalities.multi_modal` | Importable helper package, but not registry-backed |
 

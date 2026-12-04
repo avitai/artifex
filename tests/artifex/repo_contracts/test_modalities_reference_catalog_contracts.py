@@ -20,7 +20,7 @@ OWNER_PAGES: dict[str, dict[str, object]] = {
             "list_modalities",
             "clear_modalities",
         ],
-        "required": ["image", "molecular", "protein"],
+        "required": ["image", "protein"],
         "banned": ["## Functions", "## Module Statistics"],
     },
     "base.md": {

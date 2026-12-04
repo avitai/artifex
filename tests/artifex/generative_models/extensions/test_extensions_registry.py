@@ -32,13 +32,9 @@ class TestExtensionsRegistry:
 
     def test_get_extensions_for_modality(self, registry):
         """Test getting extensions by modality."""
-        # Test molecular modality
-        molecular_extensions = registry.get_extensions_for_modality("molecular")
-        assert isinstance(molecular_extensions, list)
-
-        # If chemical extensions are available, should include them
-        if molecular_extensions:
-            assert any("chemical" in ext or "molecular" in ext for ext in molecular_extensions)
+        protein_extensions = registry.get_extensions_for_modality("protein")
+        assert isinstance(protein_extensions, list)
+        assert any("protein" in ext for ext in protein_extensions)
 
     def test_registry_exposes_shipped_extension_families(self, registry):
         """The shared registry should expose the shipped non-protein families too."""
@@ -50,15 +46,13 @@ class TestExtensionsRegistry:
             "protein_backbone_constraint",
             "protein_dihedral_constraint",
             "protein_mixin",
-            "chemical_constraints",
-            "molecular_features",
             "image_augmentation",
             "spectral_analysis",
             "temporal_analysis",
             "advanced_tokenization",
             "text_embeddings",
         }
-        expected_modalities = {"protein", "geometric", "molecular", "image", "audio", "text"}
+        expected_modalities = {"protein", "geometric", "image", "audio", "text"}
 
         assert expected_extension_names <= set(all_extensions)
         assert expected_modalities <= set(registry.get_available_modalities())

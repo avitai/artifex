@@ -61,7 +61,6 @@ _EXPORT_GROUPS: dict[str, tuple[str, ...]] = {
         "AugmentationExtensionConfig",
         "BoxConstraintConfig",
         "CallbackExtensionConfig",
-        "ChemicalConstraintConfig",
         "ClassifierFreeGuidanceConfig",
         "ConstrainedSamplingConfig",
         "ConstraintExtensionConfig",

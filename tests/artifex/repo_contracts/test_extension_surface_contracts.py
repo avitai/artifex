@@ -84,7 +84,6 @@ def test_extension_docs_describe_current_extension_scope() -> None:
         "ProteinDihedralConstraint",
         "ProteinMixinExtension",
         "ExtensionsRegistry",
-        "chemical",
         "vision",
         "audio_processing",
         "nlp",
@@ -111,7 +110,6 @@ def test_shared_extensions_readme_and_architecture_describe_registry_backed_scop
 
     required_readme_references = [
         "protein extensions are the reference implementation",
-        "chemical",
         "vision",
         "audio_processing",
         "nlp",
@@ -119,7 +117,7 @@ def test_shared_extensions_readme_and_architecture_describe_registry_backed_scop
         "get_extensions_registry()",
     ]
     required_architecture_references = [
-        "protein, chemical, vision, NLP, and audio processing",
+        "protein, vision, NLP, and audio processing",
         "registry-backed",
         "curated top-level barrel",
     ]

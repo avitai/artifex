@@ -25,14 +25,15 @@ jupyter lab examples/generative_models/protein/protein_ligand_benchmark_demo.ipy
 - `ProteinLigandBenchmarkSuite(..., demo_mode=True)`
 - `ProteinLigandCoDesignBenchmark(..., demo_mode=True)`
 - `DrugLikenessMetric` in explicit demo mode plus retained validity and affinity helpers
-- typed molecular constraints configured through `ChemicalConstraintConfig` under an explicit `extensions={...}` bundle
+- domain-agnostic flat-bottom constraints configured through `FlatBottomConstraintConfig` and `FlatBottomConstraintExtension`
 
 ```python
-from artifex.generative_models.core.configuration import ChemicalConstraintConfig
+from artifex.configs import FlatBottomConstraintConfig
+from artifex.generative_models.extensions import FlatBottomConstraintExtension
 
-extensions={
-    "chemical": ChemicalConstraintConfig(name="chemical_constraints")
-}
+constraint = FlatBottomConstraintExtension(
+    FlatBottomConstraintConfig(name="distance_band", lower=1.2, upper=1.6, tolerance=0.05)
+)
 ```
 
 ## Why It Is Demo-Only

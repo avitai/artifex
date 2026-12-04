@@ -204,7 +204,6 @@ EXTENSION_STRINGS = (
 _EXTENSION_TYPE_LINES = {
     "audio_processing.spectral.SpectralAnalysis": "audio_processing/spectral.py:426",
     "audio_processing.temporal.TemporalAnalysis": "audio_processing/temporal.py:425",
-    "chemical.constraints.ChemicalConstraints": "chemical/constraints.py:287",
     "nlp.embeddings.TextEmbeddings": "nlp/embeddings.py:602",
     "nlp.tokenization.AdvancedTokenization": "nlp/tokenization.py:372",
     "protein.backbone.BondLengthExtension": "protein/backbone.py:81",
@@ -213,10 +212,6 @@ _EXTENSION_TYPE_LINES = {
     "protein.constraints.ProteinDihedralConstraint": "protein/constraints.py:870",
     "protein.mixin.ProteinMixinExtension": "protein/mixin.py:70",
 }
-MOLECULAR_FEATURES_HOST = (
-    "R398 MolecularFeatures computes its descriptors as host Python floats (chemical/features.py"
-    ":150, 238-245), so its outputs are not arrays and nnx.jit cannot trace it"
-)
 TEXT_EMBEDDINGS_RNGS = (
     "R390/R440 TextEmbeddings stores self.rngs (nlp/embeddings.py:185) beside the _rngs the"
     " Extension base stores, one RngCount at two paths, so tree mode refuses the module"
@@ -682,8 +677,6 @@ def _extensions() -> dict[tuple[str, str], str]:
         - {"train_dropout_varies", "gradient_finite", "gradient_matches_finite_differences"},
         "audio_processing.temporal.TemporalAnalysis": string_checks
         - {"train_dropout_varies", "gradient_finite", "gradient_matches_finite_differences"},
-        "chemical.constraints.ChemicalConstraints": string_checks
-        - {"train_dropout_varies", "gradient_finite", "gradient_matches_finite_differences"},
         "nlp.embeddings.TextEmbeddings": string_checks - {"gradient_matches_finite_differences"},
         "nlp.tokenization.AdvancedTokenization": string_checks
         - {
@@ -713,16 +706,6 @@ def _extensions() -> dict[tuple[str, str], str]:
         failures |= {(f"{_EXTENSIONS}.{name}", check): defect for check in checks}
     embeddings = f"{_EXTENSIONS}.nlp.embeddings.TextEmbeddings"
     failures[(embeddings, "gradient_matches_finite_differences")] = TEXT_EMBEDDINGS_RNGS
-    features = f"{_EXTENSIONS}.chemical.features.MolecularFeatures"
-    for check in (
-        "eval_deterministic",
-        "jit_matches_eager",
-        "rows_independent",
-        "state_structure",
-        "tree_mode_split",
-        "view_matches_modes",
-    ):
-        failures[(features, check)] = MOLECULAR_FEATURES_HOST
     augmentation = f"{_EXTENSIONS}.vision.augmentation.AdvancedImageAugmentation"
     failures[(augmentation, "eval_deterministic")] = AUGMENTATION_EVAL.format(
         effect="two .eval() calls differ"

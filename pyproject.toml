@@ -77,7 +77,7 @@ dependencies = [
   "psutil>=5.9.5",
   "typing_extensions>=4.5"
 ]
-description = "Generative modeling for JAX/Flax NNX: VAEs, GANs, diffusion, normalizing flows, energy-based, autoregressive and geometric models across image, text, audio, molecular, protein, tabular and time-series modalities, with a shared Trainer and evaluation through calibrax"
+description = "Generative modeling for JAX/Flax NNX: VAEs, GANs, diffusion, normalizing flows, energy-based, autoregressive and geometric models across image, text, audio, protein, tabular and time-series modalities, with a shared Trainer and evaluation through calibrax"
 keywords = [
   "deep-learning",
   "flax",
@@ -719,8 +719,6 @@ max-complexity = 10
 "src/artifex/generative_models/extensions/audio_processing/spectral.py" = ["ANN204", "ARG002", "RET504", "RET505"]
 "src/artifex/generative_models/extensions/audio_processing/temporal.py" = ["ANN204", "ARG002", "RET504", "RET505"]
 "src/artifex/generative_models/extensions/base/extensions.py" = ["ARG002", "PLR0911", "RET505"]
-"src/artifex/generative_models/extensions/chemical/constraints.py" = ["ANN202", "ANN204", "ARG002", "RET504", "RET505"]
-"src/artifex/generative_models/extensions/chemical/features.py" = ["ANN202", "ANN204", "ARG002", "RET504"]
 "src/artifex/generative_models/extensions/nlp/embeddings.py" = ["ANN204", "C901", "RET504"]
 "src/artifex/generative_models/extensions/nlp/tokenization.py" = ["ANN202", "ANN204", "C901", "PLR0912", "RET504", "RET505"]
 "src/artifex/generative_models/extensions/protein/backbone.py" = ["ARG002", "RET504"]
@@ -748,8 +746,6 @@ max-complexity = 10
 "src/artifex/generative_models/modalities/image/datasets.py" = ["RET505"]
 "src/artifex/generative_models/modalities/image/evaluation.py" = ["ANN204", "ARG002"]
 "src/artifex/generative_models/modalities/image/representations.py" = ["ANN001", "ANN202", "ANN204", "B905", "PLR0913", "RET504", "RET505"]
-"src/artifex/generative_models/modalities/molecular/adapters.py" = ["ANN001", "ANN204", "ARG002"]
-"src/artifex/generative_models/modalities/molecular/modality.py" = ["ARG002"]
 "src/artifex/generative_models/modalities/multi_modal/adapters.py" = ["ANN003", "ANN202", "ANN204", "ARG002", "C901", "PLR0912", "RET505"]
 "src/artifex/generative_models/modalities/multi_modal/base.py" = ["ANN202", "ANN204", "ARG002", "RET505"]
 "src/artifex/generative_models/modalities/multi_modal/datasets.py" = ["ARG001", "PLR0913", "RET504"]

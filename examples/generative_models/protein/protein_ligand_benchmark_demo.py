@@ -190,13 +190,11 @@ from artifex.benchmarks.suites.protein_ligand_suite import (
     ProteinLigandCoDesignBenchmark,
 )
 from artifex.generative_models.core.configuration import (
-    ChemicalConstraintConfig,
     DataConfig,
     EvaluationConfig,
-    ExtensionConfig,
-    ModalityConfig,
+    FlatBottomConstraintConfig,
 )
-from artifex.generative_models.modalities.molecular import MolecularModality
+from artifex.generative_models.extensions import FlatBottomConstraintExtension
 
 
 # Add the src directory to the path
@@ -361,60 +359,33 @@ class ExampleProteinLigandModel:
 
 
 # %% [markdown]
-# ## Section 3: Molecular Modality Framework Demo.
+# ## Section 3: Generic Flat-Bottom Constraint Extension Demo.
 #
-# The molecular modality provides domain-specific functionality for working with
-# chemical structures, including:
-# - Chemical constraints (bond lengths, angles)
-# - Pharmacophore features (hydrogen bond donors/acceptors, hydrophobic regions)
-# - Adapters for different model types (diffusion, geometric, etc.)
+# Domain-agnostic flat-bottom interval constraints enforce distance or scalar
+# bounds cleanly under JAX/NNX Tree Mode while keeping domain-specific chemistry
+# outside core Artifex.
 
 
 # %%
-def demonstrate_molecular_modality():
-    """Demonstrate the molecular modality framework."""
+def demonstrate_constraint_extension():
+    """Demonstrate the domain-agnostic flat-bottom constraint extension."""
     print()
     print("=" * 60)
-    print("MOLECULAR MODALITY FRAMEWORK DEMO")
+    print("FLAT-BOTTOM CONSTRAINT EXTENSION DEMO")
     print("=" * 60)
 
-    rngs = nnx.Rngs(42)
-
-    # Initialize molecular modality
-    modality = MolecularModality(rngs=rngs)
-    print(f"✅ Molecular modality initialized: {modality.name}")
-
-    # Test extensions
-    config = ModalityConfig(
-        name="molecular_modality_config",
-        modality_name="molecular",
-        extensions={
-            "chemical": ChemicalConstraintConfig(
-                name="chemical",
-                weight=1.0,
-                enforce_valence=True,
-                enforce_bond_lengths=True,
-                enforce_ring_closure=True,
-            ),
-            "pharmacophore": ExtensionConfig(
-                name="pharmacophore",
-                weight=0.5,
-            ),
-        },
+    config = FlatBottomConstraintConfig(
+        name="distance_band",
+        weight=1.0,
+        lower=1.2,
+        upper=1.6,
+        tolerance=0.05,
     )
-
-    extensions = modality.get_extensions(config, rngs=rngs)
-    print(f"✅ Extensions loaded: {list(extensions.keys())}")
-
-    # Test adapters
-    adapters = {
-        "diffusion": modality.get_adapter("diffusion"),
-        "geometric": modality.get_adapter("geometric"),
-        "default": modality.get_adapter("default"),
-    }
-    print(f"✅ Adapters available: {list(adapters.keys())}")
-
-    print("💡 Molecular modality framework ready for protein-ligand co-design!")
+    constraint = FlatBottomConstraintExtension(config)
+    sample_distances = jnp.array([1.1, 1.4, 1.55, 1.75])
+    metrics = constraint({}, sample_distances)
+    print(f"✅ Constraint loss: {float(metrics['loss']):.4f}")
+    print(f"✅ Max violation: {float(metrics['max_violation']):.4f}")
 
 
 # %% [markdown]
@@ -782,8 +753,8 @@ def main():
     print("=" * 80)
 
     try:
-        # Molecular Modality Framework
-        demonstrate_molecular_modality()
+        # Generic flat-bottom constraint extension
+        demonstrate_constraint_extension()
 
         # CrossDocked2020 Dataset
         demonstrate_crossdocked_dataset()
