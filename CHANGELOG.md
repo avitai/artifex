@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Standalone 2D/3D `PatchEmbedding` and `ViTEncoder` (`ViTConfig`) with antialiased spatial-grid
   positional-embedding interpolation (2D bicubic, 3D trilinear) in
   `artifex.generative_models.models.backbones.vit`, reused by `DiffusionTransformer`.
+- Generic `Perceiver`, `PerceiverResampler` (with optional `attend_to_latents`), and
+  `PerceiverCrossAttentionBlock` (using `flash_dot_product_attention`, `keep_rngs=False`,
+  `.train()`/`.eval()` mode handling, and all-False `context_mask` NaN guards) in
+  `artifex.generative_models.models.backbones.perceiver`.
 
 ## [0.1.18] - 2026-12-03
 
