@@ -1,0 +1,427 @@
+"""Consistency Model with EDM preconditioning, exact boundary, and multistep sampling.
+
+Implements the boundary-conditioned consistency parameterization
+``f_theta(x, sigma) = c_skip(sigma) * x + c_out(sigma) * F_theta(c_in(sigma) * x, c_noise(sigma))``
+so ``f_theta(x, sigma_min) == x`` identically, paired with Improved Consistency
+Training (iCT) Pseudo-Huber or L2 losses (with optional gap weighting
+``1 / (sigma_next - sigma_curr)`` and per-sample reduction) and single- or
+multi-step consistency sampling (Algorithm 1).
+
+References:
+    - Song et al. 2023, "Consistency Models" (ICML 2023, arXiv:2303.01469).
+    - Song & Dhariwal 2024, "Improved Techniques for Training Consistency Models"
+      (ICLR 2024, arXiv:2310.14189): Pseudo-Huber loss, gap weighting, and
+      improved discretization schedules.
+    - Karras et al. 2022, "Elucidating the Design Space of Diffusion-Based
+      Generative Models" (NeurIPS 2022): EDM preconditioning (Table 1) and
+      Karras sigma schedule.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from typing import Any, Literal
+
+import jax
+import jax.numpy as jnp
+from flax import nnx
+
+from artifex.generative_models.core.configuration.base_dataclass import ConfigDocument
+from artifex.generative_models.core.configuration.validation import validate_positive_float
+
+
+ConsistencyLossType = Literal["pseudo_huber", "l2"]
+
+
+def _default_float_dtype() -> jnp.dtype:
+    """Return active JAX default floating dtype (float64 under x64, else float32)."""
+    return jnp.dtype(jnp.float64 if jax.config.jax_enable_x64 else jnp.float32)
+
+
+def consistency_scalings(
+    sigma: jax.Array,
+    *,
+    sigma_min: float = 0.002,
+    sigma_data: float = 0.5,
+) -> tuple[jax.Array, jax.Array]:
+    """Compute EDM boundary-conditioned ``(c_skip, c_out)`` for consistency models.
+
+    At ``sigma == sigma_min``, ``delta == 0`` gives ``c_skip == 1.0`` and
+    ``c_out == 0.0`` exactly in IEEE-754 arithmetic.
+
+    Args:
+        sigma: Noise level array of shape ``(B,)`` (or broadcastable).
+        sigma_min: Minimum noise level where ``f(x, sigma_min) = x``.
+        sigma_data: Data standard deviation scale.
+
+    Returns:
+        Tuple ``(c_skip, c_out)`` matching ``sigma``'s shape and dtype.
+    """
+    sigma_arr = jnp.asarray(sigma)
+    dtype = sigma_arr.dtype
+    s_min = jnp.asarray(sigma_min, dtype=dtype)
+    s_data = jnp.asarray(sigma_data, dtype=dtype)
+    delta = sigma_arr - s_min
+    sd2 = s_data**2
+    c_skip = sd2 / (delta**2 + sd2)
+    c_out = (s_data * delta) / jnp.sqrt(sd2 + sigma_arr**2)
+    return c_skip, c_out
+
+
+def consistency_preconditioning(
+    sigma: jax.Array,
+    *,
+    sigma_min: float = 0.002,
+    sigma_data: float = 0.5,
+) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
+    """Compute full EDM preconditioning ``(c_skip, c_out, c_in, c_noise)``.
+
+    Follows Karras et al. (2022, Table 1) and Song et al. (2023, Eq. 7):
+    ``c_in = 1 / sqrt(sigma^2 + sigma_data^2)`` and
+    ``c_noise = 0.25 * log(sigma)``.
+
+    Args:
+        sigma: Positive noise level array of shape ``(B,)`` (or broadcastable).
+        sigma_min: Minimum noise level where ``f(x, sigma_min) = x``.
+        sigma_data: Data standard deviation scale.
+
+    Returns:
+        Tuple ``(c_skip, c_out, c_in, c_noise)`` matching ``sigma``'s shape.
+    """
+    sigma_arr = jnp.asarray(sigma)
+    dtype = sigma_arr.dtype
+    c_skip, c_out = consistency_scalings(sigma_arr, sigma_min=sigma_min, sigma_data=sigma_data)
+    sd2 = jnp.asarray(sigma_data, dtype=dtype) ** 2
+    c_in = jax.lax.rsqrt(sd2 + sigma_arr**2)
+    c_noise = jnp.asarray(0.25, dtype=dtype) * jnp.log(sigma_arr)
+    return c_skip, c_out, c_in, c_noise
+
+
+def karras_sigmas(
+    num_steps: int,
+    *,
+    sigma_min: float = 0.002,
+    sigma_max: float = 80.0,
+    rho: float = 7.0,
+    dtype: jnp.dtype | None = None,
+) -> jax.Array:
+    """Build a descending Karras et al. (2022) noise schedule from ``sigma_max`` to ``sigma_min``.
+
+    Pins exact endpoints so ``sigmas[0] == sigma_max`` and ``sigmas[-1] == sigma_min``
+    in the output dtype without power-roundtrip drift below ``sigma_min``.
+
+    Args:
+        num_steps: Number of discrete noise levels (``>= 2``).
+        sigma_min: Smallest noise level.
+        sigma_max: Largest noise level.
+        rho: Schedule curvature exponent.
+        dtype: Optional floating output dtype; defaults to ``float64`` when
+            ``jax.enable_x64`` is active and ``float32`` otherwise.
+
+    Returns:
+        Descending 1D array of shape ``(num_steps,)`` in ``dtype``.
+
+    Raises:
+        ValueError: If ``num_steps < 2``, ``sigma_min <= 0``, ``sigma_max <= sigma_min``,
+            or ``rho <= 0``.
+    """
+    if num_steps < 2:
+        msg = f"num_steps must be >= 2, got {num_steps}"
+        raise ValueError(msg)
+    if sigma_min <= 0.0 or sigma_max <= sigma_min:
+        msg = f"Expected 0 < sigma_min < sigma_max, got {sigma_min}, {sigma_max}"
+        raise ValueError(msg)
+    validate_positive_float(rho, "rho")
+
+    out_dtype = _default_float_dtype() if dtype is None else jnp.dtype(dtype)
+    ramp = jnp.linspace(0.0, 1.0, num_steps, dtype=out_dtype)
+    inv_rho = 1.0 / rho
+    max_inv = jnp.asarray(sigma_max**inv_rho, dtype=out_dtype)
+    min_inv = jnp.asarray(sigma_min**inv_rho, dtype=out_dtype)
+    sigmas = (max_inv + ramp * (min_inv - max_inv)) ** rho
+    return (
+        sigmas.at[0]
+        .set(jnp.asarray(sigma_max, dtype=out_dtype))
+        .at[-1]
+        .set(jnp.asarray(sigma_min, dtype=out_dtype))
+    )
+
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class ConsistencyConfig(ConfigDocument):
+    """Typed configuration for :class:`ConsistencyModel`.
+
+    Attributes:
+        sigma_min: Boundary noise level where ``f(x, sigma_min) = x``.
+        sigma_max: Maximum noise level for prior sampling.
+        sigma_data: Nominal standard deviation of the data distribution.
+        rho: Karras schedule exponent.
+        loss_type: Per-sample consistency distance (``"pseudo_huber"`` or ``"l2"``).
+        huber_c: Optional Pseudo-Huber scale ``c``; when ``None``, defaults to
+            ``0.00054 * sqrt(d)`` per Song & Dhariwal (2024).
+        use_edm_preconditioning: When ``True`` (default, matching Song et al.
+            2023 and Karras et al. 2022), scales backbone inputs by
+            ``c_in(sigma) = 1 / sqrt(sigma^2 + sigma_data^2)`` and passes
+            ``c_noise(sigma) = 0.25 * log(sigma)`` as the noise conditioning.
+            Set ``False`` if the injected backbone applies its own input and
+            noise scaling.
+        weight_by_gap: When ``True``, applies Song & Dhariwal (2024) iCT
+            weighting ``1 / (sigma_next - sigma_curr)`` to per-sample
+            consistency losses.
+    """
+
+    sigma_min: float = 0.002
+    sigma_max: float = 80.0
+    sigma_data: float = 0.5
+    rho: float = 7.0
+    loss_type: ConsistencyLossType = "pseudo_huber"
+    huber_c: float | None = None
+    use_edm_preconditioning: bool = True
+    weight_by_gap: bool = False
+
+    def __post_init__(self) -> None:
+        """Validate consistency model noise and loss parameters."""
+        if self.sigma_min <= 0.0 or self.sigma_max <= self.sigma_min:
+            msg = f"Expected 0 < sigma_min < sigma_max, got {self.sigma_min}, {self.sigma_max}"
+            raise ValueError(msg)
+        validate_positive_float(self.sigma_data, "sigma_data")
+        validate_positive_float(self.rho, "rho")
+        if self.loss_type not in ("pseudo_huber", "l2"):
+            msg = f"loss_type must be 'pseudo_huber' or 'l2', got {self.loss_type!r}"
+            raise ValueError(msg)
+        if self.huber_c is not None:
+            validate_positive_float(self.huber_c, "huber_c")
+
+
+class ConsistencyModel(nnx.Module):
+    """Backbone-injected Consistency Model supporting 1-step and multi-step sampling.
+
+    For Consistency Distillation or EMA-stabilized training, maintain the
+    target model with ``flax.nnx.EMA`` and pass the averaged model as
+    ``target_model`` to :meth:`consistency_training_loss`.
+    """
+
+    def __init__(self, backbone: nnx.Module, config: ConsistencyConfig) -> None:
+        """Initialize :class:`ConsistencyModel`.
+
+        Args:
+            backbone: Time-conditioned Flax NNX module callable as
+                ``backbone(x, noise_cond, **kwargs) -> Array`` matching
+                ``x.shape``. When ``config.use_edm_preconditioning=True``,
+                ``x`` is scaled by ``c_in(sigma)`` and ``noise_cond`` is
+                ``0.25 * log(sigma)``.
+            config: Typed :class:`ConsistencyConfig`.
+        """
+        self.backbone = backbone
+        self.config = config
+
+    def __call__(self, x: jax.Array, sigma: jax.Array, **backbone_kwargs: Any) -> jax.Array:
+        """Evaluate the boundary-conditioned consistency function ``f_theta(x, sigma)``.
+
+        Args:
+            x: Noisy input tensor with leading batch axis ``B``.
+            sigma: Per-sample noise levels of shape ``(B,)``.
+            **backbone_kwargs: Extra conditioning arguments forwarded to ``backbone``.
+
+        Returns:
+            Denoised prediction matching ``x.shape``.
+        """
+        broadcast_shape = (-1,) + (1,) * (x.ndim - 1)
+        if self.config.use_edm_preconditioning:
+            c_skip, c_out, c_in, c_noise = consistency_preconditioning(
+                sigma,
+                sigma_min=self.config.sigma_min,
+                sigma_data=self.config.sigma_data,
+            )
+            raw = self.backbone(c_in.reshape(broadcast_shape) * x, c_noise, **backbone_kwargs)
+        else:
+            c_skip, c_out = consistency_scalings(
+                sigma,
+                sigma_min=self.config.sigma_min,
+                sigma_data=self.config.sigma_data,
+            )
+            raw = self.backbone(x, sigma, **backbone_kwargs)
+
+        return c_skip.reshape(broadcast_shape) * x + c_out.reshape(broadcast_shape) * raw
+
+    def per_sample_consistency_loss(
+        self,
+        x_clean: jax.Array,
+        *,
+        sigma_curr: jax.Array,
+        sigma_next: jax.Array,
+        noise: jax.Array,
+        target_model: ConsistencyModel | None = None,
+        **backbone_kwargs: Any,
+    ) -> jax.Array:
+        """Compute unreduced per-sample Consistency Training (CT / iCT) losses.
+
+        Uses the same noise realization ``noise`` at ``sigma_curr`` and ``sigma_next``
+        with ``stop_gradient`` on the target branch (``target_model`` — e.g. an
+        ``nnx.EMA`` copy — or ``self``). Applies ``1 / (sigma_next - sigma_curr)``
+        weighting when ``config.weight_by_gap=True`` (Song & Dhariwal 2024).
+
+        Args:
+            x_clean: Clean data batch with leading axis ``B``.
+            sigma_curr: Lower adjacent noise levels of shape ``(B,)``.
+            sigma_next: Higher adjacent noise levels of shape ``(B,)``.
+            noise: Standard Gaussian noise matching ``x_clean.shape``.
+            target_model: Optional EMA target :class:`ConsistencyModel` (for
+                example maintained via ``flax.nnx.EMA``); defaults to ``self``
+                under ``jax.lax.stop_gradient``.
+            **backbone_kwargs: Extra conditioning arguments forwarded to ``backbone``.
+
+        Returns:
+            Per-sample consistency losses of shape ``(B,)``.
+        """
+        bshape = (-1,) + (1,) * (x_clean.ndim - 1)
+        x_next = x_clean + sigma_next.reshape(bshape) * noise
+        x_curr = x_clean + sigma_curr.reshape(bshape) * noise
+
+        pred_next = self(x_next, sigma_next, **backbone_kwargs)
+        teacher = self if target_model is None else target_model
+        pred_curr = jax.lax.stop_gradient(teacher(x_curr, sigma_curr, **backbone_kwargs))
+
+        diff = pred_next - pred_curr
+        batch = x_clean.shape[0]
+        flat_diff = diff.reshape(batch, -1)
+        if self.config.loss_type == "l2":
+            per_sample = jnp.mean(flat_diff**2, axis=-1)
+        else:
+            dim = flat_diff.shape[-1]
+            c = self.config.huber_c if self.config.huber_c is not None else 0.00054 * (dim**0.5)
+            per_sample = jnp.sqrt(jnp.sum(flat_diff**2, axis=-1) + c**2) - c
+
+        if self.config.weight_by_gap:
+            per_sample = per_sample / (sigma_next - sigma_curr)
+        return per_sample
+
+    def consistency_training_loss(
+        self,
+        x_clean: jax.Array,
+        *,
+        sigma_curr: jax.Array,
+        sigma_next: jax.Array,
+        noise: jax.Array,
+        target_model: ConsistencyModel | None = None,
+        **backbone_kwargs: Any,
+    ) -> jax.Array:
+        """Compute scalar mean Consistency Training (CT / iCT) loss over a batch.
+
+        Delegates to :meth:`per_sample_consistency_loss` and takes the batch
+        mean. Call :meth:`per_sample_consistency_loss` directly when custom
+        per-sample weighting or masking is required.
+
+        Args:
+            x_clean: Clean data batch with leading axis ``B``.
+            sigma_curr: Lower adjacent noise levels of shape ``(B,)``.
+            sigma_next: Higher adjacent noise levels of shape ``(B,)``.
+            noise: Standard Gaussian noise matching ``x_clean.shape``.
+            target_model: Optional EMA target :class:`ConsistencyModel` (for
+                example maintained via ``flax.nnx.EMA``); defaults to ``self``
+                under ``jax.lax.stop_gradient``.
+            **backbone_kwargs: Extra conditioning arguments forwarded to ``backbone``.
+
+        Returns:
+            Scalar mean consistency training loss.
+        """
+        return jnp.mean(
+            self.per_sample_consistency_loss(
+                x_clean,
+                sigma_curr=sigma_curr,
+                sigma_next=sigma_next,
+                noise=noise,
+                target_model=target_model,
+                **backbone_kwargs,
+            )
+        )
+
+    def sample(
+        self,
+        shape: tuple[int, ...],
+        *,
+        key: jax.Array,
+        sigmas: jax.Array | None = None,
+        dtype: jnp.dtype | None = None,
+        **backbone_kwargs: Any,
+    ) -> jax.Array:
+        """Generate samples via 1-step (``sigmas=None``) or multistep consistency sampling.
+
+        Follows Song et al. (2023, Algorithm 1): evaluates ``f_theta`` at
+        ``sigmas[0]`` and refines across subsequent levels with
+        ``sigma_t > sigma_min``. Any trailing level ``sigma_t <= sigma_min``
+        (such as the final entry of :func:`karras_sigmas`) is skipped via
+        ``jax.lax.cond`` without spending a redundant identity network call.
+
+        Args:
+            shape: Output tensor shape with leading batch dimension ``B``.
+            key: JAX PRNG key.
+            sigmas: Optional 1D descending noise levels ``(K,)`` (``K >= 1``)
+                for multistep sampling. When ``None``, performs exact
+                single-step generation from ``sigma_max``.
+            dtype: Optional floating output dtype; defaults to ``sigmas.dtype``
+                when ``sigmas`` is given, else active JAX default float dtype.
+            **backbone_kwargs: Extra conditioning arguments forwarded to ``backbone``.
+
+        Returns:
+            Generated samples of shape ``shape``.
+
+        Raises:
+            ValueError: If ``sigmas`` is not a non-empty 1D array.
+        """
+        if sigmas is not None and (sigmas.ndim != 1 or sigmas.shape[0] < 1):
+            msg = f"sigmas must be a non-empty 1D array, got shape {sigmas.shape}"
+            raise ValueError(msg)
+
+        if dtype is not None:
+            out_dtype = jnp.dtype(dtype)
+        elif sigmas is not None:
+            out_dtype = sigmas.dtype
+        else:
+            out_dtype = _default_float_dtype()
+
+        batch = shape[0]
+        init_key, step_key = jax.random.split(key)
+        z0 = jax.random.normal(init_key, shape, dtype=out_dtype)
+        sigma_init = (
+            jnp.asarray(self.config.sigma_max, dtype=out_dtype)
+            if sigmas is None
+            else jnp.asarray(sigmas[0], dtype=out_dtype)
+        )
+        x = self(
+            z0 * sigma_init,
+            jnp.full((batch,), sigma_init, dtype=out_dtype),
+            **backbone_kwargs,
+        )
+        if sigmas is None or sigmas.shape[0] <= 1:
+            return x
+
+        sigma_min = jnp.asarray(self.config.sigma_min, dtype=out_dtype)
+        sigma_min_sq = sigma_min**2
+        step_sigmas = jnp.asarray(sigmas[1:], dtype=out_dtype)
+        step_keys = jax.random.split(step_key, step_sigmas.shape[0])
+        graphdef, state = nnx.split(self)
+
+        def refine(
+            carry: jax.Array, step_inputs: tuple[jax.Array, jax.Array]
+        ) -> tuple[jax.Array, None]:
+            sigma_t, k_t = step_inputs
+
+            def _apply_step(cur: jax.Array) -> jax.Array:
+                var_diff = sigma_t**2 - sigma_min_sq
+                # Double-where guards sqrt(0) reverse-mode gradient against NaN.
+                safe_diff = jnp.where(var_diff > 0.0, var_diff, jnp.ones_like(var_diff))
+                noise_scale = jnp.where(var_diff > 0.0, jnp.sqrt(safe_diff), 0.0)
+                noisy = cur + noise_scale * jax.random.normal(k_t, shape, dtype=out_dtype)
+                model_ref = nnx.merge(graphdef, state)
+                return model_ref(
+                    noisy,
+                    jnp.full((batch,), sigma_t, dtype=out_dtype),
+                    **backbone_kwargs,
+                )
+
+            next_x = jax.lax.cond(sigma_t > sigma_min, _apply_step, lambda cur: cur, carry)
+            return next_x, None
+
+        final_x, _ = jax.lax.scan(refine, x, (step_sigmas, step_keys))
+        return final_x

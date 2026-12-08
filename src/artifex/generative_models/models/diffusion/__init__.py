@@ -6,6 +6,15 @@ from artifex.generative_models.models.diffusion.base import DiffusionModel
 # Stable Diffusion implementation
 from artifex.generative_models.models.diffusion.clip_text_encoder import CLIPTextEncoder
 
+# Consistency models
+from artifex.generative_models.models.diffusion.consistency import (
+    consistency_preconditioning,
+    consistency_scalings,
+    ConsistencyConfig,
+    ConsistencyModel,
+    karras_sigmas,
+)
+
 # DDIM implementation
 from artifex.generative_models.models.diffusion.ddim import DDIMModel
 
@@ -44,6 +53,11 @@ __all__ = [
     "LDMModel",
     "DiTModel",
     "CLIPTextEncoder",
+    "ConsistencyConfig",
+    "ConsistencyModel",
+    "consistency_preconditioning",
+    "consistency_scalings",
+    "karras_sigmas",
     # Guidance
     "ClassifierFreeGuidance",
     "ClassifierGuidance",

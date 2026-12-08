@@ -99,6 +99,18 @@ def _pipeline_round_trip(module: nnx.Module, images: jax.Array, t: jax.Array) ->
     return latents, module.model(latents, t), module.decode_latents(latents)
 
 
+class _ConsistencyBackbone(nnx.Module):
+    """Minimal clean time-conditioned MLP backbone for ConsistencyModel conformance."""
+
+    def __init__(self, dim: int, *, rngs: nnx.Rngs) -> None:
+        self.fc1 = nnx.Linear(dim + 1, dim, rngs=rngs)
+        self.fc2 = nnx.Linear(dim, dim, rngs=rngs)
+
+    def __call__(self, x: jax.Array, noise_cond: jax.Array) -> jax.Array:
+        h = nnx.silu(self.fc1(jnp.concatenate([x, noise_cond[:, None]], axis=-1)))
+        return self.fc2(h)
+
+
 def cases() -> dict[str, Case]:
     """Return the diffusion cases, by the qualified name of the class each builds."""
 
@@ -117,6 +129,7 @@ def cases() -> dict[str, Case]:
     from artifex.generative_models.models.diffusion import (  # noqa: PLC0415
         base,
         clip_text_encoder,
+        consistency,
         ddim,
         ddpm,
         dit,
@@ -237,5 +250,15 @@ def cases() -> dict[str, Case]:
             build=lambda r: audio.AudioDiffusionModel(audio_config, rngs=r),
             inputs=_signal_and_steps,
             call=_denoise_and_posterior,
+        ),
+        f"{_DIFFUSION}.consistency.ConsistencyModel": Case(
+            build=lambda r: consistency.ConsistencyModel(
+                _ConsistencyBackbone(8, rngs=r),
+                consistency.ConsistencyConfig(),
+            ),
+            inputs=lambda key: (
+                jax.random.normal(key, (BATCH, 8)),
+                jax.random.uniform(jax.random.fold_in(key, 1), (BATCH,), minval=0.01, maxval=10.0),
+            ),
         ),
     }
