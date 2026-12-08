@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Standalone 2D/3D `PatchEmbedding` and `ViTEncoder` (`ViTConfig`) with antialiased spatial-grid
+  positional-embedding interpolation (2D bicubic, 3D trilinear) in
+  `artifex.generative_models.models.backbones.vit`, reused by `DiffusionTransformer`.
+
 ## [0.1.18] - 2026-12-03
 
 ### Added
