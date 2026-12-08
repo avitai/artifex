@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `PerceiverCrossAttentionBlock` (using `flash_dot_product_attention`, `keep_rngs=False`,
   `.train()`/`.eval()` mode handling, and all-False `context_mask` NaN guards) in
   `artifex.generative_models.models.backbones.perceiver`.
+- Backbone-injected `ConsistencyModel` (`ConsistencyConfig`, `consistency_scalings`,
+  `consistency_preconditioning`, `karras_sigmas`) with EDM input/noise preconditioning, exact
+  boundary conditioning (`f(x, sigma_min) == x`), unreduced/mean iCT Pseudo-Huber and L2 losses
+  with optional `1 / (sigma_next - sigma_curr)` weighting, x64-safe pinned Karras schedules, and
+  1-step/multistep sampling skipping redundant terminal `sigma_min` evaluations in
+  `artifex.generative_models.models.diffusion.consistency`.
 
 ## [0.1.18] - 2026-12-03
 
