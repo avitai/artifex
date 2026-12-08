@@ -56,6 +56,7 @@ def cases() -> dict[str, Case]:
 
     from artifex.generative_models.models.backbones import (  # noqa: PLC0415
         dit,
+        perceiver,
         unet,
         unet_1d,
         unet_cross_attention,
@@ -193,6 +194,58 @@ def cases() -> dict[str, Case]:
             ),
             inputs=arrays((8, 8, 3)),
             call=lambda module, x, *, rngs: module(x, rngs=rngs),
+            has_dropout=True,
+            rng_streams=("dropout",),
+        ),
+        f"{_BACKBONES}.perceiver.PerceiverCrossAttentionBlock": Case(
+            build=lambda r: perceiver.PerceiverCrossAttentionBlock(
+                perceiver.PerceiverCrossAttentionConfig(
+                    query_dim=16,
+                    context_dim=12,
+                    num_heads=4,
+                    dropout_rate=0.5,
+                ),
+                rngs=r,
+            ),
+            inputs=arrays((4, 16), (6, 12)),
+            call=lambda module, queries, context, *, rngs: module(queries, context, rngs=rngs),
+            has_dropout=True,
+            rng_streams=("dropout",),
+        ),
+        f"{_BACKBONES}.perceiver.PerceiverResampler": Case(
+            build=lambda r: perceiver.PerceiverResampler(
+                perceiver.PerceiverResamplerConfig(
+                    latent_dim=16,
+                    context_dim=12,
+                    depth=2,
+                    num_heads=4,
+                    dropout_rate=0.5,
+                    attend_to_latents=True,
+                ),
+                rngs=r,
+            ),
+            inputs=arrays((4, 16), (6, 12)),
+            call=lambda module, latents, context, *, rngs: module(latents, context, rngs=rngs),
+            has_dropout=True,
+            rng_streams=("dropout",),
+        ),
+        f"{_BACKBONES}.perceiver.Perceiver": Case(
+            build=lambda r: perceiver.Perceiver(
+                perceiver.PerceiverConfig(
+                    input_dim=12,
+                    latent_dim=16,
+                    num_latents=4,
+                    num_heads=4,
+                    encoder_depth=1,
+                    processor_depth=1,
+                    dropout_rate=0.5,
+                    query_dim=8,
+                    output_dim=4,
+                ),
+                rngs=r,
+            ),
+            inputs=arrays((6, 12), (5, 8)),
+            call=lambda module, x, queries, *, rngs: module(x, queries=queries, rngs=rngs),
             has_dropout=True,
             rng_streams=("dropout",),
         ),
