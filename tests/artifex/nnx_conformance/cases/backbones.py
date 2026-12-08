@@ -59,6 +59,7 @@ def cases() -> dict[str, Case]:
         unet,
         unet_1d,
         unet_cross_attention,
+        vit,
     )
 
     cross = unet_cross_attention
@@ -164,5 +165,35 @@ def cases() -> dict[str, Case]:
                 jax.random.normal(jax.random.fold_in(key, 1), (BATCH, 5, 12)),
             ),
             call=lambda module, x, timesteps, text: module(x, timesteps, conditioning=text),
+        ),
+        f"{_BACKBONES}.vit.PatchEmbedding": Case(
+            build=lambda r: vit.PatchEmbedding(
+                in_channels=3,
+                embed_dim=16,
+                patch_size=(4, 4),
+                train_grid_shape=(2, 2),
+                rngs=r,
+            ),
+            inputs=arrays((8, 8, 3)),
+        ),
+        f"{_BACKBONES}.vit.ViTEncoder": Case(
+            build=lambda r: vit.ViTEncoder(
+                vit.ViTConfig(
+                    in_channels=3,
+                    embed_dim=16,
+                    depth=2,
+                    num_heads=4,
+                    patch_size=(4, 4),
+                    train_grid_shape=(2, 2),
+                    dropout_rate=0.5,
+                    attention_dropout_rate=0.5,
+                    pooling="cls",
+                ),
+                rngs=r,
+            ),
+            inputs=arrays((8, 8, 3)),
+            call=lambda module, x, *, rngs: module(x, rngs=rngs),
+            has_dropout=True,
+            rng_streams=("dropout",),
         ),
     }

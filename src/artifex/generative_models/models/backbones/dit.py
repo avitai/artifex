@@ -11,6 +11,7 @@ import jax.numpy as jnp
 from flax import nnx
 
 from artifex.generative_models.core.layers.flash_attention import flash_dot_product_attention
+from artifex.generative_models.models.backbones.vit import PatchEmbedding
 
 
 def modulate(x: jax.Array, shift: jax.Array, scale: jax.Array) -> jax.Array:
@@ -390,15 +391,15 @@ class DiffusionTransformer(nnx.Module):
         self.learn_sigma = learn_sigma
 
         # Calculate number of patches
-        self.num_patches = (img_size // patch_size) ** 2
+        grid_size = img_size // patch_size
+        self.num_patches = grid_size**2
 
-        # Patch embedding
-        self.patch_embed = nnx.Conv(
-            in_features=in_channels,
-            out_features=hidden_size,
-            kernel_size=(patch_size, patch_size),
-            strides=patch_size,
-            padding=0,
+        # Patch embedding (uses frozen 2D sincos pos_embed below)
+        self.patch_embed = PatchEmbedding(
+            in_channels=in_channels,
+            embed_dim=hidden_size,
+            patch_size=(patch_size, patch_size),
+            train_grid_shape=None,
             rngs=rngs,
         )
 
@@ -489,11 +490,8 @@ class DiffusionTransformer(nnx.Module):
         Returns:
             Predicted noise or learned mean/variance [batch, height, width, channels]
         """
-        batch_size = x.shape[0]
-
         # Patchify: [batch, height, width, channels] -> [batch, num_patches, hidden_size]
         x = self.patch_embed(x)
-        x = x.reshape(batch_size, -1, self.hidden_size)
 
         # Add positional embedding
         x = x + self.pos_embed[...]
