@@ -535,7 +535,6 @@ class DiffusionModel(GenerativeModel):
         model_outputs: dict[str, Any] | None = None,
         *,
         rngs: nnx.Rngs | None = None,
-        noise: jax.Array | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """Compute the denoising objective for training.
@@ -549,32 +548,23 @@ class DiffusionModel(GenerativeModel):
         recomputes its own log-probability for the same reason.
 
         Args:
-            batch: Input batch (should contain 'x' key with data, and optionally
-                'conditioning', 'loss_mask', or custom base 'noise').
+            batch: Input batch (should contain 'x' key with data)
             model_outputs: Unused. A prediction alone does not identify the
                 timestep and noise it was produced from.
-            rngs: Optional RNG streams overriding the model-owned RNGs.
-            noise: Optional caller-supplied base noise matching ``x.shape``
-                (overrides ``batch['noise']`` and standard-normal sampling for
-                correlated or manifold-isotropic priors).
-            **kwargs: Additional arguments, ignored.
+            rngs: Optional RNG streams overriding the model-owned RNGs
+            **kwargs: Additional arguments, ignored
 
         Returns:
             Dictionary containing canonical loss terms.
-
-        Raises:
-            ValueError: If caller-supplied ``noise`` does not match ``x.shape``.
         """
         del model_outputs, kwargs
 
         conditioning: Any | None = None
         loss_mask: jax.Array | None = None
-        batch_noise: jax.Array | None = None
         if isinstance(batch, dict):
             x = batch.get("x", batch.get("data", batch))
             conditioning = batch.get("conditioning")
             loss_mask = batch.get("loss_mask")
-            batch_noise = batch.get("noise")
         else:
             x = batch
 
@@ -583,23 +573,16 @@ class DiffusionModel(GenerativeModel):
 
         num_timesteps = self.noise_schedule.num_timesteps
         t = jax.random.randint(active_rngs.timestep(), (batch_size,), 0, num_timesteps)
-        given_noise = batch_noise if noise is None else noise
-        if given_noise is None:
-            resolved_noise = jax.random.normal(active_rngs.noise(), x.shape).astype(x.dtype)
-        else:
-            resolved_noise = jnp.asarray(given_noise, dtype=x.dtype)
-            if resolved_noise.shape != x.shape:
-                msg = f"noise shape {resolved_noise.shape} must match data shape {x.shape}"
-                raise ValueError(msg)
+        noise = jax.random.normal(active_rngs.noise(), x.shape).astype(x.dtype)
 
-        noisy_x = self.q_sample(x, t, noise=resolved_noise)
+        noisy_x = self.q_sample(x, t, noise=noise)
         forward_out = (
             self(noisy_x, t, conditioning=conditioning)
             if conditioning is not None
             else self(noisy_x, t)
         )
         predicted = extract_model_prediction(forward_out)
-        target = self._target_for_prediction_type(x, resolved_noise, t)
+        target = self._target_for_prediction_type(x, noise, t)
         loss = self._reduce_diffusion_loss(predicted, target, t, loss_mask)
 
         return {

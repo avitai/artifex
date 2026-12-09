@@ -31,6 +31,7 @@ import jax.numpy as jnp
 import numpy as np
 from calibrax.metrics.functional import sinkhorn_plan
 from flax import nnx
+from substrax.control_flow.errors import error_if
 from substrax.math import safe_divide
 
 from artifex.generative_models.training.utils import (
@@ -56,18 +57,20 @@ def _active_sample_mask(loss_mask: jax.Array | None, target_shape: tuple[int, ..
     return jnp.any(broadcast_mask, axis=feature_axes) if feature_axes else broadcast_mask
 
 
-def _sinkhorn_ot_coupling(
+def _sinkhorn_ot_coupling_with_status(
     cost: jax.Array,
     active_mask: jax.Array,
     *,
     rel_epsilon: float,
     max_iter: int,
     threshold: float,
-) -> jax.Array:
-    """Solve mean-cost-normalized entropic OT coupling over active minibatch rows.
+) -> tuple[jax.Array, jax.Array, jax.Array]:
+    """Solve mean-cost-normalized entropic OT coupling and return convergence diagnostics.
 
     Delegates the log-domain Sinkhorn-Knopp solve to
-    :func:`calibrax.metrics.functional.sinkhorn_plan`.
+    :func:`calibrax.metrics.functional.sinkhorn_plan` and fails fast via
+    :func:`substrax.control_flow.errors.error_if` if an active batch does not
+    converge within ``max_iter``.
     """
     dtype = cost.dtype
     zero = jnp.zeros((), dtype=dtype)
@@ -97,7 +100,34 @@ def _sinkhorn_ot_coupling(
         max_iter=max_iter,
         threshold=threshold,
     )
-    return jnp.where(valid, result.plan, zero)
+    converged = jnp.where(valid, result.converged, jnp.asarray(True))
+    marginal_error = jnp.where(valid, result.marginal_error, zero)
+    plan = error_if(
+        jnp.where(valid, result.plan, zero),
+        valid & ~result.converged,
+        "Sinkhorn OT coupling did not converge within sinkhorn_iters; "
+        "increase sinkhorn_iters or sinkhorn_epsilon.",
+    )
+    return plan, converged, marginal_error
+
+
+def _sinkhorn_ot_coupling(
+    cost: jax.Array,
+    active_mask: jax.Array,
+    *,
+    rel_epsilon: float,
+    max_iter: int,
+    threshold: float,
+) -> jax.Array:
+    """Solve mean-cost-normalized entropic OT coupling over active minibatch rows."""
+    plan, _, _ = _sinkhorn_ot_coupling_with_status(
+        cost,
+        active_mask,
+        rel_epsilon=rel_epsilon,
+        max_iter=max_iter,
+        threshold=threshold,
+    )
+    return plan
 
 
 @dataclass(slots=True)
@@ -225,33 +255,16 @@ class FlowTrainer:
         u_t = x1 - x0
         return x_t, u_t
 
-    def couple_source_noise(
+    def _couple_source_noise_with_status(
         self,
         x0: jax.Array,
         x1: jax.Array,
         key: jax.Array,
         *,
         loss_mask: jax.Array | None = None,
-    ) -> jax.Array:
-        """Couple i.i.d. Gaussian source draws ``x0`` to active targets ``x1`` via Sinkhorn OT.
-
-        When ``self.config.coupling == 'independent'``, returns ``x0`` unchanged. When
-        ``self.config.coupling == 'sinkhorn'``, solves the mean-cost-normalized entropic
-        optimal transport plan over active samples (rows/columns with positive ``loss_mask``)
-        and samples categorical source indices per active target row while leaving masked
-        rows on identity indices (Tong et al., 2024; Pooladian et al., 2023).
-
-        Args:
-            x0: Source Gaussian draws of shape ``(batch, ...)``.
-            x1: Target data batch of shape ``(batch, ...)``.
-            key: PRNG key for categorical coupling resampling.
-            loss_mask: Optional per-sample or per-element loss mask broadcastable to ``x1``.
-
-        Returns:
-            Coupled source array of shape ``x0.shape``.
-        """
+    ) -> tuple[jax.Array, jax.Array, jax.Array]:
         if self.config.coupling != "sinkhorn":
-            return x0
+            return x0, jnp.asarray(True), jnp.zeros((), dtype=x0.dtype)
 
         batch_size = x1.shape[0]
         feat_dim = max(int(np.prod(x1.shape[1:])), 1)
@@ -270,7 +283,7 @@ class FlowTrainer:
         diff = x0_flat[:, None, :] - x1_flat[None, :, :]
         cost = jnp.sum(jnp.square(diff), axis=-1) / float(feat_dim)
 
-        plan = _sinkhorn_ot_coupling(
+        plan, converged, marginal_error = _sinkhorn_ot_coupling_with_status(
             cost,
             active_mask,
             rel_epsilon=self.config.sinkhorn_epsilon,
@@ -287,7 +300,36 @@ class FlowTrainer:
         sampled_indices = jax.random.categorical(key, logits, axis=-1)
         identity_indices = jnp.arange(batch_size, dtype=sampled_indices.dtype)
         coupled_indices = jnp.where(active_mask, sampled_indices, identity_indices)
-        return x0[coupled_indices]
+        return x0[coupled_indices], converged, marginal_error
+
+    def couple_source_noise(
+        self,
+        x0: jax.Array,
+        x1: jax.Array,
+        key: jax.Array,
+        *,
+        loss_mask: jax.Array | None = None,
+    ) -> jax.Array:
+        """Couple i.i.d. Gaussian source draws ``x0`` to active targets ``x1`` via Sinkhorn OT.
+
+        When ``self.config.coupling == 'independent'``, returns ``x0`` unchanged. When
+        ``self.config.coupling == 'sinkhorn'``, solves the mean-cost-normalized entropic
+        optimal transport plan over active samples (rows/columns with positive ``loss_mask``),
+        fails fast if Sinkhorn does not converge, and samples categorical source indices per
+        active target row while leaving masked rows on identity indices
+        (Tong et al., 2024; Pooladian et al., 2023).
+
+        Args:
+            x0: Source Gaussian draws of shape ``(batch, ...)``.
+            x1: Target data batch of shape ``(batch, ...)``.
+            key: PRNG key for categorical coupling resampling.
+            loss_mask: Optional per-sample or per-element loss mask broadcastable to ``x1``.
+
+        Returns:
+            Coupled source array of shape ``x0.shape``.
+        """
+        coupled, _, _ = self._couple_source_noise_with_status(x0, x1, key, loss_mask=loss_mask)
+        return coupled
 
     def _select_target(self, x0: jax.Array, x1: jax.Array, u_t: jax.Array) -> jax.Array:
         if self.config.prediction_type == "velocity":
@@ -337,15 +379,10 @@ class FlowTrainer:
 
         time_key, noise_key, ot_key = jax.random.split(key, 3)
         t = self.sample_time(batch_size, time_key)
-        custom_x0 = batch.get("x0", batch.get("noise"))
-        if custom_x0 is not None:
-            x0_raw = jnp.asarray(custom_x0, dtype=x1_safe.dtype)
-            if x0_raw.shape != x1_safe.shape:
-                msg = f"batch noise/x0 shape {x0_raw.shape} must match data shape {x1_safe.shape}"
-                raise ValueError(msg)
-        else:
-            x0_raw = jax.random.normal(noise_key, x1_safe.shape, dtype=x1_safe.dtype)
-        x0 = self.couple_source_noise(x0_raw, x1_safe, ot_key, loss_mask=loss_mask)
+        x0_raw = jax.random.normal(noise_key, x1_safe.shape, dtype=x1_safe.dtype)
+        x0, ot_converged, ot_marginal_error = self._couple_source_noise_with_status(
+            x0_raw, x1_safe, ot_key, loss_mask=loss_mask
+        )
 
         x_t, u_t = self.compute_conditional_vector_field(x0, x1_safe, t)
         target = self._select_target(x0, x1_safe, u_t)
@@ -363,7 +400,11 @@ class FlowTrainer:
 
         sq_err = jnp.square(pred - target)
         loss = reduce_masked_per_sample_loss(sq_err, loss_mask)
-        return loss, {"loss": loss}
+        metrics: dict[str, Any] = {"loss": loss}
+        if self.config.coupling == "sinkhorn":
+            metrics["ot_converged"] = ot_converged
+            metrics["ot_marginal_error"] = ot_marginal_error
+        return loss, metrics
 
     def train_step(
         self,

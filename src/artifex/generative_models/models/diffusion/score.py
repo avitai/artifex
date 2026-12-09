@@ -133,21 +133,15 @@ class ScoreDiffusionModel(DiffusionModel):
         x: jax.Array,
         *,
         rngs: nnx.Rngs | None = None,
-        noise: jax.Array | None = None,
     ) -> jax.Array:
         """Compute the score matching loss.
 
         Args:
             x: Input samples.
             rngs: Random number generators.
-            noise: Optional caller-supplied base noise matching ``x.shape``
-                (for correlated or manifold-isotropic priors).
 
         Returns:
             Loss value.
-
-        Raises:
-            ValueError: If caller-supplied ``noise`` does not match ``x.shape``.
         """
         if rngs is None:
             rngs = self.rngs
@@ -161,14 +155,8 @@ class ScoreDiffusionModel(DiffusionModel):
         sigma = self._get_sigma(t)
         sigma_expanded = self._expand_sigma(sigma, x)
 
-        # Add noise to data
-        if noise is None:
-            eps = jax.random.normal(rngs.noise(), x.shape, dtype=x.dtype)
-        else:
-            eps = jnp.asarray(noise, dtype=x.dtype)
-            if eps.shape != x.shape:
-                msg = f"noise shape {eps.shape} must match data shape {x.shape}"
-                raise ValueError(msg)
+        # Add isotropic Gaussian noise matching the reverse SDE prior
+        eps = jax.random.normal(rngs.noise(), x.shape, dtype=x.dtype)
         noisy_x = x + sigma_expanded * eps
 
         # Predict score

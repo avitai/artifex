@@ -25,8 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in `artifex.generative_models.models.diffusion.consistency`.
 - Optional `backbone: nnx.Module | None = None` injection across `DiffusionModel`,
   `DDPMModel`, `DDIMModel`, `ScoreDiffusionModel`, and `GuidedDiffusionModel` with
-  `DiffusionConfig.backbone: BackboneConfig | None = None`, plus optional custom base-noise
-  (`noise` / `batch["x0"]`) hooks for non-IID generative priors.
+  `DiffusionConfig.backbone: BackboneConfig | None = None`.
 - `prediction_type: Literal["epsilon", "x0", "v"]` (Salimans & Ho, ICLR 2022)
   and `snr_gamma: float | None` Min-SNR-$\gamma$ loss weighting (Hang et al.,
   ICCV 2023) on `DiffusionConfig` and `NoiseSchedule` (including
