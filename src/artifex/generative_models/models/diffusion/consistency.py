@@ -33,13 +33,32 @@ from artifex.generative_models.core.configuration.validation import validate_pos
 ConsistencyLossType = Literal["pseudo_huber", "l2"]
 
 
-def _default_float_dtype() -> jnp.dtype:
-    """Return active JAX default floating dtype (float64 under x64, else float32)."""
-    return jnp.dtype(jnp.float64 if jax.config.jax_enable_x64 else jnp.float32)
+def _promote_sigma(sigma: Any) -> jax.Array:
+    """Convert noise level ``sigma`` to a floating JAX array, refusing booleans.
+
+    Uses ``jnp.result_type(s, float)`` so integer and unsigned inputs promote
+    to the active default float dtype before any arithmetic (preventing uint8
+    wraparound) while preserving ``float16``, ``bfloat16``, ``float32``, and
+    ``float64`` unchanged.
+    """
+    arr = jnp.asarray(sigma)
+    if jnp.issubdtype(arr.dtype, jnp.bool_):
+        msg = f"sigma must be a real numeric array, got boolean dtype {arr.dtype}"
+        raise TypeError(msg)
+    return arr.astype(jnp.result_type(arr, float))
 
 
-def consistency_scalings(
-    sigma: jax.Array,
+def _validate_floating_dtype(dtype: Any, *, name: str = "dtype") -> jnp.dtype:
+    """Resolve and verify that ``dtype`` is a floating-point JAX dtype."""
+    resolved = jnp.dtype(jnp.result_type(float)) if dtype is None else jnp.dtype(dtype)
+    if not jnp.issubdtype(resolved, jnp.floating):
+        msg = f"{name} must be a floating-point dtype, got {resolved}"
+        raise TypeError(msg)
+    return resolved
+
+
+def consistency_scalings(  # noqa: DOC502  # TypeError raised by _promote_sigma
+    sigma: Any,
     *,
     sigma_min: float = 0.002,
     sigma_data: float = 0.5,
@@ -55,21 +74,21 @@ def consistency_scalings(
         sigma_data: Data standard deviation scale.
 
     Returns:
-        Tuple ``(c_skip, c_out)`` matching ``sigma``'s shape and dtype.
+        Tuple ``(c_skip, c_out)`` matching ``sigma``'s shape in floating dtype.
+
+    Raises:
+        TypeError: If ``sigma`` has boolean dtype.
     """
-    sigma_arr = jnp.asarray(sigma)
-    dtype = sigma_arr.dtype
-    s_min = jnp.asarray(sigma_min, dtype=dtype)
-    s_data = jnp.asarray(sigma_data, dtype=dtype)
-    delta = sigma_arr - s_min
-    sd2 = s_data**2
+    s = _promote_sigma(sigma)
+    delta = s - sigma_min
+    sd2 = sigma_data**2
     c_skip = sd2 / (delta**2 + sd2)
-    c_out = (s_data * delta) / jnp.sqrt(sd2 + sigma_arr**2)
+    c_out = (sigma_data * delta) / jnp.sqrt(sd2 + s**2)
     return c_skip, c_out
 
 
-def consistency_preconditioning(
-    sigma: jax.Array,
+def consistency_preconditioning(  # noqa: DOC502  # TypeError raised by _promote_sigma
+    sigma: Any,
     *,
     sigma_min: float = 0.002,
     sigma_data: float = 0.5,
@@ -87,17 +106,19 @@ def consistency_preconditioning(
 
     Returns:
         Tuple ``(c_skip, c_out, c_in, c_noise)`` matching ``sigma``'s shape.
+
+    Raises:
+        TypeError: If ``sigma`` has boolean dtype.
     """
-    sigma_arr = jnp.asarray(sigma)
-    dtype = sigma_arr.dtype
-    c_skip, c_out = consistency_scalings(sigma_arr, sigma_min=sigma_min, sigma_data=sigma_data)
-    sd2 = jnp.asarray(sigma_data, dtype=dtype) ** 2
-    c_in = jax.lax.rsqrt(sd2 + sigma_arr**2)
-    c_noise = jnp.asarray(0.25, dtype=dtype) * jnp.log(sigma_arr)
+    s = _promote_sigma(sigma)
+    c_skip, c_out = consistency_scalings(s, sigma_min=sigma_min, sigma_data=sigma_data)
+    sd2 = sigma_data**2
+    c_in = jax.lax.rsqrt(sd2 + s**2)
+    c_noise = 0.25 * jnp.log(s)
     return c_skip, c_out, c_in, c_noise
 
 
-def karras_sigmas(
+def karras_sigmas(  # noqa: DOC503  # TypeError raised by _validate_floating_dtype
     num_steps: int,
     *,
     sigma_min: float = 0.002,
@@ -122,6 +143,7 @@ def karras_sigmas(
         Descending 1D array of shape ``(num_steps,)`` in ``dtype``.
 
     Raises:
+        TypeError: If ``dtype`` is not a floating-point dtype.
         ValueError: If ``num_steps < 2``, ``sigma_min <= 0``, ``sigma_max <= sigma_min``,
             or ``rho <= 0``.
     """
@@ -133,7 +155,7 @@ def karras_sigmas(
         raise ValueError(msg)
     validate_positive_float(rho, "rho")
 
-    out_dtype = _default_float_dtype() if dtype is None else jnp.dtype(dtype)
+    out_dtype = _validate_floating_dtype(dtype)
     ramp = jnp.linspace(0.0, 1.0, num_steps, dtype=out_dtype)
     inv_rho = 1.0 / rho
     max_inv = jnp.asarray(sigma_max**inv_rho, dtype=out_dtype)
@@ -215,7 +237,7 @@ class ConsistencyModel(nnx.Module):
         self.backbone = backbone
         self.config = config
 
-    def __call__(self, x: jax.Array, sigma: jax.Array, **backbone_kwargs: Any) -> jax.Array:
+    def __call__(self, x: jax.Array, sigma: Any, **backbone_kwargs: Any) -> jax.Array:
         """Evaluate the boundary-conditioned consistency function ``f_theta(x, sigma)``.
 
         Args:
@@ -227,24 +249,25 @@ class ConsistencyModel(nnx.Module):
             Denoised prediction matching ``x.shape``.
         """
         broadcast_shape = (-1,) + (1,) * (x.ndim - 1)
+        s = _promote_sigma(sigma)
         if self.config.use_edm_preconditioning:
             c_skip, c_out, c_in, c_noise = consistency_preconditioning(
-                sigma,
+                s,
                 sigma_min=self.config.sigma_min,
                 sigma_data=self.config.sigma_data,
             )
             raw = self.backbone(c_in.reshape(broadcast_shape) * x, c_noise, **backbone_kwargs)
         else:
             c_skip, c_out = consistency_scalings(
-                sigma,
+                s,
                 sigma_min=self.config.sigma_min,
                 sigma_data=self.config.sigma_data,
             )
-            raw = self.backbone(x, sigma, **backbone_kwargs)
+            raw = self.backbone(x, s, **backbone_kwargs)
 
         return c_skip.reshape(broadcast_shape) * x + c_out.reshape(broadcast_shape) * raw
 
-    def per_sample_consistency_loss(
+    def per_sample_consistency_loss(  # noqa: PLR0913  # explicit kw-only training inputs + rngs
         self,
         x_clean: jax.Array,
         *,
@@ -252,35 +275,50 @@ class ConsistencyModel(nnx.Module):
         sigma_next: jax.Array,
         noise: jax.Array,
         target_model: ConsistencyModel | None = None,
+        rngs: nnx.Rngs | None = None,
         **backbone_kwargs: Any,
     ) -> jax.Array:
         """Compute unreduced per-sample Consistency Training (CT / iCT) losses.
 
         Uses the same noise realization ``noise`` at ``sigma_curr`` and ``sigma_next``
         with ``stop_gradient`` on the target branch (``target_model`` — e.g. an
-        ``nnx.EMA`` copy — or ``self``). Applies ``1 / (sigma_next - sigma_curr)``
-        weighting when ``config.weight_by_gap=True`` (Song & Dhariwal 2024).
+        ``nnx.EMA`` copy — or ``self``). When ``rngs`` is supplied, clones it before
+        the online forward pass so both branches replay identical dropout masks
+        (matching the JAX consistency-models reference). Applies
+        ``1 / (sigma_next - sigma_curr)`` weighting when ``config.weight_by_gap=True``
+        (Song & Dhariwal 2024).
 
         Args:
             x_clean: Clean data batch with leading axis ``B``.
             sigma_curr: Lower adjacent noise levels of shape ``(B,)``.
             sigma_next: Higher adjacent noise levels of shape ``(B,)``.
-            noise: Standard Gaussian noise matching ``x_clean.shape``.
+            noise: Base noise tensor matching ``x_clean.shape``.
             target_model: Optional EMA target :class:`ConsistencyModel` (for
                 example maintained via ``flax.nnx.EMA``); defaults to ``self``
                 under ``jax.lax.stop_gradient``.
+            rngs: Optional ``nnx.Rngs`` forwarded to both branches with cloned
+                state so stochastic layers (such as dropout) share identical masks.
             **backbone_kwargs: Extra conditioning arguments forwarded to ``backbone``.
 
         Returns:
             Per-sample consistency losses of shape ``(B,)``.
         """
         bshape = (-1,) + (1,) * (x_clean.ndim - 1)
-        x_next = x_clean + sigma_next.reshape(bshape) * noise
-        x_curr = x_clean + sigma_curr.reshape(bshape) * noise
+        s_curr = _promote_sigma(sigma_curr)
+        s_next = _promote_sigma(sigma_next)
+        x_next = x_clean + s_next.reshape(bshape) * noise
+        x_curr = x_clean + s_curr.reshape(bshape) * noise
 
-        pred_next = self(x_next, sigma_next, **backbone_kwargs)
         teacher = self if target_model is None else target_model
-        pred_curr = jax.lax.stop_gradient(teacher(x_curr, sigma_curr, **backbone_kwargs))
+        if rngs is not None:
+            teacher_rngs = nnx.clone(rngs)
+            pred_next = self(x_next, s_next, rngs=rngs, **backbone_kwargs)
+            pred_curr = jax.lax.stop_gradient(
+                teacher(x_curr, s_curr, rngs=teacher_rngs, **backbone_kwargs)
+            )
+        else:
+            pred_next = self(x_next, s_next, **backbone_kwargs)
+            pred_curr = jax.lax.stop_gradient(teacher(x_curr, s_curr, **backbone_kwargs))
 
         diff = pred_next - pred_curr
         batch = x_clean.shape[0]
@@ -293,10 +331,10 @@ class ConsistencyModel(nnx.Module):
             per_sample = jnp.sqrt(jnp.sum(flat_diff**2, axis=-1) + c**2) - c
 
         if self.config.weight_by_gap:
-            per_sample = per_sample / (sigma_next - sigma_curr)
+            per_sample = per_sample / (s_next - s_curr)
         return per_sample
 
-    def consistency_training_loss(
+    def consistency_training_loss(  # noqa: PLR0913  # mirrors per_sample_consistency_loss
         self,
         x_clean: jax.Array,
         *,
@@ -304,6 +342,7 @@ class ConsistencyModel(nnx.Module):
         sigma_next: jax.Array,
         noise: jax.Array,
         target_model: ConsistencyModel | None = None,
+        rngs: nnx.Rngs | None = None,
         **backbone_kwargs: Any,
     ) -> jax.Array:
         """Compute scalar mean Consistency Training (CT / iCT) loss over a batch.
@@ -316,10 +355,12 @@ class ConsistencyModel(nnx.Module):
             x_clean: Clean data batch with leading axis ``B``.
             sigma_curr: Lower adjacent noise levels of shape ``(B,)``.
             sigma_next: Higher adjacent noise levels of shape ``(B,)``.
-            noise: Standard Gaussian noise matching ``x_clean.shape``.
+            noise: Base noise tensor matching ``x_clean.shape``.
             target_model: Optional EMA target :class:`ConsistencyModel` (for
                 example maintained via ``flax.nnx.EMA``); defaults to ``self``
                 under ``jax.lax.stop_gradient``.
+            rngs: Optional ``nnx.Rngs`` forwarded to both branches with cloned
+                state for identical dropout masks.
             **backbone_kwargs: Extra conditioning arguments forwarded to ``backbone``.
 
         Returns:
@@ -332,17 +373,51 @@ class ConsistencyModel(nnx.Module):
                 sigma_next=sigma_next,
                 noise=noise,
                 target_model=target_model,
+                rngs=rngs,
                 **backbone_kwargs,
             )
         )
 
-    def sample(
+    def _resolve_sample_init(
+        self,
+        shape: tuple[int, ...],
+        *,
+        init_key: jax.Array,
+        sigmas: jax.Array | None,
+        dtype: jnp.dtype | None,
+        noise: jax.Array | None,
+    ) -> tuple[jnp.dtype, jax.Array, jax.Array]:
+        """Validate sampling inputs and return ``(out_dtype, z0, sigma_init)``."""
+        if sigmas is not None and (sigmas.ndim != 1 or sigmas.shape[0] < 1):
+            msg = f"sigmas must be a non-empty 1D array, got shape {sigmas.shape}"
+            raise ValueError(msg)
+        resolved_dtype = (
+            dtype if dtype is not None else (sigmas.dtype if sigmas is not None else None)
+        )
+        out_dtype = _validate_floating_dtype(resolved_dtype)
+        if noise is not None and noise.shape != shape:
+            msg = f"noise must have shape {shape}, got {noise.shape}"
+            raise ValueError(msg)
+        z0 = (
+            jax.random.normal(init_key, shape, dtype=out_dtype)
+            if noise is None
+            else jnp.asarray(noise, dtype=out_dtype)
+        )
+        sigma_init = (
+            jnp.asarray(self.config.sigma_max, dtype=out_dtype)
+            if sigmas is None
+            else jnp.asarray(sigmas[0], dtype=out_dtype)
+        )
+        return out_dtype, z0, sigma_init
+
+    def sample(  # noqa: DOC502  # TypeError/ValueError raised by _resolve_sample_init
         self,
         shape: tuple[int, ...],
         *,
         key: jax.Array,
         sigmas: jax.Array | None = None,
         dtype: jnp.dtype | None = None,
+        noise: jax.Array | None = None,
         **backbone_kwargs: Any,
     ) -> jax.Array:
         """Generate samples via 1-step (``sigmas=None``) or multistep consistency sampling.
@@ -361,33 +436,24 @@ class ConsistencyModel(nnx.Module):
                 single-step generation from ``sigma_max``.
             dtype: Optional floating output dtype; defaults to ``sigmas.dtype``
                 when ``sigmas`` is given, else active JAX default float dtype.
+            noise: Optional caller-supplied initial base noise tensor of shape
+                ``shape`` (for correlated or manifold-isotropic priors); drawn
+                from standard normal when ``None``.
             **backbone_kwargs: Extra conditioning arguments forwarded to ``backbone``.
 
         Returns:
             Generated samples of shape ``shape``.
 
         Raises:
-            ValueError: If ``sigmas`` is not a non-empty 1D array.
+            TypeError: If ``dtype`` (or ``sigmas.dtype``) is not floating-point.
+            ValueError: If ``sigmas`` is not a non-empty 1D array or ``noise``
+                does not match ``shape``.
         """
-        if sigmas is not None and (sigmas.ndim != 1 or sigmas.shape[0] < 1):
-            msg = f"sigmas must be a non-empty 1D array, got shape {sigmas.shape}"
-            raise ValueError(msg)
-
-        if dtype is not None:
-            out_dtype = jnp.dtype(dtype)
-        elif sigmas is not None:
-            out_dtype = sigmas.dtype
-        else:
-            out_dtype = _default_float_dtype()
-
-        batch = shape[0]
         init_key, step_key = jax.random.split(key)
-        z0 = jax.random.normal(init_key, shape, dtype=out_dtype)
-        sigma_init = (
-            jnp.asarray(self.config.sigma_max, dtype=out_dtype)
-            if sigmas is None
-            else jnp.asarray(sigmas[0], dtype=out_dtype)
+        out_dtype, z0, sigma_init = self._resolve_sample_init(
+            shape, init_key=init_key, sigmas=sigmas, dtype=dtype, noise=noise
         )
+        batch = shape[0]
         x = self(
             z0 * sigma_init,
             jnp.full((batch,), sigma_init, dtype=out_dtype),

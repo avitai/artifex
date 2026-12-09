@@ -92,6 +92,24 @@ class TestPatchEmbedding:
         assert out.shape == (2, 3 * 5 * 6, 12)
         assert bool(jnp.all(jnp.isfinite(out)))
 
+        # Verify 3D trilinear antialiased resize matches float64 reference values.
+        assert embed.pos_embed is not None
+        with jax.enable_x64(True):
+            ref_pos_3d = jax.image.resize(
+                jnp.asarray(embed.pos_embed[...], dtype=jnp.float64),
+                (3, 5, 6, 12),
+                method="linear",
+                antialias=True,
+            ).reshape(3 * 5 * 6, 12)
+        pos_3d = embed.positional_embedding((3, 5, 6))
+        # Linear interpolation weights are convex (sum to 1, nonnegative) -> kappa == 1.0.
+        assert_forward_error(
+            pos_3d,
+            np.asarray(ref_pos_3d, dtype=np.float64),
+            condition=1.0,
+            what="3D trilinear positional embedding resize",
+        )
+
     def test_without_pos_embed_and_dit_reuse(self) -> None:
         embed = PatchEmbedding(
             in_channels=3,

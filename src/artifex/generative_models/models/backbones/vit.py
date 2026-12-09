@@ -2,9 +2,8 @@
 
 Provides :class:`PatchEmbedding`, :class:`ViTConfig`, and :class:`ViTEncoder`
 for spatial and spatiotemporal feature encoding with resolution-adaptive
-grid-space positional-embedding interpolation (2D bicubic with antialiasing;
-3D trilinear with antialiasing, following ``timm``'s ``resample_abs_pos_embed``
-and ``big_vision``).
+grid-space positional-embedding interpolation (2D bicubic with antialiasing,
+following ``timm``'s ``resample_abs_pos_embed``; 3D trilinear with antialiasing).
 
 References:
     - Dosovitskiy et al. 2021, "An Image is Worth 16x16 Words: Transformers for
@@ -248,7 +247,7 @@ class ViTEncoder(nnx.Module):
     (``pooling="none"``), global average pooling (``pooling="mean"``), and
     learned ``[CLS]`` token pooling (``pooling="cls"``). Note: the ``[CLS]``
     token is prepended after spatial positional embedding (``no_embed_class``
-    convention as in ``timm`` and ``big_vision``).
+    convention as in ``timm``).
     """
 
     def __init__(self, config: ViTConfig, *, rngs: nnx.Rngs) -> None:
