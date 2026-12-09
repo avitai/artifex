@@ -7,7 +7,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from flax import nnx
-from substrax.testing.accuracy import assert_forward_error
+from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
 from artifex.generative_models.models.diffusion.consistency import (
     consistency_preconditioning,
@@ -95,20 +95,38 @@ class TestConsistencyModel:
         ref_noise = 0.25 * np.log(sigmas_np)
 
         with jax.enable_x64(True):
+            sigmas_64 = jnp.asarray(sigmas_np, dtype=jnp.float64)
             c_skip, c_out, c_in, c_noise = consistency_preconditioning(
-                jnp.asarray(sigmas_np, dtype=jnp.float64),
+                sigmas_64,
                 sigma_min=sigma_min,
                 sigma_data=sigma_data,
             )
-            # Sensitivity kappa for each scalar rational/log expression is bounded by
-            # max(|sigma * f'(sigma) / f(sigma)|); evaluate analytically per formula.
-            k_skip = max(float(np.max(2.0 * np.abs(sigmas_np * delta) / (delta**2 + sd2))), 1.0)
-            k_out = max(
-                float(np.max(np.abs(sigmas_np / np.where(delta > 0, delta, 1.0)))),
-                1.0,
+            # Normwise Gohberg-Koltracht mixed condition number matching assert_forward_error's
+            # infinity-norm denominator (finite even where individual entries like log(1) vanish).
+            k_skip = mixed_condition_number(
+                lambda s: consistency_preconditioning(
+                    s, sigma_min=sigma_min, sigma_data=sigma_data
+                )[0],
+                sigmas_64,
             )
-            k_in = max(float(np.max(sigmas_np**2 / (sd2 + sigmas_np**2))), 1.0)
-            k_noise = max(float(np.max(1.0 / np.abs(np.log(sigmas_np)))), 1.0)
+            k_out = mixed_condition_number(
+                lambda s: consistency_preconditioning(
+                    s, sigma_min=sigma_min, sigma_data=sigma_data
+                )[1],
+                sigmas_64,
+            )
+            k_in = mixed_condition_number(
+                lambda s: consistency_preconditioning(
+                    s, sigma_min=sigma_min, sigma_data=sigma_data
+                )[2],
+                sigmas_64,
+            )
+            k_noise = mixed_condition_number(
+                lambda s: consistency_preconditioning(
+                    s, sigma_min=sigma_min, sigma_data=sigma_data
+                )[3],
+                sigmas_64,
+            )
 
             assert_forward_error(c_skip, ref_skip, condition=k_skip, what="c_skip")
             assert_forward_error(c_out, ref_out, condition=k_out, what="c_out")
