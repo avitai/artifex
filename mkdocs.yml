@@ -176,6 +176,7 @@ nav:
           - Flow on MNIST: tutorials/basic/flow-mnist.md
       - Advanced Tutorials:
           - Advanced Training: examples/generative_models/advanced_training_example.md
+          - Flow Matching with OT & Flow-GRPO: examples/generative_models/flow/flow_matching_ot_grpo_example.md
           - Advanced VAE: tutorials/advanced/advanced-vae.md
       - VAE Models:
           - Multi-Beta VAE Benchmark: tutorials/vae/multi-beta-vae-benchmark-demo.md

@@ -58,10 +58,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   support on `GRPOTrainer.create_loss_fn()`.
 - Flow-GRPO windowed ODE/SDE rollout utilities (`FlowSDERolloutConfig`,
   `rollout_flow_grpo_window`, `validate_flow_sde_window`,
-  `flow_sde_step_mean_std`, `gaussian_transition_kl`) and window-sliced
+  `flow_sde_step_mean_std`, `gaussian_transition_kl`), window-sliced
   `FlowGRPOPolicyAdapter` evaluating active stochastic window steps via
   unconditional pure-state `jax.lax.scan` without per-step parameter copies
-  (Liu et al., arXiv:2505.05470).
+  (Liu et al., arXiv:2505.05470), and
+  `examples/generative_models/flow/flow_matching_ot_grpo_example.py`.
 
 ### Changed
 
