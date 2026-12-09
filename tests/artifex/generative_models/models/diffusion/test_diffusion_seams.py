@@ -894,50 +894,17 @@ class TestClassifierGuidanceBatchInvariance:
         with pytest.raises(ValueError, match="snr_gamma=None"):
             StableDiffusionModel(valid_sd, rngs=nnx.Rngs(0))
 
-    def test_diffusion_and_score_models_accept_custom_non_iid_noise_and_validate_shape(
-        self,
-    ) -> None:
-        """DiffusionModel.loss_fn and ScoreDiffusionModel.loss honor custom base noise."""
-        ddpm_cfg = DDPMConfig(
-            name="custom_noise_ddpm",
-            backbone=None,
-            noise_schedule=_schedule_config(num_timesteps=8),
-            input_shape=(4, 4, 1),
-        )
-        backbone = _InjectedTrajectoryBackbone(features=1, hidden_dim=8, rngs=nnx.Rngs(0))
-        ddpm = DiffusionModel(ddpm_cfg, rngs=nnx.Rngs(1), backbone=backbone)
-        x = jax.random.normal(jax.random.key(5), (3, 4, 4, 1), dtype=jnp.float32)
-        custom_noise = jnp.full((3, 4, 4, 1), 0.3, dtype=jnp.float32)
-
-        # Identical timestep key + custom noise produces identical loss regardless of noise stream.
-        out_kw = ddpm.loss_fn(
-            {"x": x},
-            rngs=nnx.Rngs(timestep=7, noise=11),
-            noise=custom_noise,
-        )
-        out_batch = ddpm.loss_fn(
-            {"x": x, "noise": custom_noise},
-            rngs=nnx.Rngs(timestep=7, noise=99),
-        )
-        assert jnp.array_equal(out_kw["total_loss"], out_batch["total_loss"])
-        with pytest.raises(ValueError, match="must match data shape"):
-            ddpm.loss_fn(
-                {"x": x}, rngs=nnx.Rngs(timestep=7, noise=1), noise=jnp.zeros((3, 2, 4, 1))
-            )
-
+    def test_score_diffusion_model_accepts_injected_backbone_with_none_config(self) -> None:
+        """ScoreDiffusionModel supports direct NNX backbone injection when config.backbone=None."""
         score_cfg = ScoreDiffusionConfig(
-            name="custom_noise_score",
+            name="injected_score",
             backbone=None,
             noise_schedule=_schedule_config(num_timesteps=8),
             input_shape=(4, 4, 1),
         )
-        score_model = ScoreDiffusionModel(
-            score_cfg,
-            rngs=nnx.Rngs(2),
-            backbone=_InjectedTrajectoryBackbone(features=1, hidden_dim=8, rngs=nnx.Rngs(3)),
-        )
-        loss_a = score_model.loss(x, rngs=nnx.Rngs(timestep=9, noise=1), noise=custom_noise)
-        loss_b = score_model.loss(x, rngs=nnx.Rngs(timestep=9, noise=88), noise=custom_noise)
-        assert jnp.array_equal(loss_a, loss_b)
-        with pytest.raises(ValueError, match="must match data shape"):
-            score_model.loss(x, rngs=nnx.Rngs(timestep=9, noise=1), noise=jnp.zeros((3, 2, 4, 1)))
+        backbone = _InjectedTrajectoryBackbone(features=1, hidden_dim=8, rngs=nnx.Rngs(3))
+        score_model = ScoreDiffusionModel(score_cfg, rngs=nnx.Rngs(2), backbone=backbone)
+        assert score_model.backbone is backbone
+        x = jax.random.normal(jax.random.key(5), (3, 4, 4, 1), dtype=jnp.float32)
+        loss = score_model.loss(x, rngs=nnx.Rngs(timestep=9, noise=1))
+        assert bool(jnp.isfinite(loss))

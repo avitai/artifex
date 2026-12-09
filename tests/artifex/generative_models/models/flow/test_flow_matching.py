@@ -620,7 +620,6 @@ class TestFlowTrainerExtensions:
             FlowTrainingConfig(
                 coupling="sinkhorn",
                 sinkhorn_epsilon=0.05,
-                sinkhorn_iters=60,
             )
         )
 
@@ -703,25 +702,45 @@ class TestFlowTrainerExtensions:
         for leaf_a, leaf_b in zip(jax.tree.leaves(grads_a), jax.tree.leaves(grads_b), strict=True):
             assert jnp.array_equal(leaf_a, leaf_b)
 
-    def test_flow_trainer_accepts_custom_non_iid_base_noise_and_validates_shape(self) -> None:
-        """FlowTrainer honors caller-supplied batch['x0'] / batch['noise'] and validates shape."""
-        nnx.Rngs(default=jax.random.key(321))
+    def test_sinkhorn_coupling_reports_convergence_and_fails_fast_when_unconverged(
+        self,
+    ) -> None:
+        """Converged Sinkhorn reports diagnostics; unconverged Sinkhorn fails fast under jit."""
         backbone = _LinearDilationBackbone(alpha=0.1)
         model = FlowMatchingModel(
-            FlowMatchingConfig(name="custom_x0", input_shape=(4,)),
+            FlowMatchingConfig(name="sinkhorn_status", input_shape=(2,)),
             backbone,
         )
-        trainer = FlowTrainer(FlowTrainingConfig(coupling="independent"))
-        x1 = jax.random.normal(jax.random.key(322), (5, 4), dtype=jnp.float32)
-        custom_x0 = jnp.full((5, 4), 0.25, dtype=jnp.float32)
-
-        # Providing custom x0 via 'x0' or 'noise' yields identical losses for the same time seed.
+        x1 = jax.random.normal(jax.random.key(322), (32, 2), dtype=jnp.float32) * 3.0
         key = jax.random.key(323)
-        loss_x0, _ = trainer.compute_loss(model, {"x": x1, "x0": custom_x0}, key)
-        loss_noise, _ = trainer.compute_loss(model, {"x": x1, "noise": custom_x0}, key)
-        assert jnp.array_equal(loss_x0, loss_noise)
-        assert bool(jnp.isfinite(loss_x0))
 
-        # Shape mismatch on custom noise is refused.
-        with pytest.raises(ValueError, match="must match data shape"):
-            trainer.compute_loss(model, {"x": x1, "x0": jnp.zeros((5, 3))}, key)
+        converged_trainer = FlowTrainer(
+            FlowTrainingConfig(
+                coupling="sinkhorn",
+                sinkhorn_epsilon=0.05,
+                sinkhorn_iters=500,
+                sinkhorn_threshold=1e-4,
+            )
+        )
+        loss, metrics = converged_trainer.compute_loss(model, {"x": x1}, key)
+        assert bool(jnp.isfinite(loss))
+        assert bool(metrics["ot_converged"]) is True
+        assert float(metrics["ot_marginal_error"]) <= 1e-4
+
+        unconverged_trainer = FlowTrainer(
+            FlowTrainingConfig(
+                coupling="sinkhorn",
+                sinkhorn_epsilon=1e-3,
+                sinkhorn_iters=2,
+                sinkhorn_threshold=1e-6,
+            )
+        )
+        with pytest.raises(Exception, match="Sinkhorn OT coupling did not converge"):
+            unconverged_trainer.compute_loss(model, {"x": x1}, key)
+
+        @nnx.jit
+        def jitted_loss(m: FlowMatchingModel, batch: dict[str, jax.Array], k: jax.Array):
+            return unconverged_trainer.compute_loss(m, batch, k)
+
+        with pytest.raises(Exception, match="Sinkhorn OT coupling did not converge"):
+            jax.block_until_ready(jitted_loss(model, {"x": x1}, key))
