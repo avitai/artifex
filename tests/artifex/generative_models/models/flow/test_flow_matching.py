@@ -10,7 +10,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from flax import nnx
-from substrax.testing.accuracy import assert_forward_error
+from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
 from artifex.generative_models.core.configuration import FlowMatchingConfig
 from artifex.generative_models.core.sampling.ode import rk4_step
@@ -20,7 +20,6 @@ from artifex.generative_models.training.trainers.flow_trainer import (
     FlowTrainer,
     FlowTrainingConfig,
 )
-from tests.utils.mixed_condition import mixed_condition_number
 
 
 class _NonAutonomousHarmonicBackbone(nnx.Module):

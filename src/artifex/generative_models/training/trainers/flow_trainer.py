@@ -29,6 +29,7 @@ from typing import Any, Literal
 import jax
 import jax.numpy as jnp
 import numpy as np
+from calibrax.metrics.functional import sinkhorn_plan
 from flax import nnx
 from substrax.math import safe_divide
 
@@ -63,90 +64,40 @@ def _sinkhorn_ot_coupling(
     max_iter: int,
     threshold: float,
 ) -> jax.Array:
-    """Solve mean-cost-normalized log-domain entropic OT coupling over active minibatch rows.
+    """Solve mean-cost-normalized entropic OT coupling over active minibatch rows.
 
-    Note: ``calibrax.metrics.functional.sinkhorn_plan`` (``calibrax >= 0.1.30``) is the
-    canonical public entropic OT coupling primitive across the stack; this private helper
-    bridges ``FlowTrainer`` until the ``calibrax`` dependency floor advances past ``0.1.29``.
+    Delegates the log-domain Sinkhorn-Knopp solve to
+    :func:`calibrax.metrics.functional.sinkhorn_plan`.
     """
     dtype = cost.dtype
     zero = jnp.zeros((), dtype=dtype)
-    neg_inf = jnp.asarray(-jnp.inf, dtype=dtype)
-    pos_inf = jnp.asarray(jnp.inf, dtype=dtype)
-
+    one = jnp.ones((), dtype=dtype)
     pair_active = active_mask[:, None] & active_mask[None, :]
     n_active = jnp.sum(active_mask.astype(dtype))
     valid = n_active > zero
 
-    safe_count = jnp.maximum(n_active * n_active, jnp.ones((), dtype=dtype))
+    safe_count = jnp.maximum(n_active * n_active, one)
     mean_cost = jnp.where(
         valid,
         jnp.sum(jnp.where(pair_active, cost, zero)) / safe_count,
-        jnp.ones((), dtype=dtype),
+        one,
     )
     eps = jnp.asarray(rel_epsilon, dtype=dtype) * jnp.maximum(
         mean_cost,
         jnp.asarray(1e-6, dtype=dtype),
     )
 
-    inv_active = safe_divide(jnp.ones((), dtype=dtype), n_active)
+    inv_active = safe_divide(one, n_active)
     target_marginal = jnp.where(active_mask & valid, inv_active, zero)
-    log_marginal = jnp.where(
-        active_mask & valid,
-        -jnp.log(jnp.maximum(n_active, jnp.ones((), dtype=dtype))),
-        zero,
+    result = sinkhorn_plan(
+        jax.lax.stop_gradient(cost),
+        a=target_marginal,
+        b=target_marginal,
+        regularization=eps,
+        max_iter=max_iter,
+        threshold=threshold,
     )
-
-    masked_cost = jnp.where(active_mask[None, :], cost, pos_inf)
-    row_min = jnp.where(valid, jnp.min(masked_cost, axis=1, keepdims=True), zero)
-    shifted_cost = cost - row_min
-
-    def plan_from_potentials(f: jax.Array, g: jax.Array) -> jax.Array:
-        log_p = jnp.where(
-            pair_active & valid,
-            log_marginal[:, None]
-            + log_marginal[None, :]
-            + (f[:, None] + g[None, :] - shifted_cost) / eps,
-            zero,
-        )
-        return jnp.where(pair_active & valid, jnp.exp(log_p), zero)
-
-    def dual_step(g_prev: jax.Array) -> tuple[jax.Array, jax.Array]:
-        terms_f = jnp.where(
-            active_mask[None, :],
-            log_marginal[None, :] + (g_prev[None, :] - shifted_cost) / eps,
-            neg_inf,
-        )
-        raw_f = -eps * jax.nn.logsumexp(jnp.where(valid, terms_f, zero), axis=1)
-        f_next = jnp.where(active_mask & valid, raw_f, zero)
-
-        terms_g = jnp.where(
-            active_mask[:, None],
-            log_marginal[:, None] + (f_next[:, None] - shifted_cost) / eps,
-            neg_inf,
-        )
-        raw_g = -eps * jax.nn.logsumexp(jnp.where(valid, terms_g, zero), axis=0)
-        g_next = jnp.where(active_mask & valid, raw_g, zero)
-        return f_next, g_next
-
-    def row_error(f: jax.Array, g: jax.Array) -> jax.Array:
-        row_sums = jnp.sum(plan_from_potentials(f, g), axis=1)
-        return jnp.where(valid, jnp.sum(jnp.abs(row_sums - target_marginal)), zero)
-
-    def keep_going(state: tuple[jax.Array, jax.Array, jax.Array]) -> jax.Array:
-        f_curr, g_curr, step = state
-        return (step < max_iter) & (row_error(f_curr, g_curr) > threshold)
-
-    def body(
-        state: tuple[jax.Array, jax.Array, jax.Array],
-    ) -> tuple[jax.Array, jax.Array, jax.Array]:
-        _, g_curr, step = state
-        f_next, g_next = dual_step(g_curr)
-        return f_next, g_next, step + jnp.int32(1)
-
-    f_init, g_init = dual_step(jnp.zeros((cost.shape[1],), dtype=dtype))
-    f_final, g_final, _ = jax.lax.while_loop(keep_going, body, (f_init, g_init, jnp.int32(1)))
-    return plan_from_potentials(f_final, g_final)
+    return jnp.where(valid, result.plan, zero)
 
 
 @dataclass(slots=True)

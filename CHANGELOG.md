@@ -72,13 +72,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dimension-invariant closed-form Gaussian transition KL (`0` external call
   sites across sibling repositories `cellifex`, `DiffAV`, `DiffBio`, `DiffChem`,
   `fluctifex`, `opifex`, `receptifex`, and `simulacrax`).
-
-### Changed
-
 - `DiffusionTransformer` now delegates patch tokenization to `PatchEmbedding`, moving its
   patch-projection parameter paths from `patch_embed/{kernel,bias}` to
   `patch_embed/proj/{kernel,bias}` and raising `ValueError` on spatial dimensions not divisible by
   `patch_size` instead of silently cropping inputs.
+- Pinned Avitai sibling dependencies to `calibrax==0.1.30`, `datarax==0.1.18`, and
+  `substrax==0.1.45` (`substrax[notebooks,testing]==0.1.45`), delegating `FlowTrainer`
+  minibatch entropic OT coupling to `calibrax.metrics.functional.sinkhorn_plan`.
 
 ### Fixed
 
