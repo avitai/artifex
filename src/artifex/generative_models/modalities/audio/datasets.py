@@ -95,7 +95,6 @@ def create_audio_dataset(
     config: AudioModalityConfig | None = None,
     *,
     rngs: nnx.Rngs | None = None,
-    shuffle: bool = False,
     **kwargs: Any,
 ) -> Any:
     """Create an audio dataset as a MemorySource.
@@ -104,8 +103,8 @@ def create_audio_dataset(
         dataset_type: Type of dataset to create ('synthetic').
         config: Optional modality configuration. If provided,
             sample_rate/duration/normalize are extracted from it.
-        rngs: Random number generators.
-        shuffle: Whether to shuffle data on iteration.
+        rngs: Optional random number generators (unused; kept for factory API
+            uniformity across modalities).
         **kwargs: Additional generation parameters
             (n_samples, sample_rate, duration, normalize, audio_types).
 
@@ -115,6 +114,7 @@ def create_audio_dataset(
     Raises:
         ValueError: If dataset_type is unknown.
     """
+    del rngs
     if config is not None:
         kwargs.setdefault("sample_rate", config.sample_rate)
         kwargs.setdefault("duration", config.duration)
@@ -127,5 +127,4 @@ def create_audio_dataset(
     else:
         raise ValueError(f"Unknown dataset type: {dataset_type}")
 
-    source_config = MemorySourceConfig(shuffle=shuffle)
-    return MemorySource(source_config, data, rngs=rngs)
+    return MemorySource(MemorySourceConfig(), data)

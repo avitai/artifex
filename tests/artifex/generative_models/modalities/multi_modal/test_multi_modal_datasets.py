@@ -1,9 +1,11 @@
 """Tests for multi-modal dataset MemorySource integration."""
 
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from datarax import Pipeline
 from datarax.core.data_source import DataSourceModule
+from datarax.core.index_words import to_words
 from datarax.sources import MemorySource
 from flax import nnx
 
@@ -178,7 +180,7 @@ class TestCreateSyntheticMultiModalDataset:
             image_shape=(8, 8, 3),
             text_sequence_length=5,
         )
-        batch = source.get_batch(5)
+        batch = source.get_batch(to_words(np.arange(5)))
 
         assert "image" in batch
         assert "text" in batch

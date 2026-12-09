@@ -1,9 +1,11 @@
 """Tests for image datasets backed by datarax MemorySource."""
 
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from datarax import Pipeline
 from datarax.core.data_source import DataSourceModule
+from datarax.core.index_words import to_words
 from datarax.sources import MemorySource
 from flax import nnx
 
@@ -127,7 +129,7 @@ class TestCreateImageDataset:
         source = create_image_dataset(
             "synthetic", rngs=rngs, dataset_size=10, height=8, width=8, channels=1
         )
-        batch = source.get_batch(4)
+        batch = source.get_batch(to_words(np.arange(4)))
         assert "images" in batch
         assert batch["images"].shape == (4, 8, 8, 1)
 
@@ -142,7 +144,7 @@ class TestCreateImageDataset:
                 channels=3,
                 pattern_type=pattern,
             )
-            batch = source.get_batch(2)
+            batch = source.get_batch(to_words(np.arange(2)))
             assert batch["images"].shape == (2, 16, 16, 3)
 
     def test_mnist_like(self, rngs) -> None:
@@ -160,7 +162,7 @@ class TestCreateImageDataset:
         assert "images" in sample
         assert "labels" in sample
         assert sample["images"].shape == (28, 28, 1)
-        batch = source.get_batch(3)
+        batch = source.get_batch(to_words(np.arange(3)))
         assert batch["images"].shape == (3, 28, 28, 1)
         assert batch["labels"].shape == (3,)
 

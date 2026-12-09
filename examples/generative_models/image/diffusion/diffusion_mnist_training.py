@@ -164,10 +164,7 @@ data_rngs = nnx.Rngs(SEED)
 train_source = from_tfds(
     "mnist",
     "train",
-    eager=False,
-    shuffle=True,
-    seed=SEED,
-    rngs=data_rngs,
+    in_memory=False,
 )
 
 echo()
@@ -175,7 +172,9 @@ echo(f"MNIST train dataset loaded: {len(train_source)} samples")
 
 # Create an iterable training pipeline for the streaming source.
 # Consume it with `for batch in train_pipeline`, not direct `Pipeline.step()`.
-train_pipeline = Pipeline(source=train_source, stages=[], batch_size=BATCH_SIZE, rngs=data_rngs)
+train_pipeline = Pipeline(
+    source=train_source, stages=[], batch_size=BATCH_SIZE, rngs=data_rngs, shuffle=True
+)
 
 # Calculate number of batches per epoch
 n_batches = len(train_source) // BATCH_SIZE

@@ -947,13 +947,8 @@ audio_arrays = [
 
 # Stack into a single array and wrap in MemorySource
 data = {"audio": jnp.stack(audio_arrays)}
-rngs = nnx.Rngs(0)
 
-custom_source = MemorySource(
-    MemorySourceConfig(shuffle=True),
-    data,
-    rngs=rngs,
-)
+custom_source = MemorySource(MemorySourceConfig(), data)
 
 # Iterate
 for sample in custom_source:

@@ -234,16 +234,15 @@ def generate_text_from_strings(
 def create_text_dataset(
     dataset_type: str = "synthetic",
     *,
-    rngs: nnx.Rngs,
-    shuffle: bool = False,
+    rngs: nnx.Rngs | None = None,
     **kwargs: Any,
 ) -> Any:
     """Create a text dataset as a MemorySource.
 
     Args:
         dataset_type: Type of dataset ('synthetic', 'simple').
-        rngs: Random number generators.
-        shuffle: Whether to shuffle data on iteration.
+        rngs: Optional random number generators (unused; kept for factory API
+            uniformity across modalities).
         **kwargs: Additional generation parameters.
             For 'synthetic': dataset_size, vocab_size, max_length, pattern_type, etc.
             For 'simple': texts (list[str]), vocab_size, max_length, etc.
@@ -254,6 +253,7 @@ def create_text_dataset(
     Raises:
         ValueError: If dataset_type is unknown.
     """
+    del rngs
     if dataset_type == "synthetic":
         num_samples = kwargs.pop("dataset_size", kwargs.pop("num_samples", 1000))
         data = generate_synthetic_text_data(num_samples, **kwargs)
@@ -263,5 +263,4 @@ def create_text_dataset(
     else:
         raise ValueError(f"Unknown dataset type: {dataset_type}")
 
-    source_config = MemorySourceConfig(shuffle=shuffle)
-    return MemorySource(source_config, data, rngs=rngs)
+    return MemorySource(MemorySourceConfig(), data)

@@ -391,6 +391,7 @@ For production use, integrate real tokenizers:
 
 ```python
 import jax.numpy as jnp
+from datarax import Pipeline
 from datarax.sources import MemorySource, MemorySourceConfig
 from flax import nnx
 
@@ -409,10 +410,10 @@ data = {
     "text_tokens": jnp.stack(token_arrays),
     "index": jnp.arange(len(texts)),
 }
-config = MemorySourceConfig(shuffle=True)
-dataset = MemorySource(config, data, rngs=nnx.Rngs(0))
+dataset = MemorySource(MemorySourceConfig(), data)
 
-batch = dataset.get_batch(2)
+pipeline = Pipeline(source=dataset, stages=[], batch_size=2, rngs=nnx.Rngs(0), shuffle=True)
+batch = next(iter(pipeline))
 print(batch["text_tokens"].shape)  # (2, 128)
 ```
 
@@ -1016,15 +1017,17 @@ for text in texts:
     token_arrays.append(tokens)
 
 # Wrap in MemorySource
+from datarax import Pipeline
+
 data = {
     "text_tokens": jnp.stack(token_arrays),
     "index": jnp.arange(len(texts)),
 }
-config = MemorySourceConfig(shuffle=True)
-dataset = MemorySource(config, data, rngs=nnx.Rngs(0))
+dataset = MemorySource(MemorySourceConfig(), data)
 
 # Usage
-batch = dataset.get_batch(2)
+pipeline = Pipeline(source=dataset, stages=[], batch_size=2, rngs=nnx.Rngs(0), shuffle=True)
+batch = next(iter(pipeline))
 print(batch["text_tokens"].shape)  # (2, 512)
 ```
 

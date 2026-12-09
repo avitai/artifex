@@ -63,7 +63,7 @@ See the [Installation Guide](getting-started/installation.md) for detailed setup
 ### Start with the VAE Quickstart
 
 The primary onboarding path is the checked-in VAE quickstart. It uses
-`from_tfds(..., eager=True)`, `VAEConfig`, `VAETrainer`, and
+`from_tfds(..., in_memory=True)`, `VAEConfig`, `VAETrainer`, and
 `train_epoch_staged` to train on MNIST while keeping the hot path in JAX.
 
 ```python

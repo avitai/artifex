@@ -5,7 +5,9 @@ covering all components and functionality.
 """
 
 import jax.numpy as jnp
+import numpy as np
 import pytest
+from datarax.core.index_words import to_words
 from datarax.sources import MemorySource
 from flax import nnx
 
@@ -353,7 +355,7 @@ class TestSyntheticTextDataset:
             max_length=32,
         )
 
-        batch = source.get_batch(4)
+        batch = source.get_batch(to_words(np.arange(4)))
         assert "text_tokens" in batch
         assert batch["text_tokens"].shape == (4, 32)
 
@@ -411,7 +413,7 @@ class TestSimpleTextDataset:
             max_length=32,
         )
 
-        batch = source.get_batch(2)
+        batch = source.get_batch(to_words(np.arange(2)))
         assert batch["text_tokens"].shape == (2, 32)
 
     def test_pure_generation_function(self) -> None:
@@ -733,7 +735,7 @@ class TestTextModalityIntegration:
         )
 
         # Get batch
-        batch = source.get_batch(2)
+        batch = source.get_batch(to_words(np.arange(2)))
         generated_tokens = batch["text_tokens"]
 
         # Compute metrics

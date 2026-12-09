@@ -1,9 +1,11 @@
 """Tests for audio datasets backed by datarax MemorySource."""
 
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from datarax import Pipeline
 from datarax.core.data_source import DataSourceModule
+from datarax.core.index_words import to_words
 from datarax.sources import MemorySource
 from flax import nnx
 
@@ -103,7 +105,7 @@ class TestCreateAudioDataset:
         source = create_audio_dataset(
             "synthetic", rngs=rngs, n_samples=10, sample_rate=8000, duration=0.5
         )
-        batch = source.get_batch(4)
+        batch = source.get_batch(to_words(np.arange(4)))
         assert "audio" in batch
         assert batch["audio"].shape == (4, 4000)
 

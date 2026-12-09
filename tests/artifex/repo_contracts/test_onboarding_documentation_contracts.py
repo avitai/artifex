@@ -53,7 +53,7 @@ def test_rendered_quickstart_tracks_executable_vae_first_contract() -> None:
 
     shared_required_fragments = [
         "from_tfds",
-        "eager=True",
+        "in_memory=True",
         "VAEConfig",
         "VAE",
         "train_epoch_staged",
@@ -129,7 +129,7 @@ def test_homepage_routes_readers_to_live_vae_first_quickstart() -> None:
 
     required_fragments = [
         "Start with the VAE Quickstart",
-        "from_tfds(..., eager=True)",
+        "from_tfds(..., in_memory=True)",
         "VAEConfig",
         "VAETrainer",
         "train_epoch_staged",
@@ -161,7 +161,7 @@ def test_root_readme_distinguishes_package_users_from_contributors() -> None:
         'pip install "avitai-artifex[cuda12]"',
         "The PyPI distribution is named `avitai-artifex`",
         "the Python import package remains",
-        "from_tfds(..., eager=True)",
+        "from_tfds(..., in_memory=True)",
         "./setup.sh",
         "source ./activate.sh",
     ]

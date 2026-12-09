@@ -12,7 +12,6 @@ from typing import Any, cast, NamedTuple, TYPE_CHECKING
 import jax
 import jax.numpy as jnp
 import optax
-from datarax.core.spec import batch_length
 from datarax.sources import MemorySource, MemorySourceConfig
 from flax import nnx
 from substrax.checkpoint import OrbaxCheckpointStore, Producer, resolve_checkpoint_dir
@@ -514,13 +513,13 @@ class Trainer:
         # starts with ``reset()``, which serves a new permutation of the data.
         self.rng, shuffle_rng = jax.random.split(self.rng)
         shuffle_seed = int(jax.random.randint(shuffle_rng, (), 0, 2**31 - 1))
-        source = MemorySource(
-            MemorySourceConfig(shuffle=True),
-            train_data,
-            rngs=nnx.Rngs(shuffle_seed),
-        )
+        source = MemorySource(MemorySourceConfig(), train_data)
         pipeline = create_data_pipeline(
-            source, batch_size=batch_size, rngs=nnx.Rngs(shuffle_seed), drop_last=True
+            source,
+            batch_size=batch_size,
+            rngs=nnx.Rngs(shuffle_seed),
+            shuffle=True,
+            drop_last=True,
         )
         # datarax refuses a drop_last pipeline that holds no full batch, so an epoch has at
         # least one step.
@@ -601,7 +600,7 @@ class Trainer:
         """
         epoch_metrics: list[dict[str, Any]] = []
         for batch in pipeline:
-            metrics = self.train_step(batch)
+            metrics = self.train_step(batch.data)
             epoch_metrics.append(metrics)
 
             if self.metrics_logger:
@@ -638,20 +637,16 @@ class Trainer:
         Returns:
             Record-weighted average of the objective's metrics and its loss
         """
-        source = MemorySource(
-            MemorySourceConfig(shuffle=False),
-            data,
-            rngs=nnx.Rngs(0),
-        )
+        source = MemorySource(MemorySourceConfig(), data)
         pipeline = create_data_pipeline(source, batch_size=batch_size)
         weighted: list[tuple[dict[str, Any], int]] = []
 
         for batch in pipeline:
-            records = batch_length(batch)
+            records = batch.batch_size
             if not records:
                 continue
             self.rng, eval_rng = jax.random.split(self.rng)
-            loss, metrics = self.loss_fn(self.model, batch, eval_rng, jnp.array(self.step))
+            loss, metrics = self.loss_fn(self.model, batch.data, eval_rng, jnp.array(self.step))
             weighted.append(({**metrics, "loss": float(loss)}, records))
 
         if not weighted:

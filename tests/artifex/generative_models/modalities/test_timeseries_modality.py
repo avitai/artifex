@@ -3,7 +3,9 @@
 import dataclasses
 
 import jax.numpy as jnp
+import numpy as np
 import pytest
+from datarax.core.index_words import to_words
 from datarax.sources import MemorySource
 from flax import nnx
 
@@ -559,7 +561,7 @@ class TestSyntheticTimeseriesDataset:
             sequence_length=20, num_features=1, num_samples=25, rngs=rngs
         )
 
-        batch = source.get_batch(10)
+        batch = source.get_batch(to_words(np.arange(10)))
 
         assert "timeseries" in batch
         assert batch["timeseries"].shape == (10, 20, 1)
@@ -735,7 +737,7 @@ class TestTimeseriesIntegration:
         )
 
         # Get a batch of data
-        batch_dict = dataset.get_batch(10)
+        batch_dict = dataset.get_batch(to_words(np.arange(10)))
         batch = batch_dict["timeseries"]
 
         # Preprocess data

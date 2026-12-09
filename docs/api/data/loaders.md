@@ -180,7 +180,6 @@ def create_image_dataset(
     config: ImageModalityConfig | None = None,
     *,
     rngs: nnx.Rngs,
-    shuffle: bool = False,
     **kwargs: Any,
 ) -> MemorySource:
     """Create an image dataset as a MemorySource.
@@ -190,7 +189,6 @@ def create_image_dataset(
         config: Optional modality configuration. If provided,
             height/width/channels are extracted from it.
         rngs: Random number generators.
-        shuffle: Whether to shuffle data on iteration.
         **kwargs: Additional generation parameters
             (height, width, channels, dataset_size, pattern_type, num_classes).
 
@@ -357,7 +355,6 @@ def create_text_dataset(
     dataset_type: str = "synthetic",
     *,
     rngs: nnx.Rngs,
-    shuffle: bool = False,
     **kwargs: Any,
 ) -> MemorySource:
     """Create a text dataset as a MemorySource.
@@ -365,7 +362,6 @@ def create_text_dataset(
     Args:
         dataset_type: Type of dataset ('synthetic', 'simple').
         rngs: Random number generators.
-        shuffle: Whether to shuffle data on iteration.
         **kwargs: Additional generation parameters.
             For 'synthetic': dataset_size, vocab_size, max_length, pattern_type, etc.
             For 'simple': texts (list[str]), vocab_size, max_length, etc.
@@ -460,7 +456,6 @@ def create_audio_dataset(
     config: AudioModalityConfig | None = None,
     *,
     rngs: nnx.Rngs | None = None,
-    shuffle: bool = False,
     **kwargs: Any,
 ) -> MemorySource:
     """Create an audio dataset as a MemorySource.
@@ -470,7 +465,6 @@ def create_audio_dataset(
         config: Optional modality configuration. If provided,
             sample_rate/duration/normalize are extracted from it.
         rngs: Random number generators.
-        shuffle: Whether to shuffle data on iteration.
         **kwargs: Additional generation parameters
             (n_samples, sample_rate, duration, normalize, audio_types).
 
@@ -557,7 +551,6 @@ def create_synthetic_multi_modal_dataset(
     alignment_strength: float = 0.8,
     *,
     rngs: nnx.Rngs,
-    shuffle: bool = False,
     **kwargs: Any,
 ) -> MemorySource:
     """Create a synthetic multi-modal dataset as a MemorySource.
@@ -567,7 +560,6 @@ def create_synthetic_multi_modal_dataset(
         num_samples: Number of samples to generate.
         alignment_strength: How strongly modalities are aligned (0-1).
         rngs: Random number generators.
-        shuffle: Whether to shuffle data on iteration.
         **kwargs: Additional generation parameters (image_shape, etc.).
 
     Returns:
@@ -585,7 +577,6 @@ def create_paired_multi_modal_dataset(
     alignments: jax.Array | None = None,
     *,
     rngs: nnx.Rngs | None = None,
-    shuffle: bool = False,
 ) -> MemorySource:
     """Create a paired multi-modal dataset from pre-existing data.
 
@@ -594,7 +585,6 @@ def create_paired_multi_modal_dataset(
             All arrays must have the same first dimension.
         alignments: Optional alignment scores array.
         rngs: Random number generators.
-        shuffle: Whether to shuffle data on iteration.
 
     Returns:
         MemorySource backed by paired data.
@@ -735,7 +725,6 @@ def create_synthetic_tabular_dataset(
     max_categorical_cardinality: int = 10,
     *,
     rngs: nnx.Rngs,
-    shuffle: bool = False,
 ) -> tuple[MemorySource, TabularModalityConfig]:
     """Create a synthetic tabular dataset with mixed feature types.
 
@@ -748,7 +737,6 @@ def create_synthetic_tabular_dataset(
         binary_ratio: Proportion of binary features.
         max_categorical_cardinality: Maximum vocabulary size for categorical.
         rngs: Random number generators.
-        shuffle: Whether to shuffle data on iteration.
 
     Returns:
         Tuple of (MemorySource, TabularModalityConfig).
@@ -768,7 +756,6 @@ def create_simple_tabular_dataset(
     split: str = "train",
     *,
     rngs: nnx.Rngs,
-    shuffle: bool = False,
 ) -> tuple[MemorySource, TabularModalityConfig]:
     """Create a simple tabular dataset for testing.
 
@@ -776,7 +763,6 @@ def create_simple_tabular_dataset(
         num_samples: Number of samples to generate.
         split: Dataset split (unused, kept for API compatibility).
         rngs: Random number generators.
-        shuffle: Whether to shuffle data on iteration.
 
     Returns:
         Tuple of (MemorySource, TabularModalityConfig).
@@ -884,7 +870,6 @@ def create_synthetic_timeseries_dataset(
     noise_level: float = 0.1,
     *,
     rngs: nnx.Rngs | None = None,
-    shuffle: bool = False,
     **kwargs: Any,
 ) -> MemorySource:
     """Create a synthetic timeseries dataset as a MemorySource.
@@ -896,7 +881,6 @@ def create_synthetic_timeseries_dataset(
         pattern_type: Type of pattern to generate.
         noise_level: Level of noise to add.
         rngs: Random number generators.
-        shuffle: Whether to shuffle data on iteration.
         **kwargs: Additional parameters (trend_strength, seasonal_period).
 
     Returns:
@@ -914,7 +898,6 @@ def create_simple_timeseries_dataset(
     num_samples: int = 100,
     *,
     rngs: nnx.Rngs | None = None,
-    shuffle: bool = False,
     **kwargs: Any,
 ) -> MemorySource:
     """Create a simple timeseries dataset for testing.
@@ -923,7 +906,6 @@ def create_simple_timeseries_dataset(
         sequence_length: Length of each time series.
         num_samples: Number of time series to generate.
         rngs: Random number generators.
-        shuffle: Whether to shuffle data on iteration.
         **kwargs: Additional parameters.
 
     Returns:

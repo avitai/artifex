@@ -1,9 +1,11 @@
 """Tests for timeseries datasets backed by datarax MemorySource."""
 
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from datarax import Pipeline
 from datarax.core.data_source import DataSourceModule
+from datarax.core.index_words import to_words
 from datarax.sources import MemorySource
 from flax import nnx
 
@@ -121,7 +123,7 @@ class TestCreateSyntheticTimeseriesDataset:
         source = create_synthetic_timeseries_dataset(
             sequence_length=20, num_features=2, num_samples=10, rngs=rngs
         )
-        batch = source.get_batch(4)
+        batch = source.get_batch(to_words(np.arange(4)))
         assert "timeseries" in batch
         assert batch["timeseries"].shape == (4, 20, 2)
 

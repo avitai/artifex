@@ -408,15 +408,13 @@ class Normalize(nnx.Module):
 source = from_tfds(
     "fashion_mnist",
     "train",
-    shuffle=True,
-    seed=0,
-    rngs=nnx.Rngs(0),
 )
 pipeline = Pipeline(
     source=source,
     stages=[Normalize()],
     batch_size=64,
     rngs=nnx.Rngs(1),
+    shuffle=True,
 )
 
 # 2. Create DDPM model

@@ -1,9 +1,11 @@
 """Tests for text datasets backed by datarax MemorySource."""
 
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from datarax import Pipeline
 from datarax.core.data_source import DataSourceModule
+from datarax.core.index_words import to_words
 from datarax.sources import MemorySource
 from flax import nnx
 
@@ -139,7 +141,7 @@ class TestCreateTextDataset:
         source = create_text_dataset(
             "synthetic", rngs=rngs, dataset_size=10, max_length=16, vocab_size=100
         )
-        batch = source.get_batch(4)
+        batch = source.get_batch(to_words(np.arange(4)))
         assert "text_tokens" in batch
         assert batch["text_tokens"].shape == (4, 16)
 
@@ -153,7 +155,7 @@ class TestCreateTextDataset:
                 vocab_size=100,
                 pattern_type=pattern,
             )
-            batch = source.get_batch(2)
+            batch = source.get_batch(to_words(np.arange(2)))
             assert batch["text_tokens"].shape == (2, 32)
 
     def test_simple_dataset(self, rngs) -> None:
@@ -178,7 +180,7 @@ class TestCreateTextDataset:
             vocab_size=100,
             max_length=16,
         )
-        batch = source.get_batch(2)
+        batch = source.get_batch(to_words(np.arange(2)))
         assert "text_tokens" in batch
         assert batch["text_tokens"].shape == (2, 16)
 

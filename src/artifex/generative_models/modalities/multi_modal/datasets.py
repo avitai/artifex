@@ -197,8 +197,7 @@ def create_synthetic_multi_modal_dataset(
     num_samples: int = 1000,
     alignment_strength: float = 0.8,
     *,
-    rngs: nnx.Rngs,
-    shuffle: bool = False,
+    rngs: nnx.Rngs | None = None,
     **kwargs: Any,
 ) -> Any:
     """Create a synthetic multi-modal dataset as a MemorySource.
@@ -210,13 +209,14 @@ def create_synthetic_multi_modal_dataset(
         modalities: Modality names to include.
         num_samples: Number of samples to generate.
         alignment_strength: How strongly modalities are aligned (0-1).
-        rngs: Random number generators.
-        shuffle: Whether to shuffle data on iteration.
+        rngs: Optional random number generators (unused; kept for factory API
+            uniformity across modalities).
         **kwargs: Additional generation parameters (image_shape, etc.).
 
     Returns:
         MemorySource backed by generated multi-modal data.
     """
+    del rngs
     if isinstance(modalities, list):
         modalities = tuple(modalities)
 
@@ -229,8 +229,7 @@ def create_synthetic_multi_modal_dataset(
         **kwargs,
     )
 
-    config = MemorySourceConfig(shuffle=shuffle)
-    return MemorySource(config, data, rngs=rngs)
+    return MemorySource(MemorySourceConfig(), data)
 
 
 def create_paired_multi_modal_dataset(
@@ -238,7 +237,6 @@ def create_paired_multi_modal_dataset(
     alignments: jax.Array | None = None,
     *,
     rngs: nnx.Rngs | None = None,
-    shuffle: bool = False,
 ) -> Any:
     """Create a paired multi-modal dataset from pre-existing data.
 
@@ -248,8 +246,8 @@ def create_paired_multi_modal_dataset(
         data: Dictionary mapping modality names to data arrays.
             All arrays must have the same first dimension.
         alignments: Optional alignment scores array.
-        rngs: Random number generators.
-        shuffle: Whether to shuffle data on iteration.
+        rngs: Optional random number generators (unused; kept for factory API
+            uniformity across modalities).
 
     Returns:
         MemorySource backed by paired data.
@@ -257,6 +255,7 @@ def create_paired_multi_modal_dataset(
     Raises:
         ValueError: If modalities have different sample counts.
     """
+    del rngs
     # Validate consistent lengths
     num_samples = None
     for modality, mod_data in data.items():
@@ -272,8 +271,7 @@ def create_paired_multi_modal_dataset(
     if alignments is not None:
         source_data["alignment_scores"] = alignments
 
-    config = MemorySourceConfig(shuffle=shuffle)
-    return MemorySource(config, source_data, rngs=rngs)
+    return MemorySource(MemorySourceConfig(), source_data)
 
 
 def create_aligned_dataset(
@@ -281,7 +279,7 @@ def create_aligned_dataset(
     target_modalities: list[str],
     alignment_model: nnx.Module | None = None,
     *,
-    rngs: nnx.Rngs,
+    rngs: nnx.Rngs | None = None,
 ) -> Any:
     """Create an aligned multi-modal dataset from source data.
 
@@ -292,11 +290,13 @@ def create_aligned_dataset(
         source_data: Source modality data arrays.
         target_modalities: Target modalities to generate.
         alignment_model: Optional model for alignment (unused placeholder).
-        rngs: Random number generators.
+        rngs: Optional random number generators (unused; kept for factory API
+            uniformity across modalities).
 
     Returns:
         MemorySource with source + generated modality data.
     """
+    del alignment_model, rngs
     num_samples = len(next(iter(source_data.values())))
     all_modalities = tuple(source_data.keys()) + tuple(target_modalities)
 
@@ -310,5 +310,4 @@ def create_aligned_dataset(
     for modality, mod_array in source_data.items():
         generated[modality] = mod_array
 
-    config = MemorySourceConfig(shuffle=False)
-    return MemorySource(config, generated, rngs=rngs)
+    return MemorySource(MemorySourceConfig(), generated)

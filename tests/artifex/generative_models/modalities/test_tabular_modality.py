@@ -4,8 +4,10 @@ import dataclasses
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from calibrax.metrics.functional.divergence import kolmogorov_smirnov_distance
+from datarax.core.index_words import to_words
 from datarax.sources import MemorySource
 from flax import nnx
 
@@ -444,9 +446,9 @@ class TestSyntheticTabularDataset:
     def test_dataset_get_batch(self, rngs):
         """Test getting batches."""
         source, _ = create_simple_tabular_dataset(num_samples=100, rngs=rngs)
-        batch = source.get_batch(20)
-        assert len(batch) == 5  # 5 features
-        for feature_data in batch.values():
+        batch = source.get_batch(to_words(np.arange(20)))
+        assert len(batch.data) == 5  # 5 features
+        for feature_data in batch.data.values():
             assert feature_data.shape[0] == 20
 
     def test_dataset_feature_statistics(self, simple_config):
@@ -668,7 +670,7 @@ class TestTabularModalityIntegration:
         modality = TabularModality(config=config, rngs=rngs)
 
         # Get data batch
-        data_batch = dataset.get_batch(batch_size=20)
+        data_batch = dataset.get_batch(to_words(np.arange(20))).data
 
         # Validate input
         modality.validate_input(data_batch)

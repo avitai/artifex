@@ -166,7 +166,6 @@ def create_synthetic_tabular_dataset(
     max_categorical_cardinality: int = 10,
     *,
     rngs: nnx.Rngs,
-    shuffle: bool = False,
 ) -> tuple[Any, TabularModalityConfig]:
     """Create a synthetic tabular dataset with mixed feature types.
 
@@ -179,7 +178,6 @@ def create_synthetic_tabular_dataset(
         binary_ratio: Proportion of binary features.
         max_categorical_cardinality: Maximum vocabulary size for categorical.
         rngs: Random number generators.
-        shuffle: Whether to shuffle data on iteration.
 
     Returns:
         Tuple of (MemorySource, TabularModalityConfig).
@@ -246,8 +244,7 @@ def create_synthetic_tabular_dataset(
 
     data = generate_synthetic_tabular_data(modality_config, num_samples, key=gen_key)
 
-    source_config = MemorySourceConfig(shuffle=shuffle)
-    source = MemorySource(source_config, data, rngs=rngs)
+    source = MemorySource(MemorySourceConfig(), data)
 
     return source, modality_config
 
@@ -257,7 +254,6 @@ def create_simple_tabular_dataset(
     split: str = "train",
     *,
     rngs: nnx.Rngs,
-    shuffle: bool = False,
 ) -> tuple[Any, TabularModalityConfig]:
     """Create a simple tabular dataset for testing.
 
@@ -265,7 +261,6 @@ def create_simple_tabular_dataset(
         num_samples: Number of samples to generate.
         split: Dataset split (unused, kept for API compatibility).
         rngs: Random number generators.
-        shuffle: Whether to shuffle data on iteration.
 
     Returns:
         Tuple of (MemorySource, TabularModalityConfig).
@@ -290,7 +285,6 @@ def create_simple_tabular_dataset(
 
     data = generate_synthetic_tabular_data(modality_config, num_samples, key=gen_key)
 
-    source_config = MemorySourceConfig(shuffle=shuffle)
-    source = MemorySource(source_config, data, rngs=rngs)
+    source = MemorySource(MemorySourceConfig(), data)
 
     return source, modality_config
