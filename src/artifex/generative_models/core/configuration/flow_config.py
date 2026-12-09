@@ -8,10 +8,16 @@ which are configured through the CouplingNetworkConfig class.
 """
 
 import dataclasses
-from typing import Any
+from typing import Any, Literal
 
 from .base_dataclass import BaseConfig
 from .base_network import BaseNetworkConfig
+from .validation import (
+    validate_non_negative_float,
+    validate_positive_float,
+    validate_positive_int,
+    validate_positive_tuple,
+)
 
 
 # Valid options for validation
@@ -19,6 +25,8 @@ VALID_NETWORK_TYPES = ("mlp", "resnet", "attention", "cnn")
 VALID_SCALE_ACTIVATIONS = ("tanh", "sigmoid", "exp", "softplus")
 VALID_BASE_DISTRIBUTIONS = ("normal", "uniform")
 VALID_MASK_TYPES = ("checkerboard", "channel-wise")
+VALID_FLOW_MATCHING_SOLVERS = ("euler", "midpoint", "rk4")
+VALID_FLOW_PREDICTION_TYPES = ("velocity", "x_start", "noise")
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -426,3 +434,57 @@ class NeuralSplineConfig(FlowConfig):
             data["base_distribution_params"] = {"loc": 0.0, "scale": 1.0}
 
         return cls(**data)
+
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class FlowMatchingConfig(BaseConfig):
+    """Configuration for continuous-time Flow Matching models (Lipman et al., ICLR 2023).
+
+    Attributes:
+        input_shape: Unbatched sample tensor shape.
+        solver: Fixed-step ODE solver ('euler', 'midpoint', or 'rk4').
+        num_steps: Number of ODE integration steps on [0, 1].
+        prediction_type: Model target parameterization ('velocity', 'x_start', or 'noise').
+        guidance_scale: Classifier-free guidance scale (1.0 disables guidance).
+        sample_temperature: Standard deviation multiplier for Gaussian base samples.
+        time_eps: Endpoint denominator floor for x_start and noise velocity conversion.
+    """
+
+    input_shape: tuple[int, ...] = ()
+    solver: Literal["euler", "midpoint", "rk4"] = "midpoint"
+    num_steps: int = 32
+    prediction_type: Literal["velocity", "x_start", "noise"] = "velocity"
+    guidance_scale: float = 1.0
+    sample_temperature: float = 1.0
+    time_eps: float = 1e-5
+
+    def __post_init__(self) -> None:
+        """Validate FlowMatchingConfig fields.
+
+        Raises:
+            ValueError: If any field violates its domain constraint.
+        """
+        super(FlowMatchingConfig, self).__post_init__()
+
+        if isinstance(self.input_shape, list):
+            object.__setattr__(self, "input_shape", tuple(self.input_shape))
+        if len(self.input_shape) == 0:
+            raise ValueError("input_shape cannot be empty")
+        validate_positive_tuple(self.input_shape, "input_shape")
+
+        if self.solver not in VALID_FLOW_MATCHING_SOLVERS:
+            raise ValueError(
+                f"solver must be one of {VALID_FLOW_MATCHING_SOLVERS}, got '{self.solver}'"
+            )
+        if self.prediction_type not in VALID_FLOW_PREDICTION_TYPES:
+            raise ValueError(
+                f"prediction_type must be one of {VALID_FLOW_PREDICTION_TYPES}, "
+                f"got '{self.prediction_type}'"
+            )
+
+        validate_positive_int(self.num_steps, "num_steps")
+        validate_non_negative_float(self.guidance_scale, "guidance_scale")
+        validate_positive_float(self.sample_temperature, "sample_temperature")
+        validate_positive_float(self.time_eps, "time_eps")
+        if self.time_eps >= 0.5:
+            raise ValueError(f"time_eps must be < 0.5, got {self.time_eps}")
