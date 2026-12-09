@@ -65,10 +65,17 @@ class IterativeGenerationBackend(Protocol):
 
 @runtime_checkable
 class IterativePolicyAdapter(Protocol):
-    """Protocol for iterative generators such as diffusion alignment policies."""
+    """Protocol for iterative generators such as diffusion and flow alignment policies."""
 
     def transition_log_probs(self, batch: IterativeGenerationBatch) -> jax.Array:
         """Return transition log-probabilities aligned with the iterative batch."""
+        ...
+
+    def transition_mean_std(
+        self,
+        batch: IterativeGenerationBatch,
+    ) -> tuple[jax.Array, jax.Array]:
+        """Return per-step Gaussian transition ``(mean, std)`` tensors ``(batch, steps, ...)``."""
         ...
 
 

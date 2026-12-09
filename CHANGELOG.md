@@ -49,6 +49,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `FlowTrainer.couple_source_noise`; Tong et al., TMLR 2024; Pooladian et al.,
   ICML 2023; Cuturi, NeurIPS 2013) with zero-marginal `loss_mask` isolation and
   validated `("velocity", "x_start", "noise")` targets in `FlowTrainer`.
+- Unbiased `Dr.GRPO` group advantage estimation (`advantage_estimator="drgrpo"`
+  with optional `GRPOConfig.max_horizon` fixed-horizon sequence normalization;
+  Liu et al., arXiv:2503.20783), zero-variance group masking, dimension-invariant
+  closed-form Gaussian KL via `IterativePolicyAdapter.transition_mean_std`,
+  refusal of non-zero `entropy_coeff` or sequence-only `max_horizon` on
+  iterative rollouts, and explicit `(model, batch, reference_model=None)`
+  support on `GRPOTrainer.create_loss_fn()`.
+- Flow-GRPO windowed ODE/SDE rollout utilities (`FlowSDERolloutConfig`,
+  `rollout_flow_grpo_window`, `validate_flow_sde_window`,
+  `flow_sde_step_mean_std`, `gaussian_transition_kl`) and window-sliced
+  `FlowGRPOPolicyAdapter` evaluating active stochastic window steps via
+  unconditional pure-state `jax.lax.scan` without per-step parameter copies
+  (Liu et al., arXiv:2505.05470).
+
+### Changed
+
+- **Breaking:** `artifex.generative_models.training.rl.IterativePolicyAdapter`
+  now requires `transition_mean_std(batch) -> tuple[jax.Array, jax.Array]`
+  alongside `transition_log_probs(batch)` so `GRPOTrainer` computes
+  dimension-invariant closed-form Gaussian transition KL (`0` external call
+  sites across sibling repositories `cellifex`, `DiffAV`, `DiffBio`, `DiffChem`,
+  `fluctifex`, `opifex`, `receptifex`, and `simulacrax`).
 
 ### Changed
 

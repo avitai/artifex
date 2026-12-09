@@ -17,6 +17,7 @@ Example:
 """
 
 from artifex.generative_models.training.rl.adapters import (
+    FlowGRPOPolicyAdapter,
     SequencePolicyAdapter,
     SequenceValueHeadAdapter,
 )
@@ -31,6 +32,13 @@ from artifex.generative_models.training.rl.configs import (
     REINFORCEConfig,
 )
 from artifex.generative_models.training.rl.dpo import DPOTrainer
+from artifex.generative_models.training.rl.flow_rollout import (
+    flow_sde_step_mean_std,
+    FlowSDERolloutConfig,
+    gaussian_transition_kl,
+    rollout_flow_grpo_window,
+    validate_flow_sde_window,
+)
 from artifex.generative_models.training.rl.grpo import GRPOTrainer
 from artifex.generative_models.training.rl.ppo import PPOTrainer
 from artifex.generative_models.training.rl.protocols import (
@@ -92,6 +100,12 @@ __all__ = [
     "PPOTrainer",
     "GRPOTrainer",
     "DPOTrainer",
+    "FlowGRPOPolicyAdapter",
+    "FlowSDERolloutConfig",
+    "flow_sde_step_mean_std",
+    "gaussian_transition_kl",
+    "rollout_flow_grpo_window",
+    "validate_flow_sde_window",
     "SequencePolicyAdapter",
     "SequenceValueHeadAdapter",
     "LocalSequenceGenerationBackend",
