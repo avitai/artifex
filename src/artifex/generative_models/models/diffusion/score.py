@@ -41,7 +41,22 @@ class ScoreDiffusionModel(DiffusionModel):
                     The backbone field accepts any BackboneConfig type and the
                     appropriate backbone is created based on backbone_type.
             rngs: Random number generators for initialization.
+
+        Raises:
+            ValueError: If ``config.prediction_type != 'epsilon'`` or
+                ``config.snr_gamma is not None``.
         """
+        if config.prediction_type != "epsilon":
+            raise ValueError(
+                "ScoreDiffusionModel only supports score matching with "
+                f"prediction_type='epsilon', got '{config.prediction_type}'"
+            )
+        if config.snr_gamma is not None:
+            raise ValueError(
+                "ScoreDiffusionModel does not support Min-SNR-gamma weighting "
+                f"(expected snr_gamma=None, got {config.snr_gamma})"
+            )
+
         # Initialize parent class - handles backbone and noise schedule
         super().__init__(config, rngs=rngs)
 

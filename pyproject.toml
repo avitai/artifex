@@ -370,6 +370,7 @@ packages = ["src/artifex"]
 allow-direct-references = true
 
 [tool.importlinter]
+include_external_packages = true
 root_packages = ["artifex"]
 
 [[tool.importlinter.contracts]]
@@ -382,6 +383,18 @@ type = "forbidden"
 forbidden_modules = ["artifex.generative_models.models"]
 name = "Backbone layers must not import concrete models"
 source_modules = ["artifex.generative_models.core.layers"]
+type = "forbidden"
+
+[[tool.importlinter.contracts]]
+forbidden_modules = ["artifex.generative_models.models"]
+name = "Core sampling steppers must not import concrete models"
+source_modules = ["artifex.generative_models.core.sampling"]
+type = "forbidden"
+
+[[tool.importlinter.contracts]]
+forbidden_modules = ["opifex"]
+name = "Artifex must not import downstream opifex"
+source_modules = ["artifex"]
 type = "forbidden"
 
 [tool.interrogate]
@@ -784,10 +797,10 @@ max-complexity = 10
 "src/artifex/generative_models/models/base.py" = ["ANN003"]
 "src/artifex/generative_models/models/diffusion/base.py" = ["ANN204", "RET504", "RET505"]
 "src/artifex/generative_models/models/diffusion/clip_text_encoder.py" = ["ANN204", "PLR0913"]
-"src/artifex/generative_models/models/diffusion/ddim.py" = ["ANN204", "PLR0913", "RET504", "RET505"]
-"src/artifex/generative_models/models/diffusion/ddpm.py" = ["ANN204", "PLR0913", "RET504", "RET505"]
+"src/artifex/generative_models/models/diffusion/ddim.py" = ["ANN204", "PLR0913", "RET505"]
+"src/artifex/generative_models/models/diffusion/ddpm.py" = ["ANN204", "PLR0913", "RET505"]
 "src/artifex/generative_models/models/diffusion/dit.py" = ["ANN204", "PLR0913"]
-"src/artifex/generative_models/models/diffusion/guidance.py" = ["ANN001", "ANN003", "ANN204", "B004", "B009", "RET504", "RET505"]
+"src/artifex/generative_models/models/diffusion/guidance.py" = ["ANN001", "ANN003", "ANN204", "B004", "B009", "RET505"]
 "src/artifex/generative_models/models/diffusion/latent.py" = ["ANN201", "ANN204", "C901", "PLR5501", "RET505"]
 "src/artifex/generative_models/models/diffusion/score.py" = ["ANN204", "RET505"]
 "src/artifex/generative_models/models/diffusion/stable_diffusion.py" = ["ANN204", "RET504"]

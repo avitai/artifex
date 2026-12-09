@@ -547,8 +547,6 @@ src/artifex/generative_models/models/backbones/unet_cross_attention.py
     DOC304: Class `UNet2DCondition`: Class docstring has an argument/parameter section; please put it in the __init__() docstring
 --------------------
 src/artifex/generative_models/models/diffusion/base.py
-    DOC501: Method `DiffusionModel.__init__` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `DiffusionModel.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
     DOC102: Method `DiffusionModel.p_mean_variance`: Docstring contains more arguments than in function signature.
     DOC103: Method `DiffusionModel.p_mean_variance`: Docstring arguments are different from function arguments. (Or could be other formatting issues: https://jsh9.github.io/pydoclint/violation_codes.html#notes-on-doc103 ). Arguments in the docstring but not in the function signature: [rngs: ].
     DOC102: Method `DiffusionModel.p_sample`: Docstring contains more arguments than in function signature.

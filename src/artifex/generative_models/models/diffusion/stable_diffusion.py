@@ -55,7 +55,20 @@ class StableDiffusionModel(nnx.Module):
             config: StableDiffusionConfig with nested configs for backbone,
                     noise_schedule, encoder, decoder, and text parameters.
             rngs: Random number generators
+
+        Raises:
+            ValueError: If ``config.prediction_type != 'epsilon'`` or ``config.snr_gamma`` is set.
         """
+        if config.prediction_type != "epsilon":
+            raise ValueError(
+                "StableDiffusionModel only supports noise prediction with "
+                f"prediction_type='epsilon', got '{config.prediction_type}'"
+            )
+        if config.snr_gamma is not None:
+            raise ValueError(
+                "StableDiffusionModel does not support Min-SNR-gamma weighting "
+                f"(expected snr_gamma=None, got {config.snr_gamma})"
+            )
         super().__init__()
 
         self.config = config

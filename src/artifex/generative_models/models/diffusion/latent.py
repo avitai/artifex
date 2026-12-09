@@ -423,6 +423,54 @@ class LDMModel(DDPMModel):
             # For 1D backbone, pass through directly
             return self.backbone(x, t)
 
+    def _forward_with_timesteps(
+        self,
+        x: jax.Array,
+        t: jax.Array | None = None,
+        *,
+        rngs: nnx.Rngs | None = None,
+    ) -> tuple[dict[str, jax.Array], jax.Array]:
+        """Run latent forward diffusion and return ``(outputs, timesteps)``."""
+        active_rngs = self.rngs if rngs is None else rngs
+
+        # Encode to latent space
+        mean, logvar = self.encode(x)
+        z = self.reparameterize(mean, logvar, rngs=active_rngs)
+
+        # Scale latent code
+        z = z * self.scale_factor
+
+        # Apply diffusion in latent space
+        if t is None:
+            batch_size = x.shape[0]
+            t = jax.random.randint(active_rngs.timestep(), (batch_size,), 0, self.noise_steps)
+
+        # Forward diffusion (uses self.rngs internally)
+        z_noisy, noise = self.forward_diffusion(z, t)
+
+        # Predict target quantity in latent space (epsilon, x0, or v per prediction_type)
+        predicted = self.denoise(z_noisy, t)
+
+        # Recover clean latent prediction according to self.prediction_type and decode
+        z_recon, _ = self._predictions_from_model_output(
+            predicted,
+            z_noisy,
+            t,
+            clip_denoised=False,
+        )
+        x_recon = self.decode(z_recon / self.scale_factor)
+
+        outputs = {
+            "reconstructed": x_recon,
+            "mean": mean,
+            "log_var": logvar,
+            "latent": z,
+            "noisy_latent": z_noisy,
+            "predicted_noise": predicted,
+            "true_noise": noise,
+        }
+        return outputs, t
+
     def __call__(
         self,
         x: jax.Array,
@@ -440,40 +488,8 @@ class LDMModel(DDPMModel):
         Returns:
             Dictionary with model outputs
         """
-        if rngs is None:
-            rngs = self.rngs
-
-        # Encode to latent space
-        mean, logvar = self.encode(x)
-        z = self.reparameterize(mean, logvar, rngs=rngs)
-
-        # Scale latent code
-        z = z * self.scale_factor
-
-        # Apply diffusion in latent space
-        if t is None:
-            batch_size = x.shape[0]
-            t = jax.random.randint(rngs.timestep(), (batch_size,), 0, self.noise_steps)
-
-        # Forward diffusion (uses self.rngs internally)
-        z_noisy, noise = self.forward_diffusion(z, t)
-
-        # Predict noise
-        predicted_noise = self.denoise(z_noisy, t)
-
-        # Decode back to image space
-        z_recon = z_noisy - predicted_noise
-        x_recon = self.decode(z_recon / self.scale_factor)
-
-        return {
-            "reconstructed": x_recon,
-            "mean": mean,
-            "log_var": logvar,
-            "latent": z,
-            "noisy_latent": z_noisy,
-            "predicted_noise": predicted_noise,
-            "true_noise": noise,
-        }
+        outputs, _ = self._forward_with_timesteps(x, t, rngs=rngs)
+        return outputs
 
     def sample(
         self,
@@ -541,7 +557,7 @@ class LDMModel(DDPMModel):
     def loss(
         self, x: jax.Array, t: jax.Array | None = None, *, rngs: nnx.Rngs | None = None
     ) -> jax.Array:
-        """Compute LDM loss.
+        """Compute LDM loss honoring ``prediction_type`` and ``snr_gamma``.
 
         Args:
             x: Input images
@@ -551,10 +567,20 @@ class LDMModel(DDPMModel):
         Returns:
             Loss value
         """
-        outputs = self(x, t, rngs=rngs)
+        outputs, timesteps = self._forward_with_timesteps(x, t, rngs=rngs)
 
-        # Diffusion loss in latent space
-        diffusion_loss = jnp.mean((outputs["predicted_noise"] - outputs["true_noise"]) ** 2)
+        # Diffusion loss in latent space using base target parameterization and Min-SNR-gamma
+        target = self._target_for_prediction_type(
+            outputs["latent"],
+            outputs["true_noise"],
+            timesteps,
+        )
+        diffusion_loss = self._reduce_diffusion_loss(
+            outputs["predicted_noise"],
+            target,
+            timesteps,
+            None,
+        )
 
         # KL divergence loss
         kl_loss = -0.5 * jnp.mean(

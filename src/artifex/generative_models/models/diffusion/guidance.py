@@ -11,6 +11,7 @@ import jax.numpy as jnp
 from flax import nnx
 
 from artifex.generative_models.models.diffusion.base import DiffusionModel
+from artifex.generative_models.training.utils import extract_model_prediction
 
 
 class ClassifierFreeGuidance:
@@ -49,28 +50,16 @@ class ClassifierFreeGuidance:
 
         Returns:
             Guided noise prediction
-
-        Note:
-            NNX models store RNGs at init time, no need to pass rngs.
         """
-        # Get conditional prediction
+        # Get conditional and unconditional predictions in model.prediction_type space
+        # (affine combinations at fixed (x, t) commute with epsilon <-> x0 <-> v conversions).
         cond_output = model(x, t, conditioning=conditioning, **kwargs)
-        if isinstance(cond_output, dict):
-            cond_noise = cond_output.get("predicted_noise", next(iter(cond_output.values())))
-        else:
-            cond_noise = cond_output
+        cond_pred = extract_model_prediction(cond_output)
 
-        # Get unconditional prediction
         uncond_output = model(x, t, conditioning=self.unconditional_conditioning, **kwargs)
-        if isinstance(uncond_output, dict):
-            uncond_noise = uncond_output.get("predicted_noise", next(iter(uncond_output.values())))
-        else:
-            uncond_noise = uncond_output
+        uncond_pred = extract_model_prediction(uncond_output)
 
-        # Apply classifier-free guidance
-        guided_noise = uncond_noise + self.guidance_scale * (cond_noise - uncond_noise)
-
-        return guided_noise
+        return uncond_pred + self.guidance_scale * (cond_pred - uncond_pred)
 
 
 class ClassifierGuidance:
@@ -114,37 +103,56 @@ class ClassifierGuidance:
 
         Returns:
             Guided noise prediction
-
-        Note:
-            NNX models store RNGs at init time, no need to pass rngs.
         """
         target_class = class_label if class_label is not None else self.class_label
 
         if target_class is None:
             raise ValueError("No target class specified for classifier guidance")
 
-        # Get model prediction
+        # Convert raw model prediction to noise space before applying the score shift
+        # eps_hat = eps - s * sqrt(1 - alpha_bar_t) * grad_x log p(y | x) (Dhariwal & Nichol,
+        # NeurIPS 2021, Algorithm 2), then convert back into model.prediction_type.
         model_output = model(x, t, **kwargs)
-        if isinstance(model_output, dict):
-            noise_pred = model_output.get("predicted_noise", next(iter(model_output.values())))
-        else:
-            noise_pred = model_output
+        raw_pred = extract_model_prediction(model_output)
+        _, pred_eps = model._predictions_from_model_output(
+            raw_pred,
+            x,
+            t,
+            clip_denoised=False,
+        )
 
-        # Compute classifier gradient
+        # Compute classifier gradient in eval mode
+        eval_classifier = nnx.view(
+            self.classifier,
+            only=nnx.Module,
+            raise_if_not_found=False,
+            deterministic=True,
+            use_running_average=True,
+        )
+
         def classifier_fn(x_input: jax.Array) -> jax.Array:
-            # Scale input to classifier's expected range
             x_scaled = self._scale_for_classifier(x_input)
-            logits = self.classifier(x_scaled)
+            logits = eval_classifier(x_scaled)
             return logits[..., target_class]
 
-        # Get gradient of classifier with respect to input
-        grad_fn = nnx.grad(lambda x_input: jnp.mean(classifier_fn(x_input)))
+        # Sum per-sample target-class scores so each example receives its exact
+        # unscaled input gradient independent of batch size B.
+        grad_fn = jax.grad(lambda x_input: jnp.sum(classifier_fn(x_input)))
         classifier_grad = grad_fn(x)
 
-        # Apply guidance
-        guided_noise = noise_pred - self.guidance_scale * classifier_grad
+        sqrt_one_minus_alpha_bar_t = model._extract_into_tensor(
+            model.sqrt_one_minus_alphas_cumprod,
+            t,
+            x.shape,
+        )
+        guided_eps = pred_eps - self.guidance_scale * sqrt_one_minus_alpha_bar_t * classifier_grad
 
-        return guided_noise
+        if model.prediction_type == "epsilon":
+            return guided_eps
+        guided_x0 = model.predict_start_from_noise(x, t, guided_eps)
+        if model.prediction_type == "x0":
+            return guided_x0
+        return model.predict_v(guided_x0, t, guided_eps)
 
     def _scale_for_classifier(self, x: jax.Array) -> jax.Array:
         """Scale input for classifier (typically to [0, 1] range).
@@ -168,11 +176,12 @@ class GuidedDiffusionModel(DiffusionModel):
     by config.backbone.backbone_type discriminator.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         config: Any,
         *,
         rngs: nnx.Rngs,
+        backbone: nnx.Module | None = None,
         guidance_method: str | None = None,
         guidance_scale: float = 7.5,
         classifier: nnx.Module | None = None,
@@ -180,14 +189,15 @@ class GuidedDiffusionModel(DiffusionModel):
         """Initialize guided diffusion model.
 
         Args:
-            config: Model configuration with nested BackboneConfig.
-                    The backbone is created based on backbone_type.
+            config: Model configuration with nested BackboneConfig (or ``backbone=None``
+                when an explicit ``backbone`` module is injected).
             rngs: Random number generators
+            backbone: Optional pre-built ``nnx.Module`` denoiser backbone
             guidance_method: Type of guidance ("classifier_free", "classifier", None)
             guidance_scale: Guidance strength
             classifier: Classifier for classifier guidance
         """
-        super().__init__(config, rngs=rngs)
+        super().__init__(config, rngs=rngs, backbone=backbone)
 
         self.guidance_method = guidance_method
         self.guidance_scale = guidance_scale
@@ -222,16 +232,11 @@ class GuidedDiffusionModel(DiffusionModel):
 
         Returns:
             Guided noise prediction
-
-        Note:
-            NNX models store RNGs at init time, no need to pass rngs.
         """
         if self.guidance is None:
             # No guidance - use standard model
             output = self(x, t, **kwargs)
-            if isinstance(output, dict):
-                return output.get("predicted_noise", next(iter(output.values())))
-            return output
+            return extract_model_prediction(output)
 
         elif isinstance(self.guidance, ClassifierFreeGuidance):
             return self.guidance(self, x, t, conditioning, **kwargs)
@@ -267,7 +272,11 @@ class GuidedDiffusionModel(DiffusionModel):
         """
         # Determine shape of samples
         if shape is None:
-            config_shape = getattr(self.config, "data_shape", None)
+            config_shape = getattr(
+                self.config,
+                "input_shape",
+                getattr(self.config, "data_shape", None),
+            )
             sample_shape = (
                 (32, 32, 3) if config_shape is None else tuple(int(dim) for dim in config_shape)
             )
@@ -284,22 +293,29 @@ class GuidedDiffusionModel(DiffusionModel):
         img = jax.random.normal(init_key, (n_samples, *sample_shape))
 
         # Get number of timesteps
-        num_timesteps = getattr(self.config, "num_timesteps", 1000)
+        num_timesteps = self.noise_schedule.num_timesteps
+        eval_self = nnx.view(
+            self,
+            only=nnx.Module,
+            raise_if_not_found=False,
+            deterministic=True,
+            use_running_average=True,
+        )
 
         # Iterate through timesteps in reverse
         for t in range(num_timesteps - 1, -1, -1):
             # Broadcast timestep to batch dimension
             timesteps = jnp.full((n_samples,), t, dtype=jnp.int32)
 
-            # Get guided model output
-            guided_noise = self.guided_sample_step(
+            # Get guided model output in deterministic eval mode
+            guided_noise = eval_self.guided_sample_step(
                 img, timesteps, conditioning, rngs=rngs, **kwargs
             )
 
             # Sample from p(x_{t-1} | x_t) using the guided prediction and an
             # explicitly threaded key rather than self.rngs mutation.
             sample_key, step_key = jax.random.split(sample_key)
-            out = self.p_mean_variance(
+            out = eval_self.p_mean_variance(
                 guided_noise,
                 img,
                 timesteps,
@@ -352,7 +368,6 @@ class ConditionalDiffusionMixin:
         """Forward pass with conditioning.
 
         Note: Use model.train() for training mode and model.eval() for evaluation mode.
-              NNX models store RNGs at init time, no need to pass rngs.
 
         Args:
             x: Input data

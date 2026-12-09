@@ -796,13 +796,11 @@
     "src/artifex/generative_models/models/diffusion/ddim.py": {
       "ANN204": 1,
       "PLR0913": 1,
-      "RET504": 2,
       "RET505": 1
     },
     "src/artifex/generative_models/models/diffusion/ddpm.py": {
       "ANN204": 1,
       "PLR0913": 1,
-      "RET504": 1,
       "RET505": 2
     },
     "src/artifex/generative_models/models/diffusion/dit.py": {
@@ -815,7 +813,6 @@
       "ANN204": 4,
       "B004": 1,
       "B009": 1,
-      "RET504": 2,
       "RET505": 1
     },
     "src/artifex/generative_models/models/diffusion/latent.py": {

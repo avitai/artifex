@@ -22,7 +22,7 @@ Backbone System (Principle #4 compliant):
 from __future__ import annotations
 
 import dataclasses
-from typing import cast, Final
+from typing import cast, Final, Literal
 
 from artifex.generative_models.core.configuration.backbone_config import (
     BackboneConfig,
@@ -50,6 +50,8 @@ from artifex.generative_models.core.configuration.validation import (
 # training scripts expose the equivalent choice as a fixed argparse list. The
 # model layer maps these names onto callables and must cover every one of them.
 VALID_DIFFUSION_LOSS_TYPES: Final[tuple[str, ...]] = ("mse", "l1", "huber")
+VALID_DIFFUSION_PREDICTION_TYPES: Final[tuple[str, ...]] = ("epsilon", "x0", "v")
+DiffusionPredictionType = Literal["epsilon", "x0", "v"]
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -132,9 +134,11 @@ class DiffusionConfig(BaseConfig):
 
     Attributes:
         name: Name of the configuration
-        backbone: Backbone config (polymorphic - any BackboneConfig type)
+        backbone: Optional BackboneConfig (None when injecting a custom nnx.Module backbone)
         noise_schedule: NoiseScheduleConfig for the noise schedule
         input_shape: Shape of input data (H, W, C) - JAX convention
+        prediction_type: Target parameterization - 'epsilon', 'x0', or 'v'
+        snr_gamma: Optional Min-SNR-gamma clamping threshold (Hang et al., ICCV 2023)
 
     Example:
         from artifex.generative_models.core.configuration import (
@@ -159,13 +163,14 @@ class DiffusionConfig(BaseConfig):
         )
     """
 
-    # Required nested configurations
-    # backbone must be a BackboneConfig type with backbone_type discriminator
-    backbone: BackboneConfig = dataclasses.field(default=None)  # type: ignore
+    # Nested configurations (backbone may be None when an external nnx.Module is injected)
+    backbone: BackboneConfig | None = None
     noise_schedule: NoiseScheduleConfig = dataclasses.field(default=None)  # type: ignore
 
     # Diffusion-specific parameters
     input_shape: tuple[int, ...] = (32, 32, 3)  # (H, W, C) - JAX convention
+    prediction_type: DiffusionPredictionType = "epsilon"
+    snr_gamma: float | None = None
 
     def __post_init__(self) -> None:
         """Validate configuration after initialization.
@@ -176,20 +181,17 @@ class DiffusionConfig(BaseConfig):
         """
         super(DiffusionConfig, self).__post_init__()
 
-        # Validate required nested configs
-        if self.backbone is None:
-            raise ValueError("backbone config is required")
         if self.noise_schedule is None:
             raise ValueError("noise_schedule config is required")
 
-        # Validate backbone type - must be a BackboneConfig with backbone_type
+        # Validate backbone type when provided - must be a BackboneConfig with backbone_type
         valid_backbone_types = (
             UNetBackboneConfig,
             DiTBackboneConfig,
             UNet2DConditionBackboneConfig,
             UNet1DBackboneConfig,
         )
-        if not isinstance(self.backbone, valid_backbone_types):
+        if self.backbone is not None and not isinstance(self.backbone, valid_backbone_types):
             raise TypeError(
                 f"backbone must be a BackboneConfig type "
                 f"(UNetBackboneConfig, DiTBackboneConfig, "
@@ -207,6 +209,15 @@ class DiffusionConfig(BaseConfig):
         if len(self.input_shape) == 0:
             raise ValueError("input_shape cannot be empty")
         validate_positive_tuple(self.input_shape, "input_shape")
+
+        if self.prediction_type not in VALID_DIFFUSION_PREDICTION_TYPES:
+            raise ValueError(
+                f"prediction_type must be one of {set(VALID_DIFFUSION_PREDICTION_TYPES)}, "
+                f"got '{self.prediction_type}'"
+            )
+
+        if self.snr_gamma is not None:
+            validate_positive_float(self.snr_gamma, "snr_gamma")
 
     @classmethod
     def from_dict(cls, data: dict) -> "DiffusionConfig":
@@ -299,6 +310,8 @@ class DDPMConfig(DiffusionConfig):
     Attributes:
         loss_type: Loss function type - 'mse', 'l1', or 'huber'
         clip_denoised: Whether to clip denoised samples to [-1, 1]
+        prediction_type: Target parameterization - 'epsilon', 'x0', or 'v'
+        snr_gamma: Optional Min-SNR-gamma clamping threshold (Hang et al., ICCV 2023)
 
     Example:
         config = DDPMConfig(
@@ -431,6 +444,17 @@ class ScoreDiffusionConfig(DiffusionConfig):
         # Validate score_scaling
         validate_positive_float(self.score_scaling, "score_scaling")
 
+        if self.prediction_type != "epsilon":
+            raise ValueError(
+                "ScoreDiffusionConfig only supports score matching with "
+                f"prediction_type='epsilon', got '{self.prediction_type}'"
+            )
+        if self.snr_gamma is not None:
+            raise ValueError(
+                "ScoreDiffusionConfig does not support Min-SNR-gamma weighting "
+                f"(expected snr_gamma=None, got {self.snr_gamma})"
+            )
+
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class LatentDiffusionConfig(DDPMConfig):
@@ -472,6 +496,8 @@ class LatentDiffusionConfig(DDPMConfig):
         super(LatentDiffusionConfig, self).__post_init__()
 
         # Validate required nested configs
+        if self.backbone is None:
+            raise ValueError("backbone config is required")
         if self.encoder is None:
             raise ValueError("encoder config is required")
         if self.decoder is None:
@@ -704,4 +730,15 @@ class StableDiffusionConfig(LatentDiffusionConfig):
                 "StableDiffusion conditioned backbone channels must match encoder/decoder "
                 f"latent_dim, got in_channels={self.backbone.in_channels}, "
                 f"out_channels={self.backbone.out_channels}, latent_dim={latent_dim}"
+            )
+
+        if self.prediction_type != "epsilon":
+            raise ValueError(
+                "StableDiffusionConfig only supports noise prediction with "
+                f"prediction_type='epsilon', got '{self.prediction_type}'"
+            )
+        if self.snr_gamma is not None:
+            raise ValueError(
+                "StableDiffusionConfig does not support Min-SNR-gamma weighting "
+                f"(expected snr_gamma=None, got {self.snr_gamma})"
             )

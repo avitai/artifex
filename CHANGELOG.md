@@ -23,6 +23,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `rngs` dropout-mask replay, x64-safe pinned Karras schedules, and 1-step/multistep sampling
   accepting optional custom base `noise` while skipping redundant terminal `sigma_min` evaluations
   in `artifex.generative_models.models.diffusion.consistency`.
+- Optional `backbone: nnx.Module | None = None` injection across `DiffusionModel`,
+  `DDPMModel`, `DDIMModel`, `ScoreDiffusionModel`, and `GuidedDiffusionModel` with
+  `DiffusionConfig.backbone: BackboneConfig | None = None`, plus optional custom base-noise
+  (`noise` / `batch["x0"]`) hooks for non-IID generative priors.
+- `prediction_type: Literal["epsilon", "x0", "v"]` (Salimans & Ho, ICLR 2022)
+  and `snr_gamma: float | None` Min-SNR-$\gamma$ loss weighting (Hang et al.,
+  ICCV 2023) on `DiffusionConfig` and `NoiseSchedule` (including
+  `LatentDiffusionConfig` and `LDMModel.loss`), supporting `mse`, `l1`,
+  and `huber` objectives (while `ScoreDiffusionConfig`/`ScoreDiffusionModel`
+  and `StableDiffusionConfig`/`StableDiffusionModel` explicitly refuse
+  non-default `prediction_type` or `snr_gamma`).
 
 ### Changed
 
@@ -30,6 +41,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   patch-projection parameter paths from `patch_embed/{kernel,bias}` to
   `patch_embed/proj/{kernel,bias}` and raising `ValueError` on spatial dimensions not divisible by
   `patch_size` instead of silently cropping inputs.
+
+### Fixed
+
+- `ClassifierGuidance.__call__` converts raw model predictions to noise space,
+  applies the Dhariwal & Nichol (NeurIPS 2021) $\sqrt{1 - \bar{\alpha}_t}$-scaled
+  per-sample gradient shift without $1/B$ batch-size attenuation, and converts
+  back into `model.prediction_type` (`"epsilon"`, `"x0"`, or `"v"`).
+- `DiffusionModel.generate`, `DDPMModel._sample_ddim`, `DDIMModel.ddim_sample`,
+  `DDIMModel.ddim_reverse`, and `GuidedDiffusionModel.generate` evaluate in
+  deterministic eval mode via `nnx.view` + pure-state `jax.lax.scan` (composing
+  across `nnx.jit` and `jax.jit`/`jax.vmap`/`jax.grad` while preserving
+  `BatchNorm` running statistics on train-mode backbones), honor
+  `DDPMConfig.clip_denoised` instead of unconditionally clamping samples to
+  `[-1, 1]`, and update `docs/user-guide/inference/optimization.md` to use
+  `@nnx.jit` over explicit module arguments.
 
 ## [0.1.18] - 2026-12-03
 

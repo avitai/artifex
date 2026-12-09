@@ -6,11 +6,13 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.math import safe_divide
 
 from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.configuration import DiffusionConfig
 from artifex.generative_models.core.configuration.diffusion_config import (
     VALID_DIFFUSION_LOSS_TYPES,
+    VALID_DIFFUSION_PREDICTION_TYPES,
 )
 from artifex.generative_models.core.losses.reconstruction import (
     huber_loss,
@@ -23,7 +25,10 @@ from artifex.generative_models.core.noise_schedule import (
     NoiseSchedule,
 )
 from artifex.generative_models.factory.builders.backbone_builder import create_backbone
-from artifex.generative_models.training.utils import extract_model_prediction
+from artifex.generative_models.training.utils import (
+    extract_model_prediction,
+    reduce_masked_per_sample_loss,
+)
 
 
 # Callables behind the loss names the configuration layer accepts. The
@@ -69,6 +74,7 @@ class DiffusionModel(GenerativeModel):
         config: DiffusionConfig,
         *,
         rngs: nnx.Rngs,
+        backbone: nnx.Module | None = None,
     ):
         """Initialize diffusion model.
 
@@ -76,17 +82,39 @@ class DiffusionModel(GenerativeModel):
             config: DiffusionConfig with nested backbone and noise_schedule configs.
                     The backbone field accepts any BackboneConfig type (UNetBackboneConfig,
                     DiTBackboneConfig, etc.) and the appropriate backbone is created
-                    based on the backbone_type discriminator.
+                    based on the backbone_type discriminator when ``backbone`` is omitted.
             rngs: Random number generators
+            backbone: Optional pre-built ``nnx.Module`` denoiser overriding ``create_backbone``.
+
+        Raises:
+            TypeError: If ``backbone`` is provided and is not an ``nnx.Module``.
+            ValueError: If both or neither of ``backbone`` and ``config.backbone`` are supplied,
+                or if ``loss_type`` or ``prediction_type`` is unsupported.
         """
+        if backbone is not None:
+            if not isinstance(backbone, nnx.Module):
+                raise TypeError(
+                    "backbone must be an nnx.Module instance when provided, "
+                    f"got {type(backbone).__name__}"
+                )
+            if config.backbone is not None:
+                raise ValueError(
+                    "config.backbone must be None when an external backbone module is injected"
+                )
+        elif config.backbone is None:
+            raise ValueError("backbone config is required when no backbone module is injected")
+
         super().__init__(
             rngs=rngs,
         )
         self.config = config
 
-        # Initialize backbone network from polymorphic config
-        # Uses create_backbone factory which dispatches on backbone_type
-        self.backbone = create_backbone(config.backbone, rngs=rngs)
+        if backbone is not None:
+            self.backbone = backbone
+        elif config.backbone is not None:
+            self.backbone = create_backbone(config.backbone, rngs=rngs)
+        else:
+            raise ValueError("backbone config is required when no backbone module is injected")
 
         # Create noise schedule from nested config
         # Supports linear, cosine, and quadratic schedules based on schedule_type
@@ -117,6 +145,14 @@ class DiffusionModel(GenerativeModel):
                 f"Unsupported diffusion loss_type '{self.loss_type}'. "
                 f"Valid options are: {sorted(DIFFUSION_LOSSES)}"
             )
+
+        self.prediction_type: str = config.prediction_type
+        if self.prediction_type not in VALID_DIFFUSION_PREDICTION_TYPES:
+            raise ValueError(
+                f"Unsupported diffusion prediction_type '{self.prediction_type}'. "
+                f"Valid options are: {sorted(VALID_DIFFUSION_PREDICTION_TYPES)}"
+            )
+        self.snr_gamma: float | None = config.snr_gamma
 
     def __call__(
         self,
@@ -210,6 +246,67 @@ class DiffusionModel(GenerativeModel):
 
         return sqrt_recip_alphas_cumprod_t * x_t - sqrt_recipm1_alphas_cumprod_t * noise
 
+    def predict_noise_from_start(
+        self,
+        x_t: jax.Array,
+        t: jax.Array,
+        x_start: jax.Array,
+    ) -> jax.Array:
+        """Recover epsilon from noisy input x_t and predicted clean x_0."""
+        return self.noise_schedule.predict_noise_from_start(x_t, t, x_start)
+
+    def predict_v(
+        self,
+        x_start: jax.Array,
+        t: jax.Array,
+        noise: jax.Array,
+    ) -> jax.Array:
+        """Compute velocity target v_t = sqrt(alpha_bar_t) * noise - sqrt(1 - alpha_bar_t) * x_0."""
+        return self.noise_schedule.predict_v(x_start, t, noise)
+
+    def predict_start_from_v(
+        self,
+        x_t: jax.Array,
+        t: jax.Array,
+        v: jax.Array,
+    ) -> jax.Array:
+        """Recover x_0 from noisy input x_t and velocity prediction v_t."""
+        return self.noise_schedule.predict_start_from_v(x_t, t, v)
+
+    def predict_noise_from_v(
+        self,
+        x_t: jax.Array,
+        t: jax.Array,
+        v: jax.Array,
+    ) -> jax.Array:
+        """Recover epsilon from noisy input x_t and velocity prediction v_t."""
+        return self.noise_schedule.predict_noise_from_v(x_t, t, v)
+
+    def _predictions_from_model_output(
+        self,
+        model_output: jax.Array,
+        x_t: jax.Array,
+        t: jax.Array,
+        *,
+        clip_denoised: bool,
+    ) -> tuple[jax.Array, jax.Array]:
+        """Map raw backbone output to ``(pred_x_start, pred_noise)``."""
+        if self.prediction_type == "epsilon":
+            pred_noise = model_output
+            pred_x_start = self.predict_start_from_noise(x_t, t, pred_noise)
+        elif self.prediction_type == "x0":
+            pred_x_start = model_output
+            pred_noise = self.predict_noise_from_start(x_t, t, pred_x_start)
+        elif self.prediction_type == "v":
+            pred_x_start = self.predict_start_from_v(x_t, t, model_output)
+            pred_noise = self.predict_noise_from_v(x_t, t, model_output)
+        else:
+            raise ValueError(f"Unsupported prediction_type: {self.prediction_type}")
+
+        if clip_denoised:
+            pred_x_start = jnp.clip(pred_x_start, -1.0, 1.0)
+        return pred_x_start, pred_noise
+
     def q_posterior_mean_variance(
         self, x_start: jax.Array, x_t: jax.Array, t: jax.Array
     ) -> tuple[jax.Array, jax.Array, jax.Array]:
@@ -260,15 +357,12 @@ class DiffusionModel(GenerativeModel):
         Returns:
             dictionary with predicted mean and variance
         """
-        # The model predicts epsilon (noise)
-        pred_noise = model_output
-
-        # Get predicted x_0
-        pred_x_start = self.predict_start_from_noise(x_t, t, pred_noise)
-
-        # Clip if needed
-        if clip_denoised:
-            pred_x_start = jnp.clip(pred_x_start, -1.0, 1.0)
+        pred_x_start, _ = self._predictions_from_model_output(
+            model_output,
+            x_t,
+            t,
+            clip_denoised=clip_denoised,
+        )
 
         # Get the parameters for q(x_{t-1} | x_t, x_0)
         posterior_mean, posterior_variance, posterior_log_variance = self.q_posterior_mean_variance(
@@ -348,39 +442,92 @@ class DiffusionModel(GenerativeModel):
         # Get number of timesteps from noise schedule
         num_timesteps = self.noise_schedule.num_timesteps
 
-        # Create reversed timestep array for lax.scan
-        # scan processes timesteps from num_timesteps-1 down to 0
+        # Split deterministic eval view into pure JAX state trees so jax.lax.scan
+        # composes across eager, nnx.jit, and jax.jit / jax.vmap / jax.grad closures
+        # without mutating self's BatchNorm stats or Dropout RNG counters.
         reversed_timesteps = jnp.arange(num_timesteps - 1, -1, -1, dtype=jnp.int32)
+        eval_self = nnx.view(
+            self,
+            only=nnx.Module,
+            raise_if_not_found=False,
+            deterministic=True,
+            use_running_average=True,
+        )
+        graphdef, params, mut_state = nnx.split(eval_self, nnx.Param, ...)
 
         def denoise_step(
-            carry: tuple[jax.Array, jax.Array],
+            carry: tuple[nnx.State, jax.Array, jax.Array],
             t_scalar: jax.Array,
-        ) -> tuple[tuple[jax.Array, jax.Array], None]:
-            img, rng = carry
+        ) -> tuple[tuple[nnx.State, jax.Array, jax.Array], None]:
+            curr_mut, curr_img, rng = carry
+            step_model = nnx.merge(graphdef, params, curr_mut)
             rng, step_key = jax.random.split(rng)
             timesteps = jnp.full((n_samples,), t_scalar, dtype=jnp.int32)
 
-            # Get model output for current timestep
-            model_output_dict = self(img, timesteps)
+            model_output_dict = step_model(curr_img, timesteps)
             model_output = extract_model_prediction(model_output_dict)
 
-            # Inline p_sample logic with explicit RNG key (avoids self.rngs mutation)
-            out = self.p_mean_variance(
+            out = step_model.p_mean_variance(
                 model_output,
-                img,
+                curr_img,
                 timesteps,
                 clip_denoised=clip_denoised,
             )
-            noise = jax.random.normal(step_key, img.shape)
-            nonzero_mask = (timesteps != 0).reshape((-1,) + (1,) * (len(img.shape) - 1))
-            nonzero_mask = jnp.broadcast_to(nonzero_mask, img.shape)
-            img = out["mean"] + nonzero_mask * jnp.exp(0.5 * out["log_variance"]) * noise
+            noise = jax.random.normal(step_key, curr_img.shape, dtype=curr_img.dtype)
+            nonzero_mask = (timesteps != 0).reshape((-1,) + (1,) * (len(curr_img.shape) - 1))
+            nonzero_mask = jnp.broadcast_to(nonzero_mask, curr_img.shape)
+            next_img = out["mean"] + nonzero_mask * jnp.exp(0.5 * out["log_variance"]) * noise
+            _, _, next_mut = nnx.split(step_model, nnx.Param, ...)
 
-            return (img, rng), None
+            return (next_mut, next_img, rng), None
 
-        (img, _), _ = jax.lax.scan(denoise_step, (img, key), reversed_timesteps)
+        (_, img, _), _ = jax.lax.scan(denoise_step, (mut_state, img, key), reversed_timesteps)
 
         return img
+
+    def _target_for_prediction_type(
+        self,
+        x_start: jax.Array,
+        noise: jax.Array,
+        t: jax.Array,
+    ) -> jax.Array:
+        """Return training target tensor matching ``self.prediction_type``."""
+        if self.prediction_type == "epsilon":
+            return noise
+        if self.prediction_type == "x0":
+            return x_start
+        return self.predict_v(x_start, t, noise)
+
+    def _min_snr_weights(self, t: jax.Array, dtype: jnp.dtype) -> jax.Array:
+        """Compute per-sample Min-SNR-gamma weights (Hang et al., ICCV 2023)."""
+        if self.snr_gamma is None:
+            return jnp.ones((t.shape[0],), dtype=dtype)
+        snr_t = self.noise_schedule.snr(t)
+        clipped_snr = jnp.minimum(snr_t, self.snr_gamma)
+        if self.prediction_type == "epsilon":
+            return safe_divide(clipped_snr, snr_t, fill_value=1.0)
+        if self.prediction_type == "x0":
+            return clipped_snr
+        return safe_divide(clipped_snr, snr_t + 1.0)
+
+    def _reduce_diffusion_loss(
+        self,
+        predicted: jax.Array,
+        target: jax.Array,
+        t: jax.Array,
+        loss_mask: jax.Array | None,
+    ) -> jax.Array:
+        """Reduce element-wise reconstruction error with optional mask and Min-SNR-gamma."""
+        if self.snr_gamma is None and loss_mask is None:
+            return DIFFUSION_LOSSES[self.loss_type](predicted, target)
+
+        element_loss = DIFFUSION_LOSSES[self.loss_type](predicted, target, reduction="none")
+        snr_weights = self._min_snr_weights(t, element_loss.dtype)
+        return reduce_masked_per_sample_loss(
+            element_loss,
+            loss_mask,
+            sample_weights=snr_weights,
+        )
 
     def loss_fn(
         self,
@@ -412,29 +559,32 @@ class DiffusionModel(GenerativeModel):
         """
         del model_outputs, kwargs
 
-        # Extract data from batch
+        conditioning: Any | None = None
+        loss_mask: jax.Array | None = None
         if isinstance(batch, dict):
             x = batch.get("x", batch.get("data", batch))
+            conditioning = batch.get("conditioning")
+            loss_mask = batch.get("loss_mask")
         else:
             x = batch
 
-        # Get batch size
         batch_size = x.shape[0]
         active_rngs = self.rngs if rngs is None else rngs
 
-        # Sample the timesteps and the noise that define this training example
         num_timesteps = self.noise_schedule.num_timesteps
         t = jax.random.randint(active_rngs.timestep(), (batch_size,), 0, num_timesteps)
-        noise = jax.random.normal(active_rngs.noise(), x.shape)
+        noise = jax.random.normal(active_rngs.noise(), x.shape).astype(x.dtype)
 
-        # Run the forward diffusion and score the model on that exact input, so
-        # the prediction and its target describe the same corruption
         noisy_x = self.q_sample(x, t, noise=noise)
-        predicted = extract_model_prediction(self(noisy_x, t))
+        forward_out = (
+            self(noisy_x, t, conditioning=conditioning)
+            if conditioning is not None
+            else self(noisy_x, t)
+        )
+        predicted = extract_model_prediction(forward_out)
+        target = self._target_for_prediction_type(x, noise, t)
+        loss = self._reduce_diffusion_loss(predicted, target, t, loss_mask)
 
-        loss = DIFFUSION_LOSSES[self.loss_type](predicted, noise)
-
-        # Return loss and metrics as dictionary
         return {
             "total_loss": loss,
             f"{self.loss_type}_loss": loss,
