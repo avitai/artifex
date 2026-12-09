@@ -7,7 +7,7 @@ import jax.numpy as jnp
 import optax
 import pytest
 from flax import nnx
-from substrax.testing.accuracy import assert_forward_error
+from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
 from artifex.generative_models.core.configuration import FlowMatchingConfig
 from artifex.generative_models.models.flow import FlowMatchingModel
@@ -28,7 +28,6 @@ from artifex.generative_models.training.rl import (
     validate_flow_sde_window,
 )
 from artifex.generative_models.training.rl.flow_rollout import gaussian_transition_log_prob
-from tests.utils.mixed_condition import mixed_condition_number
 
 
 class _SmallFlowNet(nnx.Module):

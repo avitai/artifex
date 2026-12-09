@@ -8,7 +8,7 @@ import jax
 import jax.numpy as jnp
 import pytest
 from flax import nnx
-from substrax.testing.accuracy import assert_forward_error
+from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
 from artifex.generative_models.core.configuration import (
     DDIMConfig,
@@ -35,7 +35,6 @@ from artifex.generative_models.models.diffusion.guidance import (
 from artifex.generative_models.models.diffusion.latent import LDMModel
 from artifex.generative_models.models.diffusion.score import ScoreDiffusionModel
 from artifex.generative_models.models.diffusion.stable_diffusion import StableDiffusionModel
-from tests.utils.mixed_condition import mixed_condition_number
 
 
 class _InjectedTrajectoryBackbone(nnx.Module):
