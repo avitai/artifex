@@ -12,6 +12,7 @@ This document provides detailed API reference for all flow-based model classes, 
 - **MAF**: Masked Autoregressive Flow for fast density estimation
 - **IAF**: Inverse Autoregressive Flow for fast sampling
 - **Neural Spline Flows**: Spline-based transformations for higher expressiveness
+- **Continuous-Time Flow Matching**: `FlowMatchingModel` and `FlowMatchingConfig` for simulation-free ODE generative modeling and Hutchinson/exact log-density integration
 
 ## Base Classes
 
@@ -1342,6 +1343,42 @@ config = NeuralSplineConfig(
     tail_bound=3.0,
 )
 ```
+
+---
+
+## Continuous-Time Flow Matching (`FlowMatchingModel`)
+
+`FlowMatchingModel` (`artifex.generative_models.models.flow.FlowMatchingModel`) integrates a learned continuous-time vector field $dx/dt = v_\theta(x, t)$ along linear conditional paths $x_t = (1 - t)x_0 + t x_1$ from Gaussian noise at $t = 0$ to data at $t = 1$ using the shared PyTree steppers in `artifex.generative_models.core.sampling.ode`.
+
+```python
+from flax import nnx
+from artifex.generative_models.core.configuration.flow_config import FlowMatchingConfig
+from artifex.generative_models.models.flow import (
+    FlowLogProbConfig,
+    FlowMatchingModel,
+    prediction_to_velocity,
+)
+
+config = FlowMatchingConfig(
+    name="flow_matching",
+    input_shape=(16,),
+    solver="rk4",
+    num_steps=64,
+    prediction_type="velocity",
+)
+model = FlowMatchingModel(config, backbone)
+samples = model.sample(8, rngs=nnx.Rngs(1))
+log_p = model.log_prob(samples)  # exact Jacobian trace when config is omitted
+approx_lp = model.log_prob(
+    samples,
+    rngs=nnx.Rngs(2),
+    config=FlowLogProbConfig(hutchinson_samples=8, num_steps=32),
+)
+```
+
+- **Parameterizations (`prediction_type`)**: `"velocity"` ($u_t = x_1 - x_0$), `"x_start"` ($x_1$), and `"noise"` ($x_0$). `FlowMatchingModel.integrate` and `FlowMatchingModel.log_prob` switch boundary steps with endpoint conversion denominators (`t = 1` for `"x_start"`, `t = 0` for `"noise"`) to open-interval Runge-Kutta/Gauss-Legendre steppers (`gauss_legendre2_step`, `ralston3_step`)—including around custom `ode_stepper` callables—so integration never evaluates singular boundary denominators.
+- **Classifier-free guidance**: `model.velocity(x_t, t, conditioning=cond, unconditional_conditioning=uncond, guidance_scale=w)` combines conditional and unconditional velocities as $v_{\text{uncond}} + w (v_{\text{cond}} - v_{\text{uncond}})$, raising `ValueError` if `guidance_scale != 1.0` without `unconditional_conditioning`.
+- **Log-density (`log_prob`)**: integrates the augmented PyTree `(x_t, delta_log_p)` backward from $t = 1$ to $t = 0$ via the instantaneous change-of-variables formula (Grathwohl et al., 2019; Lipman et al., 2023) honoring any custom `ode_stepper` injected into the model. Exact Jacobian trace (`FlowLogProbConfig(hutchinson_samples=None)`, the default for low-dimensional states) materializes per-sample $(D, D)$ Jacobians via `jax.jacrev` with $O(B D^2)$ memory; for high-dimensional states, pass `config=FlowLogProbConfig(hutchinson_samples=K), rngs=...` to estimate the trace via $K$ Rademacher vector-Jacobian products in $O(K B D)$ memory.
 
 ---
 

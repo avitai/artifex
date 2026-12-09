@@ -46,9 +46,14 @@ loss, metrics = trainer.train_step(model, optimizer, batch, key)
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `time_sampling` | `"uniform"` | Time distribution used for interpolation samples |
+| `time_sampling` | `"uniform"` | Time distribution used for interpolation samples (`"uniform"`, `"logit_normal"`, `"u_shaped"`) |
 | `logit_normal_loc` | `0.0` | Mean of the latent normal before the logistic transform |
 | `logit_normal_scale` | `1.0` | Scale of the latent normal before the logistic transform |
+| `prediction_type` | `"velocity"` | Regression target parameterization (`"velocity"`, `"x_start"`, or `"noise"`), validated against `model.config.prediction_type` when present |
+| `coupling` | `"independent"` | Minibatch pairing strategy (`"independent"` or `"sinkhorn"`) |
+| `sinkhorn_epsilon` | `0.05` | Relative entropic regularization scale multiplied by the mean active pairwise squared cost |
+| `sinkhorn_iters` | `500` | Maximum number of log-domain Sinkhorn dual iterations |
+| `sinkhorn_threshold` | `1e-4` | L1 row-marginal stopping threshold for Sinkhorn coupling |
 
 ## Time Sampling Strategies
 
@@ -76,15 +81,25 @@ FlowTrainingConfig(time_sampling="u_shaped")
 
 ## Objective
 
-The trainer uses the linear interpolation path
+The trainer uses the linear interpolation path (Lipman et al., 2023; Liu et al., 2023)
 
 $$x_t = (1 - t)x_0 + tx_1$$
 
-with target velocity
+with target parameterization determined by `prediction_type`:
 
-$$u_t = x_1 - x_0$$
+- `"velocity"`: $u_t = x_1 - x_0$
+- `"x_start"`: $x_1$
+- `"noise"`: $x_0$
 
-and minimizes mean-squared error between the model prediction and `u_t`.
+When `model` exposes a `prediction_type` attribute (such as `FlowMatchingModel`), `FlowTrainer.compute_loss` verifies that `model.prediction_type == config.prediction_type` and raises `ValueError` on mismatch so training and integration cannot diverge silently.
+
+### Masked Losses, Conditioning, and Minibatch Optimal Transport Coupling
+
+`FlowTrainer` accepts optional batch keys alongside `"image"` or `"data"`:
+
+- **`"loss_mask"`**: boolean or floating mask broadcastable to the sample shape; zero-masked rows receive zero marginal mass during OT coupling and contribute zero to the objective numerator, denominator, and gradients.
+- **`"conditioning"`**: conditioning PyTree forwarded as `model(x_t, t, conditioning=...)`.
+- **Minibatch OT coupling (`coupling="sinkhorn"`, `FlowTrainer.couple_source_noise`)**: solves a mean-cost-normalized, thresholded log-domain Sinkhorn coupling over active pairwise squared Euclidean costs to re-pair Gaussian source draws $x_0$ against active data samples $x_1$ prior to linear interpolation, straightening conditional flow trajectories while preserving standard-normal source marginals to `<= sinkhorn_threshold` (Tong et al., 2024; Pooladian et al., 2023; Cuturi, 2013). Public standalone entropic OT plans live in `calibrax.metrics.functional.sinkhorn_plan`.
 
 ## Shared Trainer Integration
 
@@ -116,6 +131,14 @@ class FlowModel(nnx.Module):
 
 where `x_t` matches the sample shape and `t` is a `(batch,)` tensor of sampled
 times.
+
+## References
+
+- Lipman, Y., Chen, R. T. Q., Ben-Hamu, H., Nickel, M., & Le, M. (2023). Flow Matching for Generative Modeling. *ICLR*.
+- Liu, X., Gong, C., & Liu, Q. (2023). Flow Straight and Fast: Learning to Generate and Transfer Data with Rectified Flow. *ICLR*.
+- Pooladian, A.-A., Ben-Hamu, H., Domingo-Enrich, C., Amos, B., Lipman, Y., & Chen, R. T. Q. (2023). Multisample Flow Matching: Straightening Flows with Minibatch Couplings. *ICML*.
+- Tong, A., Fatras, K., Malkin, N., Huguet, G., Zhang, Y., Rector-Brooks, J., Wolf, G., & Bengio, Y. (2024). Improving and Generalizing Flow-Based Generative Models with Minibatch Optimal Transport. *TMLR*.
+- Cuturi, M. (2013). Sinkhorn Distances: Lightspeed Computation of Optimal Transport. *NeurIPS*.
 
 ## Related Documentation
 
