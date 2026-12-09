@@ -238,6 +238,20 @@ def compute_clipped_surrogate_loss(
     return -jnp.mean(jnp.minimum(surr1, surr2))
 
 
+def _clipped_surrogate_min(
+    log_probs: jax.Array,
+    old_log_probs: jax.Array,
+    advantages: jax.Array,
+    clip_param: float,
+) -> jax.Array:
+    """Compute element-wise ``min(ratio * adv, clip(ratio) * adv)`` PPO surrogate terms."""
+    ratios = jnp.exp(log_probs - old_log_probs)
+    surr1 = ratios * advantages
+    clipped_ratios = jnp.clip(ratios, 1.0 - clip_param, 1.0 + clip_param)
+    surr2 = clipped_ratios * advantages
+    return jnp.minimum(surr1, surr2)
+
+
 def compute_masked_clipped_surrogate_loss(
     log_probs: jax.Array,
     old_log_probs: jax.Array,
@@ -245,9 +259,31 @@ def compute_masked_clipped_surrogate_loss(
     mask: jax.Array,
     clip_param: float,
 ) -> jax.Array:
-    """Compute a PPO clipped surrogate loss over masked rollout positions."""
-    ratios = jnp.exp(log_probs - old_log_probs)
-    surr1 = ratios * advantages
-    clipped_ratios = jnp.clip(ratios, 1.0 - clip_param, 1.0 + clip_param)
-    surr2 = clipped_ratios * advantages
-    return -masked_mean(jnp.minimum(surr1, surr2), mask)
+    """Compute a PPO clipped surrogate loss averaged over active masked rollout positions."""
+    active = mask > 0
+    safe_lp = jnp.where(active, log_probs, jnp.zeros_like(log_probs))
+    safe_old_lp = jnp.where(active, old_log_probs, jnp.zeros_like(old_log_probs))
+    clipped_min = _clipped_surrogate_min(safe_lp, safe_old_lp, advantages, clip_param)
+    return -masked_mean(clipped_min, mask)
+
+
+def compute_constant_horizon_surrogate_loss(
+    surrogate_terms: jax.Array,
+    mask: jax.Array,
+    *,
+    max_horizon: int | None = None,
+) -> jax.Array:
+    """Reduce PPO clipped surrogate terms under Dr.GRPO fixed-horizon normalization.
+
+    Normalizes the masked sum by ``batch_size * max_horizon`` (falling back to the batch's
+    padded width ``mask.shape[-1]`` when ``max_horizon is None``) rather than the variable
+    active-token count ``sum(mask)``, removing response-length bias (Liu et al., 2025,
+    arXiv:2503.20783).
+    """
+    typed_mask = mask.astype(surrogate_terms.dtype)
+    if max_horizon is None:
+        denom = float(max(mask.size, 1))
+    else:
+        leading = int(mask.size // max(mask.shape[-1], 1)) if mask.ndim >= 1 else 1
+        denom = float(max(leading * max_horizon, 1))
+    return -jnp.sum(surrogate_terms * typed_mask) / denom

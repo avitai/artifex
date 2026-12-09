@@ -441,6 +441,10 @@ class TestRLProtocols:
             def transition_log_probs(self, batch: IterativeGenerationBatch):
                 return jnp.zeros(batch.step_indices.shape)
 
+            def transition_mean_std(self, batch: IterativeGenerationBatch):
+                zeros = jnp.zeros((*batch.step_indices.shape, 2))
+                return zeros, jnp.ones_like(zeros)
+
         class DummyValue:
             def state_values(self, batch: TrajectoryBatch):
                 return jnp.zeros((batch.batch_size,))
