@@ -67,60 +67,58 @@ import jax.numpy as jnp
 JAX's Just-In-Time compilation dramatically improves performance.
 
 ```python
+@nnx.jit
+def _decode_jit(model: nnx.Module, z: jax.Array) -> jax.Array:
+    """JIT-compiled decode step receiving the NNX module as an explicit argument."""
+    return model.decode(z)
+
+
 class JITOptimizedInference:
-    """Inference with JIT compilation."""
+    """Inference with Flax NNX JIT compilation."""
 
-    def __init__(self, model):
+    def __init__(self, model: nnx.Module):
         self.model = model
-
-        # Compile inference function
-        self.generate_jit = jax.jit(self._generate_impl)
 
         # Warmup compilation
         self._warmup()
 
-    def _generate_impl(self, z: jax.Array) -> jax.Array:
-        """Implementation to be JIT-compiled."""
-        return self.model.decode(z)
-
-    def _warmup(self):
+    def _warmup(self) -> None:
         """Warmup JIT compilation with dummy input."""
         dummy_z = jnp.zeros((1, self.model.latent_dim))
-        _ = self.generate_jit(dummy_z)
+        _ = _decode_jit(self.model, dummy_z)
         print("JIT compilation complete")
 
     def generate(self, z: jax.Array) -> jax.Array:
-        """Generate samples (uses compiled function)."""
-        return self.generate_jit(z)
+        """Generate samples (passes model explicitly to compiled function)."""
+        return _decode_jit(self.model, z)
 ```
 
 ### Static vs Dynamic Shapes
 
-JIT works best with static shapes. Handle dynamic shapes carefully.
+JIT works best with static shapes. Handle dynamic shapes carefully by passing the NNX `model` as an explicit argument rather than closing over it inside `jax.jit`:
 
 ```python
-def create_shape_specific_functions(model, batch_sizes: list[int]):
-    """Compile separate functions for each batch size.
+def create_shape_specific_functions(model: nnx.Module, batch_sizes: list[int]):
+    """Warm up compiled decode functions for each expected batch size.
 
     Args:
         model: Generative model
         batch_sizes: List of expected batch sizes
 
     Returns:
-        Dictionary of compiled functions
+        Dictionary of compiled functions accepting ``z``
     """
+    @nnx.jit
+    def decode_fn(mdl: nnx.Module, z: jax.Array) -> jax.Array:
+        return mdl.decode(z)
+
     compiled_fns = {}
 
     for batch_size in batch_sizes:
-        @jax.jit
-        def generate_fn(z):
-            return model.decode(z)
-
-        # Warmup with specific shape
+        # Warmup XLA cache with specific shape
         dummy_z = jnp.zeros((batch_size, model.latent_dim))
-        _ = generate_fn(dummy_z)
-
-        compiled_fns[batch_size] = generate_fn
+        _ = decode_fn(model, dummy_z)
+        compiled_fns[batch_size] = lambda z, _m=model: decode_fn(_m, z)
 
     return compiled_fns
 

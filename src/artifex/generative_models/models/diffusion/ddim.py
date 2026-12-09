@@ -1,11 +1,15 @@
 """DDIM (Denoising Diffusion Implicit Models) implementation."""
 
+from typing import Any
+
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.math import safe_sqrt
 
 from artifex.generative_models.core.configuration import DDIMConfig
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel
+from artifex.generative_models.training.utils import extract_model_prediction
 
 
 class DDIMModel(DDPMModel):
@@ -28,17 +32,20 @@ class DDIMModel(DDPMModel):
         config: DDIMConfig,
         *,
         rngs: nnx.Rngs,
+        backbone: nnx.Module | None = None,
     ):
         """Initialize the DDIM model.
 
         Args:
             config: DDIMConfig with nested backbone and noise_schedule configs.
                     The backbone field accepts any BackboneConfig type and the
-                    appropriate backbone is created based on backbone_type.
+                    appropriate backbone is created based on backbone_type when
+                    ``backbone`` is omitted.
             rngs: Random number generators
+            backbone: Optional pre-built ``nnx.Module`` denoiser overriding ``create_backbone``.
         """
         # Initialize parent DDPM model
-        super().__init__(config, rngs=rngs)
+        super().__init__(config, rngs=rngs, backbone=backbone)
 
         # DDIM-specific parameters from config
         self.eta: float = float(config.eta)  # 0 = deterministic, 1 = stochastic (DDPM)
@@ -81,8 +88,8 @@ class DDIMModel(DDPMModel):
         Args:
             x_t: Current sample at timestep t
             t: Current timestep
-            t_prev: Previous timestep
-            predicted_noise: Predicted noise from the model
+            t_prev: Previous timestep (``-1`` denotes the clean terminal state)
+            predicted_noise: Raw model prediction (epsilon, x_0, or v per ``prediction_type``)
             eta: DDIM interpolation parameter (0=deterministic, 1=DDPM)
             rngs: Optional RNG streams overriding the model-owned RNGs
 
@@ -90,38 +97,14 @@ class DDIMModel(DDPMModel):
             Sample at timestep t_prev
         """
         eta_value = self.eta if eta is None else eta
-        active_rngs = self.rngs if rngs is None else rngs
-
-        # Get alpha values
-        alpha_t = self._extract_into_tensor(self.alphas_cumprod, t, x_t.shape)
-        alpha_t_prev = self._extract_into_tensor(self.alphas_cumprod, t_prev, x_t.shape)
-
-        # Predict x_0
-        pred_x0 = self.predict_start_from_noise(x_t, t, predicted_noise)
-        pred_x0 = jnp.clip(pred_x0, -1.0, 1.0)
-
-        # DDIM variance
-        sigma_t = (
-            eta_value
-            * jnp.sqrt((1 - alpha_t_prev) / (1 - alpha_t))
-            * jnp.sqrt(1 - alpha_t / alpha_t_prev)
+        return self._ddim_step(
+            x_t,
+            t,
+            t_prev,
+            predicted_noise,
+            eta=eta_value,
+            rngs=rngs,
         )
-
-        # Add noise if eta > 0 using the active RNG stream
-        if eta_value > 0:
-            noise = jax.random.normal(active_rngs.sample(), x_t.shape)
-            random_noise = sigma_t * noise
-        else:
-            random_noise = 0.0
-
-        # Compute x_{t-1}
-        x_prev = (
-            jnp.sqrt(alpha_t_prev) * pred_x0
-            + jnp.sqrt(1 - alpha_t_prev - sigma_t**2) * predicted_noise
-            + random_noise
-        )
-
-        return x_prev
 
     def ddim_sample(
         self,
@@ -129,14 +112,17 @@ class DDIMModel(DDPMModel):
         steps: int | None = None,
         eta: float | None = None,
         rngs: nnx.Rngs | None = None,
+        *,
+        conditioning: Any | None = None,
     ) -> jax.Array:
-        """Generate samples using DDIM.
+        """Generate samples using strided DDIM over ``jax.lax.scan``.
 
         Args:
             n_samples: Number of samples to generate
             steps: Number of DDIM steps (default: self.ddim_steps)
             eta: DDIM interpolation parameter
             rngs: Optional RNG streams overriding the model-owned RNGs
+            conditioning: Optional conditioning forwarded to the model
 
         Returns:
             Generated samples
@@ -145,51 +131,56 @@ class DDIMModel(DDPMModel):
         eta_value = self.eta if eta is None else eta
         active_rngs = self.rngs if rngs is None else rngs
 
-        # Get sample shape
         input_shape = self._get_sample_shape()
+        key = active_rngs.sample()
+        key, init_key = jax.random.split(key)
+        x_init = jax.random.normal(init_key, (n_samples, *input_shape))
 
-        # Initialize with noise using the active RNG stream
-        x = jax.random.normal(active_rngs.sample(), (n_samples, *input_shape))
-
-        # Get DDIM timesteps
         timesteps = self.get_ddim_timesteps(steps_value)
+        t_prevs = jnp.concatenate(
+            [timesteps[1:], jnp.full((1,), -1, dtype=jnp.int32)],
+            axis=0,
+        )
+        eval_self = nnx.view(
+            self,
+            only=nnx.Module,
+            raise_if_not_found=False,
+            deterministic=True,
+            use_running_average=True,
+        )
 
-        # DDIM sampling loop
-        for i in range(len(timesteps)):
-            t = timesteps[i]
-            t_batch = jnp.full((n_samples,), t, dtype=jnp.int32)
+        graphdef, params, mut_state = nnx.split(eval_self, nnx.Param, ...)
 
-            # Get model prediction
-            model_output = self(x, t_batch)
-
-            # Extract predicted noise
-            if isinstance(model_output, dict):
-                if "predicted_noise" in model_output:
-                    predicted_noise = model_output["predicted_noise"]
-                else:
-                    predicted_noise = model_output.get("noise", next(iter(model_output.values())))
-            else:
-                predicted_noise = model_output
-
-            # Determine previous timestep
-            if i < len(timesteps) - 1:
-                t_prev = timesteps[i + 1]
-            else:
-                t_prev = jnp.array(0, dtype=jnp.int32)
-
+        def scan_step(
+            carry: tuple[nnx.State, jax.Array, jax.Array],
+            step_pair: tuple[jax.Array, jax.Array],
+        ) -> tuple[tuple[nnx.State, jax.Array, jax.Array], None]:
+            curr_mut, x_curr, rng = carry
+            step_model = nnx.merge(graphdef, params, curr_mut)
+            t_curr, t_prev = step_pair
+            rng, step_key = jax.random.split(rng)
+            t_batch = jnp.full((n_samples,), t_curr, dtype=jnp.int32)
             t_prev_batch = jnp.full((n_samples,), t_prev, dtype=jnp.int32)
-
-            # DDIM step
-            x = self.ddim_step(
-                x,
-                t_batch,
-                t_prev_batch,
-                predicted_noise,
-                eta=eta_value,
-                rngs=active_rngs,
+            out_dict = (
+                step_model(x_curr, t_batch, conditioning=conditioning)
+                if conditioning is not None
+                else step_model(x_curr, t_batch)
             )
+            model_out = extract_model_prediction(out_dict)
+            x_next = step_model._ddim_step_from_key(
+                x_curr,
+                (t_batch, t_prev_batch),
+                model_out,
+                eta=eta_value,
+                step_key=step_key,
+            )
+            _, _, next_mut = nnx.split(step_model, nnx.Param, ...)
+            return (next_mut, x_next, rng), None
 
-        return jnp.clip(x, -1.0, 1.0)
+        (_, x_final, _), _ = jax.lax.scan(scan_step, (mut_state, x_init, key), (timesteps, t_prevs))
+        if self.clip_denoised:
+            x_final = jnp.clip(x_final, -1.0, 1.0)
+        return x_final
 
     def generate(
         self,
@@ -211,7 +202,6 @@ class DDIMModel(DDPMModel):
             Generated samples
         """
         del clip_denoised
-
         configured_shape = self._get_sample_shape()
         if shape is not None and tuple(shape) != tuple(configured_shape):
             raise ValueError(
@@ -266,35 +256,38 @@ class DDIMModel(DDPMModel):
         Returns:
             Encoded noise
         """
-        # Get DDIM timesteps (reversed for forward process)
         timesteps = jnp.flip(self.get_ddim_timesteps(ddim_steps))
+        if timesteps.shape[0] <= 1:
+            return x0
 
-        x = x0
-        batch_size = x.shape[0]
+        batch_size = x0.shape[0]
+        t_currs = timesteps[:-1]
+        t_nexts = timesteps[1:]
+        eval_self = nnx.view(
+            self,
+            only=nnx.Module,
+            raise_if_not_found=False,
+            deterministic=True,
+            use_running_average=True,
+        )
+        graphdef, params, mut_state = nnx.split(eval_self, nnx.Param, ...)
 
-        # Forward DDIM process
-        for i in range(len(timesteps) - 1):
-            t = timesteps[i]
-            t_next = timesteps[i + 1]
-
-            t_batch = jnp.full((batch_size,), t, dtype=jnp.int32)
+        def reverse_step(
+            carry: tuple[nnx.State, jax.Array],
+            step_pair: tuple[jax.Array, jax.Array],
+        ) -> tuple[tuple[nnx.State, jax.Array], None]:
+            curr_mut, x_curr = carry
+            step_model = nnx.merge(graphdef, params, curr_mut)
+            t_curr, t_next = step_pair
+            t_batch = jnp.full((batch_size,), t_curr, dtype=jnp.int32)
             t_next_batch = jnp.full((batch_size,), t_next, dtype=jnp.int32)
+            model_out = extract_model_prediction(step_model(x_curr, t_batch))
+            x_next = step_model._ddim_reverse_step(x_curr, t_batch, t_next_batch, model_out)
+            _, _, next_mut = nnx.split(step_model, nnx.Param, ...)
+            return (next_mut, x_next), None
 
-            # Get model prediction at current state
-            model_output = self(x, t_batch)
-
-            if isinstance(model_output, dict):
-                if "predicted_noise" in model_output:
-                    predicted_noise = model_output["predicted_noise"]
-                else:
-                    predicted_noise = next(iter(model_output.values()))
-            else:
-                predicted_noise = model_output
-
-            # Reverse DDIM step (forward diffusion)
-            x = self._ddim_reverse_step(x, t_batch, t_next_batch, predicted_noise)
-
-        return x
+        (_, x_encoded), _ = jax.lax.scan(reverse_step, (mut_state, x0), (t_currs, t_nexts))
+        return x_encoded
 
     def _ddim_reverse_step(
         self,
@@ -303,27 +296,12 @@ class DDIMModel(DDPMModel):
         t_next: jax.Array,
         predicted_noise: jax.Array,
     ) -> jax.Array:
-        """Reverse DDIM step for encoding.
-
-        Args:
-            x_t: Current sample
-            t: Current timestep
-            t_next: Next timestep
-            predicted_noise: Predicted noise
-
-        Returns:
-            Next sample in forward process
-        """
-        # Get alpha values
-        self._extract_into_tensor(self.alphas_cumprod, t, x_t.shape)
+        """Reverse DDIM step for encoding."""
         alpha_t_next = self._extract_into_tensor(self.alphas_cumprod, t_next, x_t.shape)
-
-        # Predict x_0
-        pred_x0 = self.predict_start_from_noise(x_t, t, predicted_noise)
-        pred_x0 = jnp.clip(pred_x0, -1.0, 1.0)
-
-        # Forward diffusion step
-        eps = predicted_noise
-        x_next = jnp.sqrt(alpha_t_next) * pred_x0 + jnp.sqrt(1 - alpha_t_next) * eps
-
-        return x_next
+        pred_x0, pred_eps = self._predictions_from_model_output(
+            predicted_noise,
+            x_t,
+            t,
+            clip_denoised=self.clip_denoised,
+        )
+        return safe_sqrt(alpha_t_next) * pred_x0 + safe_sqrt(1.0 - alpha_t_next) * pred_eps

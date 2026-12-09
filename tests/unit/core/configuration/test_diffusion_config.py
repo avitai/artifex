@@ -255,13 +255,15 @@ class TestDiffusionConfigValidation:
         """Create a NoiseScheduleConfig for testing."""
         return NoiseScheduleConfig(name="test_schedule")
 
-    def test_missing_backbone(self, schedule_config):
-        """Test that missing backbone raises ValueError."""
-        with pytest.raises(ValueError, match="backbone config is required"):
-            DiffusionConfig(
-                name="diffusion",
-                noise_schedule=schedule_config,
-            )
+    def test_optional_backbone_for_injected_modules(self, schedule_config):
+        """DiffusionConfig allows backbone=None for injected nnx.Module backbones and roundtrips."""
+        cfg = DiffusionConfig(
+            name="diffusion_injected",
+            noise_schedule=schedule_config,
+        )
+        assert cfg.backbone is None
+        restored = DiffusionConfig.from_dict(cfg.to_dict())
+        assert restored.backbone is None
 
     def test_missing_noise_schedule(self, backbone_config):
         """Test that missing noise_schedule raises ValueError."""

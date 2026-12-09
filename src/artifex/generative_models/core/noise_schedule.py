@@ -20,6 +20,7 @@ import abc
 import jax.numpy as jnp
 import numpy as np
 from flax import nnx
+from substrax.math import safe_divide
 
 from artifex.generative_models.core.configuration import NoiseScheduleConfig
 
@@ -301,6 +302,68 @@ class NoiseSchedule(nnx.Module, abc.ABC):
         )
 
         return sqrt_recip_alphas_cumprod_t * x_t - sqrt_recipm1_alphas_cumprod_t * noise
+
+    def predict_noise_from_start(
+        self,
+        x_t: jnp.ndarray,
+        t: jnp.ndarray,
+        x_start: jnp.ndarray,
+    ) -> jnp.ndarray:
+        """Recover epsilon from noisy x_t and predicted x_0."""
+        sqrt_alphas_cumprod_t = self._extract_into_tensor(self.sqrt_alphas_cumprod, t, x_t.shape)
+        sqrt_one_minus_alphas_cumprod_t = self._extract_into_tensor(
+            self.sqrt_one_minus_alphas_cumprod, t, x_t.shape
+        )
+        return safe_divide(
+            x_t - sqrt_alphas_cumprod_t * x_start,
+            sqrt_one_minus_alphas_cumprod_t,
+        )
+
+    def predict_v(
+        self,
+        x_start: jnp.ndarray,
+        t: jnp.ndarray,
+        noise: jnp.ndarray,
+    ) -> jnp.ndarray:
+        """Compute velocity target v_t = sqrt(alpha_bar_t) * noise - sqrt(1 - alpha_bar_t) * x_0."""
+        sqrt_alphas_cumprod_t = self._extract_into_tensor(
+            self.sqrt_alphas_cumprod, t, x_start.shape
+        )
+        sqrt_one_minus_alphas_cumprod_t = self._extract_into_tensor(
+            self.sqrt_one_minus_alphas_cumprod, t, x_start.shape
+        )
+        return sqrt_alphas_cumprod_t * noise - sqrt_one_minus_alphas_cumprod_t * x_start
+
+    def predict_start_from_v(
+        self,
+        x_t: jnp.ndarray,
+        t: jnp.ndarray,
+        v: jnp.ndarray,
+    ) -> jnp.ndarray:
+        """Recover x_0 from noisy x_t and velocity prediction v_t (division-free)."""
+        sqrt_alphas_cumprod_t = self._extract_into_tensor(self.sqrt_alphas_cumprod, t, x_t.shape)
+        sqrt_one_minus_alphas_cumprod_t = self._extract_into_tensor(
+            self.sqrt_one_minus_alphas_cumprod, t, x_t.shape
+        )
+        return sqrt_alphas_cumprod_t * x_t - sqrt_one_minus_alphas_cumprod_t * v
+
+    def predict_noise_from_v(
+        self,
+        x_t: jnp.ndarray,
+        t: jnp.ndarray,
+        v: jnp.ndarray,
+    ) -> jnp.ndarray:
+        """Recover epsilon from noisy x_t and velocity prediction v_t (division-free)."""
+        sqrt_alphas_cumprod_t = self._extract_into_tensor(self.sqrt_alphas_cumprod, t, x_t.shape)
+        sqrt_one_minus_alphas_cumprod_t = self._extract_into_tensor(
+            self.sqrt_one_minus_alphas_cumprod, t, x_t.shape
+        )
+        return sqrt_one_minus_alphas_cumprod_t * x_t + sqrt_alphas_cumprod_t * v
+
+    def snr(self, t: jnp.ndarray) -> jnp.ndarray:
+        """Signal-to-noise ratio alpha_bar_t / (1 - alpha_bar_t) at integer timesteps t."""
+        t_idx = jnp.asarray(t, dtype=jnp.int32)
+        return safe_divide(self.alphas_cumprod[t_idx], self.one_minus_alphas_cumprod[t_idx])
 
     def q_posterior_mean_variance(
         self,
