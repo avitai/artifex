@@ -82,6 +82,7 @@ _EXPORT_GROUPS: dict[str, tuple[str, ...]] = {
     "artifex.generative_models.core.configuration.flow_config": (
         "CouplingNetworkConfig",
         "FlowConfig",
+        "FlowMatchingConfig",
         "ConditionalFlowConfig",
         "GlowConfig",
         "IAFConfig",

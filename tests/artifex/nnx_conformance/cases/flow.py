@@ -82,11 +82,24 @@ def _spline_inputs(key: jax.Array) -> tuple[jax.Array, ...]:
     )
 
 
+class _SmoothVelocityNet(nnx.Module):
+    """Small SiLU velocity network for FlowMatchingModel NNX conformance."""
+
+    def __init__(self, dim: int, *, rngs: nnx.Rngs) -> None:
+        self.x_proj = nnx.Linear(dim, 8, rngs=rngs)
+        self.t_proj = nnx.Linear(1, 8, rngs=rngs)
+        self.out_proj = nnx.Linear(8, dim, rngs=rngs)
+
+    def __call__(self, x: jax.Array, t: jax.Array) -> jax.Array:
+        return self.out_proj(nnx.silu(self.x_proj(x) + self.t_proj(t[:, None])))
+
+
 def cases() -> dict[str, Case]:
     """Return the flow cases, by the qualified name of the class each builds."""
 
     from artifex.generative_models.core.configuration.flow_config import (  # noqa: PLC0415
         ConditionalFlowConfig,
+        FlowMatchingConfig,
         GlowConfig,
         IAFConfig,
         MAFConfig,
@@ -95,6 +108,7 @@ def cases() -> dict[str, Case]:
     )
     from artifex.generative_models.models.flow import (  # noqa: PLC0415
         conditional,
+        flow_matching,
         glow,
         iaf,
         made,
@@ -248,6 +262,17 @@ def cases() -> dict[str, Case]:
             ),
             inputs=_molecule,
             call=lambda module, coordinates, types, mask: module.log_prob(coordinates, types, mask),
+        ),
+        f"{_FLOW}.flow_matching.FlowMatchingModel": Case(
+            build=lambda r: flow_matching.FlowMatchingModel(
+                FlowMatchingConfig(name="fm_case", input_shape=(_FLOW_DIM,), num_steps=4),
+                _SmoothVelocityNet(_FLOW_DIM, rngs=r),
+            ),
+            inputs=lambda key: (
+                jax.random.normal(jax.random.fold_in(key, 0), (BATCH, _FLOW_DIM)),
+                jax.random.uniform(jax.random.fold_in(key, 1), (BATCH,)),
+            ),
+            call=lambda module, x, t: (module(x, t), module.integrate(x)),
         ),
     }
 

@@ -15,6 +15,13 @@ from artifex.generative_models.models.flow.conditional import (
 
 # Factory functions have been moved to the centralized factory
 # Use: from artifex.generative_models.factory import create_model
+# Flow Matching implementation
+from artifex.generative_models.models.flow.flow_matching import (
+    FlowLogProbConfig,
+    FlowMatchingModel,
+    prediction_to_velocity,
+)
+
 # Glow implementation
 from artifex.generative_models.models.flow.glow import (
     ActNormLayer,
@@ -85,4 +92,8 @@ __all__ = [
     "ConditionalNormalizingFlow",
     "ConditionalRealNVP",
     "ConditionalCouplingLayer",
+    # Flow Matching
+    "FlowLogProbConfig",
+    "FlowMatchingModel",
+    "prediction_to_velocity",
 ]

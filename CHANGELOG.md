@@ -34,6 +34,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `huber` objectives (while `ScoreDiffusionConfig`/`ScoreDiffusionModel`
   and `StableDiffusionConfig`/`StableDiffusionModel` explicitly refuse
   non-default `prediction_type` or `snr_gamma`).
+- PyTree-polymorphic Runge-Kutta and open-interval collocation steppers in
+  `artifex.generative_models.core.sampling.ode` (`euler_step`, `midpoint_step`,
+  `ralston3_step`, `rk4_step`, `gauss_legendre2_step`, `ode_sampling`).
+- Continuous-time `FlowMatchingModel`, `FlowMatchingConfig`, and
+  `FlowLogProbConfig` with open-interval boundary integration for `"x_start"`
+  and `"noise"` parameterizations (including custom `ode_stepper` callables),
+  `2B`-batched classifier-free guidance, deterministic `nnx.view` eval-mode
+  sampling/integration, and exact or Rademacher-Hutchinson log-density evaluation
+  via pure-state `jax.lax.scan` (Lipman et al., ICLR 2023; Grathwohl et al.,
+  ICLR 2019).
+- Mean-cost-normalized, thresholded minibatch Sinkhorn optimal transport coupling
+  (`coupling="sinkhorn"`, `sinkhorn_threshold=1e-4`, public
+  `FlowTrainer.couple_source_noise`; Tong et al., TMLR 2024; Pooladian et al.,
+  ICML 2023; Cuturi, NeurIPS 2013) with zero-marginal `loss_mask` isolation and
+  validated `("velocity", "x_start", "noise")` targets in `FlowTrainer`.
 
 ### Changed
 
