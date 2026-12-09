@@ -386,7 +386,14 @@ class FlowTrainer:
 
         time_key, noise_key, ot_key = jax.random.split(key, 3)
         t = self.sample_time(batch_size, time_key)
-        x0_raw = jax.random.normal(noise_key, x1_safe.shape, dtype=x1_safe.dtype)
+        custom_x0 = batch.get("x0", batch.get("noise"))
+        if custom_x0 is not None:
+            x0_raw = jnp.asarray(custom_x0, dtype=x1_safe.dtype)
+            if x0_raw.shape != x1_safe.shape:
+                msg = f"batch noise/x0 shape {x0_raw.shape} must match data shape {x1_safe.shape}"
+                raise ValueError(msg)
+        else:
+            x0_raw = jax.random.normal(noise_key, x1_safe.shape, dtype=x1_safe.dtype)
         x0 = self.couple_source_noise(x0_raw, x1_safe, ot_key, loss_mask=loss_mask)
 
         x_t, u_t = self.compute_conditional_vector_field(x0, x1_safe, t)

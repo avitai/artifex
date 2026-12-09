@@ -33,6 +33,7 @@ class ScoreDiffusionModel(DiffusionModel):
         config: ScoreDiffusionConfig,
         *,
         rngs: nnx.Rngs,
+        backbone: nnx.Module | None = None,
     ):
         """Initialize the score diffusion model.
 
@@ -41,6 +42,8 @@ class ScoreDiffusionModel(DiffusionModel):
                     The backbone field accepts any BackboneConfig type and the
                     appropriate backbone is created based on backbone_type.
             rngs: Random number generators for initialization.
+            backbone: Optional custom Flax NNX denoising backbone injected directly
+                when ``config.backbone is None``.
 
         Raises:
             ValueError: If ``config.prediction_type != 'epsilon'`` or
@@ -58,7 +61,7 @@ class ScoreDiffusionModel(DiffusionModel):
             )
 
         # Initialize parent class - handles backbone and noise schedule
-        super().__init__(config, rngs=rngs)
+        super().__init__(config, rngs=rngs, backbone=backbone)
 
         # Extract score-specific parameters from config
         self.sigma_min = config.sigma_min
@@ -125,15 +128,26 @@ class ScoreDiffusionModel(DiffusionModel):
         log_sigma = log_sigma_min + t * (log_sigma_max - log_sigma_min)
         return jnp.exp(log_sigma)
 
-    def loss(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> jax.Array:
+    def loss(
+        self,
+        x: jax.Array,
+        *,
+        rngs: nnx.Rngs | None = None,
+        noise: jax.Array | None = None,
+    ) -> jax.Array:
         """Compute the score matching loss.
 
         Args:
-            x: Input samples
-            rngs: Random number generators
+            x: Input samples.
+            rngs: Random number generators.
+            noise: Optional caller-supplied base noise matching ``x.shape``
+                (for correlated or manifold-isotropic priors).
 
         Returns:
-            Loss value
+            Loss value.
+
+        Raises:
+            ValueError: If caller-supplied ``noise`` does not match ``x.shape``.
         """
         if rngs is None:
             rngs = self.rngs
@@ -148,14 +162,20 @@ class ScoreDiffusionModel(DiffusionModel):
         sigma_expanded = self._expand_sigma(sigma, x)
 
         # Add noise to data
-        noise = jax.random.normal(rngs.noise(), x.shape)
-        noisy_x = x + sigma_expanded * noise
+        if noise is None:
+            eps = jax.random.normal(rngs.noise(), x.shape, dtype=x.dtype)
+        else:
+            eps = jnp.asarray(noise, dtype=x.dtype)
+            if eps.shape != x.shape:
+                msg = f"noise shape {eps.shape} must match data shape {x.shape}"
+                raise ValueError(msg)
+        noisy_x = x + sigma_expanded * eps
 
         # Predict score
         score_pred = self.score(noisy_x, t)
 
         # Score matching loss
-        target_score = -noise / sigma_expanded
+        target_score = -eps / sigma_expanded
         return jnp.mean((score_pred - target_score) ** 2)
 
     def sample(

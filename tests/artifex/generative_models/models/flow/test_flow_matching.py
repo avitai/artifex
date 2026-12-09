@@ -703,3 +703,26 @@ class TestFlowTrainerExtensions:
         assert jnp.array_equal(loss_a, loss_b)
         for leaf_a, leaf_b in zip(jax.tree.leaves(grads_a), jax.tree.leaves(grads_b), strict=True):
             assert jnp.array_equal(leaf_a, leaf_b)
+
+    def test_flow_trainer_accepts_custom_non_iid_base_noise_and_validates_shape(self) -> None:
+        """FlowTrainer honors caller-supplied batch['x0'] / batch['noise'] and validates shape."""
+        nnx.Rngs(default=jax.random.key(321))
+        backbone = _LinearDilationBackbone(alpha=0.1)
+        model = FlowMatchingModel(
+            FlowMatchingConfig(name="custom_x0", input_shape=(4,)),
+            backbone,
+        )
+        trainer = FlowTrainer(FlowTrainingConfig(coupling="independent"))
+        x1 = jax.random.normal(jax.random.key(322), (5, 4), dtype=jnp.float32)
+        custom_x0 = jnp.full((5, 4), 0.25, dtype=jnp.float32)
+
+        # Providing custom x0 via 'x0' or 'noise' yields identical losses for the same time seed.
+        key = jax.random.key(323)
+        loss_x0, _ = trainer.compute_loss(model, {"x": x1, "x0": custom_x0}, key)
+        loss_noise, _ = trainer.compute_loss(model, {"x": x1, "noise": custom_x0}, key)
+        assert jnp.array_equal(loss_x0, loss_noise)
+        assert bool(jnp.isfinite(loss_x0))
+
+        # Shape mismatch on custom noise is refused.
+        with pytest.raises(ValueError, match="must match data shape"):
+            trainer.compute_loss(model, {"x": x1, "x0": jnp.zeros((5, 3))}, key)
