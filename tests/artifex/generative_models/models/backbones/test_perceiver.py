@@ -99,8 +99,9 @@ class TestPerceiverCrossAttentionBlock:
     def test_graph_mode_false_compatibility_with_dropout(self) -> None:
         env = {**os.environ, "NNX_GRAPH_MODE": "false", "JAX_PLATFORMS": "cpu"}
         script = (
-            "import jax, jax.numpy as jnp; "
+            "import flax, jax, numpy as np; "
             "from flax import nnx; "
+            "assert flax.config.nnx_graph_mode is False; "
             "from artifex.generative_models.models.backbones.perceiver import "
             "PerceiverCrossAttentionBlock, PerceiverCrossAttentionConfig; "
             "b = PerceiverCrossAttentionBlock("
@@ -111,13 +112,14 @@ class TestPerceiverCrossAttentionBlock:
             "b.eval(); "
             "y1 = nnx.jit(lambda m, q, c: m(q, c, rngs=nnx.Rngs(dropout=1)))(b, q, c); "
             "y2 = nnx.jit(lambda m, q, c: m(q, c, rngs=nnx.Rngs(dropout=2)))(b, q, c); "
-            "assert jnp.allclose(y1, y2)"
+            "np.testing.assert_array_equal(np.asarray(y1), np.asarray(y2))"
         )
         result = subprocess.run(
             [sys.executable, "-c", script],
             env=env,
             capture_output=True,
             text=True,
+            timeout=60,
             check=False,
         )
         assert result.returncode == 0, f"NNX_GRAPH_MODE=false failed: {result.stderr}"

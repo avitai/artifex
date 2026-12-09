@@ -18,10 +18,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `artifex.generative_models.models.backbones.perceiver`.
 - Backbone-injected `ConsistencyModel` (`ConsistencyConfig`, `consistency_scalings`,
   `consistency_preconditioning`, `karras_sigmas`) with EDM input/noise preconditioning, exact
-  boundary conditioning (`f(x, sigma_min) == x`), unreduced/mean iCT Pseudo-Huber and L2 losses
-  with optional `1 / (sigma_next - sigma_curr)` weighting, x64-safe pinned Karras schedules, and
-  1-step/multistep sampling skipping redundant terminal `sigma_min` evaluations in
-  `artifex.generative_models.models.diffusion.consistency`.
+  boundary conditioning (`f(x, sigma_min) == x`), integer-safe noise-level promotion, unreduced/mean
+  iCT Pseudo-Huber and L2 losses with optional `1 / (sigma_next - sigma_curr)` weighting and cloned
+  `rngs` dropout-mask replay, x64-safe pinned Karras schedules, and 1-step/multistep sampling
+  accepting optional custom base `noise` while skipping redundant terminal `sigma_min` evaluations
+  in `artifex.generative_models.models.diffusion.consistency`.
+
+### Changed
+
+- `DiffusionTransformer` now delegates patch tokenization to `PatchEmbedding`, moving its
+  patch-projection parameter paths from `patch_embed/{kernel,bias}` to
+  `patch_embed/proj/{kernel,bias}` and raising `ValueError` on spatial dimensions not divisible by
+  `patch_size` instead of silently cropping inputs.
 
 ## [0.1.18] - 2026-12-03
 

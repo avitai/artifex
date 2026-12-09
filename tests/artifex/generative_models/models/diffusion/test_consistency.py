@@ -49,6 +49,20 @@ class _EchoBackbone(nnx.Module):
         return x + noise_cond[:, None]
 
 
+class _DropoutBackbone(nnx.Module):
+    """Stochastic backbone with dropout to verify cloned RNG mask replay."""
+
+    def __init__(self, dim: int, *, rngs: nnx.Rngs) -> None:
+        self.fc = nnx.Linear(dim + 1, dim, rngs=rngs)
+        self.drop = nnx.Dropout(rate=0.5)
+
+    def __call__(
+        self, x: jax.Array, noise_cond: jax.Array, *, rngs: nnx.Rngs | None = None
+    ) -> jax.Array:
+        h = self.fc(jnp.concatenate([x, noise_cond[:, None]], axis=-1))
+        return self.drop(h, rngs=rngs)
+
+
 class TestConsistencyModel:
     """Boundary condition, EDM preconditioning, iCT weighting, x64, and sampling."""
 
@@ -271,3 +285,111 @@ class TestConsistencyModel:
             model.sample((2, 4), key=jax.random.key(0), sigmas=jnp.empty((0,)))
         with pytest.raises(ValueError, match="non-empty 1D"):
             model.sample((2, 4), key=jax.random.key(0), sigmas=jnp.array(1.0))
+
+    def test_integer_and_uint8_sigma_promotion_dtype_preservation_and_bool_refusal(self) -> None:
+        ref_skip, ref_out, ref_in, ref_noise = consistency_preconditioning(
+            jnp.array([80.0, 10.0], dtype=jnp.float32)
+        )
+        for sigma_int in (
+            jnp.array([80, 10], dtype=jnp.int32),
+            jnp.array([80, 10], dtype=jnp.uint8),
+            np.array([80, 10], dtype=np.int64),
+            [80, 10],
+        ):
+            cs, co, ci, cn = consistency_preconditioning(sigma_int)
+            assert cs.dtype == jnp.float32
+            np.testing.assert_array_equal(np.asarray(cs), np.asarray(ref_skip))
+            np.testing.assert_array_equal(np.asarray(co), np.asarray(ref_out))
+            np.testing.assert_array_equal(np.asarray(ci), np.asarray(ref_in))
+            np.testing.assert_array_equal(np.asarray(cn), np.asarray(ref_noise))
+
+        # Scalar Python int promotes cleanly and matches float scalar.
+        cs_i, co_i = consistency_scalings(80)
+        cs_f, co_f = consistency_scalings(80.0)
+        np.testing.assert_array_equal(np.asarray(cs_i), np.asarray(cs_f))
+        np.testing.assert_array_equal(np.asarray(co_i), np.asarray(co_f))
+
+        # Model call works identically on integer sigma with and without EDM preconditioning.
+        x = jnp.array([[2.0, -4.0], [1.0, 3.0]], dtype=jnp.float32)
+        for use_edm in (True, False):
+            m = ConsistencyModel(
+                _EchoBackbone(), ConsistencyConfig(use_edm_preconditioning=use_edm)
+            )
+            out_int = m(x, jnp.array([80, 10], dtype=jnp.int32))
+            out_flt = m(x, jnp.array([80.0, 10.0], dtype=jnp.float32))
+            np.testing.assert_array_equal(np.asarray(out_int), np.asarray(out_flt))
+
+        # Float16, bfloat16, float32 keep their exact dtype; x64 promotes int to float64.
+        for fdtype in (jnp.float16, jnp.bfloat16, jnp.float32):
+            cs_d, co_d, ci_d, cn_d = consistency_preconditioning(
+                jnp.array([1.0, 10.0], dtype=fdtype)
+            )
+            assert cs_d.dtype == fdtype
+            assert co_d.dtype == fdtype
+            assert ci_d.dtype == fdtype
+            assert cn_d.dtype == fdtype
+
+        with jax.enable_x64(True):
+            cs_i64, co_i64 = consistency_scalings(jnp.array([80, 10], dtype=jnp.int64))
+            cs_f64, co_f64 = consistency_scalings(jnp.array([80.0, 10.0], dtype=jnp.float64))
+            assert cs_i64.dtype == jnp.float64
+            np.testing.assert_array_equal(np.asarray(cs_i64), np.asarray(cs_f64))
+            np.testing.assert_array_equal(np.asarray(co_i64), np.asarray(co_f64))
+
+        # Boolean sigma and non-floating schedule/sample dtypes are refused.
+        with pytest.raises(TypeError, match="boolean"):
+            consistency_scalings(jnp.array([True, False]))
+        with pytest.raises(TypeError, match="boolean"):
+            consistency_preconditioning(jnp.array([True]))
+        with pytest.raises(TypeError, match="floating-point"):
+            karras_sigmas(4, dtype=jnp.int32)
+        model = ConsistencyModel(_EchoBackbone(), ConsistencyConfig())
+        with pytest.raises(TypeError, match="floating-point"):
+            model.sample((2, 2), key=jax.random.key(0), dtype=jnp.int32)
+        with pytest.raises(TypeError, match="floating-point"):
+            model.sample((2, 2), key=jax.random.key(0), sigmas=jnp.array([80, 10], dtype=jnp.int32))
+
+    def test_dropout_rngs_replay_matches_branches_and_sample_accepts_custom_noise(self) -> None:
+        cfg = ConsistencyConfig(loss_type="l2")
+        model = ConsistencyModel(_DropoutBackbone(4, rngs=nnx.Rngs(0)), cfg)
+        x = jax.random.normal(jax.random.key(1), (3, 4))
+        sigma = jnp.array([0.5, 1.0, 2.0], dtype=jnp.float32)
+        noise = jax.random.normal(jax.random.key(2), x.shape)
+
+        # Identical sigmas + cloned rngs replay identical dropout masks -> exact zero loss.
+        loss_eager = model.per_sample_consistency_loss(
+            x,
+            sigma_curr=sigma,
+            sigma_next=sigma,
+            noise=noise,
+            rngs=nnx.Rngs(dropout=7),
+        )
+        np.testing.assert_array_equal(np.asarray(loss_eager), np.zeros((3,), dtype=np.float32))
+
+        @nnx.jit
+        def loss_jitted(m: ConsistencyModel, rngs: nnx.Rngs) -> jax.Array:
+            return m.per_sample_consistency_loss(
+                x,
+                sigma_curr=sigma,
+                sigma_next=sigma,
+                noise=noise,
+                rngs=rngs,
+            )
+
+        loss_jit = loss_jitted(model, nnx.Rngs(dropout=7))
+        np.testing.assert_array_equal(np.asarray(loss_jit), np.zeros((3,), dtype=np.float32))
+
+        # Caller-supplied initial noise overrides the standard-normal draw in 1-step sample.
+        det_model = ConsistencyModel(_EchoBackbone(), cfg)
+        custom_noise = jax.random.normal(jax.random.key(99), (2, 4))
+        s_a = det_model.sample((2, 4), key=jax.random.key(0), noise=custom_noise)
+        s_b = det_model.sample((2, 4), key=jax.random.key(42), noise=custom_noise)
+        np.testing.assert_array_equal(np.asarray(s_a), np.asarray(s_b))
+        expected = det_model(
+            custom_noise * jnp.asarray(cfg.sigma_max, dtype=jnp.float32),
+            jnp.full((2,), cfg.sigma_max, dtype=jnp.float32),
+        )
+        np.testing.assert_array_equal(np.asarray(s_a), np.asarray(expected))
+
+        with pytest.raises(ValueError, match="noise must have shape"):
+            det_model.sample((2, 4), key=jax.random.key(0), noise=jnp.zeros((2, 3)))
