@@ -9,7 +9,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from datarax import Pipeline
-from datarax.core.data_source import DataSourceModule
+from datarax.core.data_source import DataSourceModule, has_indexed_host_read, RecordIdentity
+from datarax.core.index_words import to_words
 from datarax.pipeline import PipelineIterator
 from flax import nnx
 
@@ -258,8 +259,9 @@ def test_protein_dataset_get_records_static_padded_contract():
         random_seed=42,
     )
 
-    assert dataset.supports_indexed_access() is True
-    batch = dataset.get_records(jnp.array([1, 2, 3], dtype=jnp.int32))
+    assert dataset.record_identity is RecordIdentity.INDEXED
+    assert has_indexed_host_read(dataset) is True
+    batch = dataset.get_records(to_words(jnp.array([1, 2, 3], dtype=jnp.int32)))
     expected = dataset.get_batch([1, 2, 3], max_length=dataset.config.max_seq_length)
 
     assert set(batch) == {"atom_positions", "atom_mask", "aatype", "residue_index"}
@@ -277,7 +279,7 @@ def test_protein_dataset_get_records_gathers_the_named_records_in_order():
         random_seed=42,
     )
 
-    batch = dataset.get_records(jnp.array([4, 0, 1], dtype=jnp.int32))
+    batch = dataset.get_records(to_words(jnp.array([4, 0, 1], dtype=jnp.int32)))
     expected = dataset.get_batch([4, 0, 1], max_length=dataset.config.max_seq_length)
 
     np.testing.assert_allclose(
@@ -292,11 +294,11 @@ def test_protein_dataset_get_records_rejects_empty_dataset():
     dataset = ProteinDataset(ProteinDatasetConfig(max_seq_length=8))
 
     with pytest.raises(ValueError, match="empty ProteinDataset"):
-        dataset.get_records(jnp.array([0], dtype=jnp.int32))
+        dataset.get_records(to_words(jnp.array([0], dtype=jnp.int32)))
 
 
 def test_protein_dataset_pipeline_step_and_iteration_use_indexed_access():
-    """ProteinDataset works through Datarax Pipeline.step and iteration; an epoch is exact."""
+    """ProteinDataset works through Datarax Pipeline.step, iteration, and session."""
     dataset = create_synthetic_protein_dataset(
         num_proteins=5,
         min_seq_length=5,
@@ -309,12 +311,19 @@ def test_protein_dataset_pipeline_step_and_iteration_use_indexed_access():
     assert step_batch["atom_positions"].shape == (3, dataset.config.max_seq_length, 4, 3)
     assert int(pipeline._position[...]) == 3
 
-    pipeline.reset()
-    iterator = iter(pipeline)
-    assert isinstance(iterator, PipelineIterator)
-    iter_batches = list(iterator)
-    # Five proteins in batches of three: one full batch and the two records left.
+    # Tier A host iteration serves every record once (one full batch + two-row tail).
+    iter_batches = list(pipeline)
     assert [batch["atom_positions"].shape for batch in iter_batches] == [
+        (3, dataset.config.max_seq_length, 4, 3),
+        (2, dataset.config.max_seq_length, 4, 3),
+    ]
+
+    # Compiled session advances the pipeline's NNX position counter.
+    pipeline.reset()
+    session = pipeline.session()
+    assert isinstance(session, PipelineIterator)
+    session_batches = list(session)
+    assert [batch["atom_positions"].shape for batch in session_batches] == [
         (3, dataset.config.max_seq_length, 4, 3),
         (2, dataset.config.max_seq_length, 4, 3),
     ]

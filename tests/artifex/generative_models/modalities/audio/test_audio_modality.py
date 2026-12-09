@@ -4,7 +4,9 @@ import dataclasses
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
+from datarax.core.index_words import to_words
 from flax import nnx
 
 from artifex.generative_models.modalities.audio import (
@@ -259,7 +261,7 @@ class TestSyntheticAudioDataset:
             duration=1.0,
         )
 
-        batch = dataset.get_batch(3)
+        batch = dataset.get_batch(to_words(np.arange(3)))
 
         assert "audio" in batch
         assert batch["audio"].shape == (3, 16000)  # Batch of 3 samples

@@ -593,7 +593,6 @@
       "RET505": 1
     },
     "src/artifex/generative_models/modalities/multi_modal/datasets.py": {
-      "ARG001": 1,
       "PLR0913": 1,
       "RET504": 2
     },

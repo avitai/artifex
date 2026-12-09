@@ -92,6 +92,7 @@ Artifex, the canonical integration path is to wrap it in a
 
 ```python
 import jax.numpy as jnp
+from datarax import Pipeline
 from datarax.sources import MemorySource, MemorySourceConfig
 from flax import nnx
 
@@ -100,14 +101,11 @@ data = {
     "labels": jnp.zeros((100,)),
 }
 
-source = MemorySource(
-    MemorySourceConfig(shuffle=True),
-    data,
-    rngs=nnx.Rngs(0),
-)
+source = MemorySource(MemorySourceConfig(), data)
 
 sample = source[0]
-batch = source.get_batch(16)
+pipeline = Pipeline(source=source, stages=[], batch_size=16, rngs=nnx.Rngs(0), shuffle=True)
+batch = next(iter(pipeline))
 ```
 
 Use this when you need:
@@ -554,19 +552,15 @@ batch2 = source.get_batch(32)  # samples 32-63
 
 ### Shuffling
 
-Enable shuffling at construction time:
+Enable shuffling on the `Pipeline` that iterates the source:
 
 ```python
+from datarax import Pipeline
 from datarax.sources import MemorySource, MemorySourceConfig
+from flax import nnx
 
-config = MemorySourceConfig(shuffle=True)
-source = MemorySource(config, data, rngs=rngs)
-```
-
-Or use the `shuffle` parameter in any factory function:
-
-```python
-source = create_image_dataset("synthetic", rngs=rngs, shuffle=True, dataset_size=1000)
+source = MemorySource(MemorySourceConfig(), data)
+pipeline = Pipeline(source=source, stages=[], batch_size=32, rngs=nnx.Rngs(0), shuffle=True)
 ```
 
 ---
@@ -577,6 +571,7 @@ To load your own data into the same pipeline, create a `MemorySource` directly:
 
 ```python
 import jax.numpy as jnp
+from datarax import Pipeline
 from datarax.sources import MemorySource, MemorySourceConfig
 from flax import nnx
 
@@ -586,14 +581,14 @@ my_data = {
     "labels": jnp.zeros((500,), dtype=jnp.int32),
 }
 
-config = MemorySourceConfig(shuffle=True)
-source = MemorySource(config, my_data, rngs=nnx.Rngs(0))
+source = MemorySource(MemorySourceConfig(), my_data)
 
 # Use like any other source
 print(len(source))             # 500
 print(source[0]["features"].shape)  # (128,)
 
-batch = source.get_batch(64)
+pipeline = Pipeline(source=source, stages=[], batch_size=64, rngs=nnx.Rngs(0), shuffle=True)
+batch = next(iter(pipeline))
 print(batch["features"].shape)  # (64, 128)
 ```
 

@@ -138,15 +138,16 @@ See [Data Guide](../user-guide/data/data-guide.md).
 
 ```python
 import jax.numpy as jnp
+from datarax import Pipeline
 from datarax.sources import MemorySource, MemorySourceConfig
 from flax import nnx
 
 data = {"features": jnp.ones((100, 32)), "labels": jnp.zeros((100,))}
-config = MemorySourceConfig(shuffle=True)
-dataset = MemorySource(config, data, rngs=nnx.Rngs(0))
+dataset = MemorySource(MemorySourceConfig(), data)
 
 sample = dataset[0]       # Single sample
-batch = dataset.get_batch(16)  # Batched access
+pipeline = Pipeline(source=dataset, stages=[], batch_size=16, rngs=nnx.Rngs(0), shuffle=True)
+batch = next(iter(pipeline))  # Batched access
 ```
 
 See [Custom Datasets](../user-guide/data/data-guide.md#custom-datasets).

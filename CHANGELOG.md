@@ -78,7 +78,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `patch_size` instead of silently cropping inputs.
 - Pinned Avitai sibling dependencies to `calibrax==0.1.30`, `datarax==0.1.18`, and
   `substrax==0.1.45` (`substrax[notebooks,testing]==0.1.45`), delegating `FlowTrainer`
-  minibatch entropic OT coupling to `calibrax.metrics.functional.sinkhorn_plan`.
+  minibatch entropic OT coupling to `calibrax.metrics.functional.sinkhorn_plan`, migrating
+  `Trainer`, `create_data_pipeline(..., shuffle=False)`, `train_epoch_streaming`,
+  `ProteinDataset` (`record_identity = RecordIdentity.INDEXED`, `IndexedHostRead` host
+  batches, `element_spec()`), and the modality dataset factories (removing source-level
+  `shuffle` in favor of `Pipeline(..., shuffle=True)`) to the `datarax 0.1.18` pipeline and
+  `Batch` APIs.
 
 ### Fixed
 

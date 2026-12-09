@@ -47,6 +47,7 @@ import jax
 import jax.numpy as jnp
 from datarax import Pipeline
 from datarax.core.data_source import DataSourceModule
+from datarax.core.element_batch import Batch
 from flax import nnx
 
 
@@ -93,6 +94,7 @@ def create_data_pipeline(
     batch_size: int = 32,
     *,
     rngs: nnx.Rngs | None = None,
+    shuffle: bool = False,
     drop_last: bool = False,
 ) -> Pipeline:
     """Create a datarax pipeline from a data source.
@@ -101,27 +103,29 @@ def create_data_pipeline(
     streaming training. The returned pipeline can be iterated directly
     or passed to ``train_epoch_streaming()``.
 
-    Shuffling is controlled by the source's config
-    (e.g. ``MemorySourceConfig(shuffle=True)``), not by this function. No batch is padded:
-    under ``drop_last=False`` one epoch serves every record once and its last batch holds
-    the records left, under ``drop_last=True`` that ragged batch is not served.
+    Shuffling is controlled by ``shuffle`` (passed through to ``Pipeline``).
+    No batch is padded: under ``drop_last=False`` one epoch serves every record
+    once and its last batch holds the records left; under ``drop_last=True`` that
+    ragged batch is not served.
 
     Args:
         source: A datarax DataSourceModule (e.g. MemorySource).
         batch_size: Number of samples per batch.
-        rngs: Optional ``nnx.Rngs`` for stochastic stages and source key
-            advancement. Defaults to ``nnx.Rngs(0)``.
+        rngs: Optional ``nnx.Rngs`` for stochastic stages and epoch shuffling.
+            Defaults to ``nnx.Rngs(0)``.
+        shuffle: Whether each epoch serves records in a fresh random order.
         drop_last: Whether the epoch's ragged final batch is dropped (PyTorch's rule)
             rather than served short.
 
     Returns:
-        A ``Pipeline`` that yields batch dicts on iteration.
+        A ``Pipeline`` that yields ``Batch`` objects on iteration.
     """
     return Pipeline(
         source=source,
         stages=[],
         batch_size=batch_size,
         rngs=rngs if rngs is not None else nnx.Rngs(0),
+        shuffle=shuffle,
         drop_last=drop_last,
     )
 
@@ -176,8 +180,9 @@ def train_epoch_streaming(
     # Python loop is unavoidable for streaming data
     # (iterator protocol is not JAX-traceable)
     for batch in data_iterator:
+        batch_data: dict[str, Any] = batch.data if isinstance(batch, Batch) else batch
         rng, step_rng = jax.random.split(rng)
-        _loss, metrics = train_step(model, optimizer, batch, step_rng, jnp.array(step))
+        _loss, metrics = train_step(model, optimizer, batch_data, step_rng, jnp.array(step))
         if metric_totals is None:
             metric_totals = {key: jnp.zeros_like(value) for key, value in metrics.items()}
         metric_totals = jax.tree.map(lambda a, b: a + b, metric_totals, metrics)

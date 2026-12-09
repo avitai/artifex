@@ -209,7 +209,6 @@ def create_synthetic_timeseries_dataset(
     noise_level: float = 0.1,
     *,
     rngs: nnx.Rngs | None = None,
-    shuffle: bool = False,
     **kwargs: Any,
 ) -> Any:
     """Create a synthetic timeseries dataset as a MemorySource.
@@ -221,7 +220,6 @@ def create_synthetic_timeseries_dataset(
         pattern_type: Type of pattern to generate.
         noise_level: Level of noise to add.
         rngs: Random number generators.
-        shuffle: Whether to shuffle data on iteration.
         **kwargs: Additional parameters (trend_strength, seasonal_period).
 
     Returns:
@@ -241,8 +239,7 @@ def create_synthetic_timeseries_dataset(
         **kwargs,
     )
 
-    source_config = MemorySourceConfig(shuffle=shuffle)
-    return MemorySource(source_config, data, rngs=rngs)
+    return MemorySource(MemorySourceConfig(), data)
 
 
 def create_simple_timeseries_dataset(
@@ -250,7 +247,6 @@ def create_simple_timeseries_dataset(
     num_samples: int = 100,
     *,
     rngs: nnx.Rngs | None = None,
-    shuffle: bool = False,
     **kwargs: Any,
 ) -> Any:
     """Create a simple timeseries dataset for testing.
@@ -259,7 +255,6 @@ def create_simple_timeseries_dataset(
         sequence_length: Length of each time series.
         num_samples: Number of time series to generate.
         rngs: Random number generators.
-        shuffle: Whether to shuffle data on iteration.
         **kwargs: Additional parameters.
 
     Returns:
@@ -272,6 +267,5 @@ def create_simple_timeseries_dataset(
         pattern_type="sinusoidal",
         noise_level=0.05,
         rngs=rngs,
-        shuffle=shuffle,
         **kwargs,
     )

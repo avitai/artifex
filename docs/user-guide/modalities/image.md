@@ -645,16 +645,18 @@ images = jnp.stack([
 
 labels = jnp.array([i % 10 for i in range(num_images)])
 
-# Wrap in a MemorySource for batching, shuffling, and iteration
-source_config = MemorySourceConfig(shuffle=True)
+# Wrap in a MemorySource and iterate through a shuffled Pipeline
+from datarax import Pipeline
+
 custom_dataset = MemorySource(
-    source_config,
+    MemorySourceConfig(),
     {"images": images, "labels": labels},
-    rngs=nnx.Rngs(0),
 )
 
-# Get a batch (stateful — advances internal index)
-batch = custom_dataset.get_batch(32)
+pipeline = Pipeline(
+    source=custom_dataset, stages=[], batch_size=32, rngs=nnx.Rngs(0), shuffle=True
+)
+batch = next(iter(pipeline))
 print(batch["images"].shape)  # (32, 64, 64, 3)
 print(batch["labels"].shape)  # (32,)
 

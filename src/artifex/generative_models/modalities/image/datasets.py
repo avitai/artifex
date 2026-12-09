@@ -242,8 +242,7 @@ def create_image_dataset(
     dataset_type: str = "synthetic",
     config: ImageModalityConfig | None = None,
     *,
-    rngs: nnx.Rngs,
-    shuffle: bool = False,
+    rngs: nnx.Rngs | None = None,
     **kwargs: Any,
 ) -> Any:
     """Create an image dataset as a MemorySource.
@@ -252,8 +251,8 @@ def create_image_dataset(
         dataset_type: Type of dataset ('synthetic', 'mnist_like').
         config: Optional modality configuration. If provided,
             height/width/channels are extracted from it.
-        rngs: Random number generators.
-        shuffle: Whether to shuffle data on iteration.
+        rngs: Optional random number generators (unused; kept for factory API
+            uniformity across modalities).
         **kwargs: Additional generation parameters
             (height, width, channels, dataset_size, pattern_type, num_classes).
 
@@ -263,6 +262,7 @@ def create_image_dataset(
     Raises:
         ValueError: If dataset_type is unknown.
     """
+    del rngs
     if config is not None:
         kwargs.setdefault("height", config.height)
         kwargs.setdefault("width", config.width or config.height)
@@ -277,5 +277,4 @@ def create_image_dataset(
     else:
         raise ValueError(f"Unknown dataset type: {dataset_type}")
 
-    source_config = MemorySourceConfig(shuffle=shuffle)
-    return MemorySource(source_config, data, rngs=rngs)
+    return MemorySource(MemorySourceConfig(), data)

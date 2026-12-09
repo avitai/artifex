@@ -28,7 +28,7 @@ def test_mnist_training_examples_use_live_datarax_tfds_helper() -> None:
         assert "from_tfds(" in contents, (
             f"{path} no longer constructs its TFDS source through the live helper"
         )
-        assert "eager=False" in contents, f"{path} should force the documented streaming path"
+        assert "in_memory=False" in contents, f"{path} should force the documented streaming path"
         assert STREAMING_PIPELINE_NOTE in contents, f"{path} should document Pipeline iteration"
         for banned_reference in BANNED_TFDS_REFERENCES:
             assert banned_reference not in contents, f"{path} still references {banned_reference!r}"
@@ -47,7 +47,7 @@ def test_mnist_training_docs_and_landing_page_use_live_datarax_tfds_helper() -> 
         contents = path.read_text(encoding="utf-8")
         assert CURRENT_TFDS_IMPORT in contents, f"{path} is missing the live Datarax TFDS helper"
         assert "from_tfds(" in contents, f"{path} no longer teaches the live TFDS helper call"
-        assert "eager=False" in contents, f"{path} should force the documented streaming path"
+        assert "in_memory=False" in contents, f"{path} should force the documented streaming path"
         assert STREAMING_PIPELINE_NOTE in contents, f"{path} should document Pipeline iteration"
         for banned_reference in BANNED_TFDS_REFERENCES:
             assert banned_reference not in contents, f"{path} still references {banned_reference!r}"

@@ -10,15 +10,21 @@ import pickle  # nosec B403
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, overload
 
 import flax.nnx as nnx
 import jax
 import jax.numpy as jnp
 import numpy as np
 from datarax.core.config import StructuralConfig
-from datarax.core.data_source import DataSourceModule
+from datarax.core.data_source import DataSourceModule, RecordIdentity
+from datarax.core.element_batch import Batch
+from datarax.core.host_values import HostColumns
+from datarax.core.index_words import low_words
+from datarax.core.spec import array_to_spec_strip_leading, device_spec
+from datarax.sources.eager_source import read_host_batch
 from flax import struct
+from jax.typing import ArrayLike
 
 
 logger = logging.getLogger(__name__)
@@ -238,6 +244,23 @@ class ProteinDataset(DataSourceModule):
         super().__init__(config, rngs=rngs, name=name or "ProteinDataset")
         self.structures = _load_structures(data_or_path, data_dir)
         self._indexed_arrays = _build_indexed_arrays(self)
+        self._host_indexed_arrays = HostColumns(jax.tree.map(np.asarray, self._indexed_arrays))
+
+    @property
+    def record_identity(self) -> RecordIdentity:
+        """A protein structure's index is its stable position in the dataset."""
+        return RecordIdentity.INDEXED
+
+    def element_spec(self) -> dict[str, jax.ShapeDtypeStruct]:
+        """Return the per-record ``ShapeDtypeStruct`` pytree for fixed-shape pipeline batches."""
+        if not self.structures:
+            raise ValueError(
+                f"{type(self).__name__} has zero elements; element_spec() cannot be inferred "
+                "from an empty dataset."
+            )
+        return device_spec(
+            jax.tree.map(array_to_spec_strip_leading, self._host_indexed_arrays.value)
+        )
 
     def __iter__(self) -> Iterator[dict[str, Any]]:
         """Iterate over processed protein structures.
@@ -358,35 +381,74 @@ class ProteinDataset(DataSourceModule):
             pdb_id=structure.pdb_id,
         )
 
+    @overload
     def get_batch(
         self,
         batch_size_or_indices: int | list[int],
         max_length: int | None = None,
-    ) -> dict[str, jnp.ndarray]:
+    ) -> dict[str, jnp.ndarray]: ...
+
+    @overload
+    def get_batch(
+        self,
+        batch_size_or_indices: np.ndarray | jax.Array,
+        *,
+        epochs: ArrayLike = 0,
+        contiguous: bool = False,
+    ) -> Batch: ...
+
+    def get_batch(
+        self,
+        batch_size_or_indices: int | list[int] | ArrayLike,
+        max_length: int | None = None,
+        *,
+        epochs: ArrayLike = 0,
+        contiguous: bool = False,
+    ) -> dict[str, jnp.ndarray] | Batch:
         """Get a batch of protein structures.
 
-        Supports two calling conventions:
-        - ``get_batch(batch_size)`` — sequential batch convention used
-          by datarax sources, returns next ``batch_size`` elements.
-        - ``get_batch(indices)`` — direct index-based access.
+        Supports three calling conventions:
+        - ``get_batch(indices, *, epochs=0, contiguous=False)`` — Datarax
+          ``IndexedHostRead`` contract for ``uint32 (n, 2)`` record index words,
+          returning a fixed-shape host ``Batch``.
+        - ``get_batch(batch_size)`` — sequential variable-length batch helper.
+        - ``get_batch(indices, max_length=...)`` — direct integer-list collation.
 
         Args:
-            batch_size_or_indices: Either an int (batch size for sequential
-                access) or a list of ints (specific indices).
-            max_length: Optional maximum sequence length for padding.
-                If None, pads to the max length in the batch.
+            batch_size_or_indices: ``uint32 (n, 2)`` record index words for the
+                Datarax host read, an ``int`` batch size for sequential access,
+                or a list of integer indices.
+            max_length: Optional maximum sequence length for padding in local
+                collation mode.
+            epochs: Epoch number(s) for the Datarax host read.
+            contiguous: Whether ``batch_size_or_indices`` is a contiguous run
+                for the Datarax host read.
 
         Returns:
-            Dictionary with batched structure data.
+            A Datarax ``Batch`` for ``uint32 (n, 2)`` record index words, or a
+            dictionary of batched JAX arrays for sequential/list access.
         """
+        if (
+            isinstance(batch_size_or_indices, np.ndarray | jax.Array)
+            and batch_size_or_indices.ndim == 2
+            and batch_size_or_indices.shape[1] == 2
+            and max_length is None
+        ):
+            return read_host_batch(
+                self._host_indexed_arrays.value,
+                len(self.structures),
+                batch_size_or_indices,
+                epochs=epochs,
+                contiguous=contiguous,
+            )
+
         if isinstance(batch_size_or_indices, int):
-            # Datarax sequential batch convention: get_batch(batch_size)
             batch_size = batch_size_or_indices
             start = getattr(self, "_batch_cursor", 0)
             indices = list(range(start, min(start + batch_size, len(self.structures))))
             object.__setattr__(self, "_batch_cursor", start + batch_size)
         else:
-            indices = batch_size_or_indices
+            indices = [int(i) for i in np.asarray(batch_size_or_indices).tolist()]
 
         if not indices:
             return {}
@@ -401,26 +463,24 @@ class ProteinDataset(DataSourceModule):
     def get_records(self, indices: jax.Array) -> dict[str, jax.Array]:
         """Return the fixed-shape records at ``indices`` (the datarax indexed-access contract).
 
-        The public ``get_batch(indices)`` path preserves variable-length collation unless a
+        The public ``get_batch(list_of_ints)`` path preserves variable-length collation unless a
         caller requests ``max_length``. Datarax's compiled pipeline path needs static shapes
-        and traced indices, so this gathers from the precomputed padded tensor cache instead
-        of indexing the Python ``structures`` list. The pipeline names the records (in order;
-        this source does not shuffle), so wrapping and epochs are its concern, not this one's.
+        and traced ``uint32 (n, 2)`` record index words, so this gathers from the precomputed
+        padded tensor cache instead of indexing the Python ``structures`` list.
 
         Args:
-            indices: Record indices to gather.
+            indices: Record index words ``uint32 (n, 2)`` (or 1D row indices) to gather.
 
         Returns:
-            One padded array per field, with leading dimension ``len(indices)``.
+            One padded array per field, with leading dimension ``n``.
 
         Raises:
             ValueError: If the dataset holds no structures.
         """
         if not self.structures:
             raise ValueError("Cannot index an empty ProteinDataset")
-        return {
-            name: jnp.take(value, indices, axis=0) for name, value in self._indexed_arrays.items()
-        }
+        rows = low_words(indices, len(self.structures)) if indices.ndim == 2 else indices
+        return {name: jnp.take(value, rows, axis=0) for name, value in self._indexed_arrays.items()}
 
     def get_statistics(self) -> dict[str, float]:
         """Compute dataset statistics.

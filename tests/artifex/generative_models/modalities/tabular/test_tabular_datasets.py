@@ -1,8 +1,10 @@
 """Tests for tabular datasets backed by datarax MemorySource."""
 
+import numpy as np
 import pytest
 from datarax import Pipeline
 from datarax.core.data_source import DataSourceModule
+from datarax.core.index_words import to_words
 from datarax.sources import MemorySource
 from flax import nnx
 
@@ -130,10 +132,10 @@ class TestCreateSyntheticTabularDataset:
             binary_ratio=0.2,
             rngs=rngs,
         )
-        batch = source.get_batch(4)
+        batch = source.get_batch(to_words(np.arange(4)))
         # Should have feature keys
-        assert len(batch) > 0
-        for value in batch.values():
+        assert len(batch.data) > 0
+        for value in batch.data.values():
             assert value.shape[0] == 4
 
     def test_invalid_ratios(self, rngs) -> None:
@@ -163,7 +165,7 @@ class TestCreateSimpleTabularDataset:
 
     def test_get_batch(self, rngs) -> None:
         source, _ = create_simple_tabular_dataset(num_samples=10, rngs=rngs)
-        batch = source.get_batch(4)
+        batch = source.get_batch(to_words(np.arange(4)))
         assert "age" in batch
         assert "income" in batch
         assert batch["age"].shape == (4,)

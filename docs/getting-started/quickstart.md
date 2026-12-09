@@ -95,10 +95,10 @@ from artifex.generative_models.models.vae import VAE
 from artifex.generative_models.training import train_epoch_staged
 from artifex.generative_models.training.trainers import VAETrainer, VAETrainingConfig
 
-# 1. Load MNIST with the current Datarax TFDS factory in eager mode
+# 1. Load MNIST with the current Datarax TFDS factory in memory
 print("Loading MNIST...")
-mnist_source = from_tfds("mnist", "train", eager=True, shuffle=True, seed=42, rngs=nnx.Rngs(0))
-images = mnist_source.data["image"].astype(jnp.float32) / 255.0
+mnist_source = from_tfds("mnist", "train", in_memory=True)
+images = jnp.asarray(mnist_source.data["image"], dtype=jnp.float32) / 255.0
 print(f"Loaded {len(mnist_source)} images, shape: {images.shape}")
 
 # 2. Configure a CNN VAE
@@ -250,7 +250,7 @@ The Jupyter notebook (`quickstart.ipynb`) is auto-generated from the
 
 ## What You Just Did
 
-1. Loaded data efficiently with `from_tfds(..., eager=True)`
+1. Loaded data efficiently with `from_tfds(..., in_memory=True)`
 2. Configured a CNN VAE with `VAEConfig`
 3. Used `VAETrainer` with linear KL annealing
 4. Trained with `train_epoch_staged`, where the entire epoch (the inner

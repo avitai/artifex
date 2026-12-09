@@ -12,6 +12,7 @@ from collections.abc import Callable
 
 import jax
 import jax.numpy as jnp
+from datarax.core.index_words import to_words
 from flax import nnx
 from substrax.testing.nnx_conformance import Case
 
@@ -266,7 +267,9 @@ def cases() -> dict[str, Case]:
             build=lambda r: dataset.create_synthetic_protein_dataset(
                 num_proteins=synthetic_proteins, min_seq_length=5, max_seq_length=8, random_seed=0
             ),
-            inputs=lambda key: (jax.random.randint(key, (BATCH,), 0, synthetic_proteins),),
+            inputs=lambda key: (
+                to_words(jax.random.randint(key, (BATCH,), 0, synthetic_proteins)),
+            ),
             call=lambda module, indices: module.get_records(indices),
             is_differentiable=False,
         ),

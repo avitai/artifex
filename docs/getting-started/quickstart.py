@@ -60,18 +60,18 @@ print(f"JAX backend: {jax.default_backend()}")
 
 
 # %% [markdown]
-# ## Step 1: Load Data with from_tfds(..., eager=True).
+# ## Step 1: Load Data with from_tfds(..., in_memory=True).
 #
-# `from_tfds(..., eager=True)` loads the entire dataset into JAX arrays at initialization.
+# `from_tfds(..., in_memory=True)` decodes the entire dataset into host arrays at initialization.
 # This eliminates TensorFlow overhead during training - pure JAX from start to finish.
 
 # %%
-# Load MNIST with the current Datarax TFDS factory in eager mode
+# Load MNIST with the current Datarax TFDS factory in memory
 print("Loading MNIST...")
-mnist_source = from_tfds("mnist", "train", eager=True, shuffle=True, seed=42, rngs=nnx.Rngs(0))
+mnist_source = from_tfds("mnist", "train", in_memory=True)
 
 # Get images as JAX array and normalize to [0, 1]
-images = mnist_source.data["image"].astype(jnp.float32) / 255.0
+images = jnp.asarray(mnist_source.data["image"], dtype=jnp.float32) / 255.0
 num_samples = len(mnist_source)
 print(f"Loaded {num_samples} images, shape: {images.shape}")
 
@@ -331,7 +331,7 @@ print("Success! You've trained your first VAE with Artifex!")
 # %% [markdown]
 # ## What You Just Did.
 #
-# 1. **Loaded MNIST efficiently** with `from_tfds(..., eager=True)` - pure JAX, no TF overhead
+# 1. **Loaded MNIST efficiently** with `from_tfds(..., in_memory=True)` - pure JAX, no TF overhead
 # 2. **Configured an MLP VAE** using Artifex's modular `VAEConfig`/`EncoderConfig`/`DecoderConfig`
 # 3. **Trained with `VAETrainer`** and linear KL annealing over the first ~10 epochs
 # 4. **Compiled the entire epoch with `@nnx.jit`** via `train_epoch_staged`

@@ -54,8 +54,8 @@ def _data() -> dict[str, jax.Array]:
     }
 
 
-def _source(*, shuffle: bool = False) -> MemorySource:
-    return MemorySource(MemorySourceConfig(shuffle=shuffle), _data(), rngs=nnx.Rngs(0, shuffle=0))
+def _source() -> MemorySource:
+    return MemorySource(MemorySourceConfig(), _data())
 
 
 def _config(scheduler: SchedulerConfig | None = None, num_epochs: int = 100) -> TrainingConfig:
@@ -126,7 +126,7 @@ class TestCreateDataPipeline:
 
         sizes = [int(batch["id"].shape[0]) for batch in batches]
         assert sizes == [_BATCH] * _FULL_BATCHES + [_N - _FULL_BATCHES * _BATCH]
-        assert all(set(batch) == {"input", "id"} for batch in batches)
+        assert all(set(batch.data) == {"input", "id"} for batch in batches)
         ids = sorted(i for batch in batches for i in np.asarray(batch["id"]).tolist())
         assert ids == list(range(_N))
 
@@ -181,7 +181,7 @@ class TestScheduleHorizon:
 
     def test_a_step_before_training_with_a_derived_horizon_is_refused(self, tmp_path: Path) -> None:
         trainer = _trainer(tmp_path, config=_config(scheduler=_cosine()))
-        batch = next(iter(create_data_pipeline(_source(), batch_size=_BATCH, drop_last=True)))
+        batch = next(iter(create_data_pipeline(_source(), batch_size=_BATCH, drop_last=True))).data
 
         with pytest.raises(ValueError, match="cycle_length"):
             trainer.train_step(batch)
@@ -203,7 +203,7 @@ class TestScheduleHorizon:
 
         assert trainer.optimizer is not None
         assert trainer.schedule_horizon is None
-        batch = next(iter(create_data_pipeline(_source(), batch_size=_BATCH, drop_last=True)))
+        batch = next(iter(create_data_pipeline(_source(), batch_size=_BATCH, drop_last=True))).data
         assert "loss" in trainer.train_step(batch)
 
 
