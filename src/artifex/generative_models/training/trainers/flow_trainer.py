@@ -68,11 +68,15 @@ def _sinkhorn_ot_coupling_with_status(
     """Solve mean-cost-normalized entropic OT coupling and return convergence diagnostics.
 
     Delegates the log-domain Sinkhorn-Knopp solve to
-    :func:`calibrax.metrics.functional.sinkhorn_plan` and fails fast via
-    :func:`substrax.control_flow.errors.error_if` if an active batch does not
-    converge within ``max_iter``.
+    :func:`calibrax.metrics.functional.sinkhorn_plan` on ``stop_gradient(cost)`` so
+    discrete minibatch pairing stays pure JAX (zero host callbacks, compatible with
+    ``shard_map``, multi-device SPMD, and ``jax.export``) and never leaks solver
+    tangents into upstream encoders. Unconverged active solves return a zero plan with
+    ``converged = False`` so callers can fall back to unbiased independent pairing or
+    explicitly opt into runtime failure.
     """
-    dtype = cost.dtype
+    cost_sg = jax.lax.stop_gradient(cost)
+    dtype = cost_sg.dtype
     zero = jnp.zeros((), dtype=dtype)
     one = jnp.ones((), dtype=dtype)
     pair_active = active_mask[:, None] & active_mask[None, :]
@@ -82,7 +86,7 @@ def _sinkhorn_ot_coupling_with_status(
     safe_count = jnp.maximum(n_active * n_active, one)
     mean_cost = jnp.where(
         valid,
-        jnp.sum(jnp.where(pair_active, cost, zero)) / safe_count,
+        jnp.sum(jnp.where(pair_active, cost_sg, zero)) / safe_count,
         one,
     )
     eps = jnp.asarray(rel_epsilon, dtype=dtype) * jnp.maximum(
@@ -93,7 +97,7 @@ def _sinkhorn_ot_coupling_with_status(
     inv_active = safe_divide(one, n_active)
     target_marginal = jnp.where(active_mask & valid, inv_active, zero)
     result = sinkhorn_plan(
-        jax.lax.stop_gradient(cost),
+        cost_sg,
         a=target_marginal,
         b=target_marginal,
         regularization=eps,
@@ -102,12 +106,7 @@ def _sinkhorn_ot_coupling_with_status(
     )
     converged = jnp.where(valid, result.converged, jnp.asarray(True))
     marginal_error = jnp.where(valid, result.marginal_error, zero)
-    plan = error_if(
-        jnp.where(valid, result.plan, zero),
-        valid & ~result.converged,
-        "Sinkhorn OT coupling did not converge within sinkhorn_iters; "
-        "increase sinkhorn_iters or sinkhorn_epsilon.",
-    )
+    plan = jnp.where(valid & result.converged, result.plan, zero)
     return plan, converged, marginal_error
 
 
@@ -147,6 +146,12 @@ class FlowTrainingConfig:
             active pairwise squared cost during minibatch OT coupling.
         sinkhorn_iters: Maximum number of log-domain Sinkhorn dual iterations.
         sinkhorn_threshold: L1 row-marginal error stopping threshold for Sinkhorn coupling.
+        sinkhorn_on_nonconvergence: Behavior when Sinkhorn does not reach
+            ``sinkhorn_threshold`` within ``sinkhorn_iters``:
+            - ``"fallback"`` (default): pure-JAX fallback to unbiased independent
+              pairing with ``ot_converged=False`` in metrics (compatible with
+              ``shard_map``, multi-device SPMD, ``jax.export``, and TPU).
+            - ``"error"``: raise at runtime via :func:`substrax.control_flow.errors.error_if`.
     """
 
     time_sampling: Literal["uniform", "logit_normal", "u_shaped"] = "uniform"
@@ -157,6 +162,7 @@ class FlowTrainingConfig:
     sinkhorn_epsilon: float = 0.05
     sinkhorn_iters: int = 500
     sinkhorn_threshold: float = 1e-4
+    sinkhorn_on_nonconvergence: Literal["fallback", "error"] = "fallback"
 
     def __post_init__(self) -> None:
         """Validate Sinkhorn coupling hyperparameters."""
@@ -167,6 +173,11 @@ class FlowTrainingConfig:
         if self.sinkhorn_threshold < 0.0:
             raise ValueError(
                 f"sinkhorn_threshold must be non-negative, got {self.sinkhorn_threshold}"
+            )
+        if self.sinkhorn_on_nonconvergence not in ("fallback", "error"):
+            raise ValueError(
+                "sinkhorn_on_nonconvergence must be 'fallback' or 'error', "
+                f"got {self.sinkhorn_on_nonconvergence!r}"
             )
 
 
@@ -290,6 +301,13 @@ class FlowTrainer:
             max_iter=self.config.sinkhorn_iters,
             threshold=self.config.sinkhorn_threshold,
         )
+        if self.config.sinkhorn_on_nonconvergence == "error":
+            plan = error_if(
+                plan,
+                ~converged,
+                "Sinkhorn OT coupling did not converge within sinkhorn_iters; "
+                "increase sinkhorn_iters or sinkhorn_epsilon.",
+            )
         n_active = jnp.maximum(jnp.sum(active_mask.astype(cost.dtype)), 1.0)
         col_probs = n_active * plan.T
         logits = jnp.where(
@@ -299,7 +317,7 @@ class FlowTrainer:
         )
         sampled_indices = jax.random.categorical(key, logits, axis=-1)
         identity_indices = jnp.arange(batch_size, dtype=sampled_indices.dtype)
-        coupled_indices = jnp.where(active_mask, sampled_indices, identity_indices)
+        coupled_indices = jnp.where(active_mask & converged, sampled_indices, identity_indices)
         return x0[coupled_indices], converged, marginal_error
 
     def couple_source_noise(
@@ -314,10 +332,12 @@ class FlowTrainer:
 
         When ``self.config.coupling == 'independent'``, returns ``x0`` unchanged. When
         ``self.config.coupling == 'sinkhorn'``, solves the mean-cost-normalized entropic
-        optimal transport plan over active samples (rows/columns with positive ``loss_mask``),
-        fails fast if Sinkhorn does not converge, and samples categorical source indices per
-        active target row while leaving masked rows on identity indices
-        (Tong et al., 2024; Pooladian et al., 2023).
+        optimal transport plan over active samples (rows/columns with positive ``loss_mask``)
+        and samples categorical source indices per active target row while leaving masked
+        rows on identity indices (Tong et al., 2024; Pooladian et al., 2023). If Sinkhorn
+        does not converge, ``sinkhorn_on_nonconvergence='fallback'`` (the default) falls
+        back purely on-device to unbiased independent pairing (``x0``), while
+        ``'error'`` raises via :func:`substrax.control_flow.errors.error_if`.
 
         Args:
             x0: Source Gaussian draws of shape ``(batch, ...)``.

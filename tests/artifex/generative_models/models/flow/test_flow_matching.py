@@ -702,17 +702,24 @@ class TestFlowTrainerExtensions:
         for leaf_a, leaf_b in zip(jax.tree.leaves(grads_a), jax.tree.leaves(grads_b), strict=True):
             assert jnp.array_equal(leaf_a, leaf_b)
 
-    def test_sinkhorn_coupling_reports_convergence_and_fails_fast_when_unconverged(
+    def test_sinkhorn_coupling_nonconvergence_fallback_error_and_transform_safety(
         self,
     ) -> None:
-        """Converged Sinkhorn reports diagnostics; unconverged Sinkhorn fails fast under jit."""
+        """Default non-convergence falls back purely on-device; error mode fails fast."""
         backbone = _LinearDilationBackbone(alpha=0.1)
         model = FlowMatchingModel(
             FlowMatchingConfig(name="sinkhorn_status", input_shape=(2,)),
             backbone,
         )
+        x0 = jax.random.normal(jax.random.key(321), (32, 2), dtype=jnp.float32)
         x1 = jax.random.normal(jax.random.key(322), (32, 2), dtype=jnp.float32) * 3.0
         key = jax.random.key(323)
+
+        with pytest.raises(ValueError, match="sinkhorn_on_nonconvergence"):
+            FlowTrainingConfig(
+                coupling="sinkhorn",
+                sinkhorn_on_nonconvergence="ignore",  # type: ignore[arg-type]
+            )
 
         converged_trainer = FlowTrainer(
             FlowTrainingConfig(
@@ -727,7 +734,7 @@ class TestFlowTrainerExtensions:
         assert bool(metrics["ot_converged"]) is True
         assert float(metrics["ot_marginal_error"]) <= 1e-4
 
-        unconverged_trainer = FlowTrainer(
+        fallback_trainer = FlowTrainer(
             FlowTrainingConfig(
                 coupling="sinkhorn",
                 sinkhorn_epsilon=1e-3,
@@ -735,12 +742,46 @@ class TestFlowTrainerExtensions:
                 sinkhorn_threshold=1e-6,
             )
         )
+        fb_loss, fb_metrics = jax.jit(
+            lambda data, k: fallback_trainer.compute_loss(model, {"x": data}, k)
+        )(x1, key)
+        assert bool(jnp.isfinite(fb_loss))
+        assert bool(fb_metrics["ot_converged"]) is False
+        assert float(fb_metrics["ot_marginal_error"]) > 1e-6
+
+        coupled_fb = jax.jit(fallback_trainer.couple_source_noise)(x0, x1, key)
+        assert jnp.array_equal(coupled_fb, x0)
+
+        # Differentiating through couple_source_noise / compute_loss w.r.t. x1 must remain
+        # finite even on unconverged Sinkhorn solves (eps must be stop_gradient-detached).
+        grad_x1 = jax.grad(lambda data: fallback_trainer.compute_loss(model, {"x": data}, key)[0])(
+            x1
+        )
+        assert bool(jnp.all(jnp.isfinite(grad_x1)))
+
+        # Default fallback mode emits zero host callbacks, so jax.export succeeds.
+        exported = jax.export.export(jax.jit(fallback_trainer.couple_source_noise))(
+            jax.ShapeDtypeStruct(x0.shape, x0.dtype),
+            jax.ShapeDtypeStruct(x1.shape, x1.dtype),
+            jax.ShapeDtypeStruct(key.shape, key.dtype),
+        )
+        assert exported is not None
+
+        strict_trainer = FlowTrainer(
+            FlowTrainingConfig(
+                coupling="sinkhorn",
+                sinkhorn_epsilon=1e-3,
+                sinkhorn_iters=2,
+                sinkhorn_threshold=1e-6,
+                sinkhorn_on_nonconvergence="error",
+            )
+        )
         with pytest.raises(Exception, match="Sinkhorn OT coupling did not converge"):
-            unconverged_trainer.compute_loss(model, {"x": x1}, key)
+            strict_trainer.compute_loss(model, {"x": x1}, key)
 
         @nnx.jit
         def jitted_loss(m: FlowMatchingModel, batch: dict[str, jax.Array], k: jax.Array):
-            return unconverged_trainer.compute_loss(m, batch, k)
+            return strict_trainer.compute_loss(m, batch, k)
 
         with pytest.raises(Exception, match="Sinkhorn OT coupling did not converge"):
             jax.block_until_ready(jitted_loss(model, {"x": x1}, key))
