@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.19] - 2026-12-09
+
 ### Added
 
 - Standalone 2D/3D `PatchEmbedding` and `ViTEncoder` (`ViTConfig`) with antialiased spatial-grid
@@ -77,12 +79,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `patch_size` instead of silently cropping inputs.
 - Pinned Avitai sibling dependencies to `calibrax==0.1.30`, `datarax==0.1.18`, and
   `substrax==0.1.45` (`substrax[notebooks,testing]==0.1.45`), delegating `FlowTrainer`
-  minibatch entropic OT coupling to `calibrax.metrics.functional.sinkhorn_plan`, migrating
-  `Trainer`, `create_data_pipeline(..., shuffle=False)`, `train_epoch_streaming`,
-  `ProteinDataset` (`record_identity = RecordIdentity.INDEXED`, `IndexedHostRead` host
-  batches, `element_spec()`), and the modality dataset factories (removing source-level
-  `shuffle` in favor of `Pipeline(..., shuffle=True)`) to the `datarax 0.1.18` pipeline and
-  `Batch` APIs.
+  minibatch entropic OT coupling to `calibrax.metrics.functional.sinkhorn_plan` (with
+  `stop_gradient`-detached cost/regularization, pure-JAX independent-coupling fallback by
+  default via `sinkhorn_on_nonconvergence="fallback"` for `shard_map`/SPMD/`jax.export`
+  compatibility, opt-in `"error"` fail-fast mode, and `ot_converged`/`ot_marginal_error`
+  metrics), migrating `Trainer`,
+  `create_data_pipeline(..., shuffle=False)`, `train_epoch_streaming`, `ProteinDataset`
+  (`record_identity = RecordIdentity.INDEXED`, `IndexedHostRead` host batches,
+  `element_spec()`), and the modality dataset factories (removing source-level `shuffle`
+  from `create_*_dataset` in favor of `Pipeline(..., shuffle=True)`; `0` external callers
+  across sibling repositories) to the `datarax 0.1.18` pipeline and `Batch` APIs.
 
 ### Fixed
 
