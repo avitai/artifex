@@ -15,7 +15,7 @@ concurrency:
 env:
   # The unit tests run in this many shards per leg (pytest-split), and unit_coverage checks that
   # every one of them reported coverage.
-  UNIT_TEST_SHARDS: 6
+  UNIT_TEST_SHARDS: 12
 
 jobs:
   already_tested:
@@ -100,7 +100,7 @@ jobs:
     strategy:
       matrix:
         python-version: ["3.12", "3.13"]
-        group: [1, 2, 3, 4, 5, 6]
+        group: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
       fail-fast: false
 
     steps:

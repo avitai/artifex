@@ -1006,18 +1006,18 @@ def test_every_python_matrix_leg_runs_its_matrix_version() -> None:
     ] == []
 
 
-UNIT_SHARDS = 6
+UNIT_SHARDS = 12
 DURATIONS = REPO_ROOT / ".test_durations"
 
 
-def test_the_unit_selection_runs_in_six_shards_balanced_by_recorded_durations() -> None:
+def test_the_unit_selection_runs_in_twelve_shards_balanced_by_recorded_durations() -> None:
     """A run waits for its slowest unit shard, so the shards are balanced by duration.
 
     Split by test count, the slowest of four shards took 1.24 times the average (median of 38
     shard sets, 2026-11-20 to 11-30; 34.3 minutes against 28.1). pytest-split balances by the
     durations in ``.test_durations``, which it reads by default, and gives a test the file does
-    not name the average. Setting up a shard takes seconds, so six shards cost the tests' own
-    time and no more.
+    not name the average. Setting up a shard takes seconds, so twelve shards cut wall-clock
+    time per leg roughly in half relative to six shards.
     """
     workflow = _load_yaml(".github/workflows/ci.yml")
     (step,) = [
