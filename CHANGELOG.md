@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### CI
+
+- Increased `UNIT_TEST_SHARDS` from `6` to `12` in `.github/workflows/ci.yml` and
+  `.github/workflows/upstream-compat.yml` (matching the 12-shard matrix used in `opifex`) to cut
+  unit-test wall-clock latency per Python leg.
+
 ## [0.1.19] - 2026-12-09
 
 ### Added

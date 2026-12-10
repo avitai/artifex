@@ -17,7 +17,7 @@ concurrency:
 
 env:
   # The unit selection runs in this many shards (pytest-split), as it does in ci.yml.
-  UNIT_TEST_SHARDS: 6
+  UNIT_TEST_SHARDS: 12
 
 jobs:
   latest-jax-stack:
@@ -31,12 +31,12 @@ jobs:
     # coverage) a shard took 15.5 to 43.5 minutes, so 60 is 38% over the slowest. Tests were
     # added over those ten days and a shard's mean went from 24.8 to 30.4 minutes, so a shard
     # reaching the limit means the suite grew: divide it further or find what slowed. The
-    # selection now runs in six shards balanced by .test_durations, so a shard should take about
-    # two thirds of those figures; the limit is derived again from the first runs of that split.
+    # selection now runs in twelve shards balanced by .test_durations, so each shard takes roughly
+    # half of the six-shard duration; the limit is derived again from the first runs of that split.
     timeout-minutes: 60
     strategy:
       matrix:
-        group: [1, 2, 3, 4, 5, 6]
+        group: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
       fail-fast: false
 
     steps:
