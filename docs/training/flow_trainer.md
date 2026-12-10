@@ -54,6 +54,7 @@ loss, metrics = trainer.train_step(model, optimizer, batch, key)
 | `sinkhorn_epsilon` | `0.05` | Relative entropic regularization scale multiplied by the mean active pairwise squared cost |
 | `sinkhorn_iters` | `500` | Maximum number of log-domain Sinkhorn dual iterations |
 | `sinkhorn_threshold` | `1e-4` | L1 row-marginal stopping threshold for Sinkhorn coupling |
+| `sinkhorn_on_nonconvergence` | `"fallback"` | Unconverged Sinkhorn handling: `"fallback"` (pure-JAX independent pairing + `ot_converged=False` metric, safe for `shard_map`/SPMD/`jax.export`) or `"error"` (runtime `error_if`) |
 
 ## Time Sampling Strategies
 
