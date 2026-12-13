@@ -250,6 +250,7 @@ __cuda_cache__/
 /outputs
 
 # Internal development tracking (private)
+/memory-bank
 memory-bank/
 data_pipeline_design/
 htmlcov_distributions/
