@@ -9,11 +9,11 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 
-from artifex.generative_models.core.base import get_activation_function
 from artifex.generative_models.core.configuration.network_configs import (
     MultiScalePatchGANConfig,
     PatchGANDiscriminatorConfig,
 )
+from artifex.generative_models.core.layers import get_activation_function
 from artifex.generative_models.models.gan.base import Discriminator
 
 

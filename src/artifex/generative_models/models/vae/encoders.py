@@ -2,8 +2,9 @@
 
 from flax import nnx
 
-from artifex.generative_models.core.base import CNN, MLP
+from artifex.generative_models.core.base import CNN
 from artifex.generative_models.core.configuration.network_configs import EncoderConfig
+from artifex.generative_models.core.layers import MLP, MLPConfig
 
 
 class Flatten(nnx.Module):
@@ -58,11 +59,13 @@ class MLPEncoder(nnx.Module):
         self.latent_dim = latent_dim
 
         self.backbone = MLP(
-            hidden_dims=hidden_dims,
-            activation=activation,
-            output_activation=activation,
-            in_features=input_features,
-            use_batch_norm=use_batch_norm,
+            MLPConfig(
+                hidden_dims=tuple(hidden_dims),
+                activation=activation,
+                output_activation=activation,
+                in_features=input_features,
+                use_batch_norm=use_batch_norm,
+            ),
             rngs=rngs,
         )
         self.mean_proj = nnx.Linear(in_features=hidden_dims[-1], out_features=latent_dim, rngs=rngs)

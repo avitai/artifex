@@ -10,6 +10,8 @@ the backbone of a generative model, whichever library consumes it today.
 
 # Causal utilities for autoregressive models
 # Flash attention
+# MLP and Pre-Norm Tabular ResNet backbones
+from artifex.generative_models.core.layers._utils import get_activation_function
 from artifex.generative_models.core.layers.attention_backend import AttentionBackend
 from artifex.generative_models.core.layers.causal import (
     apply_causal_mask,
@@ -59,6 +61,16 @@ from artifex.generative_models.core.layers.kan import (
     RBFKANLayer,
     SineKANLayer,
 )
+from artifex.generative_models.core.layers.mlp import (
+    ActivationSpec,
+    MLP,
+    MLPConfig,
+    NormKind,
+    ResidualMLP,
+    ResidualMLPConfig,
+    TabularResNetBlock,
+    TabularResNetBlockConfig,
+)
 
 # Positional encodings
 from artifex.generative_models.core.layers.positional import (
@@ -101,6 +113,16 @@ __all__ = [
     "SinusoidalPositionalEncoding",
     "LearnedPositionalEncoding",
     "RotaryPositionalEncoding",
+    # MLP and Tabular ResNet backbones
+    "ActivationSpec",
+    "get_activation_function",
+    "MLP",
+    "MLPConfig",
+    "NormKind",
+    "TabularResNetBlock",
+    "TabularResNetBlockConfig",
+    "ResidualMLP",
+    "ResidualMLPConfig",
     # Residual blocks
     "BaseResidualBlock",
     "ResidualBlock",

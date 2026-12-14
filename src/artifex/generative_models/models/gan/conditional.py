@@ -10,12 +10,12 @@ import flax.nnx as nnx
 import jax
 import jax.numpy as jnp
 
-from artifex.generative_models.core.base import get_activation_function
 from artifex.generative_models.core.configuration.gan_config import ConditionalGANConfig
 from artifex.generative_models.core.configuration.network_configs import (
     ConditionalDiscriminatorConfig,
     ConditionalGeneratorConfig,
 )
+from artifex.generative_models.core.layers import get_activation_function
 from artifex.generative_models.models.gan.base import Discriminator, Generator
 
 

@@ -38,6 +38,7 @@ def layer_cases() -> dict[str, Case]:
         clifford,
         egnn,
         flash_attention,
+        mlp,
         positional,
         residual,
         resnet,
@@ -273,6 +274,35 @@ def layer_cases() -> dict[str, Case]:
             ),
             is_differentiable=False,
         ),
+        f"{_LAYERS}.mlp.MLP": Case(
+            build=lambda r: mlp.MLP(
+                mlp.MLPConfig(hidden_dims=(8, 6), in_features=4, dropout_rate=0.5),
+                rngs=r,
+            ),
+            inputs=normal(4),
+            has_dropout=True,
+            rng_streams=("dropout",),
+        ),
+        f"{_LAYERS}.mlp.TabularResNetBlock": Case(
+            build=lambda r: mlp.TabularResNetBlock(
+                mlp.TabularResNetBlockConfig(features=6, hidden_features=8, dropout_rate=0.25),
+                rngs=r,
+            ),
+            inputs=normal(6),
+            has_dropout=True,
+            rng_streams=("dropout",),
+        ),
+        f"{_LAYERS}.mlp.ResidualMLP": Case(
+            build=lambda r: mlp.ResidualMLP(
+                mlp.ResidualMLPConfig(
+                    in_features=4, hidden_dim=8, num_blocks=2, out_features=6, dropout_rate=0.25
+                ),
+                rngs=r,
+            ),
+            inputs=normal(4),
+            has_dropout=True,
+            rng_streams=("dropout",),
+        ),
     }
 
 
@@ -282,12 +312,6 @@ def base_cases() -> dict[str, Case]:
     from artifex.generative_models.core import base  # noqa: PLC0415
 
     return {
-        f"{_CORE}.base.MLP": Case(
-            build=lambda r: base.MLP([8, 6], in_features=4, dropout_rate=0.5, rngs=r),
-            inputs=normal(4),
-            has_dropout=True,
-            rng_streams=("dropout",),
-        ),
         f"{_CORE}.base.CNN": Case(
             build=lambda r: base.CNN(
                 [4, 6], in_features=3, activation=nnx.silu, dropout_rate=0.5, rngs=r

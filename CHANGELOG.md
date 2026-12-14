@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Tree-Mode (`graph=False`, call-time `rngs`, static Python hyperparameters) config-driven
+  `MLPConfig`/`MLP`, `TabularResNetBlockConfig`/`TabularResNetBlock` (Gorishniy et al.,
+  *NeurIPS* 2021 pre-normalization residual block), and `ResidualMLPConfig`/`ResidualMLP` in
+  `artifex.generative_models.core.layers.mlp` (re-exported from
+  `artifex.generative_models.core.layers`).
+
+### Breaking
+
+- Relocated `MLP` and `get_activation_function` from `artifex.generative_models.core.base` to
+  `artifex.generative_models.core.layers` (`MLP` takes `MLPConfig` + keyword-only `rngs`,
+  storing structural hyperparameters as plain static Python values instead of
+  `nnx.Cache`/`nnx.Variable` and removing `reset_dropout` so all state leaves are JAX arrays).
+  Clears inherited `state_holds_arrays` conformance failures across `MLP`, `MLPEncoder`,
+  `ConditionalEncoder`, `MLPDecoder`, `ConditionalDecoder`, `VAE`, `BetaVAE`,
+  `BetaVAEWithCapacity`, `ConditionalVAE`, `VQVAE`, and `LDMModel`.
+
 ## [0.1.20] - 2026-12-14
 
 ### Changed
