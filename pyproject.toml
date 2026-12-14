@@ -36,9 +36,9 @@ dependencies = [
   # The Avitai siblings (calibrax, datarax, substrax) are pinned exactly at their latest
   # releases, so the latest versions always install together; a sibling release is followed
   # by an artifex release that only moves these pins.
-  "calibrax==0.1.30",
+  "calibrax==0.1.31",
   "dacite>=1.8.0",
-  "datarax==0.1.18",
+  "datarax==0.1.19",
   # 0.1.7 calls jax.core.is_concrete and jax.core.valid_jaxtype, which jax deprecated in
   # 0.10 and removed in 0.11; every distrax-backed distribution raises AttributeError on
   # the jax this project now resolves. 0.1.9 no longer references either.
@@ -88,7 +88,7 @@ license = {file = "LICENSE"}
 name = "avitai-artifex"
 readme = "README.md"
 requires-python = ">=3.12"
-version = "0.1.19"
+version = "0.1.20"
 
 [project.optional-dependencies]
 # Platform-specific installation:
