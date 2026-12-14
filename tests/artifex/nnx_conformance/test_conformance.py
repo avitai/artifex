@@ -76,7 +76,7 @@ def test_every_nnx_module_in_the_package_has_a_case_or_an_exemption() -> None:
     """A new module class is checked from the moment it exists, or says why it is not."""
     classes = set(module_classes(artifex))
 
-    assert "artifex.generative_models.core.base.MLP" in classes
+    assert "artifex.generative_models.core.layers.mlp.MLP" in classes
     covered = {_class_of(name) for name in CASES}
     assert sorted(classes - covered - set(EXEMPT)) == []
     assert sorted(covered & set(EXEMPT)) == []
@@ -86,7 +86,7 @@ def test_every_case_and_exemption_names_a_class_of_its_own() -> None:
     """A case keyed by an alias (``ResidualBlock = Conv2DResidualBlock``) runs a class twice."""
     classes = set(module_classes(artifex))
 
-    assert "artifex.generative_models.core.base.MLP" in classes
+    assert "artifex.generative_models.core.layers.mlp.MLP" in classes
     assert sorted(({_class_of(name) for name in CASES} | set(EXEMPT)) - classes) == []
 
 
@@ -111,7 +111,7 @@ def test_a_module_with_dropout_takes_its_dropout_key_at_call_time() -> None:
     ]
     undeclared = [name for name in owed if "dropout" not in CASES[name].rng_streams]
 
-    assert "artifex.generative_models.core.base.MLP" in owed
+    assert "artifex.generative_models.core.layers.mlp.MLP" in owed
     assert undeclared == []
 
 

@@ -11,8 +11,8 @@ from artifex.generative_models.core.base import (
     CNN,
     GenerativeModel,
     GenerativeModule,
-    MLP,
 )
+from artifex.generative_models.core.layers import MLP, MLPConfig
 
 
 @pytest.fixture
@@ -209,25 +209,19 @@ class TestMLP:
     def test_initialization(self, rngs):
         """Test MLP initialization."""
         mlp = MLP(
-            hidden_dims=[32, 64, 16],
-            in_features=10,
-            activation="gelu",
-            dropout_rate=0.1,
+            MLPConfig(
+                hidden_dims=[32, 64, 16], in_features=10, activation="gelu", dropout_rate=0.1
+            ),
             rngs=rngs,
         )
 
         assert len(mlp.layers) == 3
         assert len(mlp.dropouts) > 0  # Check dropouts list is not empty
-        assert mlp.hidden_dims.get_value() == [32, 64, 16]
+        assert mlp.hidden_dims == (32, 64, 16)
 
     def test_forward_pass(self, rngs):
         """Test MLP forward pass."""
-        mlp = MLP(
-            hidden_dims=[32, 16],
-            in_features=10,
-            activation="relu",
-            rngs=rngs,
-        )
+        mlp = MLP(MLPConfig(hidden_dims=[32, 16], in_features=10, activation="relu"), rngs=rngs)
 
         x = jnp.ones((4, 10))
         # Set model to eval mode for deterministic behavior
@@ -239,12 +233,7 @@ class TestMLP:
 
     def test_dropout_behavior(self, rngs):
         """Test dropout behavior in training vs eval."""
-        mlp = MLP(
-            hidden_dims=[32],
-            in_features=10,
-            dropout_rate=0.5,
-            rngs=rngs,
-        )
+        mlp = MLP(MLPConfig(hidden_dims=[32], in_features=10, dropout_rate=0.5), rngs=rngs)
 
         x = jnp.ones((4, 10))
 
@@ -390,7 +379,7 @@ class TestOptimizations:
 
     def test_activation_function_caching(self, rngs):
         """Test that activation functions are properly cached."""
-        from artifex.generative_models.core.base import get_activation_function
+        from artifex.generative_models.core.layers import get_activation_function
 
         # Clear cache to start fresh
         get_activation_function.cache_clear()
@@ -411,9 +400,7 @@ class TestOptimizations:
         """Test MLP scan-based forward pass for memory efficiency."""
         # Create deep MLP to trigger scan usage
         mlp = MLP(
-            hidden_dims=[64, 64, 64, 64, 64, 64, 64, 64, 64],  # 9 layers
-            in_features=32,
-            rngs=rngs,
+            MLPConfig(hidden_dims=[64, 64, 64, 64, 64, 64, 64, 64, 64], in_features=32), rngs=rngs
         )
 
         x = jnp.ones((4, 32))
@@ -431,9 +418,7 @@ class TestOptimizations:
     def test_mlp_gradient_checkpointing(self, rngs):
         """Test MLP gradient checkpointing functionality."""
         mlp = MLP(
-            hidden_dims=[64, 64, 64],
-            in_features=32,
-            use_gradient_checkpointing=True,
+            MLPConfig(hidden_dims=[64, 64, 64], in_features=32, use_gradient_checkpointing=True),
             rngs=rngs,
         )
 
@@ -447,11 +432,7 @@ class TestOptimizations:
 
     def test_mlp_return_intermediates(self, rngs):
         """Test MLP intermediate activation return functionality."""
-        mlp = MLP(
-            hidden_dims=[64, 32, 16],
-            in_features=32,
-            rngs=rngs,
-        )
+        mlp = MLP(MLPConfig(hidden_dims=[64, 32, 16], in_features=32), rngs=rngs)
 
         x = jnp.ones((4, 32))
 
@@ -502,10 +483,12 @@ class TestOptimizations:
     def test_mlp_gradient_checkpointing_with_policy(self, rngs):
         """Test MLP gradient checkpointing with a named policy."""
         mlp = MLP(
-            hidden_dims=[64, 64, 64],
-            in_features=32,
-            use_gradient_checkpointing=True,
-            checkpoint_policy="dots_saveable",
+            MLPConfig(
+                hidden_dims=[64, 64, 64],
+                in_features=32,
+                use_gradient_checkpointing=True,
+                checkpoint_policy="dots_saveable",
+            ),
             rngs=rngs,
         )
 
@@ -518,16 +501,12 @@ class TestOptimizations:
     def test_mlp_gradient_checkpointing_produces_valid_gradients(self, rngs):
         """Gradients with checkpointing match gradients without within tolerance."""
         mlp_no_ckpt = MLP(
-            hidden_dims=[64, 64],
-            in_features=32,
-            use_gradient_checkpointing=False,
+            MLPConfig(hidden_dims=[64, 64], in_features=32, use_gradient_checkpointing=False),
             rngs=rngs,
         )
         mlp_ckpt = MLP(
-            hidden_dims=[64, 64],
-            in_features=32,
-            use_gradient_checkpointing=True,
-            rngs=nnx.Rngs(0),  # Same seed for identical weights
+            MLPConfig(hidden_dims=[64, 64], in_features=32, use_gradient_checkpointing=True),
+            rngs=nnx.Rngs(0),
         )
 
         x = jnp.ones((4, 32))
@@ -544,29 +523,21 @@ class TestOptimizations:
         assert jnp.allclose(g1, g2, atol=1e-5)
 
     def test_variable_types_usage(self, rngs):
-        """Test that proper Variable types are used for state management."""
-        mlp = MLP(
-            hidden_dims=[64, 32],
-            in_features=16,
-            rngs=rngs,
-        )
+        """Test that static hyperparameters stay plain Python values (Tree Mode)."""
+        mlp = MLP(MLPConfig(hidden_dims=[64, 32], in_features=16), rngs=rngs)
 
-        # Check that static config uses Cache
-        assert isinstance(mlp.hidden_dims, nnx.Cache)
-        assert isinstance(mlp.in_features, nnx.Cache)
-        assert isinstance(mlp.use_batch_norm, nnx.Cache)
+        # Static hyperparameters must remain plain Python values so nnx.state holds only arrays.
+        assert mlp.hidden_dims == (64, 32)
+        assert isinstance(mlp.in_features, int)
+        assert isinstance(mlp.use_batch_norm, bool)
         assert isinstance(mlp.use_gradient_checkpointing, bool)
-
-        # Check that mutable config uses Variable
-        assert isinstance(mlp.dropout_rate, nnx.Variable)
+        assert isinstance(mlp.dropout_rate, float)
+        for leaf in jax.tree_util.tree_leaves(nnx.state(mlp)):
+            assert isinstance(leaf, jax.Array)
 
     def test_jit_compilation(self, rngs):
         """Test that methods are JIT-compatible."""
-        mlp = MLP(
-            hidden_dims=[64, 32],
-            in_features=16,
-            rngs=rngs,
-        )
+        mlp = MLP(MLPConfig(hidden_dims=[64, 32], in_features=16), rngs=rngs)
 
         x = jnp.ones((4, 16))
 
@@ -596,10 +567,7 @@ class TestOptimizations:
     def test_mlp_parameter_counting(self, rngs):
         """Test MLP parameter counting functionality."""
         mlp = MLP(
-            hidden_dims=[64, 32, 16],
-            in_features=128,
-            use_batch_norm=True,
-            rngs=rngs,
+            MLPConfig(hidden_dims=[64, 32, 16], in_features=128, use_batch_norm=True), rngs=rngs
         )
 
         param_count = mlp.get_num_params()
@@ -618,11 +586,7 @@ class TestJITCompatibility:
 
     def test_mlp_jit_forward_pass(self, rngs):
         """Test that MLP forward pass can be JIT compiled."""
-        mlp = MLP(
-            hidden_dims=[64, 32],
-            in_features=16,
-            rngs=rngs,
-        )
+        mlp = MLP(MLPConfig(hidden_dims=[64, 32], in_features=16), rngs=rngs)
 
         x = jnp.ones((4, 16))
 
@@ -637,11 +601,7 @@ class TestJITCompatibility:
 
     def test_mlp_jit_with_different_batch_sizes(self, rngs):
         """Test MLP JIT compilation with different batch sizes (triggers recompilation)."""
-        mlp = MLP(
-            hidden_dims=[64, 32],
-            in_features=16,
-            rngs=rngs,
-        )
+        mlp = MLP(MLPConfig(hidden_dims=[64, 32], in_features=16), rngs=rngs)
 
         @jax.jit
         def forward(model, x):
@@ -659,11 +619,7 @@ class TestJITCompatibility:
 
     def test_mlp_jit_gradient_computation(self, rngs):
         """Test that MLP gradient computation can be JIT compiled."""
-        mlp = MLP(
-            hidden_dims=[64, 32],
-            in_features=16,
-            rngs=rngs,
-        )
+        mlp = MLP(MLPConfig(hidden_dims=[64, 32], in_features=16), rngs=rngs)
 
         x = jnp.ones((4, 16))
 
@@ -682,9 +638,7 @@ class TestJITCompatibility:
     def test_mlp_jit_with_scan(self, rngs):
         """Test that MLP scan-based forward pass is JIT compatible."""
         mlp = MLP(
-            hidden_dims=[64, 64, 64, 64, 64, 64, 64, 64],  # 8 layers
-            in_features=32,
-            rngs=rngs,
+            MLPConfig(hidden_dims=[64, 64, 64, 64, 64, 64, 64, 64], in_features=32), rngs=rngs
         )
 
         x = jnp.ones((4, 32))
@@ -700,9 +654,7 @@ class TestJITCompatibility:
     def test_mlp_jit_with_checkpointing(self, rngs):
         """Test that MLP with gradient checkpointing is JIT compatible."""
         mlp = MLP(
-            hidden_dims=[64, 64, 64],
-            in_features=32,
-            use_gradient_checkpointing=True,
+            MLPConfig(hidden_dims=[64, 64, 64], in_features=32, use_gradient_checkpointing=True),
             rngs=rngs,
         )
 
@@ -718,12 +670,7 @@ class TestJITCompatibility:
 
     def test_mlp_jit_with_dropout(self, rngs):
         """Test that MLP with dropout is JIT compatible."""
-        mlp = MLP(
-            hidden_dims=[64, 32],
-            in_features=16,
-            dropout_rate=0.5,
-            rngs=rngs,
-        )
+        mlp = MLP(MLPConfig(hidden_dims=[64, 32], in_features=16, dropout_rate=0.5), rngs=rngs)
 
         x = jnp.ones((4, 16))
 
@@ -745,12 +692,7 @@ class TestJITCompatibility:
 
     def test_mlp_jit_with_batch_norm(self, rngs):
         """Test that MLP with batch normalization is JIT compatible."""
-        mlp = MLP(
-            hidden_dims=[64, 32],
-            in_features=16,
-            use_batch_norm=True,
-            rngs=rngs,
-        )
+        mlp = MLP(MLPConfig(hidden_dims=[64, 32], in_features=16, use_batch_norm=True), rngs=rngs)
 
         x = jnp.ones((4, 16))
 
@@ -767,10 +709,7 @@ class TestJITCompatibility:
     def test_mlp_jit_with_batch_norm_and_dropout(self, rngs):
         """Test that MLP with both batch norm and dropout is JIT compatible."""
         mlp = MLP(
-            hidden_dims=[64, 32],
-            in_features=16,
-            use_batch_norm=True,
-            dropout_rate=0.3,
+            MLPConfig(hidden_dims=[64, 32], in_features=16, use_batch_norm=True, dropout_rate=0.3),
             rngs=rngs,
         )
 

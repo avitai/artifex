@@ -6,13 +6,14 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 
-from artifex.generative_models.core.base import GenerativeModel, get_activation_function
+from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.configuration.gan_config import GANConfig
 from artifex.generative_models.core.configuration.network_configs import (
     DiscriminatorConfig,
     GeneratorConfig,
 )
 from artifex.generative_models.core.keyword_routing import call_with_accepted_keywords
+from artifex.generative_models.core.layers import get_activation_function
 from artifex.generative_models.core.losses import adversarial
 
 

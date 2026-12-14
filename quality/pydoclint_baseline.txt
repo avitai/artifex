@@ -194,8 +194,6 @@ src/artifex/generative_models/core/base.py
     DOC503: Method `GenerativeModel.loss_fn` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['NotImplementedError'].
     DOC501: Method `GenerativeModel._extract_data_from_batch` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `GenerativeModel._extract_data_from_batch` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC501: Method `MLP.__init__` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `MLP.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------
 src/artifex/generative_models/core/configuration/diffusion_config.py
     DOC503: Method `StableDiffusionConfig.__post_init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: ['ValueError']. Raised exceptions in the body: ['TypeError', 'ValueError'].

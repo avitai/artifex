@@ -3,8 +3,9 @@
 import jax
 from flax import nnx
 
-from artifex.generative_models.core.base import CNN, MLP
+from artifex.generative_models.core.base import CNN
 from artifex.generative_models.core.configuration.network_configs import DecoderConfig
+from artifex.generative_models.core.layers import MLP, MLPConfig
 
 
 SigmoidActivation = nnx.sigmoid
@@ -44,11 +45,13 @@ class MLPDecoder(nnx.Module):
             self.output_size *= dim
 
         self.backbone = MLP(
-            hidden_dims=decoder_dims,
-            activation=config.activation,
-            output_activation=config.activation,
-            in_features=latent_dim,
-            use_batch_norm=use_batch_norm,
+            MLPConfig(
+                hidden_dims=tuple(decoder_dims),
+                activation=config.activation,
+                output_activation=config.activation,
+                in_features=latent_dim,
+                use_batch_norm=use_batch_norm,
+            ),
             rngs=rngs,
         )
         self.output_layer = nnx.Linear(

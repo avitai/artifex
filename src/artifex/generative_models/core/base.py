@@ -5,57 +5,19 @@ diffusion models, flow models, and other generative model types.
 """
 
 import dataclasses
-import functools
 from collections.abc import Callable
 from typing import Any
 
 import jax
 from flax import nnx
 
-from artifex.generative_models.core.gradient_checkpointing import apply_remat
+from artifex.generative_models.core.layers._utils import (
+    get_activation_function as _get_activation_function,
+)
 
 
 # Type aliases
 PyTree = Any
-
-
-@functools.lru_cache(maxsize=32)
-def get_activation_function(
-    activation: str | Callable[[jax.Array], jax.Array],
-) -> Callable[[jax.Array], jax.Array]:
-    """Get activation function from string or callable.
-
-    Args:
-        activation: Activation function or name.
-
-    Returns:
-        Activation function.
-
-    Raises:
-        ValueError: If activation string is not recognized.
-    """
-    if callable(activation):
-        return activation
-
-    # Use NNX built-in activation functions
-    activations = {
-        "relu": nnx.relu,
-        "gelu": nnx.gelu,
-        "elu": nnx.elu,
-        "leaky_relu": lambda x: nnx.leaky_relu(x, negative_slope=0.01),
-        "silu": nnx.silu,
-        "swish": nnx.swish,
-        "tanh": nnx.tanh,
-        "sigmoid": nnx.sigmoid,
-        "softmax": nnx.softmax,
-        "log_softmax": nnx.log_softmax,
-        "identity": lambda x: x,
-    }
-
-    if activation not in activations:
-        raise ValueError(f"Unknown activation: {activation}. Available: {list(activations.keys())}")
-
-    return activations[activation]  # type: ignore[return-value]
 
 
 def get_default_backbone(config, *, rngs: nnx.Rngs):
@@ -396,277 +358,6 @@ class GenerativeModel(GenerativeModule):
     # Removed manual RNG key extraction - let NNX handle RNG state automatically
 
 
-class MLP(nnx.Module):
-    """Memory-efficient Multi-Layer Perceptron (MLP) module.
-
-    This implements a configurable MLP with arbitrary hidden dimensions,
-    optimized for memory efficiency through:
-    - Lazy layer initialization
-    - Efficient activation function handling
-    - Optional gradient checkpointing support
-    - Minimal intermediate tensor storage
-    """
-
-    def __init__(
-        self,
-        hidden_dims: list[int],
-        *,
-        in_features: int,
-        activation: str | Callable = "gelu",
-        dropout_rate: float = 0.0,
-        use_bias: bool = True,
-        output_activation: str | Callable | None = None,
-        use_batch_norm: bool = False,
-        use_gradient_checkpointing: bool = False,
-        checkpoint_policy: str | None = None,
-        rngs: nnx.Rngs,
-    ):
-        """Initialize the MLP.
-
-        Args:
-            hidden_dims: List of hidden dimensions for each layer.
-            in_features: Input features for the first layer.
-            activation: Activation function or name of activation.
-            dropout_rate: Dropout probability.
-            use_bias: Whether to use bias in the linear layers.
-            output_activation: Optional activation to apply to the final layer.
-            use_batch_norm: Whether to use batch normalization.
-            use_gradient_checkpointing: Enable gradient checkpointing to trade
-                compute for memory during backprop via ``nnx.remat``.
-            checkpoint_policy: Named checkpoint policy for controlling which
-                intermediates are saved.  See
-                :data:`~gradient_checkpointing.CHECKPOINT_POLICIES`.
-            rngs: Random number generators.
-        """
-        super().__init__()
-
-        if not hidden_dims:
-            raise ValueError("hidden_dims must contain at least one dimension")
-
-        # Store configuration as Variables for proper state management
-        # Use Cache for static config, Variable for mutable config
-        self.hidden_dims = nnx.Cache(hidden_dims)
-        self.in_features = nnx.Cache(in_features)
-        self.dropout_rate = nnx.Variable(dropout_rate)
-        self.use_batch_norm = nnx.Cache(use_batch_norm)
-        self.use_gradient_checkpointing = use_gradient_checkpointing
-        self.checkpoint_policy = checkpoint_policy
-
-        # Get activation functions using shared utility
-        self.activation = get_activation_function(activation)
-        self.output_activation = (
-            get_activation_function(output_activation) if output_activation else None
-        )
-
-        # Build layers efficiently
-        self.layers = nnx.List([])
-        self.dropouts = nnx.List([])
-        self.batch_norms = nnx.List([])
-
-        # Input dimensions for each layer
-        dims = [in_features, *hidden_dims]
-
-        for i in range(len(hidden_dims)):
-            # Linear layer
-            layer = nnx.Linear(
-                in_features=dims[i],
-                out_features=dims[i + 1],
-                use_bias=use_bias,
-                rngs=rngs,
-            )
-            self.layers.append(layer)
-
-            # Batch normalization (if enabled)
-            if use_batch_norm and i < len(hidden_dims) - 1:  # Skip BN on last layer
-                bn = nnx.BatchNorm(
-                    num_features=dims[i + 1],
-                    use_running_average=False,
-                    momentum=0.9,
-                    epsilon=1e-5,
-                    rngs=rngs,
-                )
-                self.batch_norms.append(bn)
-
-            # Dropout (if enabled)
-            if dropout_rate > 0.0:
-                dropout = nnx.Dropout(rate=dropout_rate)
-                self.dropouts.append(dropout)
-
-    def _forward_layer_impl(
-        self,
-        x: jax.Array,
-        layer_idx: int,
-        rngs: nnx.Rngs | None = None,
-    ) -> jax.Array:
-        """Forward pass through a single layer implementation.
-
-        Memory-efficient by not storing unnecessary intermediates.
-
-        Args:
-            x: Input tensor.
-            layer_idx: Index of the layer.
-            rngs: Dropout keys for this call; required to train with dropout.
-
-        Returns:
-            Output tensor.
-        """
-        # Linear transformation
-        x = self.layers[layer_idx](x)
-
-        # Batch normalization (if applicable)
-        # Check if batch_norms list exists and has elements.
-        if self.batch_norms is not None and layer_idx < len(self.batch_norms):
-            x = self.batch_norms[layer_idx](x)
-
-        # Activation (skip on last layer if no output activation)
-        is_last_layer = layer_idx == len(self.layers) - 1
-        if is_last_layer:
-            if self.output_activation is not None:
-                x = self.output_activation(x)
-        else:
-            x = self.activation(x)
-
-        # Dropout (if applicable) - NNX handles training/eval mode automatically
-        # Check if dropouts list exists and has elements.
-        if len(self.dropouts) > 0 and layer_idx < len(self.dropouts):
-            x = self.dropouts[layer_idx](x, rngs=rngs)
-
-        return x
-
-    def _forward_layer(
-        self,
-        x: jax.Array,
-        layer_idx: int,
-        rngs: nnx.Rngs | None = None,
-    ) -> jax.Array:
-        """Forward pass through a single layer, with optional gradient checkpointing.
-
-        Args:
-            x: Input tensor.
-            layer_idx: Index of the layer.
-            rngs: Dropout keys for this call; required to train with dropout.
-
-        Returns:
-            Output tensor.
-        """
-        if self.use_gradient_checkpointing:
-            return self._forward_layer_checkpointed(x, layer_idx, rngs)
-        return self._forward_layer_impl(x, layer_idx, rngs)
-
-    def _forward_layer_checkpointed(
-        self, x: jax.Array, layer_idx: int, rngs: nnx.Rngs | None = None
-    ) -> jax.Array:
-        """Forward pass through a single layer with gradient checkpointing.
-
-        Uses ``nnx.remat`` (via :func:`apply_remat`) to correctly handle
-        NNX module state during recomputation. The dropout keys are an argument of the
-        rematerialised function, not captured by it, so ``nnx.remat`` sees the ``nnx.Rngs``.
-
-        Args:
-            x: Input tensor.
-            layer_idx: Index of the layer.
-            rngs: Dropout keys for this call; required to train with dropout.
-
-        Returns:
-            Output tensor.
-        """
-
-        def forward_fn(x_in: jax.Array, rngs_in: nnx.Rngs | None) -> jax.Array:
-            return self._forward_layer_impl(x_in, layer_idx, rngs_in)
-
-        remated_fn = apply_remat(forward_fn, policy=self.checkpoint_policy)
-        return remated_fn(x, rngs)
-
-    def __call__(
-        self,
-        x: jax.Array,
-        *,
-        return_intermediates: bool = False,
-        use_scan: bool = False,
-        rngs: nnx.Rngs | None = None,
-    ) -> jax.Array | tuple[jax.Array, list[jax.Array]]:
-        """Forward pass through the MLP.
-
-        Args:
-            x: Input tensor of shape (batch_size, in_features).
-            return_intermediates: Whether to return intermediate activations
-                (useful for analysis but uses more memory).
-            use_scan: Whether to use scan for memory-efficient deep networks.
-            rngs: Dropout keys for this call; required to train with dropout.
-
-        Returns:
-            Output tensor of shape (batch_size, hidden_dims[-1]).
-            If return_intermediates is True, returns (output, intermediates).
-        """
-        # Use scan for deep networks (>= 8 layers) or when explicitly requested
-        if use_scan or (len(self.layers) >= 8 and not return_intermediates):
-            return self._forward_sequential(x, rngs)
-
-        intermediates: list[jax.Array] | None = [] if return_intermediates else None
-
-        for i in range(len(self.layers)):
-            x = self._forward_layer(x, i, rngs)
-
-            if return_intermediates and intermediates is not None:
-                intermediates.append(x)
-
-        if return_intermediates and intermediates is not None:
-            return x, intermediates
-        return x
-
-    def _forward_sequential(self, x: jax.Array, rngs: nnx.Rngs | None = None) -> jax.Array:
-        """Sequential forward pass without storing intermediates.
-
-        Args:
-            x: Input tensor.
-            rngs: Dropout keys for this call; required to train with dropout.
-
-        Returns:
-            Output tensor.
-        """
-        for i in range(len(self.layers)):
-            x = self._forward_layer_impl(x, i, rngs)
-        return x
-
-    def get_num_params(self) -> int:
-        """Get total number of parameters in the model.
-
-        Returns:
-            Total parameter count.
-        """
-        total = 0
-        for layer in self.layers:
-            if isinstance(layer, _DepthwiseSeparableConv):
-                for conv in (layer.depthwise, layer.pointwise):
-                    total += conv.kernel[...].size
-                    if hasattr(conv, "bias") and conv.bias is not None:
-                        total += conv.bias[...].size
-            else:
-                total += layer.kernel[...].size
-                if hasattr(layer, "bias") and layer.bias is not None:
-                    total += layer.bias[...].size
-
-        # Count batch norm parameters if used
-        if self.use_batch_norm.get_value():
-            for bn in self.batch_norms:
-                # Scale and bias parameters
-                if hasattr(bn, "scale") and bn.scale is not None:
-                    total += bn.scale[...].size
-                if hasattr(bn, "bias") and bn.bias is not None:
-                    total += bn.bias[...].size
-
-        return total
-
-    def reset_dropout(self, rngs: nnx.Rngs):
-        """Reset dropout RNG keys for reproducibility.
-
-        Args:
-            rngs: New random number generators.
-        """
-        for dropout in self.dropouts:
-            dropout.rngs = rngs
-
-
 class _DepthwiseSeparableConv(nnx.Module):
     """Container for depthwise + pointwise convolution pair."""
 
@@ -731,7 +422,7 @@ class CNN(nnx.Module):
         self.groups = nnx.Cache(groups)
 
         # Set up activation function using shared utility
-        self.activation = get_activation_function(activation)
+        self.activation = _get_activation_function(activation)
 
         # Initialize layers - handle both regular and depthwise separable convolutions
         self.layers = nnx.List([])

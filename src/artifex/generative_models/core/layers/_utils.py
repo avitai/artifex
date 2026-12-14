@@ -4,10 +4,49 @@ Provides reusable normalization and parameter processing utilities
 used across ResNet, Clifford, and other layer implementations.
 """
 
-from collections.abc import Sequence
+import functools
+from collections.abc import Callable, Sequence
 
 import jax
 from flax import nnx
+
+
+@functools.lru_cache(maxsize=32)
+def get_activation_function(
+    activation: str | Callable[[jax.Array], jax.Array],
+) -> Callable[[jax.Array], jax.Array]:
+    """Get activation function from string or callable.
+
+    Args:
+        activation: Activation function or registered name.
+
+    Returns:
+        Callable activation function.
+
+    Raises:
+        ValueError: If activation string is not recognized.
+    """
+    if callable(activation):
+        return activation
+
+    activations: dict[str, Callable[[jax.Array], jax.Array]] = {
+        "relu": nnx.relu,
+        "gelu": nnx.gelu,
+        "elu": nnx.elu,
+        "leaky_relu": lambda x: nnx.leaky_relu(x, negative_slope=0.01),
+        "silu": nnx.silu,
+        "swish": nnx.swish,
+        "tanh": nnx.tanh,
+        "sigmoid": nnx.sigmoid,
+        "softmax": nnx.softmax,
+        "log_softmax": nnx.log_softmax,
+        "identity": lambda x: x,
+    }
+
+    if activation not in activations:
+        raise ValueError(f"Unknown activation: {activation}. Available: {list(activations.keys())}")
+
+    return activations[activation]
 
 
 def normalize_size_param(

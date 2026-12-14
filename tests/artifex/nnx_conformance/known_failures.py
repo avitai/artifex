@@ -403,14 +403,10 @@ def _resnet() -> dict[tuple[str, str], str]:
 
 
 def _base() -> dict[tuple[str, str], str]:
-    mlp = HYPERPARAMETERS_IN_VARIABLES.format(
-        names="hidden_dims, dropout_rate, in_features and use_batch_norm", lines="448-451"
-    )
     cnn = HYPERPARAMETERS_IN_VARIABLES.format(
         names="dropout_rate, groups and other hyperparameters", lines="715-720"
     )
     return {
-        (f"{_CORE}.base.MLP", "state_holds_arrays"): mlp,
         (f"{_CORE}.base.CNN", "state_holds_arrays"): cnn,
     }
 
@@ -440,24 +436,14 @@ def _backbones() -> dict[tuple[str, str], str]:
 
 
 def _vae() -> dict[tuple[str, str], str]:
-    mlp = INHERITED_HYPERPARAMETERS.format(backbone="MLP", lines="448-451")
     cnn = INHERITED_HYPERPARAMETERS.format(backbone="CNN", lines="715-720")
     failures: dict[tuple[str, str], str] = {
-        (f"{_VAE}.{module}", "state_holds_arrays"): backbone
-        for module, backbone in (
-            ("encoders.MLPEncoder", mlp),
-            ("encoders.ConditionalEncoder", mlp),
-            ("encoders.CNNEncoder", cnn),
-            ("encoders.ResNetEncoder", cnn),
-            ("decoders.MLPDecoder", mlp),
-            ("decoders.ConditionalDecoder", mlp),
-            ("decoders.CNNDecoder", cnn),
-            ("decoders.ResNetDecoder", cnn),
-            ("base.VAE", mlp),
-            ("beta_vae.BetaVAE", mlp),
-            ("beta_vae.BetaVAEWithCapacity", mlp),
-            ("conditional.ConditionalVAE", mlp),
-            ("vq_vae.VQVAE", mlp),
+        (f"{_VAE}.{module}", "state_holds_arrays"): cnn
+        for module in (
+            "encoders.CNNEncoder",
+            "encoders.ResNetEncoder",
+            "decoders.CNNDecoder",
+            "decoders.ResNetDecoder",
         )
     }
     for module in (
@@ -525,9 +511,6 @@ def _diffusion() -> dict[tuple[str, str], str]:
     ldm = f"{_DIFFUSION}.latent.LDMModel"
     failures |= _eval_draws_held_keys(ldm, LDM_SAMPLING, draws="sampling keys")
     failures |= {(ldm, check): DIFFUSION_SHARED_RNGS for check in shared}
-    failures[(ldm, "state_holds_arrays")] = INHERITED_HYPERPARAMETERS.format(
-        backbone="MLP", lines="448-451"
-    ).replace("this module builds one", "its MLPEncoder and MLPDecoder each build one")
 
     failures[(f"{_DIFFUSION}.dit.DiTModel", "gradient_matches_finite_differences")] = (
         EMBED_LOOKUP.format(embed="its DiffusionTransformer's LabelEmbedder (backbones/dit.py:155)")

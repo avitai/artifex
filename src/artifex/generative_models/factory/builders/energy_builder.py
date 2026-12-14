@@ -10,11 +10,11 @@ from typing import TYPE_CHECKING
 
 from flax import nnx
 
-from artifex.generative_models.core.base import get_activation_function
 from artifex.generative_models.core.configuration.energy_config import (
     EnergyNetworkConfig,
     VALID_NETWORK_TYPES,
 )
+from artifex.generative_models.core.layers import get_activation_function
 
 
 if TYPE_CHECKING:
