@@ -3,15 +3,15 @@
 <div align="center">
 
 [![Python](https://img.shields.io/badge/Python-3.12%2B-blue)](https://www.python.org/)
-[![JAX](https://img.shields.io/badge/JAX-0.4%2B-green)](https://github.com/google/jax)
+[![JAX](https://img.shields.io/badge/JAX-0.11%2B-green)](https://github.com/google/jax)
 [![Flax](https://img.shields.io/badge/Flax-NNX-orange)](https://github.com/google/flax)
-[![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
+[![License](https://img.shields.io/badge/License-MIT-yellow)](https://github.com/avitai/artifex/blob/main/LICENSE)
 
 ## Generative modeling for JAX/Flax NNX: VAEs, GANs, diffusion, flows, energy-based, autoregressive and geometric models across seven modalities
 
 From Latin "artifex": craftsman, artist, maker.
 
-[Documentation](https://artifex.readthedocs.io/en/latest/) • [Getting Started](docs/getting-started/installation.md) • [Examples](docs/tutorials/index.md) • [Contributing](CONTRIBUTING.md)
+[Documentation](https://artifex.readthedocs.io/en/latest/) • [Getting Started](https://github.com/avitai/artifex/blob/main/docs/getting-started/installation.md) • [Examples](https://github.com/avitai/artifex/blob/main/docs/tutorials/index.md) • [Contributing](https://github.com/avitai/artifex/blob/main/CONTRIBUTING.md)
 
 </div>
 
@@ -65,7 +65,7 @@ Artifex prioritizes:
 - **Configuration Management**: Frozen dataclass configs with validation
 - **Testing**: Blocking CI enforces repository contracts and an 80% repo-wide coverage floor
 
-See [Design Philosophy](docs/development/philosophy.md) for detailed discussion.
+See [Design Philosophy](https://github.com/avitai/artifex/blob/main/docs/development/philosophy.md) for detailed discussion.
 
 ## Features
 
@@ -73,11 +73,12 @@ See [Design Philosophy](docs/development/philosophy.md) for detailed discussion.
 
 - **VAE Family**: VAE, β-VAE, VQ-VAE, Conditional VAE
 - **GAN Family**: DCGAN, WGAN, StyleGAN, CycleGAN, PatchGAN
-- **Diffusion Models**: DDPM, DDIM, Score-based models, DiT, Latent Diffusion
-- **Normalizing Flows**: RealNVP, Glow, MAF, IAF, Neural Spline Flows
+- **Diffusion Models**: DDPM, DDIM, Score-based models, DiT, Latent Diffusion, `ConsistencyModel`
+- **Normalizing Flows & Flow Matching**: RealNVP, Glow, MAF, IAF, Neural Spline Flows, `FlowMatchingModel`
 - **Energy-Based Models**: Langevin dynamics, MCMC sampling with BlackJAX
 - **Autoregressive Models**: PixelCNN, WaveNet, Transformer-based
 - **Geometric Models**: Point clouds, meshes, protein structures, SE(3) molecular flows
+- **Backbones**: UNet, DiT, 2D/3D `ViTEncoder`, `Perceiver`, and `PerceiverResampler`
 
 ### Modality Support
 
@@ -95,6 +96,7 @@ See [Design Philosophy](docs/development/philosophy.md) for detailed discussion.
 - **Protocol-Based Design**: Clear interfaces for models, trainers, and data
 - **Modular Losses**: Composable loss functions (reconstruction, adversarial, perceptual)
 - **Flexible Sampling**: Multiple sampling strategies (ancestral, MCMC, ODE/SDE)
+- **RL & Post-Training**: `GRPOTrainer` (including `Dr.GRPO`) and windowed Flow-GRPO rollouts (`FlowGRPOPolicyAdapter`)
 - **Extension System**: Domain-specific constraints and functionality
 - **Evaluation Framework**: Standardized metrics and benchmarks with Calibrax-aligned composition
 
@@ -157,14 +159,14 @@ For an explicit choice, use `./setup.sh --backend cpu`, `./setup.sh --backend cu
 
 If you need to rebuild from scratch, use `./setup.sh --recreate`. If you also want to clear repo-local test and coverage artifacts without touching user-owned `.env` files, use `./setup.sh --force-clean`.
 
-For detailed package-user and source-checkout options, see the [Installation Guide](docs/getting-started/installation.md).
+For detailed package-user and source-checkout options, see the [Installation Guide](https://github.com/avitai/artifex/blob/main/docs/getting-started/installation.md).
 
 ### Start with the checked-in VAE quickstart
 
-The primary onboarding path is the live VAE quickstart under `docs/getting-started/quickstart.py` and `docs/getting-started/quickstart.ipynb`. It trains a VAE on MNIST with `from_tfds(..., in_memory=True)`, `VAETrainer`, and `train_epoch_staged`.
+The primary onboarding path is the live VAE quickstart under `docs/getting-started/quickstart.py` and `docs/getting-started/quickstart.ipynb`. It trains a VAE out of the box with zero extra dataset dependencies on a synthetic MNIST-shaped dataset backed by `datarax.sources.MemorySource` (`MemorySourceConfig`), `VAETrainer`, and `train_epoch_staged`.
 
 ```python
-from datarax.sources import from_tfds
+from datarax.sources import MemorySource, MemorySourceConfig
 from artifex.generative_models.core.configuration import DecoderConfig, EncoderConfig, VAEConfig
 from artifex.generative_models.models.vae import VAE
 from artifex.generative_models.training import train_epoch_staged
@@ -178,31 +180,31 @@ uv run python docs/getting-started/quickstart.py
 uv run jupyter lab docs/getting-started/quickstart.ipynb
 ```
 
-For the full walkthrough, see the [Quickstart Guide](docs/getting-started/quickstart.md).
+For the full walkthrough, see the [Quickstart Guide](https://github.com/avitai/artifex/blob/main/docs/getting-started/quickstart.md).
 
 ## Documentation
 
 ### Start Here
 
-- [Installation Guide](docs/getting-started/installation.md) - Environment setup, backend policy, and package installation
-- [Quickstart Guide](docs/getting-started/quickstart.md) - VAE-first onboarding on MNIST
-- [Core Concepts](docs/getting-started/core-concepts.md) - Architecture, configuration, and runtime model
+- [Installation Guide](https://github.com/avitai/artifex/blob/main/docs/getting-started/installation.md) - Environment setup, backend policy, and package installation
+- [Quickstart Guide](https://github.com/avitai/artifex/blob/main/docs/getting-started/quickstart.md) - VAE-first onboarding with synthetic MNIST-shaped data via `MemorySource`
+- [Core Concepts](https://github.com/avitai/artifex/blob/main/docs/getting-started/core-concepts.md) - Architecture, configuration, and runtime model
 
 ### User and API Guides
 
-- [Examples Catalog](docs/tutorials/index.md) - Executable and documented example inventory
-- [Benchmarks](docs/benchmarks/index.md) - Evaluation suites and benchmark guidance
-- [Model Guides](docs/user-guide/models/vae-guide.md) - User-facing guides across model families
-- [Core API](docs/api/core/base.md) - Core runtime and protocol surfaces
-- [Models API](docs/api/models/vae.md) - Model-family API reference
-- [Training API](docs/api/training/trainer.md) - Training and optimization surfaces
+- [Examples Catalog](https://github.com/avitai/artifex/blob/main/docs/tutorials/index.md) - Executable and documented example inventory
+- [Benchmarks](https://github.com/avitai/artifex/blob/main/docs/benchmarks/index.md) - Evaluation suites and benchmark guidance
+- [Model Guides](https://github.com/avitai/artifex/blob/main/docs/user-guide/models/vae-guide.md) - User-facing guides across model families
+- [Core API](https://github.com/avitai/artifex/blob/main/docs/api/core/base.md) - Core runtime and protocol surfaces
+- [Models API](https://github.com/avitai/artifex/blob/main/docs/api/models/vae.md) - Model-family API reference
+- [Training API](https://github.com/avitai/artifex/blob/main/docs/api/training/trainer.md) - Training and optimization surfaces
 
 ### Contributor References
 
-- [Contributing Guide](CONTRIBUTING.md) - Setup, workflow, and contribution expectations
-- [Testing Guide](TESTING.md) - Supported pytest workflow and backend guidance
+- [Contributing Guide](https://github.com/avitai/artifex/blob/main/CONTRIBUTING.md) - Setup, workflow, and contribution expectations
+- [Testing Guide](https://github.com/avitai/artifex/blob/main/TESTING.md) - Supported pytest workflow and backend guidance
 - [Writing examples](https://substrax.readthedocs.io/en/latest/guides/writing-examples/) - substrax's guide, which artifex's examples follow
-- [Planned Modules](docs/roadmap/planned-modules.md) - Areas that remain intentionally unshipped or planned
+- [Planned Modules](https://github.com/avitai/artifex/blob/main/docs/roadmap/planned-modules.md) - Areas that remain intentionally unshipped or planned
 
 ## Architecture
 
@@ -232,7 +234,7 @@ artifex/
 └── tests/                  # Package, integration, unit, and repo-contract coverage
 ```
 
-See [Architecture Overview](docs/core/architecture.md) for more detail.
+See [Architecture Overview](https://github.com/avitai/artifex/blob/main/docs/core/architecture.md) for more detail.
 
 ## Development
 
@@ -261,7 +263,7 @@ uv run ruff format src tests
 uv run pyright
 ```
 
-See [Testing Guide](TESTING.md) and [Contributing Guide](CONTRIBUTING.md) for the maintained contributor workflow.
+See [Testing Guide](https://github.com/avitai/artifex/blob/main/TESTING.md) and [Contributing Guide](https://github.com/avitai/artifex/blob/main/CONTRIBUTING.md) for the maintained contributor workflow.
 
 ## Project Status
 
@@ -273,7 +275,7 @@ Artifex is in active alpha development.
 - Security workflow checks are blocking for pull-request and push enforcement.
 - Package surfaces can still evolve between commits when a simpler or more truthful runtime design requires it.
 
-Use the [Installation Guide](docs/getting-started/installation.md), [Quickstart Guide](docs/getting-started/quickstart.md), [Testing Guide](TESTING.md), and [Planned Modules](docs/roadmap/planned-modules.md) as the current source of truth for supported workflows.
+Use the [Installation Guide](https://github.com/avitai/artifex/blob/main/docs/getting-started/installation.md), [Quickstart Guide](https://github.com/avitai/artifex/blob/main/docs/getting-started/quickstart.md), [Testing Guide](https://github.com/avitai/artifex/blob/main/TESTING.md), and [Planned Modules](https://github.com/avitai/artifex/blob/main/docs/roadmap/planned-modules.md) as the current source of truth for supported workflows.
 
 ## Contributing
 
@@ -286,25 +288,25 @@ Artifex accepts contributions through the standard repository workflow.
 5. Run `uv run pytest` and `uv run pre-commit run --all-files`.
 6. Open a Pull Request.
 
-See the [Contributing Guide](CONTRIBUTING.md) for the full contributor checklist and coding expectations.
+See the [Contributing Guide](https://github.com/avitai/artifex/blob/main/CONTRIBUTING.md) for the full contributor checklist and coding expectations.
 
 ## Citation
 
 If you use Artifex in research, please cite:
 
 ```bibtex
-@software{artifex_2025,
+@software{artifex_2026,
   title = {Artifex: Generative Modeling Research Library},
   author = {Shafiei, Mahdi and contributors},
-  year = {2025},
+  year = {2026},
   url = {https://github.com/avitai/artifex},
-  version = {0.1.17}
+  version = {0.1.21}
 }
 ```
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License - see the [LICENSE](https://github.com/avitai/artifex/blob/main/LICENSE) file for details.
 
 ## Acknowledgments
 

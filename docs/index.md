@@ -1,8 +1,8 @@
 # Artifex: Generative Modeling Research Library
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
-[![JAX](https://img.shields.io/badge/JAX-0.4.35+-orange.svg)](https://github.com/google/jax)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
+[![JAX](https://img.shields.io/badge/JAX-0.11+-orange.svg)](https://github.com/google/jax)
 [![Flax](https://img.shields.io/badge/Flax-NNX-blue.svg)](https://flax.readthedocs.io/)
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
 
@@ -63,11 +63,12 @@ See the [Installation Guide](getting-started/installation.md) for detailed setup
 ### Start with the VAE Quickstart
 
 The primary onboarding path is the checked-in VAE quickstart. It uses
-`from_tfds(..., in_memory=True)`, `VAEConfig`, `VAETrainer`, and
-`train_epoch_staged` to train on MNIST while keeping the hot path in JAX.
+`datarax.sources.MemorySource` with `MemorySourceConfig` on a synthetic
+MNIST-shaped dataset, `VAEConfig`, `VAETrainer`, and `train_epoch_staged` so it
+runs out of the box with no extra dataset dependencies.
 
 ```python
-from datarax.sources import from_tfds
+from datarax.sources import MemorySource, MemorySourceConfig
 from artifex.generative_models.core.configuration import DecoderConfig, EncoderConfig, VAEConfig
 from artifex.generative_models.models.vae import VAE
 from artifex.generative_models.training import train_epoch_staged
@@ -135,12 +136,12 @@ See [Architecture Overview](core/architecture.md) for detailed system design, co
 ## Citation
 
 ```bibtex
-@software{artifex_2025,
+@software{artifex_2026,
   title = {Artifex: Generative Modeling Research Library},
   author = {Shafiei, Mahdi and contributors},
-  year = {2025},
+  year = {2026},
   url = {https://github.com/avitai/artifex},
-  version = {0.1.0}
+  version = {0.1.21}
 }
 ```
 

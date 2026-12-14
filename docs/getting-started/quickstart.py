@@ -12,22 +12,23 @@
 # %% [markdown]
 # # Quickstart: Train Your First VAE.
 #
-# This quickstart trains a Variational Autoencoder (VAE) on MNIST end-to-end
-# and saves four visual artifacts to the current working directory:
+# This quickstart trains a Variational Autoencoder (VAE) end-to-end on a
+# zero-extra-dependency synthetic MNIST-shaped dataset (`(28, 28, 1)`) backed by
+# `datarax.sources.MemorySource` and saves four visual artifacts to the current
+# working directory:
 #
-# - `vae_loss_curve.png`        — training loss per epoch
-# - `vae_reconstruction.png`    — original vs reconstructed digits
-# - `vae_samples.png`           — random draws from the prior, decoded
-# - `vae_latent_interpolation.png` — smooth morph between two real digits in latent space
+# - `vae_loss_curve.png` - training loss per epoch
+# - `vae_reconstruction.png` - original vs reconstructed images
+# - `vae_samples.png` - random draws from the prior, decoded
+# - `vae_latent_interpolation.png` - smooth morph between two images in latent space
 #
-# **Recipe** — small MLP VAE that gives sharp MNIST samples on CPU:
+# **Recipe** - small MLP VAE that trains quickly on CPU with no extra dependencies:
 #
-# - Two hidden layers of 512 → 256 units, **32-dim** latent, ReLU
-# - Sigmoid decoder output → BCE reconstruction (sum over the 784 pixels,
-#   mean over the batch — matches Kingma & Welling 2014 and the canonical
-#   PyTorch reference)
-# - Adam(lr = 1e-3), batch size 128, full 60K MNIST training set
-# - 60 epochs with a one-epoch linear KL warmup
+# - Two hidden layers of 256 -> 128 units, **16-dim** latent, ReLU
+# - Sigmoid decoder output -> BCE reconstruction (sum over the 784 pixels,
+#   mean over the batch, matching Kingma & Welling 2014)
+# - Adam(lr = 1e-3), batch size 128, 2,048 synthetic 28x28 grayscale glyphs
+# - 20 epochs with a one-epoch linear KL warmup
 #   (Bowman et al., 2015, https://arxiv.org/abs/1511.06349)
 #
 # References:
@@ -36,7 +37,7 @@
 # - PyTorch official VAE example.
 #   https://github.com/pytorch/examples/tree/main/vae
 #
-# **Expected runtime:** ~30 seconds on GPU, ~2 minutes on CPU.
+# **Expected runtime:** a few seconds on CPU or GPU.
 
 # %%
 # Cell 1: Imports
@@ -47,7 +48,7 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 import optax
-from datarax.sources import from_tfds
+from datarax.sources import MemorySource, MemorySourceConfig
 from flax import nnx
 
 from artifex.generative_models.core.configuration import DecoderConfig, EncoderConfig, VAEConfig
@@ -60,36 +61,73 @@ print(f"JAX backend: {jax.default_backend()}")
 
 
 # %% [markdown]
-# ## Step 1: Load Data with from_tfds(..., in_memory=True).
+# ## Step 1: Build an In-Memory Synthetic Dataset with MemorySource.
 #
-# `from_tfds(..., in_memory=True)` decodes the entire dataset into host arrays at initialization.
-# This eliminates TensorFlow overhead during training - pure JAX from start to finish.
+# `MemorySource(MemorySourceConfig(), data)` wraps NumPy or JAX arrays directly
+# in memory with no extra dataset dependencies or network downloads. Here we
+# synthesize 2,048 MNIST-shaped `(28, 28, 1)` grayscale geometric glyphs
+# (rings, bars, crosses, and Gaussian spots) normalized to `[0, 1]`.
+
 
 # %%
-# Load MNIST with the current Datarax TFDS factory in memory
-print("Loading MNIST...")
-mnist_source = from_tfds("mnist", "train", in_memory=True)
+def make_synthetic_mnist_source(num_samples: int = 2048, seed: int = 0) -> MemorySource:
+    """Create a synthetic MNIST-shaped (28, 28, 1) dataset backed by MemorySource."""
+    rng = np.random.default_rng(seed)
+    grid = np.linspace(-1.0, 1.0, 28, dtype=np.float32)
+    yy, xx = np.meshgrid(grid, grid, indexing="ij")
 
-# Get images as JAX array and normalize to [0, 1]
-images = jnp.asarray(mnist_source.data["image"], dtype=jnp.float32) / 255.0
-num_samples = len(mnist_source)
-print(f"Loaded {num_samples} images, shape: {images.shape}")
+    images_np = np.zeros((num_samples, 28, 28, 1), dtype=np.float32)
+    for idx in range(num_samples):
+        cx = rng.uniform(-0.25, 0.25)
+        cy = rng.uniform(-0.25, 0.25)
+        dx = xx - cx
+        dy = yy - cy
+        radius = np.sqrt(dx * dx + dy * dy)
+        glyph = idx % 4
+        if glyph == 0:
+            # Ring
+            r0 = rng.uniform(0.35, 0.55)
+            img = np.exp(-((radius - r0) ** 2) / 0.015)
+        elif glyph == 1:
+            # Vertical bar
+            width = rng.uniform(0.12, 0.22)
+            img = np.exp(-(dx * dx) / (width * width)) * (np.abs(dy) < 0.72)
+        elif glyph == 2:
+            # Cross
+            w = rng.uniform(0.11, 0.18)
+            horiz = np.exp(-(dy * dy) / (w * w)) * (np.abs(dx) < 0.68)
+            vert = np.exp(-(dx * dx) / (w * w)) * (np.abs(dy) < 0.68)
+            img = np.maximum(horiz, vert)
+        else:
+            # Gaussian spot
+            sigma = rng.uniform(0.22, 0.36)
+            img = np.exp(-(radius * radius) / (2.0 * sigma * sigma))
+        images_np[idx, :, :, 0] = np.clip(img, 0.0, 1.0)
+
+    return MemorySource(MemorySourceConfig(), {"image": images_np})
+
+
+print("Building synthetic MNIST-shaped dataset...")
+dataset_source = make_synthetic_mnist_source(num_samples=2048, seed=0)
+
+# Extract images as a JAX array in [0, 1]
+images = jnp.asarray(dataset_source.data["image"], dtype=jnp.float32)
+num_samples = len(dataset_source)
+print(f"Prepared {num_samples} images, shape: {images.shape}")
 
 # %% [markdown]
 # ## Step 2: Configure the VAE Model.
 #
-# Two hidden layers of 512 → 256 and a 32-dim latent — small enough to
-# train in ~75 s on a single CPU core, large enough to give sharp,
-# diverse MNIST samples. ReLU activations and a sigmoid decoder output
-# match the canonical PyTorch reference.
+# Two hidden layers of 256 -> 128 and a 16-dim latent keep CPU training fast
+# while giving clean reconstructions and smooth latent traversals.
 #
-# - **Encoder**: 784 → 512 → 256 → 32-dim latent (mean + log-var)
-# - **Decoder**: 32 → 256 → 512 → 784, sigmoid output
-# - **β = 1.0** — full ELBO with a short KL warmup
+# - **Encoder**: 784 -> 256 -> 128 -> 16-dim latent (mean + log-var)
+# - **Decoder**: 16 -> 128 -> 256 -> 784, sigmoid output
+# - **beta = 1.0** - full ELBO with a one-epoch KL warmup
 
 # %%
-LATENT_DIM = 32
-HIDDEN_DIMS = (512, 256)
+LATENT_DIM = 16
+HIDDEN_DIMS = (256, 128)
 ACTIVATION = "relu"
 
 # Configure encoder (MLP, dense type)
@@ -102,7 +140,7 @@ encoder = EncoderConfig(
     use_batch_norm=False,
 )
 
-# Configure decoder (symmetric MLP — MLPDecoder reverses hidden_dims)
+# Configure decoder (symmetric MLP; MLPDecoder reverses hidden_dims)
 decoder = DecoderConfig(
     name="mnist_mlp_decoder",
     latent_dim=LATENT_DIM,
@@ -117,7 +155,7 @@ model_config = VAEConfig(
     name="mnist_mlp_vae",
     encoder=encoder,
     decoder=decoder,
-    encoder_type="dense",  # dense → MLPEncoder / MLPDecoder
+    encoder_type="dense",  # dense -> MLPEncoder / MLPDecoder
     kl_weight=1.0,
 )
 
@@ -130,24 +168,26 @@ print(f"  Hidden dims:      {HIDDEN_DIMS}")
 #
 # - **Model**: MLP VAE
 # - **Optimizer**: Adam with learning rate 1e-3
-# - **Trainer**: VAETrainer with β = 1.0 and a one-epoch KL warmup
+# - **Trainer**: VAETrainer with beta = 1.0 and a one-epoch KL warmup
 #
 # Linear KL annealing (Bowman et al., 2015) ramps the KL weight from 0
 # to 1 during the first epoch only. This avoids posterior collapse early
-# while keeping the loss curve visually monotonic (the warmup completes
-# inside epoch 1, so it isn't visible at the per-epoch resolution).
+# while keeping the loss curve visually monotonic.
 
 # %%
 # Create model and optimizer
 model = VAE(model_config, rngs=nnx.Rngs(0))
 optimizer = nnx.Optimizer(model, optax.adam(1e-3), wrt=nnx.Param)
 
-# 469 steps ≈ 1 epoch at 60K/128 batches per epoch — warmup completes
-# inside epoch 1, so the per-epoch loss curve stays monotone.
+NUM_EPOCHS = 20
+BATCH_SIZE = 128
+STEPS_PER_EPOCH = num_samples // BATCH_SIZE
+
+# One epoch of linear KL warmup so the per-epoch loss curve stays monotone.
 trainer = VAETrainer(
     VAETrainingConfig(
         kl_annealing="linear",
-        kl_warmup_steps=469,
+        kl_warmup_steps=STEPS_PER_EPOCH,
         beta=1.0,
     )
 )
@@ -168,15 +208,10 @@ print(f"Model created with ~{param_count / 1e3:.1f}K parameters")
 # The first epoch includes JIT compilation overhead; subsequent epochs are much faster.
 
 # %%
-# Stage data on GPU for maximum performance
+# Stage data on device for maximum performance
 print()
 print("Staging data on device...")
 staged_data = jax.device_put(images)
-
-# Training configuration. 60 epochs is the sweet spot — sharp digits and
-# full latent diversity, completes in ~75-90 s on a single CPU core.
-NUM_EPOCHS = 60
-BATCH_SIZE = 128
 
 # Warmup JIT compilation (don't count this in training time)
 print("Warming up JIT compilation...")
@@ -196,7 +231,7 @@ _ = train_epoch_staged(
 print("JIT warmup complete.")
 print()
 
-# Training loop — IMPORTANT: reuse the same loss_fn across epochs for JIT cache hits
+# Training loop: reuse the same loss_fn across epochs for JIT cache hits
 print(f"Training for {NUM_EPOCHS} epochs...")
 print("-" * 50)
 step = 0
@@ -227,10 +262,10 @@ print(f"Training complete in {time.time() - start:.1f}s")
 # ## Step 5: Generate, Reconstruct, and Traverse the Latent Space.
 #
 # - **Generation**: sample $z \sim \mathcal{N}(0, I)$ and decode.
-# - **Reconstruction**: encode test images and decode the posterior mean.
-# - **Latent interpolation**: encode two real digits, linearly interpolate
-#   their latent codes, and decode each step — direct evidence that the
-#   learned latent space is smooth and semantically meaningful.
+# - **Reconstruction**: encode sample images and decode the posterior mean.
+# - **Latent interpolation**: encode two distinct images, linearly interpolate
+#   their latent codes, and decode each step to verify that the learned latent
+#   space is smooth.
 
 # %%
 # Generate new samples
@@ -239,19 +274,19 @@ print("Generating samples...")
 samples = model.sample(n_samples=16)
 print(f"Generated {samples.shape[0]} samples")
 
-# Reconstruct test images
+# Reconstruct sample images
 print("Computing reconstructions...")
 test_images = jnp.array(images[:8])
 reconstructed = model.reconstruct(test_images, deterministic=True)
 print(f"Reconstructed {reconstructed.shape[0]} images")
 
-# Build a latent interpolation between two real digits.
-# 1. Pick two test digits with visibly different shapes.
+# Build a latent interpolation between two distinct glyphs.
+# 1. Pick two sample images with different shapes.
 # 2. Encode each, take the posterior means.
 # 3. Linearly interpolate from z_a to z_b in N_STEPS, then decode each point.
 print("Building latent interpolation...")
 N_STEPS = 10
-img_a, img_b = jnp.array(images[0:1]), jnp.array(images[7:8])
+img_a, img_b = jnp.array(images[0:1]), jnp.array(images[1:2])
 mean_a, _ = model.encoder(img_a)
 mean_b, _ = model.encoder(img_b)
 alphas = jnp.linspace(0.0, 1.0, N_STEPS).reshape(-1, 1)
@@ -270,7 +305,7 @@ epochs_axis = list(range(1, len(epoch_losses) + 1))
 ax.plot(epochs_axis, epoch_losses, marker="o", linewidth=2, markersize=5, color="#1f77b4")
 ax.set_xlabel("Epoch", fontsize=12)
 ax.set_ylabel("Training loss (BCE + KL)", fontsize=12)
-ax.set_title("VAE Training Loss on MNIST", fontsize=14)
+ax.set_title("VAE Training Loss", fontsize=14)
 ax.grid(True, linestyle="--", alpha=0.5)
 fig.tight_layout()
 plt.savefig("vae_loss_curve.png", dpi=150, bbox_inches="tight", facecolor="white")
@@ -304,14 +339,14 @@ plt.savefig("vae_reconstruction.png", dpi=150, bbox_inches="tight", facecolor="w
 plt.close(fig)
 print("Saved vae_reconstruction.png")
 
-# 4. Latent interpolation strip: smooth morph from digit A to digit B.
+# 4. Latent interpolation strip: smooth morph from image A to image B.
 interp_arr = np.asarray(interp).reshape(N_STEPS, 28, 28)
 fig, axes = plt.subplots(1, N_STEPS, figsize=(N_STEPS * 1.4, 2.0))
 for i in range(N_STEPS):
     axes[i].imshow(interp_arr[i], cmap="gray", vmin=0, vmax=1)
     axes[i].axis("off")
 fig.suptitle(
-    "Latent interpolation: linearly interpolate two real digits' encoded means",
+    "Latent interpolation: linearly interpolate two encoded means",
     fontsize=12,
     y=1.05,
 )
@@ -331,11 +366,12 @@ print("Success! You've trained your first VAE with Artifex!")
 # %% [markdown]
 # ## What You Just Did.
 #
-# 1. **Loaded MNIST efficiently** with `from_tfds(..., in_memory=True)` - pure JAX, no TF overhead
+# 1. **Built an in-memory dataset** with `MemorySource(MemorySourceConfig(), ...)`
+#    and zero extra dependencies
 # 2. **Configured an MLP VAE** using Artifex's modular `VAEConfig`/`EncoderConfig`/`DecoderConfig`
-# 3. **Trained with `VAETrainer`** and linear KL annealing over the first ~10 epochs
+# 3. **Trained with `VAETrainer`** and linear KL annealing
 # 4. **Compiled the entire epoch with `@nnx.jit`** via `train_epoch_staged`
-# 5. **Generated samples**, reconstructions, and a 2D latent-space traversal
+# 5. **Generated samples**, reconstructions, and a latent-space traversal
 # 6. **Saved four PNGs** for inclusion in docs, slides, or notebooks
 #
 # ## Next Steps
