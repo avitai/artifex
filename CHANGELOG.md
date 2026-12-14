@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.21] - 2026-12-14
+
+### Changed
+
+- Updated sibling dependency pins to `calibrax==0.1.32` and `datarax==0.1.20`.
+
 ### Added
 
 - Tree-Mode (`graph=False`, call-time `rngs`, static Python hyperparameters) config-driven
