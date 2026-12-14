@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.20] - 2026-12-14
+
+### Changed
+
+- Updated sibling dependency pins to `calibrax==0.1.31` and `datarax==0.1.19`.
+
 ### CI
 
 - Increased `UNIT_TEST_SHARDS` from `6` to `12` in `.github/workflows/ci.yml` and
