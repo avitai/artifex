@@ -80,10 +80,6 @@ MADE_DEAD_UNITS = (
     " unit has no input and sits at its zero bias on ReLU's kink; the parameter gradient there"
     " is not the derivative (0.268 from finite differences, MAFLayer(4, [8, 8]))"
 )
-SPLINE_SHARED_RNGS = (
-    "R166 NeuralSplineFlow shares its Rngs with its spline transform (neural_spline.py:53), so"
-    " tree mode refuses the module (Duplicate RngCount)"
-)
 EMBED_LOOKUP = (
     "R518 flax's nnx.Embed fixes its dtype when built (flax/nnx/nn/linear.py:1278 at 204a819c), so"
     " the float64 copy of {embed} looks up in float32 and its float32 rounding swamps the finite"
@@ -321,9 +317,7 @@ _VIEW_RNGS_PATHS = {
     "models.flow.glow.Glow": "rngs",
     "models.flow.iaf.IAF": "rngs",
     "models.flow.maf.MAF": "rngs",
-    "models.flow.neural_spline.NeuralSplineFlow": "coupling_layers[0].spline_transform.rngs",
-    "models.flow.neural_spline.RationalQuadraticSplineTransform": "rngs",
-    "models.flow.neural_spline.SplineCouplingLayer": "spline_transform.rngs",
+    "models.flow.neural_spline.NeuralSplineFlow": "rngs",
     "models.flow.real_nvp.RealNVP": "rngs",
     "models.gan.base.GAN": "rngs",
     "models.gan.conditional.ConditionalGAN": "rngs",
@@ -454,10 +448,6 @@ def _flow() -> dict[tuple[str, str], str]:
         **{(f"{glow}.AffineCouplingLayer", check): GLOW_COUPLING for check in (*lazy, *gradients)},
         **{(f"{glow}.GlowBlock", check): GLOW_LAZY.format("R112, R113") for check in lazy},
         **{(f"{glow}.Glow", check): GLOW_LAZY.format("R112, R113") for check in lazy},
-        **{
-            (f"{_FLOW}.neural_spline.NeuralSplineFlow", check): SPLINE_SHARED_RNGS
-            for check in ("tree_mode_split", "gradient_matches_finite_differences")
-        },
     }
     for module in ("maf.MAFLayer", "maf.MAF", "iaf.IAFLayer", "iaf.IAF"):
         failures[(f"{_FLOW}.{module}", "gradient_matches_finite_differences")] = MADE_DEAD_UNITS

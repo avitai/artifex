@@ -47,7 +47,6 @@ from artifex.generative_models.models.flow.maf import (
 # Neural Spline Flow implementation
 from artifex.generative_models.models.flow.neural_spline import (
     NeuralSplineFlow,
-    RationalQuadraticSplineTransform,
     SplineCouplingLayer,
 )
 
@@ -77,7 +76,6 @@ __all__ = [
     # Neural Spline Flow
     "NeuralSplineFlow",
     "SplineCouplingLayer",
-    "RationalQuadraticSplineTransform",
     # RealNVP
     "RealNVP",
     "CouplingLayer",

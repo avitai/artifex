@@ -854,10 +854,7 @@
       "ARG002": 8
     },
     "src/artifex/generative_models/models/flow/neural_spline.py": {
-      "ANN204": 2,
-      "ARG002": 4,
-      "PLR0913": 1,
-      "RET504": 1
+      "ARG002": 2
     },
     "src/artifex/generative_models/models/flow/real_nvp.py": {
       "ANN003": 2,

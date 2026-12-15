@@ -12,8 +12,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `simpo_gamma: float = 0.0` (validated non-negative target reward margin for
   `reference_free=True`, Meng et al., NeurIPS 2024) to `DPOConfig` and `DPOTrainer`.
 
+### Breaking
+
+- Removed `RationalQuadraticSplineTransform`. `SplineCouplingLayer` builds
+  `distrax.RationalQuadraticSpline` from its conditioning network, with distrax's minimum bin size
+  and knot slope.
+- `NeuralSplineFlow` holds its layers in `flow_layers`, as every other flow does, and uses the
+  base class's `forward`, `inverse`, `log_prob`, `sample` and `generate`. `sample` draws from the
+  `sample` stream.
+
 ### Fixed
 
+- `NeuralSplineFlow` and `SplineCouplingLayer` return the log-determinant of their Jacobian. The
+  spline derivative was divided by the bin width twice, so every `log_prob` and every training
+  loss was off by the sum of the log bin widths.
+- `SplineCouplingLayer` joins its identity tails with slope one at `-tail_bound` and `tail_bound`,
+  and all-zero parameters give the identity map. The boundary slopes were free parameters, which
+  left the density discontinuous at both bounds.
+- `NeuralSplineFlow.log_prob` scores the base distribution set by `base_distribution_params`. It
+  scored a standard normal whatever the configuration said.
+- Gradients of `SplineCouplingLayer.inverse` are finite inside, outside and at the bounds of the
+  spline range.
+- `NeuralSplineFlow` splits under `nnx.split(model, graph=False)`: its layers no longer share the
+  model's `nnx.Rngs`.
 - Capture `weakref.ref(loss_fn)` inside the compiled closures of `train_epoch_streaming` and
   `train_epoch_staged` (and move `staged._epoch_runner_cache` to a `WeakKeyDictionary`),
   preventing cached JIT wrappers from strongly pinning ephemeral `loss_fn` closures and

@@ -12,8 +12,14 @@ Based on the paper:
 "Neural Spline Flows" by Durkan et al. (2019)
 <https://arxiv.org/abs/1906.04032>
 
-This implementation provides rational quadratic spline transformations
-for normalizing flows, following the existing architecture patterns.
+The coupling layers transform their inputs with the monotone rational-quadratic
+spline of `distrax.RationalQuadraticSpline`. Its boundary slopes are fixed at
+one, so the spline joins the identity map used outside
+`[-tail_bound, tail_bound]` with a continuous derivative.
+
+`NeuralSplineFlow` stacks the coupling layers in `flow_layers`. Its `forward`,
+`inverse`, `log_prob`, `sample` and `generate` methods are those of
+[`NormalizingFlow`](base.md).
 
 ## Classes
 
@@ -21,12 +27,6 @@ for normalizing flows, following the existing architecture patterns.
 
 ```python
 class NeuralSplineFlow
-```
-
-### RationalQuadraticSplineTransform
-
-```python
-class RationalQuadraticSplineTransform
 ```
 
 ### SplineCouplingLayer
@@ -49,68 +49,20 @@ def __init__()
 def __init__()
 ```
 
-### **init**
-
-```python
-def __init__()
-```
-
-### apply_spline
-
-```python
-def apply_spline()
-```
-
 ### forward
 
 ```python
 def forward()
 ```
 
-### forward
-
-```python
-def forward()
-```
-
-### generate
-
-```python
-def generate()
-```
-
 ### inverse
 
 ```python
 def inverse()
-```
-
-### inverse
-
-```python
-def inverse()
-```
-
-### log_prob
-
-```python
-def log_prob()
-```
-
-### loss_fn
-
-```python
-def loss_fn()
-```
-
-### sample
-
-```python
-def sample()
 ```
 
 ## Module Statistics
 
-- **Classes:** 3
-- **Functions:** 12
-- **Imports:** 5
+- **Classes:** 2
+- **Functions:** 4
+- **Imports:** 6
