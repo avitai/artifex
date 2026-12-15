@@ -26,6 +26,9 @@ from artifex.generative_models.extensions.protein.constraints import (
 )
 
 
+FLOAT32_EPS = float(np.finfo(np.float32).eps)
+
+
 @pytest.fixture
 def rng():
     """Random number generator fixture."""
@@ -247,29 +250,52 @@ class TestProteinBackboneConstraint:
         assert "ca_c_length_mean" in metrics
         assert "n_ca_c_angle_mean" in metrics
 
-    def test_calculate_bond_metrics(self, backbone_constraint, dummy_coords):
-        """Test _calculate_bond_metrics method."""
-        # Calculate bond metrics
-        metrics = backbone_constraint._calculate_bond_metrics(dummy_coords)
+    def test_validate_length_means_are_measured_from_the_coordinates(
+        self, backbone_constraint, dummy_coords
+    ):
+        """Every reported bond-length mean is a positive length that scales with the structure."""
+        metrics = backbone_constraint.validate(dummy_coords)
+        doubled = backbone_constraint.validate(2.0 * dummy_coords)
 
-        # Verify metrics were returned
-        assert isinstance(metrics, dict)
-        assert "n_ca_length_mean" in metrics
-        assert "ca_c_length_mean" in metrics
-        assert "c_o_length_mean" in metrics
-        assert "c_n_next_length_mean" in metrics
+        length_means = [name for name in metrics if name.endswith("_length_mean")]
+        assert sorted(length_means) == ["c_n_length_mean", "ca_c_length_mean", "n_ca_length_mean"]
+        for name in length_means:
+            assert metrics[name] > 0.0
+            # Scaling by two is exact for the differences, squares, sums and the mean; only the
+            # square root may round differently, by at most one ulp on each side.
+            np.testing.assert_allclose(
+                doubled[name], 2.0 * metrics[name], rtol=2 * FLOAT32_EPS, atol=0.0
+            )
 
-    def test_calculate_angle_metrics(self, backbone_constraint, dummy_coords):
-        """Test _calculate_angle_metrics method."""
-        # Calculate angle metrics
-        metrics = backbone_constraint._calculate_angle_metrics(dummy_coords)
+    def test_validate_n_ca_length_mean_matches_direct_computation(
+        self, backbone_constraint, dummy_coords
+    ):
+        """The N-CA mean equals the mean distance between atoms 0 and 1 of each residue."""
+        metrics = backbone_constraint.validate(dummy_coords)
 
-        # Verify metrics were returned
-        assert isinstance(metrics, dict)
-        assert "n_ca_c_angle_mean" in metrics
-        assert "ca_c_o_angle_mean" in metrics
-        assert "n_ca_c_angle_std" in metrics
-        assert "ca_c_o_angle_std" in metrics
+        expected = np.linalg.norm(
+            np.asarray(dummy_coords[..., 0, :]) - np.asarray(dummy_coords[..., 1, :]), axis=-1
+        ).mean()
+        # Both sides sum three squares, take a root and average 20 positive lengths in float32,
+        # possibly in a different order: at most (3 + 1 + 20) rounding errors of eps/2 per side.
+        np.testing.assert_allclose(
+            metrics["n_ca_length_mean"], expected, rtol=24 * FLOAT32_EPS, atol=0.0
+        )
+
+    def test_validate_angle_statistics_are_measured_from_the_coordinates(
+        self, backbone_constraint, dummy_coords
+    ):
+        """Every reported angle mean lies inside (0, pi) and its spread is positive."""
+        metrics = backbone_constraint.validate(dummy_coords)
+
+        angle_means = [name for name in metrics if name.endswith("_angle_mean")]
+        angle_stds = [name for name in metrics if name.endswith("_angle_std")]
+        assert sorted(angle_means) == ["ca_c_n_angle_mean", "n_ca_c_angle_mean"]
+        assert sorted(angle_stds) == ["ca_c_n_angle_std", "n_ca_c_angle_std"]
+        for name in angle_means:
+            assert 0.0 < metrics[name] < math.pi
+        for name in angle_stds:
+            assert metrics[name] > 0.0
 
     def test_calculate_angles(self, backbone_constraint):
         """Test _calculate_angles method."""

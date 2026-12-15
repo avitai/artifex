@@ -294,15 +294,6 @@ class ProteinBackboneConstraint(ConstraintExtension):
 
         deviation_sum = sum(mean_deviations.values())
 
-        # Calculate means for backward compatibility
-        n_ca_length_mean = jnp.mean(distances["N-CA"])
-        ca_c_length_mean = jnp.mean(distances["CA-C"])
-        c_n_length_mean = jnp.mean(distances["C-N"])
-        # Add c_o_length_mean for backward compatibility even though we don't compute it
-        c_o_length_mean = jnp.array(0.0)
-        # Add c_n_next_length_mean for backward compatibility even though we don't compute it
-        c_n_next_length_mean = jnp.array(0.0)
-
         return {
             "distances": distances,
             "ideal_lengths": ideal_lengths,
@@ -310,12 +301,6 @@ class ProteinBackboneConstraint(ConstraintExtension):
             "mean_deviations": mean_deviations,
             "deviation_sum": deviation_sum,
             "extension_type": "protein_backbone",
-            # For backward compatibility
-            "n_ca_length_mean": n_ca_length_mean,
-            "ca_c_length_mean": ca_c_length_mean,
-            "c_n_length_mean": c_n_length_mean,
-            "c_o_length_mean": c_o_length_mean,
-            "c_n_next_length_mean": c_n_next_length_mean,
         }
 
     def _calculate_angle_metrics(
@@ -365,30 +350,12 @@ class ProteinBackboneConstraint(ConstraintExtension):
 
         violation_sum = sum(mean_violations.values())
 
-        # Calculate means for backward compatibility
-        n_ca_c_angle_mean = jnp.mean(angles["N-CA-C"])
-        ca_c_n_angle_mean = jnp.mean(angles["CA-C-N"])
-        # Add ca_c_o_angle_mean for backward compatibility even though we don't compute it
-        ca_c_o_angle_mean = jnp.array(0.0)
-        # Add standard deviations for backward compatibility
-        n_ca_c_angle_std = jnp.std(angles["N-CA-C"])
-        ca_c_n_angle_std = jnp.std(angles["CA-C-N"])
-        # Add ca_c_o_angle_std for backward compatibility
-        ca_c_o_angle_std = jnp.array(0.0)
-
         return {
             "bond_angles": angles,
             "ideal_angles": ideal_angles,
             "angle_violations": violations,
             "mean_violations": mean_violations,
             "violation_sum": violation_sum,
-            # For backward compatibility
-            "n_ca_c_angle_mean": n_ca_c_angle_mean,
-            "ca_c_n_angle_mean": ca_c_n_angle_mean,
-            "ca_c_o_angle_mean": ca_c_o_angle_mean,
-            "n_ca_c_angle_std": n_ca_c_angle_std,
-            "ca_c_n_angle_std": ca_c_n_angle_std,
-            "ca_c_o_angle_std": ca_c_o_angle_std,
         }
 
     def _calculate_bond_loss(self, coords: jax.Array, mask: jax.Array | None = None) -> jax.Array:
