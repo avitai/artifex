@@ -563,6 +563,64 @@ class TestCrossModalAttentionDimensions:
         with pytest.raises(ValueError, match="key_dim"):
             self._attention(query_dim=16, key_dim=8, value_dim=12)
 
+    def test_preserves_batch_of_one_3d_shape(self):
+        """A 3D batch-of-1 input keeps its leading batch axis."""
+        attention = self._attention(query_dim=16, key_dim=8, value_dim=8)
+        attention.eval()
+        attended = attention(
+            query=jnp.ones((1, 4, 16)),
+            key=jnp.ones((1, 6, 8)),
+            value=jnp.ones((1, 6, 8)),
+        )
+        assert attended.shape == (1, 4, 16)
+
+    def test_mask_excludes_masked_keys_under_jit_and_grad(self):
+        """Boolean attention masks exclude masked keys in 2D, 3D, and 4D forms."""
+        attention = self._attention(query_dim=16, key_dim=8, value_dim=8)
+        attention.eval()
+        k1, k2, k3 = jax.random.split(jax.random.key(7), 3)
+        q = jax.random.normal(k1, (1, 4, 16))
+        k = jax.random.normal(k2, (1, 6, 8))
+        v = jax.random.normal(k3, (1, 6, 8))
+        k_mut = k.at[:, 4:, :].set(100.0)
+        v_mut = v.at[:, 4:, :].set(-100.0)
+        mask_3d = jnp.broadcast_to(
+            jnp.array([True, True, True, True, False, False])[None, None, :],
+            (1, 4, 6),
+        )
+
+        @nnx.jit
+        def run(mod, q_in, k_in, v_in, m_in):
+            return mod(q_in, k_in, v_in, mask=m_in)
+
+        out_a = run(attention, q, k, v, mask_3d)
+        out_b = run(attention, q, k_mut, v_mut, mask_3d)
+        out_4d = run(attention, q, k, v, mask_3d[:, None, :, :])
+        assert out_a.shape == (1, 4, 16)
+        assert jnp.allclose(out_a, out_b, atol=1e-5)
+        assert jnp.allclose(out_a, out_4d, atol=1e-5)
+
+        out_2d_a = run(attention, q[0], k[0], v[0], mask_3d[0])
+        out_2d_b = run(attention, q[0], k_mut[0], v_mut[0], mask_3d[0])
+        assert out_2d_a.shape == (4, 16)
+        assert jnp.allclose(out_2d_a, out_2d_b, atol=1e-5)
+        assert jnp.allclose(out_2d_a, out_a[0], atol=1e-5)
+
+        grad_q = jax.grad(lambda q_in: jnp.sum(attention(q_in, k, v, mask=mask_3d)))(q)
+        assert jnp.all(jnp.isfinite(grad_q))
+
+    def test_1d_mask_is_rejected(self):
+        """A mask with fewer than 2 dimensions fails fast."""
+        attention = self._attention(query_dim=16, key_dim=8, value_dim=8)
+        attention.eval()
+        with pytest.raises(ValueError, match="mask"):
+            attention(
+                query=jnp.ones((4, 16)),
+                key=jnp.ones((6, 8)),
+                value=jnp.ones((6, 8)),
+                mask=jnp.ones((6,), dtype=bool),
+            )
+
 
 @pytest.mark.xfail(
     strict=True,

@@ -707,14 +707,6 @@ def _modalities() -> dict[tuple[str, str], str]:
         effect=", and rows mapped one at a time draw other masks"
     )
 
-    mm = f"{_MODALITIES}.multi_modal.representations"
-    failures[(f"{mm}.CrossModalAttention", "rows_independent")] = BATCH_OF_ONE.format(
-        row="R543",
-        name="CrossModalAttention",
-        where="multi_modal/representations.py:480-481",
-        extra="",
-    )
-
     audio = f"{_MODALITIES}.audio.representations"
     failures[(f"{audio}.WaveformProcessor", "rows_independent")] = (
         "R370 WaveformProcessor normalises by the largest magnitude in the whole batch"

@@ -373,6 +373,36 @@ class ModalityFusionProcessor(nnx.Module):
             return output
 
 
+def _normalize_attention_mask(
+    mask: jax.Array | None,
+    *,
+    was_unbatched: bool,
+) -> jax.Array | None:
+    """Normalize an optional attention mask to ``[batch..., heads_or_1, q_len, kv_len]``.
+
+    Args:
+        mask: Optional boolean mask of shape ``(q_len, kv_len)``,
+            ``(heads_or_1, q_len, kv_len)`` (when unbatched),
+            ``(batch, q_len, kv_len)`` (when batched), or 4D+.
+        was_unbatched: Whether the query had no leading batch axis.
+
+    Returns:
+        Mask broadcastable to ``[batch..., heads, q_len, kv_len]``, or ``None``.
+
+    Raises:
+        ValueError: If ``mask`` has fewer than 2 dimensions.
+    """
+    if mask is None:
+        return None
+    if mask.ndim < 2:
+        raise ValueError(f"mask must have at least 2 dimensions, got shape {mask.shape}")
+    if mask.ndim == 2:
+        return mask[jnp.newaxis, jnp.newaxis, :, :]
+    if mask.ndim == 3:
+        return mask[jnp.newaxis, :, :, :] if was_unbatched else mask[:, jnp.newaxis, :, :]
+    return mask
+
+
 class CrossModalAttention(nnx.Module):
     """Cross-modal attention mechanism."""
 
@@ -442,42 +472,45 @@ class CrossModalAttention(nnx.Module):
         key: jax.Array,
         value: jax.Array,
         *,
+        mask: jax.Array | None = None,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Apply cross-modal attention.
 
         Args:
-            query: Query features from one modality
-            key: Key features from another modality
-            value: Value features
+            query: Query features from one modality.
+            key: Key features from another modality.
+            value: Value features.
+            mask: Optional boolean attention mask broadcastable to
+                ``[batch..., num_heads, query_length, key_length]`` (2D and 3D
+                masks are expanded with singleton batch/head axes as needed).
             rngs: Dropout keys for this call; required to train with dropout.
 
         Returns:
-            Attended features
+            Attended features with the same rank as ``query``.
         """
-        # Ensure batch dimension
-        if query.ndim == 2:
+        was_unbatched = query.ndim == 2
+        if was_unbatched:
             query = query[jnp.newaxis, ...]
         if key.ndim == 2:
             key = key[jnp.newaxis, ...]
         if value.ndim == 2:
             value = value[jnp.newaxis, ...]
+        attn_mask = _normalize_attention_mask(mask, was_unbatched=was_unbatched)
 
-        # Apply attention
         attended = self.attention(
             query,
             key,
             value,
+            mask=attn_mask,
             decode=False,
             rngs=rngs,
         )
 
-        # Apply dropout if needed
         if self.dropout is not None:
             attended = self.dropout(attended, rngs=rngs)
 
-        # Remove batch dimension if it was added
-        if attended.shape[0] == 1:
+        if was_unbatched:
             attended = attended[0]
 
         return attended
