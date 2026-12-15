@@ -36,6 +36,7 @@ def layer_cases() -> dict[str, Case]:
 
     from artifex.generative_models.core.layers import (  # noqa: PLC0415
         clifford,
+        conditioning,
         egnn,
         flash_attention,
         mlp,
@@ -302,6 +303,30 @@ def layer_cases() -> dict[str, Case]:
             inputs=normal(4),
             has_dropout=True,
             rng_streams=("dropout",),
+        ),
+        f"{_LAYERS}.conditioning.AdaptiveLayerNormModulation": Case(
+            build=lambda r: conditioning.AdaptiveLayerNormModulation(
+                conditioning.AdaptiveLayerNormModulationConfig(
+                    cond_dim=8, feature_dim=6, num_chunks=6, zero_init=False
+                ),
+                rngs=r,
+            ),
+            inputs=normal(8),
+        ),
+        f"{_LAYERS}.conditioning.AdaLN": Case(
+            build=lambda r: conditioning.AdaLN(
+                conditioning.AdaLNConfig(feature_dim=8, cond_dim=6), rngs=r
+            ),
+            inputs=lambda key: (
+                jax.random.normal(jax.random.split(key)[0], (BATCH, 4, 8)),
+                jax.random.normal(jax.random.split(key)[1], (BATCH, 4, 6)),
+            ),
+        ),
+        f"{_LAYERS}.conditioning.SwiGLU": Case(
+            build=lambda r: conditioning.SwiGLU(
+                conditioning.SwiGLUConfig(in_features=8, hidden_features=12), rngs=r
+            ),
+            inputs=normal(4, 8),
         ),
     }
 

@@ -710,3 +710,163 @@ class TestFusedBackendOnGpu:
         """The default float32 module cannot be fused, and must say so."""
         flash, _ = make_pair()
         assert flash.resolve_backend() is AttentionBackend.XLA
+
+
+class TestPairBiasedCudnnPrepAndChunkedAttention:
+    """Tests for cuDNN pair-bias preparation guards and online-softmax chunked XLA attention."""
+
+    def test_prepare_cudnn_inputs_flattens_broadcasts_and_pads_odd_lengths(self) -> None:
+        """_prepare_cudnn_inputs handles >4D batching, (T, S) broadcast, and odd bias padding."""
+        from artifex.generative_models.core.layers.flash_attention import _prepare_cudnn_inputs
+
+        # 5D triangle-style batch (B=2, N=3, T=5, H=4, D=8), key mask (2, 3, 1, 1, 7), bias (2, 3, 4, 5, 7)
+        q = jnp.ones((2, 3, 5, 4, 8), dtype=jnp.bfloat16)
+        k = jnp.ones((2, 3, 7, 4, 8), dtype=jnp.bfloat16)
+        v = jnp.ones((2, 3, 7, 4, 8), dtype=jnp.bfloat16)
+        bias = jnp.zeros((2, 3, 4, 5, 7), dtype=jnp.bfloat16)
+        mask = jnp.ones((2, 3, 1, 1, 7), dtype=bool)
+
+        q_c, k_c, v_c, b_c, m_c, batch_shape, orig_q = _prepare_cudnn_inputs(q, k, v, bias, mask)
+        assert batch_shape == (2, 3)
+        assert orig_q == 5
+        assert q_c.shape == (6, 6, 4, 8)
+        assert k_c.shape == (6, 8, 4, 8)
+        assert v_c.shape == (6, 8, 4, 8)
+        assert b_c is not None and b_c.shape == (6, 4, 6, 8)
+        assert m_c is not None and m_c.shape == (6, 1, 6, 8)
+        # Padded key column index 7 must be masked out (False)
+        assert bool(jnp.all(~m_c[..., 7]))
+        assert bool(jnp.all(m_c[..., :5, :7]))
+
+    def test_chunked_attention_matches_exact_dense_float64_with_bias_mask_and_grad(self) -> None:
+        """Online-softmax chunked XLA attention matches dense float64 on non-divisible shapes."""
+        from artifex.generative_models.core.layers.flash_attention import (
+            chunked_dot_product_attention,
+            ChunkedAttentionConfig,
+        )
+
+        with jax.enable_x64(True):
+            keys = jax.random.split(jax.random.key(42), 5)
+            # Non-divisible odd lengths (T=7, S=9) with 2 leading batch dims (2, 3)
+            q = jax.random.normal(keys[0], (2, 3, 7, 4, 8), dtype=jnp.float64)
+            k = jax.random.normal(keys[1], (2, 3, 9, 4, 8), dtype=jnp.float64)
+            v = jax.random.normal(keys[2], (2, 3, 9, 4, 8), dtype=jnp.float64)
+            bias = jax.random.normal(keys[3], (2, 3, 4, 7, 9), dtype=jnp.float64)
+            mask = jnp.ones((2, 3, 1, 1, 9), dtype=bool).at[..., -2:].set(False)
+
+            ref = flash_dot_product_attention(
+                q,
+                k,
+                v,
+                bias=bias,
+                mask=mask,
+                deterministic=True,
+                precision=jax.lax.Precision.HIGHEST,
+            )
+            cfg = ChunkedAttentionConfig(
+                precision=jax.lax.Precision.HIGHEST,
+                query_chunk_size=3,
+                key_chunk_size=4,
+            )
+            chunked = chunked_dot_product_attention(
+                (q, k, v),
+                bias=bias,
+                mask=mask,
+                config=cfg,
+            )
+            assert chunked.dtype == jnp.float64
+            assert jnp.allclose(chunked, ref, rtol=1e-12, atol=1e-12)
+
+            # Verify reverse-mode AD parity w.r.t. (q, k, v, bias)
+            g_ref = jax.grad(
+                lambda qq, kk, vv, bb: jnp.sum(
+                    flash_dot_product_attention(
+                        qq,
+                        kk,
+                        vv,
+                        bias=bb,
+                        mask=mask,
+                        deterministic=True,
+                        precision=jax.lax.Precision.HIGHEST,
+                    )
+                    ** 2
+                ),
+                argnums=(0, 1, 2, 3),
+            )(q, k, v, bias)
+            g_chk = jax.grad(
+                lambda qq, kk, vv, bb: jnp.sum(
+                    chunked_dot_product_attention(
+                        (qq, kk, vv),
+                        bias=bb,
+                        mask=mask,
+                        config=cfg,
+                    )
+                    ** 2
+                ),
+                argnums=(0, 1, 2, 3),
+            )(q, k, v, bias)
+            for gr, gc in zip(g_ref, g_chk, strict=True):
+                assert jnp.allclose(gc, gr, rtol=1e-11, atol=1e-11)
+
+    def test_chunked_attention_causal_and_gqa_and_flash_dispatch(self) -> None:
+        """Chunked attention supports causal masking, GQA, and flash_dot_product_attention dispatch."""
+        from artifex.generative_models.core.layers.flash_attention import (
+            chunked_dot_product_attention,
+            ChunkedAttentionConfig,
+        )
+
+        keys = jax.random.split(jax.random.key(77), 3)
+        q = jax.random.normal(keys[0], (2, 7, 4, 8), dtype=jnp.float32)
+        k = jax.random.normal(keys[1], (2, 7, 2, 8), dtype=jnp.float32)
+        v = jax.random.normal(keys[2], (2, 7, 2, 8), dtype=jnp.float32)
+
+        ref = flash_dot_product_attention(
+            q, k, v, is_causal=True, deterministic=True, precision=jax.lax.Precision.HIGHEST
+        )
+        chunked = chunked_dot_product_attention(
+            (q, k, v),
+            config=ChunkedAttentionConfig(
+                is_causal=True,
+                precision=jax.lax.Precision.HIGHEST,
+                query_chunk_size=3,
+                key_chunk_size=3,
+            ),
+        )
+        via_flash = flash_dot_product_attention(
+            q,
+            k,
+            v,
+            is_causal=True,
+            deterministic=True,
+            precision=jax.lax.Precision.HIGHEST,
+            query_chunk_size=3,
+            key_chunk_size=3,
+        )
+        assert jnp.allclose(chunked, ref, atol=1e-5)
+        assert jnp.allclose(via_flash, ref, atol=1e-5)
+
+    def test_5d_float32_broadcast_batch_pair_bias_and_mask(self) -> None:
+        """5D triangle-attention shapes with (B, 1, H, T, S) bias work on the float32 XLA path."""
+        keys = jax.random.split(jax.random.key(99), 4)
+        q = jax.random.normal(keys[0], (2, 4, 4, 2, 8), dtype=jnp.float32)
+        k = jax.random.normal(keys[1], (2, 4, 4, 2, 8), dtype=jnp.float32)
+        v = jax.random.normal(keys[2], (2, 4, 4, 2, 8), dtype=jnp.float32)
+        bias = jax.random.normal(keys[3], (2, 1, 2, 4, 4), dtype=jnp.float32)
+        mask = jnp.ones((2, 4, 1, 1, 4), dtype=bool)
+
+        dense = flash_dot_product_attention(
+            q, k, v, bias=bias, mask=mask, deterministic=True, precision=jax.lax.Precision.HIGHEST
+        )
+        chunked = flash_dot_product_attention(
+            q,
+            k,
+            v,
+            bias=bias,
+            mask=mask,
+            deterministic=True,
+            precision=jax.lax.Precision.HIGHEST,
+            query_chunk_size=2,
+            key_chunk_size=2,
+        )
+        assert dense.shape == (2, 4, 4, 2, 8)
+        assert jnp.allclose(dense, chunked, rtol=1e-5, atol=1e-5)

@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   3D boolean masks to `[batch..., heads_or_1, q_len, kv_len]`).
 - Add `clip_mode: Literal["per_element", "global"] = "per_element"` to `PotentialGuidanceConfig`
   and `PotentialGuidanceExtension.potential_grad` for global flattened L2 gradient clipping.
+- Add `chunked_dot_product_attention` (memory-bounded online-softmax XLA attention,
+  Milakov & Gimelshein 2018; Rabe & Staats 2021) and pair-biased cuDNN preparation guards
+  (arbitrary batch-dimension flattening, `(T, S)` bias/mask broadcasting, and automatic
+  even-length padding/masking for odd sequence lengths with bias) in
+  `artifex.generative_models.core.layers.flash_attention`.
+- Add reusable adaptive conditioning and gated feed-forward layers (`modulate`,
+  `AdaptiveLayerNormModulation`, `AdaLN`, `SwiGLU`) in
+  `artifex.generative_models.core.layers.conditioning` and refactor `DiTBlock` and
+  `FinalLayer` in `artifex.generative_models.models.backbones.dit` onto them.
 - Add `simpo_gamma: float = 0.0` (validated non-negative target reward margin for
   `reference_free=True`, Meng et al., NeurIPS 2024) to `DPOConfig` and `DPOTrainer`.
 

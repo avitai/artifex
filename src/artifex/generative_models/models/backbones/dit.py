@@ -10,22 +10,13 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 
+from artifex.generative_models.core.layers.conditioning import (
+    AdaptiveLayerNormModulation,
+    AdaptiveLayerNormModulationConfig,
+    modulate,
+)
 from artifex.generative_models.core.layers.flash_attention import flash_dot_product_attention
 from artifex.generative_models.models.backbones.vit import PatchEmbedding
-
-
-def modulate(x: jax.Array, shift: jax.Array, scale: jax.Array) -> jax.Array:
-    """Apply adaptive layer norm modulation (adaLN).
-
-    Args:
-        x: Input tensor
-        shift: Shift parameter
-        scale: Scale parameter
-
-    Returns:
-        Modulated tensor
-    """
-    return x * (1 + scale) + shift
 
 
 def get_2d_sincos_pos_embed(
@@ -249,9 +240,14 @@ class DiTBlock(nnx.Module):
             self.dropout = None
 
         # Adaptive layer norm parameters
-        self.adaLN_modulation = nnx.Sequential(
-            nnx.silu,
-            nnx.Linear(hidden_size, 6 * hidden_size, rngs=rngs),
+        self.adaLN_modulation = AdaptiveLayerNormModulation(
+            AdaptiveLayerNormModulationConfig(
+                cond_dim=hidden_size,
+                feature_dim=hidden_size,
+                num_chunks=6,
+                zero_init=False,
+            ),
+            rngs=rngs,
         )
 
     def __call__(
@@ -274,9 +270,7 @@ class DiTBlock(nnx.Module):
             Output tensor [batch, seq_len, hidden_size]
         """
         # Get adaptive layer norm parameters
-        shift_msa, scale_msa, gate_msa, shift_mlp, scale_mlp, gate_mlp = jnp.split(
-            self.adaLN_modulation(c), 6, axis=-1
-        )
+        shift_msa, scale_msa, gate_msa, shift_mlp, scale_mlp, gate_mlp = self.adaLN_modulation(c)
 
         # Expand for sequence dimension
         shift_msa = shift_msa[:, None, :]
@@ -320,9 +314,14 @@ class FinalLayer(nnx.Module):
         super().__init__()
         self.norm_final = nnx.LayerNorm(num_features=hidden_size, rngs=rngs)
         self.linear = nnx.Linear(hidden_size, patch_size * patch_size * out_channels, rngs=rngs)
-        self.adaLN_modulation = nnx.Sequential(
-            nnx.silu,
-            nnx.Linear(hidden_size, 2 * hidden_size, rngs=rngs),
+        self.adaLN_modulation = AdaptiveLayerNormModulation(
+            AdaptiveLayerNormModulationConfig(
+                cond_dim=hidden_size,
+                feature_dim=hidden_size,
+                num_chunks=2,
+                zero_init=False,
+            ),
+            rngs=rngs,
         )
 
     def __call__(self, x: jax.Array, c: jax.Array) -> jax.Array:
@@ -335,7 +334,7 @@ class FinalLayer(nnx.Module):
         Returns:
             Output tensor [batch, seq_len, patch_size^2 * out_channels]
         """
-        shift, scale = jnp.split(self.adaLN_modulation(c), 2, axis=-1)
+        shift, scale = self.adaLN_modulation(c)
         shift = shift[:, None, :]
         scale = scale[:, None, :]
         x = modulate(self.norm_final(x), shift, scale)
