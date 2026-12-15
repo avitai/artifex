@@ -1,7 +1,3 @@
-src/artifex/benchmarks/datasets/crossdocked.py
-    DOC501: Method `CrossDockedDataset.__init__` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `CrossDockedDataset.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError'].
---------------------
 src/artifex/benchmarks/datasets/ffhq.py
     DOC501: Method `FFHQDataset.__getitem__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `FFHQDataset.__getitem__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['IndexError'].
@@ -22,12 +18,6 @@ src/artifex/benchmarks/datasets/protein_dataset.py
     DOC501: Method `SyntheticProteinDataset.get_sample_with_metadata` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `SyntheticProteinDataset.get_sample_with_metadata` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['IndexError'].
 --------------------
-src/artifex/benchmarks/datasets/qm9.py
-    DOC501: Method `QM9Dataset.__init__` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `QM9Dataset.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError'].
-    DOC501: Method `QM9Dataset.__getitem__` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `QM9Dataset.__getitem__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['IndexError'].
---------------------
 src/artifex/benchmarks/metrics/audio.py
     DOC101: Method `SpectralMetric.validate_inputs`: Docstring contains fewer arguments than in function signature.
     DOC106: Method `SpectralMetric.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but there are no argument type hints in the signature
@@ -41,26 +31,6 @@ src/artifex/benchmarks/metrics/audio.py
 src/artifex/benchmarks/metrics/image.py
     DOC501: Method `LPIPSMetric.compute` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `LPIPSMetric.compute` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['RuntimeError'].
---------------------
-src/artifex/benchmarks/metrics/molecular_flows.py
-    DOC106: Method `MolecularFlowsMetrics.compute`: The option `--arg-type-hints-in-signature` is `True` but there are no argument type hints in the signature
-    DOC107: Method `MolecularFlowsMetrics.compute`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC106: Method `MolecularFlowsMetrics.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but there are no argument type hints in the signature
-    DOC107: Method `MolecularFlowsMetrics.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
---------------------
-src/artifex/benchmarks/metrics/protein_ligand.py
-    DOC101: Method `BindingAffinityMetric.validate_inputs`: Docstring contains fewer arguments than in function signature.
-    DOC106: Method `BindingAffinityMetric.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but there are no argument type hints in the signature
-    DOC107: Method `BindingAffinityMetric.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC103: Method `BindingAffinityMetric.validate_inputs`: Docstring arguments are different from function arguments. (Or could be other formatting issues: https://jsh9.github.io/pydoclint/violation_codes.html#notes-on-doc103 ). Arguments in the function signature but not in the docstring: [predictions: , targets: ].
-    DOC101: Method `MolecularValidityMetric.validate_inputs`: Docstring contains fewer arguments than in function signature.
-    DOC106: Method `MolecularValidityMetric.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but there are no argument type hints in the signature
-    DOC107: Method `MolecularValidityMetric.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC103: Method `MolecularValidityMetric.validate_inputs`: Docstring arguments are different from function arguments. (Or could be other formatting issues: https://jsh9.github.io/pydoclint/violation_codes.html#notes-on-doc103 ). Arguments in the function signature but not in the docstring: [atom_types: , coordinates: ].
-    DOC101: Method `DrugLikenessMetric.validate_inputs`: Docstring contains fewer arguments than in function signature.
-    DOC106: Method `DrugLikenessMetric.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but there are no argument type hints in the signature
-    DOC107: Method `DrugLikenessMetric.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC103: Method `DrugLikenessMetric.validate_inputs`: Docstring arguments are different from function arguments. (Or could be other formatting issues: https://jsh9.github.io/pydoclint/violation_codes.html#notes-on-doc103 ). Arguments in the function signature but not in the docstring: [atom_types: , coordinates: ].
 --------------------
 src/artifex/benchmarks/metrics/style_metrics.py
     DOC106: Method `StyleMixingMetric.compute`: The option `--arg-type-hints-in-signature` is `True` but there are no argument type hints in the signature
@@ -150,23 +120,8 @@ src/artifex/benchmarks/suites/protein_benchmarks.py
     DOC501: Method `ProteinBenchmarkSuite.visualize_results` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `ProteinBenchmarkSuite.visualize_results` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------
-src/artifex/benchmarks/suites/protein_ligand_suite.py
-    DOC106: Method `ProteinLigandCoDesignBenchmark.run`: The option `--arg-type-hints-in-signature` is `True` but there are no argument type hints in the signature
-    DOC107: Method `ProteinLigandCoDesignBenchmark.run`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC107: Method `ProteinLigandCoDesignBenchmark._evaluate_batch`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC107: Method `ProteinLigandCoDesignBenchmark._run_model_inference`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC501: Method `ProteinLigandCoDesignBenchmark._run_model_inference` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `ProteinLigandCoDesignBenchmark._run_model_inference` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError', 'ValueError'].
-    DOC106: Method `ProteinLigandBenchmarkSuite.run_all`: The option `--arg-type-hints-in-signature` is `True` but there are no argument type hints in the signature
-    DOC107: Method `ProteinLigandBenchmarkSuite.run_all`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
---------------------
 src/artifex/benchmarks/suites/registry.py
     DOC502: Function `get_suite` has a "Raises" section in the docstring, but there are not "raise" statements in the body
---------------------
-src/artifex/benchmarks/suites/se3_molecular_flows_suite.py
-    DOC104: Method `SE3MolecularFlowsBenchmark.__init__`: Arguments are the same in the docstring and the function signature, but are in a different order.
-    DOC105: Method `SE3MolecularFlowsBenchmark.__init__`: Argument names match, but type hints in these args do not match: rngs, config
-    DOC503: Method `SE3MolecularFlowsBenchmark.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: ['TypeError']. Raised exceptions in the body: ['TypeError', 'ValueError'].
 --------------------
 src/artifex/configs/utils/config_loader.py
     DOC502: Function `load_yaml_config` has a "Raises" section in the docstring, but there are not "raise" statements in the body

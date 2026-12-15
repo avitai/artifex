@@ -231,38 +231,6 @@ def test_audio_diffusion_docs_do_not_publish_phantom_module_symbols() -> None:
             assert term not in content, f"{path} should not publish {term}"
 
 
-def test_se3_molecular_docs_do_not_teach_unverified_symmetry_claims() -> None:
-    """SE3 molecular surfaces should not teach unverified symmetry guarantees."""
-    files_and_banned_terms = {
-        PROJECT_ROOT
-        / "src"
-        / "artifex"
-        / "generative_models"
-        / "models"
-        / "flow"
-        / "se3_molecular.py": (
-            "SE(3)-Equivariant Molecular Flow",
-            "rotational and translational symmetries",
-            "SE(3)-equivariant coupling layer",
-            "For true SE(3) equivariance",
-        ),
-        PROJECT_ROOT / "docs" / "models" / "se3_molecular.md": (
-            "SE(3)-Equivariant Molecular Flow",
-        ),
-        PROJECT_ROOT / "docs" / "models" / "index.md": (
-            "SE(3) equivariant flows for molecular generation",
-            "SE(3) molecular flows",
-            "| **SE(3) Molecular Flow** | Equivariant molecular flows | SE(3) symmetry, molecular generation | Drug design, molecular modeling |",
-            "[SE(3) Molecular Flows](se3_molecular.md) - Equivariant flows for molecules",
-        ),
-    }
-
-    for path, banned_terms in files_and_banned_terms.items():
-        content = path.read_text(encoding="utf-8")
-        for term in banned_terms:
-            assert term not in content, f"{path} should not teach {term}"
-
-
 def test_glow_surfaces_do_not_teach_removed_multi_scale_contract() -> None:
     """Glow surfaces should stay on the retained single-scale runtime story."""
     files_and_banned_terms = {

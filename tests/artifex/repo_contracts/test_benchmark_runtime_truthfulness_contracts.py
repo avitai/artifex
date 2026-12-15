@@ -6,7 +6,6 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 BENCHMARK_DOCS = [
     REPO_ROOT / "docs" / "tutorials" / "geometric" / "geometric-benchmark-demo.md",
-    REPO_ROOT / "docs" / "tutorials" / "protein" / "protein-ligand-benchmark-demo.md",
     REPO_ROOT / "docs" / "tutorials" / "vae" / "multi-beta-vae-benchmark-demo.md",
 ]
 
@@ -50,19 +49,10 @@ def test_benchmark_examples_opt_into_demo_mode_in_code() -> None:
     geometric = (
         REPO_ROOT / "examples" / "generative_models" / "geometric" / "geometric_benchmark_demo.py"
     ).read_text(encoding="utf-8")
-    protein = (
-        REPO_ROOT
-        / "examples"
-        / "generative_models"
-        / "protein"
-        / "protein_ligand_benchmark_demo.py"
-    ).read_text(encoding="utf-8")
     vae = (
         REPO_ROOT / "examples" / "generative_models" / "vae" / "multi_beta_vae_benchmark_demo.py"
     ).read_text(encoding="utf-8")
 
     assert '"data_source": "synthetic"' in geometric
     assert '"demo_mode": True' in geometric
-    assert '"demo_mode": True' in protein
-    assert "demo_mode=True" in protein
     assert "demo_mode=True" in vae

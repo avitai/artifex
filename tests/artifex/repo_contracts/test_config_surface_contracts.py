@@ -570,7 +570,6 @@ def test_user_facing_docs_and_package_readmes_use_current_config_contract() -> N
         "docs/guides/configuration.md",
         "docs/user-guide/modalities/text.md",
         "docs/user-guide/data/overview.md",
-        "docs/tutorials/protein/protein-ligand-benchmark-demo.md",
         "docs/tutorials/protein/protein-model-with-modality.md",
         "docs/tutorials/framework/framework-features-demo.md",
         "docs/getting-started/core-concepts.md",

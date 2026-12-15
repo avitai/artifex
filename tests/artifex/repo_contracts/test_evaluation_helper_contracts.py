@@ -55,11 +55,6 @@ DELEGATIONS = (
         "calibrax.metrics.functional.statistical",
     ),
     (
-        "artifex.benchmarks.metrics.molecular_flows",
-        "pairwise_rmsd",
-        "calibrax.metrics.functional.geometric",
-    ),
-    (
         "artifex.benchmarks.metrics.image",
         "frechet_feature_distance",
         "calibrax.metrics.functional.generative",

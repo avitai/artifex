@@ -185,7 +185,6 @@ nav:
           - Protein Model with Modality: tutorials/protein/protein-model-with-modality.md
           - Protein Point Cloud Example: tutorials/protein/protein-point-cloud-example.md
           - Protein Extensions with Config: tutorials/protein/protein-extensions-with-config.md
-          - Protein Ligand Benchmark: tutorials/protein/protein-ligand-benchmark-demo.md
       - Geometric Models:
           - Geometric Models Demo: tutorials/geometric/geometric-models-demo.md
           - Geometric Losses Demo: tutorials/geometric/geometric-losses-demo.md
@@ -268,7 +267,6 @@ nav:
           - api/configs/protein-extension.md
           - api/configuration.md
           - api/data/protein-dataset.md
-          - api/datasets/crossdocked.md
           - api/extensions.md
           - api/extensions/protein.md
           - api/factory.md
@@ -286,7 +284,6 @@ nav:
           - benchmarks/celeba.md
           - benchmarks/comparison.md
           - benchmarks/core.md
-          - benchmarks/crossdocked.md
           - benchmarks/dashboard.md
           - benchmarks/dataset_loaders.md
           - benchmarks/disentanglement.md
@@ -304,7 +301,6 @@ nav:
           - benchmarks/likelihood.md
           - benchmarks/memory.md
           - benchmarks/model_adapters.md
-          - benchmarks/molecular_flows.md
           - benchmarks/multi_beta_vae_suite.md
           - benchmarks/multimodal_benchmarks.md
           - benchmarks/multimodal_protocols.md
@@ -317,15 +313,11 @@ nav:
           - benchmarks/protein_adapters.md
           - benchmarks/protein_benchmarks.md
           - benchmarks/protein_dataset.md
-          - benchmarks/protein_ligand.md
-          - benchmarks/protein_ligand_suite.md
           - benchmarks/protein_model_adapters.md
-          - benchmarks/qm9.md
           - benchmarks/registry.md
           - benchmarks/reporting.md
           - benchmarks/sample_quality.md
           - benchmarks/scaling.md
-          - benchmarks/se3_molecular_flows_suite.md
           - benchmarks/standard.md
           - benchmarks/statistical.md
           - benchmarks/style_metrics.md
@@ -454,8 +446,6 @@ nav:
           - factory/vae.md
       - Generative Models Reference:
           - generative_models/index.md
-      - Guide Addenda:
-          - guides/benchmarks/protein-ligand.md
       - Inference Reference:
           - Current Inference Pages:
               - inference/index.md
@@ -540,7 +530,6 @@ nav:
           - models/protein_point_cloud.md
           - models/real_nvp.md
           - models/score.md
-          - models/se3_molecular.md
           - models/stable_diffusion.md
           - models/stylegan3.md
           - models/transformer.md
@@ -561,9 +550,6 @@ nav:
       - Roadmap:
           - roadmap/planned-modules.md
           - roadmap/planned-examples.md
-      - Theory:
-          - theory/molecular-constraints.md
-
       - Training Reference:
           - Current Training Pages:
               - training/index.md

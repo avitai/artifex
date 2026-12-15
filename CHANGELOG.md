@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   summaries. Four of them (`c_o_length_mean`, `c_n_next_length_mean`, `ca_c_o_angle_mean`,
   `ca_c_o_angle_std`) were constant `0.0` and never measured; the others duplicated values that
   `validate` and `__call__` compute from the per-bond arrays. Neither public result changes.
+- Placeholder chemistry modules: `SE3MolecularFlow`, `SE3CouplingLayer` and `SE3EquivariantLayer`
+  (`models.flow.se3_molecular`); `CrossDockedDataset` and `QM9Dataset`; `MolecularFlowsMetrics`,
+  `BindingAffinityMetric`, `MolecularValidityMetric` and `DrugLikenessMetric`; and the
+  `ProteinLigandBenchmarkSuite`, `ProteinLigandCoDesignBenchmark`, `SE3MolecularFlowsSuite` and
+  `SE3MolecularFlowsBenchmark` suites, with their tests, documentation pages and example.
+  `create_benchmark_suite("protein_ligand")` now raises `ValueError`. artifex keeps
+  domain-agnostic generative models; the datasets generated mock complexes and molecules.
 
 ## [0.1.22] - 2026-12-14
 

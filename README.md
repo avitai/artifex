@@ -77,7 +77,7 @@ See [Design Philosophy](docs/development/philosophy.md) for detailed discussion.
 - **Normalizing Flows**: RealNVP, Glow, MAF, IAF, Neural Spline Flows
 - **Energy-Based Models**: Langevin dynamics, MCMC sampling with BlackJAX
 - **Autoregressive Models**: PixelCNN, WaveNet, Transformer-based
-- **Geometric Models**: Point clouds, meshes, protein structures, SE(3) molecular flows
+- **Geometric Models**: Point clouds, meshes, protein structures
 
 ### Modality Support
 
@@ -217,7 +217,7 @@ artifex/
 │   ├── data/               # Shared data helpers and retained dataset surfaces
 │   ├── generative_models/
 │   │   ├── core/           # Configuration, protocols, losses, layers, sampling, evaluation
-│   │   ├── extensions/     # Audio, chemical, NLP, protein, and vision extensions
+│   │   ├── extensions/     # Constraint, audio, NLP, protein, and vision extensions
 │   │   ├── factory/        # Canonical model creation surface
 │   │   ├── inference/      # Inference and optimization helpers
 │   │   ├── modalities/     # Image, text, audio, protein, tabular, timeseries, multimodal

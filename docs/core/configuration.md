@@ -18,7 +18,7 @@ The supported public surface is `artifex.generative_models.core.configuration`, 
 
 ### `ModalityConfig`
 
-`ModalityConfig` is the richer typed document used for modality metadata-driven integrations such as text and molecular modality setup.
+`ModalityConfig` is the richer typed document used for modality metadata-driven integrations such as text modality setup.
 
 ### `BaseModalityConfig`
 

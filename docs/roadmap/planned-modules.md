@@ -76,7 +76,7 @@ drift away from the live runtime inventory.
 | Surface | Status | Runtime evidence | Notes |
 | --- | --- | --- | --- |
 | Benchmark package | Experimental | `artifex.benchmarks` | Registry plus retained suites and model adapters |
-| Retained suites | Experimental | `GeometricBenchmarkSuite`, `ProteinLigandBenchmarkSuite`, `MultiBetaVAEBenchmarkSuite` | Useful checked-in coverage, but not a complete stable benchmark matrix |
+| Retained suites | Experimental | `GeometricBenchmarkSuite`, `MultiBetaVAEBenchmarkSuite` | Useful checked-in coverage, but not a complete stable benchmark matrix |
 
 ## Roadmap-Only Surfaces
 

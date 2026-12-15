@@ -23,7 +23,6 @@ _BENCHMARKS = "artifex.benchmarks"
 _METRICS = f"{_BENCHMARKS}.metrics"
 _SAMPLES, _FACTORS, _LATENTS = 40, 3, 6
 _IMAGE = (16, 16, 3)
-_ATOMS = 10
 
 
 def _config(key: str | None, **params: object) -> object:
@@ -50,16 +49,6 @@ def _factors_and_latents(key: jax.Array) -> tuple[jax.Array, ...]:
     continuous = jax.random.normal(k2, (_SAMPLES, _FACTORS - 1))
     return jnp.concatenate([binary, continuous], axis=1), jax.random.normal(
         k3, (_SAMPLES, _LATENTS)
-    )
-
-
-def _molecules(key: jax.Array) -> tuple[jax.Array, ...]:
-    """Coordinates, atom types in [1, 8) and an all-valid mask, one molecule per row."""
-    k1, k2 = jax.random.split(key)
-    return (
-        jax.random.normal(k1, (BATCH, _ATOMS, 3)) * 2.0,
-        jax.random.randint(k2, (BATCH, _ATOMS), 1, 8),
-        jnp.ones((BATCH, _ATOMS), dtype=bool),
     )
 
 
@@ -100,9 +89,7 @@ def cases() -> dict[str, Case]:
         disentanglement,
         geometric,
         image,
-        molecular_flows,
         precision_recall,
-        protein_ligand,
         style_metrics,
         text,
     )
@@ -187,39 +174,9 @@ def cases() -> dict[str, Case]:
             call=_compute,
             **statistic(),
         ),
-        f"{_METRICS}.molecular_flows.MolecularFlowsMetrics": Case(
-            build=metric(molecular_flows.MolecularFlowsMetrics, None),
-            inputs=_molecules,
-            # Its suite passes the generated molecules as a dict; real_data is unused
-            # (se3_molecular_flows_suite.py:164-168).
-            call=lambda module, coordinates, atom_types, mask: module.compute(
-                None,
-                {"coordinates": coordinates, "atom_types": atom_types, "atom_mask": mask},
-            ),
-            **statistic(),
-        ),
         f"{_METRICS}.precision_recall.PrecisionRecallMetric": Case(
             build=metric(precision_recall.PrecisionRecallMetric, "precision_recall", k=2),
             inputs=arrays((2,), (2,)),
-            call=_compute,
-            **statistic(),
-        ),
-        f"{_METRICS}.protein_ligand.BindingAffinityMetric": Case(
-            build=metric(protein_ligand.BindingAffinityMetric, None, higher_is_better=False),
-            inputs=arrays((), ()),
-            call=_compute,
-            **statistic(),
-        ),
-        f"{_METRICS}.protein_ligand.MolecularValidityMetric": Case(
-            build=metric(protein_ligand.MolecularValidityMetric, None, higher_is_better=True),
-            inputs=_molecules,
-            call=_compute,
-            **statistic(),
-        ),
-        f"{_METRICS}.protein_ligand.DrugLikenessMetric": Case(
-            # Its only path: without demo_mode it raises (protein_ligand.py:282-290).
-            build=metric(protein_ligand.DrugLikenessMetric, "drug_likeness", demo_mode=True),
-            inputs=_molecules,
             call=_compute,
             **statistic(),
         ),

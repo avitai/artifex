@@ -281,21 +281,6 @@ class TestConcreteSuiteConformance:
         ):
             assert hasattr(ProteinStructureBenchmark, method), f"Missing {method}"
 
-    def test_protein_ligand_benchmark_has_lifecycle(self):
-        """ProteinLigandCoDesignBenchmark has all lifecycle methods."""
-        from artifex.benchmarks.suites.protein_ligand_suite import (
-            ProteinLigandCoDesignBenchmark,
-        )
-
-        for method in (
-            "setup",
-            "run_training",
-            "run_evaluation",
-            "teardown",
-            "get_performance_targets",
-        ):
-            assert hasattr(ProteinLigandCoDesignBenchmark, method), f"Missing {method}"
-
     def test_multi_beta_vae_benchmark_has_lifecycle(self):
         """MultiBetaVAEBenchmark has all lifecycle methods."""
         from artifex.benchmarks.suites.multi_beta_vae_suite import (
@@ -323,18 +308,3 @@ class TestConcreteSuiteConformance:
             "get_performance_targets",
         ):
             assert hasattr(StyleGAN3Benchmark, method), f"Missing {method}"
-
-    def test_se3_molecular_flows_benchmark_has_lifecycle(self):
-        """SE3MolecularFlowsBenchmark has all lifecycle methods."""
-        from artifex.benchmarks.suites.se3_molecular_flows_suite import (
-            SE3MolecularFlowsBenchmark,
-        )
-
-        for method in (
-            "setup",
-            "run_training",
-            "run_evaluation",
-            "teardown",
-            "get_performance_targets",
-        ):
-            assert hasattr(SE3MolecularFlowsBenchmark, method), f"Missing {method}"
