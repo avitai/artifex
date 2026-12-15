@@ -1010,6 +1010,39 @@ class TestDPOTrainer:
         assert "dpo_loss" in metrics
         assert "reward_accuracy" in metrics
 
+    def test_dpo_evaluates_reference_model_in_deterministic_view(self) -> None:
+        """DPOTrainer should evaluate a train-mode reference model deterministically."""
+        from artifex.generative_models.training.rl import DPOConfig, DPOTrainer
+
+        class DropoutPreferenceModel(nnx.Module):
+            def __init__(self, *, rngs: nnx.Rngs) -> None:
+                self.embed = nnx.Embed(num_embeddings=16, features=8, rngs=rngs)
+                self.drop = nnx.Dropout(rate=0.5)
+                self.head = nnx.Linear(8, 16, rngs=rngs)
+
+            def __call__(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> jax.Array:
+                h = self.embed(x)
+                h = self.drop(h, rngs=rngs)
+                return self.head(h)
+
+        policy = DropoutPreferenceModel(rngs=nnx.Rngs(0))
+        ref = DropoutPreferenceModel(rngs=nnx.Rngs(1))
+        policy.eval()
+        ref.train()
+        optimizer = nnx.Optimizer(policy, optax.adam(1e-4), wrt=nnx.Param)
+        trainer = DPOTrainer(policy, ref, optimizer, DPOConfig(beta=0.1))
+
+        batch = {
+            "chosen": jnp.array([[1, 2, 3, 4], [5, 6, 7, 8]]),
+            "rejected": jnp.array([[1, 2, 9, 10], [5, 6, 11, 12]]),
+        }
+        loss_a, _ = trainer.compute_loss(batch)
+        loss_b, _ = trainer.compute_loss(batch)
+
+        assert jnp.isfinite(loss_a)
+        assert jnp.array_equal(loss_a, loss_b)
+        assert ref.drop.deterministic is False
+
     def test_dpo_loss_accepts_typed_preference_batch(
         self,
         preference_model: SimplePreferenceModel,

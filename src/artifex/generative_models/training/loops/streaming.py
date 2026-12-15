@@ -40,6 +40,7 @@ Example with datarax pipeline::
 
 from __future__ import annotations
 
+import weakref
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -59,12 +60,15 @@ LossFn = Callable[
 ]
 
 
-def _create_train_step(
-    loss_fn: LossFn,
-) -> Callable[
+_TrainStepFn = Callable[
     [nnx.Module, nnx.Optimizer, dict[str, Any], jax.Array, jax.Array],
     tuple[jax.Array, dict[str, jax.Array]],
-]:
+]
+
+_train_step_cache: weakref.WeakKeyDictionary[LossFn, _TrainStepFn] = weakref.WeakKeyDictionary()
+
+
+def _create_train_step(loss_fn: LossFn) -> _TrainStepFn:
     """Create a JIT-compiled train step function.
 
     Defined at module level to ensure consistent JIT caching.
@@ -87,6 +91,18 @@ def _create_train_step(
         return loss, metrics
 
     return train_step
+
+
+def _get_or_create_train_step(loss_fn: LossFn) -> _TrainStepFn:
+    """Return a cached JIT-compiled train step for ``loss_fn`` across epochs."""
+    try:
+        cached = _train_step_cache.get(loss_fn)
+    except TypeError:
+        return _create_train_step(loss_fn)
+    if cached is None:
+        cached = _create_train_step(loss_fn)
+        _train_step_cache[loss_fn] = cached
+    return cached
 
 
 def create_data_pipeline(
@@ -170,8 +186,8 @@ def train_epoch_streaming(
         pipeline = create_data_pipeline(source, batch_size=128)
         step, metrics = train_epoch_streaming(model, opt, pipeline, rng, loss_fn)
     """
-    # Create JIT-compiled train step
-    train_step = _create_train_step(loss_fn)
+    # Reuse cached JIT-compiled train step across epochs for the same loss_fn
+    train_step = _get_or_create_train_step(loss_fn)
 
     metric_totals: dict[str, jax.Array] | None = None
     step = base_step

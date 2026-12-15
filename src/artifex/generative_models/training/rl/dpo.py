@@ -127,17 +127,26 @@ class DPOTrainer:
         return scorer
 
     def _resolve_reference_adapter(self) -> LogProbScorer | None:
-        """Return the scorer currently responsible for reference log-probs."""
+        """Return the reference scorer bound to a deterministic view of ``reference_model``."""
         scorer = self.reference_adapter
         if scorer is None:
             return None
-        if self.reference_model is None or getattr(scorer, "model", None) is self.reference_model:
+        if self.reference_model is None:
             return scorer
 
+        ref_target = nnx.view(
+            self.reference_model,
+            only=nnx.Module,
+            raise_if_not_found=False,
+            deterministic=True,
+            use_running_average=True,
+        )
         bind = getattr(scorer, "bind", None)
         if callable(bind):
-            return cast(LogProbScorer, bind(self.reference_model))
+            return cast(LogProbScorer, bind(ref_target))
 
+        if getattr(scorer, "model", None) is self.reference_model:
+            return scorer
         if hasattr(scorer, "model"):
             msg = (
                 "Transform-compatible DPO loss functions require reference scorers "

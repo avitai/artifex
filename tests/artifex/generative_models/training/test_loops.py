@@ -567,6 +567,44 @@ class TestLoopsIntegration:
         assert step == 4
         assert "loss" in metrics
 
+    def test_streaming_caches_compiled_step_across_epochs(
+        self, simple_vae: SimpleVAE, simple_optimizer: nnx.Optimizer, staged_data: jax.Array
+    ) -> None:
+        """train_epoch_streaming should trace loss_fn once across repeated epochs."""
+        from artifex.generative_models.training.loops import train_epoch_streaming
+
+        trace_count = 0
+
+        def counting_loss_fn(model, batch, _rng, _step):
+            nonlocal trace_count
+            trace_count += 1
+            x = batch["image"]
+            out = model(x)
+            recon = out["reconstructed"]
+            loss = jnp.mean((recon - x) ** 2)
+            return loss, {"loss": loss}
+
+        batches_epoch_1 = [{"image": staged_data[i * 32 : (i + 1) * 32]} for i in range(2)]
+        batches_epoch_2 = [{"image": staged_data[i * 32 : (i + 1) * 32]} for i in range(2)]
+
+        step1, _ = train_epoch_streaming(
+            simple_vae, simple_optimizer, iter(batches_epoch_1), jax.random.key(0), counting_loss_fn
+        )
+        traces_after_epoch_1 = trace_count
+        step2, _ = train_epoch_streaming(
+            simple_vae,
+            simple_optimizer,
+            iter(batches_epoch_2),
+            jax.random.key(1),
+            counting_loss_fn,
+            base_step=step1,
+        )
+
+        assert step1 == 2
+        assert step2 == 4
+        assert traces_after_epoch_1 == 1
+        assert trace_count == 1
+
 
 # =============================================================================
 # Module Exports Tests
