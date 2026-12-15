@@ -605,6 +605,55 @@ class TestLoopsIntegration:
         assert traces_after_epoch_1 == 1
         assert trace_count == 1
 
+    def test_ephemeral_loss_fn_is_evicted_from_loop_caches(
+        self, simple_vae: SimpleVAE, simple_optimizer: nnx.Optimizer, staged_data: jax.Array
+    ) -> None:
+        """Compiled loop caches must not strongly pin ephemeral loss closures."""
+        import gc
+        import weakref
+
+        from artifex.generative_models.training.loops import (
+            staged as staged_mod,
+            streaming as streaming_mod,
+            train_epoch_staged,
+            train_epoch_streaming,
+        )
+
+        def make_loss():
+            def _loss(model, batch, _rng, _step):
+                x = batch["image"]
+                recon = model(x)["reconstructed"]
+                loss = jnp.mean((recon - x) ** 2)
+                return loss, {"loss": loss}
+
+            return _loss
+
+        stream_loss = make_loss()
+        stream_ref = weakref.ref(stream_loss)
+        batches = [{"image": staged_data[:32]}]
+        train_epoch_streaming(
+            simple_vae, simple_optimizer, iter(batches), jax.random.key(0), stream_loss
+        )
+        assert stream_loss in streaming_mod._train_step_cache
+        del stream_loss
+        gc.collect()
+        assert stream_ref() is None
+
+        staged_loss = make_loss()
+        staged_ref = weakref.ref(staged_loss)
+        train_epoch_staged(
+            simple_vae,
+            simple_optimizer,
+            staged_data,
+            batch_size=32,
+            rng=jax.random.key(1),
+            loss_fn=staged_loss,
+        )
+        assert staged_loss in staged_mod._epoch_runner_cache
+        del staged_loss
+        gc.collect()
+        assert staged_ref() is None
+
 
 # =============================================================================
 # Module Exports Tests

@@ -35,6 +35,7 @@ Example:
 
 from __future__ import annotations
 
+import weakref
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
@@ -64,11 +65,17 @@ def _create_epoch_runner(
     num_batches: int,
     data_key: str,
 ) -> Callable:
-    """Create a JIT-compiled epoch runner for the given configuration.
+    """Create a JIT-compiled epoch runner without strongly pinning ``loss_fn``.
 
-    This factory function is cached based on loss_fn identity to avoid
-    recompilation when the same loss_fn is used across epochs.
+    This factory function is cached in a ``WeakKeyDictionary`` keyed on
+    ``loss_fn``. Capturing ``weakref.ref(loss_fn)`` avoids a value-to-key
+    reference cycle so ephemeral loss closures and their compiled executables
+    are reclaimed once callers drop them.
     """
+    try:
+        loss_fn_ref: Callable[[], LossFn | None] = weakref.ref(loss_fn)
+    except TypeError:
+        loss_fn_ref = lambda: loss_fn  # noqa: E731
 
     @nnx.jit
     def run_epoch(
@@ -80,6 +87,10 @@ def _create_epoch_runner(
         base_step: jax.Array,
     ) -> dict[str, jax.Array]:
         """Run entire epoch - JIT-compiled with fori_loop inside."""
+        resolved_loss_fn = loss_fn_ref()
+        if resolved_loss_fn is None:
+            msg = "Cached staged epoch runner invoked after its loss_fn was garbage collected."
+            raise RuntimeError(msg)
 
         def body_fn(
             i: int,
@@ -99,7 +110,7 @@ def _create_epoch_runner(
 
             # Compute loss and gradients - step is passed dynamically!
             def compute_loss(m: nnx.Module) -> tuple[jax.Array, dict[str, jax.Array]]:
-                return loss_fn(m, batch, step_rng, step)
+                return resolved_loss_fn(m, batch, step_rng, step)
 
             (_, metrics), grads = nnx.value_and_grad(compute_loss, has_aux=True)(model)
 
@@ -122,8 +133,28 @@ def _create_epoch_runner(
     return run_epoch
 
 
-# Cache for epoch runners keyed by (loss_fn_id, batch_size, num_batches, data_key)
-_epoch_runner_cache: dict[tuple, _CachedEpochRunner] = {}
+# Weak-key cache of epoch runners keyed by loss_fn -> {(batch_size, num_batches, data_key): runner}
+# (entries evict once callers drop loss_fn).
+_epoch_runner_cache: weakref.WeakKeyDictionary[
+    LossFn, dict[tuple[int, int, str], _CachedEpochRunner]
+] = weakref.WeakKeyDictionary()
+
+
+def _build_cached_epoch_runner(
+    loss_fn: LossFn,
+    subkey: tuple[int, int, str],
+    model: nnx.Module,
+    data: jax.Array,
+    rng: jax.Array,
+) -> _CachedEpochRunner:
+    """Probe metrics structure once and build a compiled epoch runner."""
+    batch_size, num_batches, data_key = subkey
+    probe_batch = {data_key: data[:batch_size]}
+    probe_rng = jax.random.fold_in(rng, num_batches)
+    _, sample_metrics = loss_fn(model, probe_batch, probe_rng, jnp.array(0))
+    metric_keys = tuple(sample_metrics.keys())
+    run_epoch = _create_epoch_runner(loss_fn, batch_size, num_batches, data_key)
+    return _CachedEpochRunner(run_epoch, metric_keys)
 
 
 def _get_or_create_epoch_runner(
@@ -139,21 +170,17 @@ def _get_or_create_epoch_runner(
 
     Only runs the probe forward pass when creating a new cache entry.
     """
-    cache_key = (id(loss_fn), batch_size, num_batches, data_key)
-
-    if cache_key not in _epoch_runner_cache:
-        # Probe to discover metrics structure (only on cache miss)
-        probe_batch = {data_key: data[:batch_size]}
-        probe_rng = jax.random.fold_in(rng, num_batches)
-        # Pass step=0 for probing (just need metrics structure)
-        _, sample_metrics = loss_fn(model, probe_batch, probe_rng, jnp.array(0))
-        metric_keys = tuple(sample_metrics.keys())
-
-        # Create and cache the epoch runner
-        run_epoch = _create_epoch_runner(loss_fn, batch_size, num_batches, data_key)
-        _epoch_runner_cache[cache_key] = _CachedEpochRunner(run_epoch, metric_keys)
-
-    return _epoch_runner_cache[cache_key]
+    subkey = (batch_size, num_batches, data_key)
+    try:
+        per_loss = _epoch_runner_cache.get(loss_fn)
+    except TypeError:
+        return _build_cached_epoch_runner(loss_fn, subkey, model, data, rng)
+    if per_loss is None:
+        per_loss = {}
+        _epoch_runner_cache[loss_fn] = per_loss
+    if subkey not in per_loss:
+        per_loss[subkey] = _build_cached_epoch_runner(loss_fn, subkey, model, data, rng)
+    return per_loss[subkey]
 
 
 def train_epoch_staged(
