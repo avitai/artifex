@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `simpo_gamma: float = 0.0` (validated non-negative target reward margin for
+  `reference_free=True`, Meng et al., NeurIPS 2024) to `DPOConfig` and `DPOTrainer`.
+
+### Fixed
+
+- Capture `weakref.ref(loss_fn)` inside the compiled closures of `train_epoch_streaming` and
+  `train_epoch_staged` (and move `staged._epoch_runner_cache` to a `WeakKeyDictionary`),
+  preventing cached JIT wrappers from strongly pinning ephemeral `loss_fn` closures and
+  leaking compiled executables.
+
 ### Removed
 
 - `ProteinBackboneConstraint`'s internal bond and angle metric helpers no longer return scalar

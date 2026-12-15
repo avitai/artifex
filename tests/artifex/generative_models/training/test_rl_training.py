@@ -823,10 +823,20 @@ class TestDPOConfig:
             beta=0.5,
             label_smoothing=0.1,
             reference_free=True,
+            simpo_gamma=0.5,
         )
         assert config.beta == 0.5
         assert config.label_smoothing == 0.1
         assert config.reference_free is True
+        assert config.simpo_gamma == 0.5
+
+    def test_dpo_config_simpo_gamma_validation(self) -> None:
+        """simpo_gamma defaults to 0.0 and rejects negative values."""
+        from artifex.generative_models.training.rl import DPOConfig
+
+        assert DPOConfig().simpo_gamma == 0.0
+        with pytest.raises(ValueError, match="simpo_gamma"):
+            DPOConfig(simpo_gamma=-0.1)
 
 
 # =============================================================================
@@ -885,6 +895,39 @@ class TestDPOTrainer:
 
         assert log_probs.shape == (2,)  # One log prob per sequence
         assert jnp.all(jnp.isfinite(log_probs))
+
+    def test_dpo_simpo_gamma_margin_shifts_reference_free_loss(
+        self, preference_model: SimplePreferenceModel
+    ) -> None:
+        """Positive simpo_gamma shifts logits down by gamma when reference_free=True."""
+        from artifex.generative_models.training.rl import DPOConfig, DPOTrainer
+
+        optimizer = nnx.Optimizer(preference_model, optax.adam(1e-4), wrt=nnx.Param)
+        batch = {
+            "chosen": jnp.array([[1, 2, 3, 4], [5, 6, 7, 8]]),
+            "rejected": jnp.array([[8, 7, 6, 5], [4, 3, 2, 1]]),
+        }
+        trainer_base = DPOTrainer(
+            preference_model,
+            None,
+            optimizer,
+            DPOConfig(beta=0.5, reference_free=True, simpo_gamma=0.0),
+        )
+        trainer_gamma = DPOTrainer(
+            preference_model,
+            None,
+            optimizer,
+            DPOConfig(beta=0.5, reference_free=True, simpo_gamma=1.0),
+        )
+        loss_base, metrics_base = trainer_base.compute_loss(batch)
+        loss_gamma, metrics_gamma = trainer_gamma.compute_loss(batch)
+        assert float(loss_gamma) > float(loss_base)
+        assert jnp.allclose(metrics_gamma["margin"], metrics_base["margin"])
+        # Exact mathematical check: -mean(log_sigmoid(beta * margin - gamma))
+        chosen_lp = trainer_base.compute_log_probs(preference_model, batch["chosen"])
+        rejected_lp = trainer_base.compute_log_probs(preference_model, batch["rejected"])
+        expected = jnp.mean(-jax.nn.log_sigmoid(0.5 * (chosen_lp - rejected_lp) - 1.0))
+        assert jnp.allclose(loss_gamma, expected, atol=1e-6)
 
     def test_sequence_policy_adapter_scores_array_output_models(
         self,

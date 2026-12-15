@@ -111,7 +111,9 @@ class DPOConfig:
     """Configuration for Direct Preference Optimization.
 
     DPO enables preference learning without an explicit reward model.
-    SimPO mode (reference_free=True) eliminates the need for a reference model.
+    SimPO mode (reference_free=True) eliminates the need for a reference model
+    and optionally enforces a positive target reward margin ``simpo_gamma``
+    (Meng et al., NeurIPS 2024).
 
     Attributes:
         beta: Reward scaling parameter. Higher values = stronger preference.
@@ -119,8 +121,17 @@ class DPOConfig:
         label_smoothing: Label smoothing for preference loss. Default 0.0.
         reference_free: Whether to use SimPO-style reference-free training.
             When True, no reference model is needed. Default False.
+        simpo_gamma: Non-negative target reward margin subtracted from
+            ``beta * (chosen - rejected)`` when ``reference_free=True``.
+            Default 0.0.
     """
 
     beta: float = 0.1
     label_smoothing: float = 0.0
     reference_free: bool = False
+    simpo_gamma: float = 0.0
+
+    def __post_init__(self) -> None:
+        """Validate DPO hyperparameters."""
+        if self.simpo_gamma < 0.0:
+            raise ValueError(f"simpo_gamma must be non-negative, got {self.simpo_gamma}")
