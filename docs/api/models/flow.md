@@ -1020,6 +1020,15 @@ samples = model.generate(n_samples=16, rngs=rngs)
 
 Coupling layer with spline transformations.
 
+The layer transforms the unmasked dimensions with `distrax.RationalQuadraticSpline`, the monotone
+rational-quadratic spline of [Durkan et al. (2019)](https://arxiv.org/abs/1906.04032). The masked
+dimensions pass through a small network that emits each spline's bin widths, bin heights and knot
+slopes. Outside $[-b, b]$ the layer is the identity, and the spline's slope is one at both bounds,
+so the density is continuous there.
+
+`forward` and `inverse` return the transformed array and the log absolute determinant of the
+Jacobian, one value per row.
+
 ```python
 from artifex.generative_models.models.flow.neural_spline import SplineCouplingLayer
 ```
@@ -1071,88 +1080,6 @@ y, log_det = layer.forward(x, rngs=rngs)
 
 # Inverse
 x_recon, log_det_inv = layer.inverse(y, rngs=rngs)
-```
-
----
-
-### `RationalQuadraticSplineTransform`
-
-Rational quadratic spline transformation for single dimension.
-
-```python
-from artifex.generative_models.models.flow.neural_spline import (
-    RationalQuadraticSplineTransform
-)
-```
-
-**Initialization:**
-
-```python
-transform = RationalQuadraticSplineTransform(
-    num_bins: int = 8,
-    tail_bound: float = 3.0,
-    min_bin_width: float = 1e-3,
-    min_bin_height: float = 1e-3,
-    min_derivative: float = 1e-3,
-    *,
-    rngs: nnx.Rngs
-)
-```
-
-**Parameters:**
-
-- `num_bins`: Number of spline bins
-- `tail_bound`: Domain bounds $[-b, b]$
-- `min_bin_width`: Minimum bin width (for numerical stability)
-- `min_bin_height`: Minimum bin height
-- `min_derivative`: Minimum derivative
-- `rngs`: Random number generators
-
-**Method:**
-
-```python
-y, log_det = transform.apply_spline(
-    x: jax.Array,
-    widths: jax.Array,
-    heights: jax.Array,
-    derivatives: jax.Array,
-    inverse: bool = False
-) -> tuple[jax.Array, jax.Array]
-```
-
-**Example:**
-
-```python
-from artifex.generative_models.models.flow.neural_spline import (
-    RationalQuadraticSplineTransform
-)
-
-# Create spline transform
-spline = RationalQuadraticSplineTransform(
-    num_bins=8,
-    tail_bound=3.0,
-    rngs=rngs
-)
-
-# Generate spline parameters (typically from neural network)
-batch_size, dim = 16, 64
-widths = jax.random.uniform(rngs.sample(), (batch_size, dim, 8))
-heights = jax.random.uniform(rngs.sample(), (batch_size, dim, 8))
-derivatives = jax.random.uniform(rngs.sample(), (batch_size, dim, 9))
-
-# Constrain parameters
-widths, heights, derivatives = spline._constrain_parameters(
-    widths, heights, derivatives
-)
-
-# Apply spline transformation
-x = jax.random.normal(rngs.sample(), (batch_size, dim))
-y, log_det = spline.apply_spline(
-    x, widths, heights, derivatives, inverse=False
-)
-
-print(f"Transformed shape: {y.shape}")  # (16, 64)
-print(f"Log-det shape: {log_det.shape}")  # (16,)
 ```
 
 ---

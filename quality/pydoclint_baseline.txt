@@ -615,12 +615,6 @@ src/artifex/generative_models/models/flow/made.py
     DOC501: Method `MADE.__call__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `MADE.__call__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------
-src/artifex/generative_models/models/flow/neural_spline.py
-    DOC501: Method `NeuralSplineFlow.log_prob` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `NeuralSplineFlow.log_prob` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC501: Method `NeuralSplineFlow.sample` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `NeuralSplineFlow.sample` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
---------------------
 src/artifex/generative_models/models/flow/real_nvp.py
     DOC501: Method `CouplingLayer.__init__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `CouplingLayer.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].

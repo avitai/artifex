@@ -59,17 +59,6 @@ def _features_and_condition(key: jax.Array) -> tuple[jax.Array, ...]:
     )
 
 
-def _spline_inputs(key: jax.Array) -> tuple[jax.Array, ...]:
-    bins = 4
-    k1, k2, k3, k4 = jax.random.split(key, 4)
-    return (
-        jax.random.uniform(k1, (BATCH, 2), minval=-2.0, maxval=2.0),
-        jax.random.normal(k2, (BATCH, 2, bins)),
-        jax.random.normal(k3, (BATCH, 2, bins)),
-        jax.random.normal(k4, (BATCH, 2, bins + 1)),
-    )
-
-
 class _SmoothVelocityNet(nnx.Module):
     """Small SiLU velocity network for FlowMatchingModel NNX conformance."""
 
@@ -205,18 +194,6 @@ def cases() -> dict[str, Case]:
             build=lambda r: iaf.IAF(_flow_config(IAFConfig, num_layers=2), rngs=r),
             inputs=normal(_FLOW_DIM),
             call=_model_both_ways,
-        ),
-        f"{_FLOW}.neural_spline.RationalQuadraticSplineTransform": Case(
-            build=lambda r: spline.RationalQuadraticSplineTransform(num_bins=4, rngs=r),
-            inputs=_spline_inputs,
-            # apply_spline takes constrained parameters, as SplineCouplingLayer passes them.
-            call=lambda module, x, widths, heights, derivatives: (
-                module.apply_spline(x, *module._constrain_parameters(widths, heights, derivatives)),
-                module.apply_spline(
-                    x, *module._constrain_parameters(widths, heights, derivatives), inverse=True
-                ),
-            ),
-            is_differentiable=False,
         ),
         f"{_FLOW}.neural_spline.SplineCouplingLayer": Case(
             build=lambda r: spline.SplineCouplingLayer(_mask(), [8, 8], num_bins=4, rngs=r),

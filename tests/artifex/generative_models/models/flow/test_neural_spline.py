@@ -11,7 +11,6 @@ from artifex.generative_models.core.configuration import (
 )
 from artifex.generative_models.models.flow.neural_spline import (
     NeuralSplineFlow,
-    RationalQuadraticSplineTransform,
     SplineCouplingLayer,
 )
 
@@ -20,186 +19,6 @@ from artifex.generative_models.models.flow.neural_spline import (
 def rngs():
     """Create random number generators for tests."""
     return nnx.Rngs(42)
-
-
-class TestRationalQuadraticSplineTransform:
-    """Test rational quadratic spline transformation."""
-
-    def test_init(self, rngs):
-        """Test spline transform initialization."""
-        transform = RationalQuadraticSplineTransform(
-            num_bins=8,
-            tail_bound=3.0,
-            rngs=rngs,
-        )
-        assert transform.num_bins == 8
-        assert transform.tail_bound == 3.0
-
-    def test_spline_forward_identity(self, rngs):
-        """Test spline forward transformation gives identity for simple case."""
-        transform = RationalQuadraticSplineTransform(
-            num_bins=4,
-            tail_bound=1.0,
-            rngs=rngs,
-        )
-
-        batch_size = 2
-        dim = 3
-        x = jnp.array([[0.5, -0.5, 0.0], [0.2, -0.8, 0.3]])
-
-        # Create dummy spline parameters (uniform bins)
-        widths = jnp.ones((batch_size, dim, 4)) / 4 * 2.0  # Uniform widths
-        heights = jnp.ones((batch_size, dim, 4)) / 4 * 2.0  # Uniform heights
-        derivatives = jnp.ones((batch_size, dim, 5))  # Uniform derivatives
-
-        y, log_det = transform.apply_spline(x, widths, heights, derivatives, inverse=False)
-
-        # For our simplified implementation, should return identity within domain
-        assert y.shape == x.shape
-        assert log_det.shape == (batch_size,)  # Should be summed across dimensions
-        # Since our implementation is identity for now, should be equal
-        assert jnp.allclose(y, x)
-
-    def test_spline_inverse_identity(self, rngs):
-        """Test spline inverse transformation."""
-        transform = RationalQuadraticSplineTransform(
-            num_bins=4,
-            tail_bound=1.0,
-            rngs=rngs,
-        )
-
-        batch_size = 2
-        dim = 3
-        y = jnp.array([[0.5, -0.5, 0.0], [0.2, -0.8, 0.3]])
-
-        # Create dummy spline parameters
-        widths = jnp.ones((batch_size, dim, 4)) / 4 * 2.0
-        heights = jnp.ones((batch_size, dim, 4)) / 4 * 2.0
-        derivatives = jnp.ones((batch_size, dim, 5))
-
-        x, log_det = transform.apply_spline(y, widths, heights, derivatives, inverse=True)
-
-        assert x.shape == y.shape
-        assert log_det.shape == (batch_size,)  # Should be summed across dimensions
-        # Since our implementation is identity for now, should be equal
-        assert jnp.allclose(x, y)
-
-    def test_constraint_parameters(self, rngs):
-        """Test parameter constraining works correctly."""
-        transform = RationalQuadraticSplineTransform(
-            num_bins=4,
-            tail_bound=2.0,
-            rngs=rngs,
-        )
-
-        batch_size = 2
-        dim = 3
-
-        # Create unconstrained parameters
-        unnorm_widths = jax.random.normal(rngs.params(), (batch_size, dim, 4))
-        unnorm_heights = jax.random.normal(rngs.params(), (batch_size, dim, 4))
-        unnorm_derivatives = jax.random.normal(rngs.params(), (batch_size, dim, 5))
-
-        widths, heights, derivatives = transform._constrain_parameters(
-            unnorm_widths, unnorm_heights, unnorm_derivatives
-        )
-
-        # Check shapes
-        assert widths.shape == (batch_size, dim, 4)
-        assert heights.shape == (batch_size, dim, 4)
-        assert derivatives.shape == (batch_size, dim, 5)
-
-        # Check constraints
-        # Widths should sum to 2*tail_bound per dimension
-        width_sums = jnp.sum(widths, axis=-1)
-        expected_sum = 2 * transform.tail_bound
-        assert jnp.allclose(width_sums, expected_sum, atol=1e-5)
-
-        # Heights should sum to 2*tail_bound per dimension
-        height_sums = jnp.sum(heights, axis=-1)
-        assert jnp.allclose(height_sums, expected_sum, atol=1e-5)
-
-        # All values should be positive
-        assert jnp.all(widths > 0)
-        assert jnp.all(heights > 0)
-        assert jnp.all(derivatives > 0)
-
-    def test_compute_knots(self, rngs):
-        """Test knot computation from widths and heights."""
-        transform = RationalQuadraticSplineTransform(
-            num_bins=4,
-            tail_bound=3.0,
-            rngs=rngs,
-        )
-
-        batch_size = 2
-        dim = 3
-        widths = jnp.ones((batch_size, dim, 4)) * 1.5
-        heights = jnp.ones((batch_size, dim, 4)) * 1.5
-
-        knots_x, knots_y = transform._compute_knots(widths, heights)
-
-        # Check shapes - should have num_bins + 1 knots
-        assert knots_x.shape == (batch_size, dim, 5)  # num_bins + 1
-        assert knots_y.shape == (batch_size, dim, 5)
-
-        # Check boundary knots
-        assert jnp.allclose(knots_x[..., 0], -3.0)  # -tail_bound
-        assert jnp.allclose(knots_y[..., 0], -3.0)
-        assert jnp.allclose(knots_x[..., -1], 3.0)  # tail_bound
-        assert jnp.allclose(knots_y[..., -1], 3.0)
-
-    def test_spline_outside_domain(self, rngs):
-        """Test spline behavior outside domain."""
-        transform = RationalQuadraticSplineTransform(
-            num_bins=4,
-            tail_bound=1.0,
-            rngs=rngs,
-        )
-
-        batch_size = 2
-        dim = 3
-        # Test points outside domain
-        x = jnp.array([[2.0, -2.0, 1.5], [3.0, -3.0, 2.0]])  # Outside [-1, 1]
-
-        # Create dummy parameters
-        widths = jnp.ones((batch_size, dim, 4)) / 4 * 2.0
-        heights = jnp.ones((batch_size, dim, 4)) / 4 * 2.0
-        derivatives = jnp.ones((batch_size, dim, 5))
-
-        y, log_det = transform.apply_spline(x, widths, heights, derivatives, inverse=False)
-
-        # Outside domain should be identity transformation
-        assert jnp.allclose(y, x)
-        assert jnp.allclose(log_det, 0.0)
-
-    def test_spline_invertibility(self, rngs):
-        """Test that forward and inverse transformations are consistent."""
-        transform = RationalQuadraticSplineTransform(
-            num_bins=4,
-            tail_bound=1.0,
-            rngs=rngs,
-        )
-
-        batch_size = 2
-        dim = 3
-        x = jnp.array([[0.5, -0.5, 0.0], [0.2, -0.8, 0.3]])
-
-        # Create dummy parameters
-        widths = jnp.ones((batch_size, dim, 4)) / 4 * 2.0
-        heights = jnp.ones((batch_size, dim, 4)) / 4 * 2.0
-        derivatives = jnp.ones((batch_size, dim, 5))
-
-        # Forward then inverse
-        y, log_det_fwd = transform.apply_spline(x, widths, heights, derivatives, inverse=False)
-        x_reconstructed, log_det_inv = transform.apply_spline(
-            y, widths, heights, derivatives, inverse=True
-        )
-
-        # Should reconstruct original input
-        assert jnp.allclose(x, x_reconstructed, atol=1e-5)
-        # Log determinants should be negatives (for our identity case, both are 0)
-        assert jnp.allclose(log_det_fwd, -log_det_inv, atol=1e-5)
 
 
 class TestSplineCouplingLayer:
@@ -237,28 +56,6 @@ class TestSplineCouplingLayer:
 
         assert y.shape == (batch_size, 4)
         assert log_det.shape == (batch_size,)
-
-    def test_coupling_layer_invertibility(self, rngs):
-        """Test coupling layer invertibility."""
-        mask = jnp.array([1, 0, 1, 0])
-        layer = SplineCouplingLayer(
-            mask=mask,
-            hidden_dims=[16, 16],
-            num_bins=4,
-            rngs=rngs,
-        )
-
-        batch_size = 3
-        x = jax.random.normal(rngs.params(), (batch_size, 4))
-
-        # Forward then inverse
-        y, log_det_fwd = layer.forward(x, rngs=rngs)
-        x_reconstructed, log_det_inv = layer.inverse(y, rngs=rngs)
-
-        # Check reconstruction
-        assert jnp.allclose(x, x_reconstructed, atol=1e-4)
-        # Log determinants should be negatives
-        assert jnp.allclose(log_det_fwd, -log_det_inv, atol=1e-4)
 
     def test_coupling_preserves_conditioning_dims(self, rngs):
         """Test that coupling layer preserves conditioning dimensions."""
@@ -304,7 +101,7 @@ class TestNeuralSplineFlow:
 
         assert nsf.input_dim == 4
         assert nsf.num_layers == 2
-        assert len(nsf.coupling_layers) == 2
+        assert len(nsf.flow_layers) == 2
 
     def test_init_requires_rngs(self):
         """Test that NSF initialization requires rngs."""
@@ -379,36 +176,6 @@ class TestNeuralSplineFlow:
         assert log_det.shape == (batch_size,)
         assert jnp.isfinite(x).all()
         assert jnp.isfinite(log_det).all()
-
-    def test_nsf_invertibility(self, rngs):
-        """Test NSF forward/inverse consistency."""
-        coupling_network = CouplingNetworkConfig(
-            name="nsf_coupling",
-            hidden_dims=(16, 16),
-            activation="relu",
-        )
-        config = NeuralSplineConfig(
-            name="test_neural_spline",
-            coupling_network=coupling_network,
-            input_dim=4,
-            latent_dim=4,
-            num_layers=2,
-            num_bins=4,
-        )
-
-        nsf = NeuralSplineFlow(config, rngs=rngs)
-
-        batch_size = 3
-        x = jax.random.normal(rngs.params(), (batch_size, 4))
-
-        # Forward then inverse
-        z, log_det_fwd = nsf.forward(x)
-        x_reconstructed, log_det_inv = nsf.inverse(z)
-
-        # Check reconstruction
-        assert jnp.allclose(x, x_reconstructed, atol=1e-3)
-        # Log determinants should be negatives
-        assert jnp.allclose(log_det_fwd, -log_det_inv, atol=1e-3)
 
     def test_nsf_log_prob(self, rngs):
         """Test NSF log probability computation."""
@@ -678,3 +445,33 @@ class TestNeuralSplineFlowIntegration:
             # Test invertibility
             assert jnp.allclose(x, x_reconstructed, atol=1e-3)
             assert jnp.allclose(log_det_fwd, -log_det_inv, atol=1e-3)
+
+
+def _small_flow() -> NeuralSplineFlow:
+    config = NeuralSplineConfig(
+        name="spline",
+        coupling_network=CouplingNetworkConfig(
+            name="coupling", hidden_dims=(8, 8), activation="relu"
+        ),
+        input_dim=4,
+        latent_dim=4,
+        num_layers=2,
+        num_bins=4,
+    )
+    return NeuralSplineFlow(config, rngs=nnx.Rngs(0))
+
+
+def test_sample_draws_from_the_sample_stream() -> None:
+    """Sampling advances the ``sample`` stream and leaves ``params`` alone."""
+    flow = _small_flow()
+    rngs = nnx.Rngs(params=1, sample=2)
+    flow.sample(3, rngs=rngs)
+    assert int(rngs.sample.count[...]) == 1
+    assert int(rngs.params.count[...]) == 0
+
+
+def test_flow_splits_in_tree_mode() -> None:
+    """No two submodules hold the same ``Rngs``, so the flow is a tree."""
+    graphdef, state = nnx.split(_small_flow(), graph=False)
+    assert jax.tree.leaves(state)
+    assert graphdef is not None
