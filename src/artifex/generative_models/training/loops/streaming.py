@@ -69,10 +69,16 @@ _train_step_cache: weakref.WeakKeyDictionary[LossFn, _TrainStepFn] = weakref.Wea
 
 
 def _create_train_step(loss_fn: LossFn) -> _TrainStepFn:
-    """Create a JIT-compiled train step function.
+    """Create a JIT-compiled train step function without strongly pinning ``loss_fn``.
 
-    Defined at module level to ensure consistent JIT caching.
+    Defined at module level to ensure consistent JIT caching. Captures
+    ``weakref.ref(loss_fn)`` when supported so storing the compiled wrapper in
+    ``_train_step_cache`` does not create a strong value-to-key reference cycle.
     """
+    try:
+        loss_fn_ref: Callable[[], LossFn | None] = weakref.ref(loss_fn)
+    except TypeError:
+        loss_fn_ref = lambda: loss_fn  # noqa: E731
 
     @nnx.jit
     def train_step(
@@ -82,8 +88,13 @@ def _create_train_step(loss_fn: LossFn) -> _TrainStepFn:
         step_rng: jax.Array,
         step: jax.Array,
     ) -> tuple[jax.Array, dict[str, jax.Array]]:
+        resolved_loss_fn = loss_fn_ref()
+        if resolved_loss_fn is None:
+            msg = "Cached streaming train step invoked after its loss_fn was garbage collected."
+            raise RuntimeError(msg)
+
         def compute_loss(m: nnx.Module) -> tuple[jax.Array, dict[str, jax.Array]]:
-            return loss_fn(m, batch, step_rng, step)
+            return resolved_loss_fn(m, batch, step_rng, step)
 
         (loss, metrics), grads = nnx.value_and_grad(compute_loss, has_aux=True)(model)
         optimizer.update(model, grads)
