@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add optional keyword-only `mask` parameter to `CrossModalAttention.__call__` (normalizing 2D and
+  3D boolean masks to `[batch..., heads_or_1, q_len, kv_len]`).
+- Add `clip_mode: Literal["per_element", "global"] = "per_element"` to `PotentialGuidanceConfig`
+  and `PotentialGuidanceExtension.potential_grad` for global flattened L2 gradient clipping.
 - Add `simpo_gamma: float = 0.0` (validated non-negative target reward margin for
   `reference_free=True`, Meng et al., NeurIPS 2024) to `DPOConfig` and `DPOTrainer`.
 
@@ -23,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Preserve the leading batch axis on 3D batch-of-1 inputs in `CrossModalAttention.__call__`
+  (squeezing only when the input query was unbatched 2D), resolving its `rows_independent`
+  NNX conformance failure.
 - `NeuralSplineFlow` and `SplineCouplingLayer` return the log-determinant of their Jacobian. The
   spline derivative was divided by the bin width twice, so every `log_prob` and every training
   loss was off by the sum of the log bin widths.

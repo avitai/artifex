@@ -574,10 +574,14 @@ class PotentialGuidanceConfig(SamplingExtensionConfig):
 
     Attributes:
         gradient_clip: Optional maximum L2 norm for the potential gradient.
+        clip_mode: Scope over which ``gradient_clip`` computes the L2 norm:
+            ``"per_element"`` clips along the last axis (default), while
+            ``"global"`` clips the full flattened gradient tensor.
         step_scale: Step multiplier applied during ``post_process_sample`` updates.
     """
 
     gradient_clip: float | None = None
+    clip_mode: Literal["per_element", "global"] = "per_element"
     step_scale: float = 0.0
 
     def __post_init__(self) -> None:
@@ -585,6 +589,11 @@ class PotentialGuidanceConfig(SamplingExtensionConfig):
         super(PotentialGuidanceConfig, self).__post_init__()
         if self.gradient_clip is not None and self.gradient_clip <= 0.0:
             raise ValueError(f"gradient_clip must be positive, got {self.gradient_clip}")
+        valid_clip_modes = {"per_element", "global"}
+        if self.clip_mode not in valid_clip_modes:
+            raise ValueError(
+                f"clip_mode must be one of {sorted(valid_clip_modes)}, got {self.clip_mode!r}"
+            )
         validate_non_negative_float(self.step_scale, "step_scale")
 
 
