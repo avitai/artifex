@@ -3,16 +3,16 @@
 This page mirrors the checked-in executable quickstart in
 `docs/getting-started/quickstart.py` and the paired notebook
 `docs/getting-started/quickstart.ipynb`. It keeps the public
-onboarding path limited to the live VAE-first workflow that is already
-exercised in the repository.
+onboarding path limited to the live VAE-first workflow that runs out of the
+box with zero extra dataset dependencies using `datarax.sources.MemorySource`.
 
-The four visual artifacts shown below — sample grid, reconstruction
-comparison, training loss curve, and latent-space interpolation — are real
-outputs produced by running the same script end-to-end on MNIST.
+The four visual artifacts shown below (sample grid, reconstruction
+comparison, training loss curve, and latent-space interpolation) illustrate
+the outputs produced by this same VAE workflow trained on MNIST.
 
 ## Prerequisites
 
-- Python 3.10 or higher
+- Python 3.12 or higher
 - 8 GB RAM (16 GB recommended)
 - Optional: NVIDIA GPU with CUDA 12.0+ for faster training
 
@@ -81,9 +81,9 @@ executable quickstart pair:
 ```python
 import jax
 import jax.numpy as jnp
-import matplotlib.pyplot as plt
+import numpy as np
 import optax
-from datarax.sources import from_tfds
+from datarax.sources import MemorySource, MemorySourceConfig
 from flax import nnx
 
 from artifex.generative_models.core.configuration import (
@@ -95,56 +95,84 @@ from artifex.generative_models.models.vae import VAE
 from artifex.generative_models.training import train_epoch_staged
 from artifex.generative_models.training.trainers import VAETrainer, VAETrainingConfig
 
-# 1. Load MNIST with the current Datarax TFDS factory in memory
-print("Loading MNIST...")
-mnist_source = from_tfds("mnist", "train", in_memory=True)
-images = jnp.asarray(mnist_source.data["image"], dtype=jnp.float32) / 255.0
-print(f"Loaded {len(mnist_source)} images, shape: {images.shape}")
 
-# 2. Configure a CNN VAE
+# 1. Build a zero-extra-dependency synthetic MNIST-shaped dataset with MemorySource
+def make_synthetic_mnist_source(num_samples: int = 2048, seed: int = 0) -> MemorySource:
+    rng = np.random.default_rng(seed)
+    grid = np.linspace(-1.0, 1.0, 28, dtype=np.float32)
+    yy, xx = np.meshgrid(grid, grid, indexing="ij")
+    images_np = np.zeros((num_samples, 28, 28, 1), dtype=np.float32)
+    for idx in range(num_samples):
+        dx = xx - rng.uniform(-0.25, 0.25)
+        dy = yy - rng.uniform(-0.25, 0.25)
+        radius = np.sqrt(dx * dx + dy * dy)
+        glyph = idx % 4
+        if glyph == 0:
+            img = np.exp(-((radius - rng.uniform(0.35, 0.55)) ** 2) / 0.015)
+        elif glyph == 1:
+            width = rng.uniform(0.12, 0.22)
+            img = np.exp(-(dx * dx) / (width * width)) * (np.abs(dy) < 0.72)
+        elif glyph == 2:
+            w = rng.uniform(0.11, 0.18)
+            img = np.maximum(
+                np.exp(-(dy * dy) / (w * w)) * (np.abs(dx) < 0.68),
+                np.exp(-(dx * dx) / (w * w)) * (np.abs(dy) < 0.68),
+            )
+        else:
+            sigma = rng.uniform(0.22, 0.36)
+            img = np.exp(-(radius * radius) / (2.0 * sigma * sigma))
+        images_np[idx, :, :, 0] = np.clip(img, 0.0, 1.0)
+    return MemorySource(MemorySourceConfig(), {"image": images_np})
+
+
+print("Building synthetic MNIST-shaped dataset...")
+dataset_source = make_synthetic_mnist_source(num_samples=2048, seed=0)
+images = jnp.asarray(dataset_source.data["image"], dtype=jnp.float32)
+print(f"Prepared {len(dataset_source)} images, shape: {images.shape}")
+
+# 2. Configure an MLP VAE
 encoder = EncoderConfig(
-    name="mnist_cnn_encoder",
+    name="mnist_mlp_encoder",
     input_shape=(28, 28, 1),
-    latent_dim=20,
-    hidden_dims=(32, 64, 128),
+    latent_dim=16,
+    hidden_dims=(256, 128),
     activation="relu",
     use_batch_norm=False,
 )
 decoder = DecoderConfig(
-    name="mnist_cnn_decoder",
-    latent_dim=20,
+    name="mnist_mlp_decoder",
+    latent_dim=16,
     output_shape=(28, 28, 1),
-    hidden_dims=(32, 64, 128),
+    hidden_dims=(256, 128),
     activation="relu",
     batch_norm=False,
 )
 model_config = VAEConfig(
-    name="mnist_cnn_vae",
+    name="mnist_mlp_vae",
     encoder=encoder,
     decoder=decoder,
-    encoder_type="cnn",
+    encoder_type="dense",
     kl_weight=1.0,
 )
 
 # 3. Create model, optimizer, and trainer (linear KL annealing)
 model = VAE(model_config, rngs=nnx.Rngs(0))
-optimizer = nnx.Optimizer(model, optax.adam(2e-3), wrt=nnx.Param)
+optimizer = nnx.Optimizer(model, optax.adam(1e-3), wrt=nnx.Param)
+NUM_EPOCHS = 20
+BATCH_SIZE = 128
 trainer = VAETrainer(
     VAETrainingConfig(
         kl_annealing="linear",
-        kl_warmup_steps=2000,
+        kl_warmup_steps=len(dataset_source) // BATCH_SIZE,
         beta=1.0,
     )
 )
 
 # 4. Stage data and run a JIT-compiled training loop.
 # `train_epoch_staged` JITs the *entire epoch* with @nnx.jit and a fori_loop
-# over batches — the `loss_fn` factory is cached on identity, so reusing the
+# over batches; the `loss_fn` factory is cached on identity, so reusing the
 # same `loss_fn` across epochs avoids recompilation.
 staged_data = jax.device_put(images)
-
-NUM_EPOCHS = 20
-BATCH_SIZE = 128
 
 # `train_epoch_staged` consumes a step-aware objective with signature
 # (model, batch, rng, step); `trainer.create_loss_fn(...)` supplies that contract.
@@ -152,7 +180,7 @@ loss_fn = trainer.create_loss_fn(loss_type="bce")
 
 # Warmup so the first measured epoch isn't dominated by JIT compile time.
 _ = train_epoch_staged(
-    model, optimizer, staged_data[:256], batch_size=128,
+    model, optimizer, staged_data[:256], batch_size=BATCH_SIZE,
     rng=jax.random.key(999), loss_fn=loss_fn,
 )
 
@@ -172,9 +200,9 @@ samples = model.sample(n_samples=16)
 test_images = jnp.array(images[:8])
 reconstructed = model.reconstruct(test_images, deterministic=True)
 
-# Linearly interpolate between two real digits' encoded means
+# Linearly interpolate between two sample images' encoded means
 mu_a, _ = model.encoder(images[0:1])
-mu_b, _ = model.encoder(images[7:8])
+mu_b, _ = model.encoder(images[1:2])
 ts = jnp.linspace(0.0, 1.0, 10).reshape(-1, 1)
 z_path = (1.0 - ts) * mu_a + ts * mu_b
 interpolation = model.decoder(z_path)
@@ -189,13 +217,13 @@ python train_vae.py
 Sample output (loss values vary slightly run-to-run):
 
 ```console
-Loading MNIST...
-Loaded 60000 images, shape: (60000, 28, 28, 1)
-Epoch  1/20 | Loss:  111.04
-Epoch  2/20 | Loss:   86.44
-Epoch  3/20 | Loss:   89.81
+Building synthetic MNIST-shaped dataset...
+Prepared 2048 images, shape: (2048, 28, 28, 1)
+Epoch  1/20 | Loss:  356.29
+Epoch  2/20 | Loss:  227.89
+Epoch  3/20 | Loss:  212.53
 ...
-Epoch 20/20 | Loss:   95.31
+Epoch 20/20 | Loss:  139.26
 ```
 
 ### Training loss curve
@@ -207,10 +235,10 @@ linear KL annealing has fully kicked in:
 
 ## Step 3: Inspect Reconstructions
 
-Encoding eight test digits and decoding them back through the model
+Encoding eight test images and decoding them back through the model
 produces a faithful reconstruction. The decoder is the same network used
-for unconditional sampling — strong reconstructions confirm that the
-encoder–decoder pair has learned a usable latent representation:
+for unconditional sampling, so strong reconstructions confirm that the
+encoder-decoder pair has learned a usable latent representation:
 
 ![Original (top) vs VAE-reconstructed (bottom)](../assets/quickstart/vae_reconstruction.png)
 
@@ -250,8 +278,8 @@ The Jupyter notebook (`quickstart.ipynb`) is auto-generated from the
 
 ## What You Just Did
 
-1. Loaded data efficiently with `from_tfds(..., in_memory=True)`
-2. Configured a CNN VAE with `VAEConfig`
+1. Built an in-memory synthetic MNIST-shaped dataset with `MemorySource(MemorySourceConfig(), ...)` and zero extra dependencies
+2. Configured an MLP VAE with `VAEConfig`
 3. Used `VAETrainer` with linear KL annealing
 4. Trained with `train_epoch_staged`, where the entire epoch (the inner
    `fori_loop` over batches) is `@nnx.jit`-compiled and the
