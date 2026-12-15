@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Cache the `@nnx.jit`-compiled train step per `loss_fn` in `train_epoch_streaming` via a
+  `WeakKeyDictionary` so repeated epochs reuse the compiled XLA executable instead of
+  retracing on every epoch.
+- Evaluate `DPOTrainer`'s `reference_model` through a non-mutating deterministic `nnx.view`
+  (`deterministic=True, use_running_average=True`) matching `GRPOTrainer`.
+
 ## [0.1.21] - 2026-12-14
 
 ### Changed
