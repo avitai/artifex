@@ -45,15 +45,6 @@
       "qualname": "ShapeNetDataset._download_shapenet_core",
       "rank": "C"
     },
-    "src/artifex/benchmarks/metrics/molecular_flows.py:method:MolecularFlowsMetrics._check_bond_angles": {
-      "complexity": 11,
-      "endline": 175,
-      "kind": "method",
-      "lineno": 138,
-      "path": "src/artifex/benchmarks/metrics/molecular_flows.py",
-      "qualname": "MolecularFlowsMetrics._check_bond_angles",
-      "rank": "C"
-    },
     "src/artifex/benchmarks/model_adapters/protein_adapters.py:method:ProteinPointCloudAdapter._convert_protein_output_to_benchmark_format": {
       "complexity": 18,
       "endline": 133,
@@ -124,15 +115,6 @@
       "lineno": 306,
       "path": "src/artifex/benchmarks/suites/protein_benchmarks.py",
       "qualname": "ProteinBenchmarkSuite.visualize_results",
-      "rank": "C"
-    },
-    "src/artifex/benchmarks/suites/se3_molecular_flows_suite.py:method:SE3MolecularFlowsSuite.compare_models": {
-      "complexity": 13,
-      "endline": 469,
-      "kind": "method",
-      "lineno": 407,
-      "path": "src/artifex/benchmarks/suites/se3_molecular_flows_suite.py",
-      "qualname": "SE3MolecularFlowsSuite.compare_models",
       "rank": "C"
     },
     "src/artifex/benchmarks/suites/stylegan3_suite.py:method:StyleGAN3BenchmarkConfig.__eq__": {

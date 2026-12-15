@@ -368,44 +368,6 @@ class TestAudioMetricConformance:
 
 
 # ---------------------------------------------------------------------------
-# Molecular flows metrics
-# ---------------------------------------------------------------------------
-
-
-class TestMolecularMetricConformance:
-    """Test molecular metrics conform to MetricProtocol."""
-
-    @pytest.fixture()
-    def rngs(self) -> nnx.Rngs:
-        return _make_rngs()
-
-    def test_molecular_flows_isinstance_metric_protocol(self, rngs: nnx.Rngs) -> None:
-        from artifex.benchmarks.metrics.molecular_flows import MolecularFlowsMetrics
-
-        config = EvaluationConfig(
-            name="molecular_flows",
-            metrics=["molecular_flows"],
-            metric_params={"higher_is_better": True},
-            eval_batch_size=4,
-        )
-        metric = MolecularFlowsMetrics(rngs=rngs, config=config)
-        assert isinstance(metric, MetricProtocol)
-
-    def test_molecular_flows_validate_inputs_raises(self, rngs: nnx.Rngs) -> None:
-        from artifex.benchmarks.metrics.molecular_flows import MolecularFlowsMetrics
-
-        config = EvaluationConfig(
-            name="molecular_flows",
-            metrics=["molecular_flows"],
-            metric_params={"higher_is_better": True},
-            eval_batch_size=4,
-        )
-        metric = MolecularFlowsMetrics(rngs=rngs, config=config)
-        with pytest.raises(ValueError):
-            metric.validate_inputs(None, "not_a_dict")
-
-
-# ---------------------------------------------------------------------------
 # Text metrics
 # ---------------------------------------------------------------------------
 
@@ -453,91 +415,6 @@ class TestTextMetricConformance:
         metric = BLEUMetric(config=config, rngs=rngs)
         with pytest.raises(ValueError):
             metric.validate_inputs(123, 456)
-
-
-# ---------------------------------------------------------------------------
-# Protein-ligand metrics — must extend MetricBase
-# ---------------------------------------------------------------------------
-
-
-class TestProteinLigandMetricConformance:
-    """Test protein-ligand metrics conform to MetricProtocol."""
-
-    @pytest.fixture()
-    def rngs(self) -> nnx.Rngs:
-        return _make_rngs()
-
-    def test_binding_affinity_isinstance_metric_protocol(self, rngs: nnx.Rngs) -> None:
-        from artifex.benchmarks.metrics.protein_ligand import BindingAffinityMetric
-
-        config = EvaluationConfig(
-            name="binding_affinity",
-            metrics=["binding_affinity"],
-            metric_params={"higher_is_better": False},
-            eval_batch_size=4,
-        )
-        metric = BindingAffinityMetric(rngs=rngs, config=config)
-        assert isinstance(metric, MetricProtocol)
-
-    def test_binding_affinity_extends_metric_base(self, rngs: nnx.Rngs) -> None:
-        from artifex.benchmarks.metrics.protein_ligand import BindingAffinityMetric
-
-        config = EvaluationConfig(
-            name="binding_affinity",
-            metrics=["binding_affinity"],
-            metric_params={"higher_is_better": False},
-            eval_batch_size=4,
-        )
-        metric = BindingAffinityMetric(rngs=rngs, config=config)
-        assert isinstance(metric, MetricBase)
-
-    def test_molecular_validity_isinstance_metric_protocol(self, rngs: nnx.Rngs) -> None:
-        from artifex.benchmarks.metrics.protein_ligand import MolecularValidityMetric
-
-        config = EvaluationConfig(
-            name="molecular_validity",
-            metrics=["molecular_validity"],
-            metric_params={"higher_is_better": True},
-            eval_batch_size=4,
-        )
-        metric = MolecularValidityMetric(rngs=rngs, config=config)
-        assert isinstance(metric, MetricProtocol)
-
-    def test_molecular_validity_extends_metric_base(self, rngs: nnx.Rngs) -> None:
-        from artifex.benchmarks.metrics.protein_ligand import MolecularValidityMetric
-
-        config = EvaluationConfig(
-            name="molecular_validity",
-            metrics=["molecular_validity"],
-            metric_params={"higher_is_better": True},
-            eval_batch_size=4,
-        )
-        metric = MolecularValidityMetric(rngs=rngs, config=config)
-        assert isinstance(metric, MetricBase)
-
-    def test_drug_likeness_isinstance_metric_protocol(self, rngs: nnx.Rngs) -> None:
-        from artifex.benchmarks.metrics.protein_ligand import DrugLikenessMetric
-
-        config = EvaluationConfig(
-            name="drug_likeness",
-            metrics=["drug_likeness"],
-            metric_params={"drug_likeness": {"higher_is_better": True, "demo_mode": True}},
-            eval_batch_size=4,
-        )
-        metric = DrugLikenessMetric(rngs=rngs, config=config)
-        assert isinstance(metric, MetricProtocol)
-
-    def test_drug_likeness_extends_metric_base(self, rngs: nnx.Rngs) -> None:
-        from artifex.benchmarks.metrics.protein_ligand import DrugLikenessMetric
-
-        config = EvaluationConfig(
-            name="drug_likeness",
-            metrics=["drug_likeness"],
-            metric_params={"drug_likeness": {"higher_is_better": True, "demo_mode": True}},
-            eval_batch_size=4,
-        )
-        metric = DrugLikenessMetric(rngs=rngs, config=config)
-        assert isinstance(metric, MetricBase)
 
 
 # ---------------------------------------------------------------------------

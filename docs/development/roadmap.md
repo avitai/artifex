@@ -21,7 +21,7 @@ Artifex is undergoing a significant architectural refactoring. The library is be
   - Normalizing Flows: RealNVP, Glow, MAF, IAF, Neural Spline Flows
   - Energy-Based Models: Langevin dynamics, MCMC sampling
   - Autoregressive Models: PixelCNN, WaveNet, Transformer-based
-  - Geometric Models: Point clouds, meshes, SE(3) molecular flows
+  - Geometric Models: Point clouds, meshes, protein structures
 
 - **Multi-Modal Support**
   - Image: Convolutional architectures, quality metrics
@@ -30,7 +30,6 @@ Artifex is undergoing a significant architectural refactoring. The library is be
   - Protein: Structure generation with physical constraints
   - Tabular: Mixed data types
   - Timeseries: Sequential patterns
-  - Molecular: Chemical structure generation
   - Geometric: Point clouds, meshes, voxels
 
 - **Infrastructure**

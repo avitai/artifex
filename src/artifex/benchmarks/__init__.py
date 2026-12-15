@@ -28,10 +28,6 @@ from artifex.benchmarks.suites.multi_beta_vae_suite import (
     MultiBetaVAEBenchmark,
     MultiBetaVAEBenchmarkSuite,
 )
-from artifex.benchmarks.suites.protein_ligand_suite import (
-    ProteinLigandBenchmarkSuite,
-    ProteinLigandCoDesignBenchmark,
-)
 from artifex.generative_models.core.protocols.evaluation import (
     BatchableDatasetProtocol,
     BenchmarkModelProtocol,
@@ -55,8 +51,6 @@ __all__ = [
     "register_benchmark",
     "GeometricBenchmarkSuite",
     "PointCloudGenerationBenchmark",
-    "ProteinLigandBenchmarkSuite",
-    "ProteinLigandCoDesignBenchmark",
     "MultiBetaVAEBenchmarkSuite",
     "MultiBetaVAEBenchmark",
     "create_benchmark_suite",
@@ -68,19 +62,13 @@ def create_benchmark_suite(
     config: dict | None = None,
     *,
     rngs: nnx.Rngs,
-) -> GeometricBenchmarkSuite | ProteinLigandBenchmarkSuite | MultiBetaVAEBenchmarkSuite:
+) -> GeometricBenchmarkSuite | MultiBetaVAEBenchmarkSuite:
     """Create a benchmark suite of the specified type."""
     if config is None:
         config = {}
 
     if suite_type == "geometric":
         return GeometricBenchmarkSuite(config=config, rngs=rngs)
-    if suite_type == "protein_ligand":
-        return ProteinLigandBenchmarkSuite(
-            dataset_config=config.get("dataset_config"),
-            benchmark_config=config.get("benchmark_config"),
-            rngs=rngs,
-        )
     if suite_type == "multi_beta_vae":
         return MultiBetaVAEBenchmarkSuite(
             dataset_config=config.get("dataset_config"),

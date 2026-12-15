@@ -758,7 +758,7 @@ modality_class = get_modality("image")
 
 # List all registered modalities
 available = list_modalities()
-print(available)  # ['image', 'text', 'audio', 'protein', 'molecular', ...]
+print(available)  # ['image', 'text', 'audio', 'protein', ...]
 ```
 
 ## Best Practices

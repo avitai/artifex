@@ -440,7 +440,6 @@ exclude = [
   "examples/generative_models/loss_examples.py",
   "examples/generative_models/protein/protein_extensions_example.py",
   "examples/generative_models/protein/protein_extensions_with_config.py",
-  "examples/generative_models/protein/protein_ligand_benchmark_demo.py",
   "examples/generative_models/protein/protein_model_with_modality.py",
   "examples/generative_models/protein/protein_point_cloud_example.py",
   "examples/generative_models/sampling/blackjax_example.py",
@@ -601,7 +600,6 @@ select = [
 "examples/generative_models/loss_examples.py" = ["D", "T201", "BLE001", "ANN", "ARG", "B", "C90", "PLR", "PTH", "RET", "TRY"]
 "examples/generative_models/protein/protein_extensions_example.py" = ["D", "T201", "BLE001", "ANN", "ARG", "B", "C90", "PLR", "PTH", "RET", "TRY"]
 "examples/generative_models/protein/protein_extensions_with_config.py" = ["D", "T201", "BLE001", "ANN", "ARG", "B", "C90", "PLR", "PTH", "RET", "TRY"]
-"examples/generative_models/protein/protein_ligand_benchmark_demo.py" = ["D", "T201", "BLE001", "ANN", "ARG", "B", "C90", "PLR", "PTH", "RET", "TRY"]
 "examples/generative_models/protein/protein_model_with_modality.py" = ["D", "T201", "BLE001", "ANN", "ARG", "B", "C90", "PLR", "PTH", "RET", "TRY"]
 "examples/generative_models/protein/protein_point_cloud_example.py" = ["D", "T201", "BLE001", "ANN", "ARG", "B", "C90", "PLR", "PTH", "RET", "TRY"]
 "examples/generative_models/sampling/blackjax_example.py" = ["D", "T201", "BLE001", "ANN", "ARG", "B", "C90", "PLR", "PTH", "RET", "TRY"]
@@ -654,20 +652,16 @@ max-complexity = 10
 "src/artifex/benchmarks/core/nnx.py" = ["ANN204", "PLR0402"]
 "src/artifex/benchmarks/core/runner.py" = ["ANN204"]
 "src/artifex/benchmarks/datasets/celeba.py" = ["ANN202", "ANN204", "C901", "PLR0912", "PLR0913", "PLR0915", "RET505"]
-"src/artifex/benchmarks/datasets/crossdocked.py" = ["ANN202", "ANN204"]
 "src/artifex/benchmarks/datasets/ffhq.py" = ["ANN202", "ANN204", "PLR0402", "PLR0913", "RET504"]
 "src/artifex/benchmarks/datasets/geometric.py" = ["ANN202", "ANN204", "ANN206", "B009", "PLR0402", "PTH123", "RET505", "TRY301", "TRY400"]
 "src/artifex/benchmarks/datasets/protein_dataset.py" = ["ANN202", "ARG002", "RET504"]
-"src/artifex/benchmarks/datasets/qm9.py" = ["ANN202", "ANN204", "B007"]
 "src/artifex/benchmarks/datasets/synthetic_datasets.py" = ["B007", "RET504"]
 "src/artifex/benchmarks/metrics/audio.py" = ["ANN001", "ANN003", "ANN202", "ANN204", "ARG002", "PLR0913", "RET504"]
 "src/artifex/benchmarks/metrics/core.py" = ["PLR0402", "PLR0913"]
 "src/artifex/benchmarks/metrics/disentanglement.py" = ["ANN204", "PLR0402", "PLR0913", "RET504"]
 "src/artifex/benchmarks/metrics/geometric.py" = ["ANN001", "ANN003", "ANN202", "ANN204", "ARG002", "PLR0402", "RET504"]
 "src/artifex/benchmarks/metrics/image.py" = ["ANN001", "ANN003", "ANN202", "ANN204", "ARG002", "PLR0402", "PLR0913", "RET504"]
-"src/artifex/benchmarks/metrics/molecular_flows.py" = ["ANN001", "ANN003", "ANN204", "ARG002", "PLR1714", "PLR5501", "RET505"]
 "src/artifex/benchmarks/metrics/precision_recall.py" = ["PLR0402", "PLR0913"]
-"src/artifex/benchmarks/metrics/protein_ligand.py" = ["ANN001", "ANN003", "ARG002"]
 "src/artifex/benchmarks/metrics/style_metrics.py" = ["ANN001", "ANN003", "ARG002", "B905", "PLR0402", "PLR0913", "RET504"]
 "src/artifex/benchmarks/metrics/text.py" = ["ANN001", "ANN003", "ANN204", "ARG002", "B905", "PLR0402", "PLR0913", "RET504", "RET505"]
 "src/artifex/benchmarks/model_adapters/generative.py" = ["PLR0402"]
@@ -677,8 +671,6 @@ max-complexity = 10
 "src/artifex/benchmarks/suites/geometric_suite.py" = ["ANN001", "ANN204", "RET504"]
 "src/artifex/benchmarks/suites/multi_beta_vae_suite.py" = ["ANN001", "ANN003", "ANN202", "ANN204", "ARG002", "B004"]
 "src/artifex/benchmarks/suites/protein_benchmarks.py" = ["ARG002", "B905", "C901", "RET505"]
-"src/artifex/benchmarks/suites/protein_ligand_suite.py" = ["ANN001", "ANN003", "ANN204"]
-"src/artifex/benchmarks/suites/se3_molecular_flows_suite.py" = ["ANN003", "ANN204", "ARG002", "B007", "C901", "RET504", "TRY400"]
 "src/artifex/benchmarks/suites/stylegan3_suite.py" = ["ANN201", "ANN204", "PLR0402"]
 "src/artifex/benchmarks/visualization/optimization_plots.py" = ["PLR0913"]
 "src/artifex/cli/config.py" = ["B008"]
@@ -816,7 +808,6 @@ max-complexity = 10
 "src/artifex/generative_models/models/flow/maf.py" = ["ANN002", "ANN003", "ANN204", "ARG002"]
 "src/artifex/generative_models/models/flow/neural_spline.py" = ["ANN204", "ARG002", "PLR0913", "RET504"]
 "src/artifex/generative_models/models/flow/real_nvp.py" = ["ANN003", "ANN201", "ANN202", "ANN204", "ARG002"]
-"src/artifex/generative_models/models/flow/se3_molecular.py" = ["ANN003", "ANN204", "ARG002", "PLR0913", "RET504"]
 "src/artifex/generative_models/models/gan/base.py" = ["ANN204", "ARG002"]
 "src/artifex/generative_models/models/gan/conditional.py" = ["ANN204", "ARG002", "B007", "PLR0402", "RET504"]
 "src/artifex/generative_models/models/gan/cyclegan.py" = ["ANN003", "ANN204", "ARG002", "B007", "B905", "C901", "PLR0402", "PLR0915", "RET504", "RET505"]
@@ -891,7 +882,6 @@ source_url = "https://github.com/avitai/artifex/blob/main"
 "examples/generative_models/loss_examples.py" = "R024, R051/R361, R091: PerceptualLoss weights, Laplacian term, degenerate edges (losses)"
 "examples/generative_models/protein/protein_extensions_example.py" = "R260, R277, R396, R569, R570 (geometric and protein); merges with protein_extensions_with_config"
 "examples/generative_models/protein/protein_extensions_with_config.py" = "R260, R277, R396, R569, R570 (geometric and protein); merges with protein_extensions_example"
-"examples/generative_models/protein/protein_ligand_benchmark_demo.py" = "R412, R571: validity and drug-likeness mocks; deleted after W8 (drug-discovery plan)"
 "examples/generative_models/protein/protein_model_with_modality.py" = "R358 atom positions ignored, R551 no num_points check (geometric and protein)"
 "examples/generative_models/protein/protein_point_cloud_example.py" = "R256, R258/R259, R279, R358 dihedral sign and loss, lazy state, atom positions; R555 (geometric and protein)"
 "examples/generative_models/sampling/blackjax_example.py" = "R497: nuts_sampling never adapts its step (F13 samplers); the three BlackJAX examples merge into one"

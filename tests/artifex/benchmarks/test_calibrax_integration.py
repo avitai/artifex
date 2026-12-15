@@ -129,26 +129,12 @@ class TestDatasetProtocolConformance:
         assert hasattr(ShapeNetDataset, "__len__")
         assert hasattr(ShapeNetDataset, "__getitem__")
 
-    def test_crossdocked_dataset_has_protocol_methods(self) -> None:
-        """CrossDockedDataset has __len__ and __getitem__ for DatasetProtocol."""
-        from artifex.benchmarks.datasets.crossdocked import CrossDockedDataset
-
-        assert hasattr(CrossDockedDataset, "__len__")
-        assert hasattr(CrossDockedDataset, "__getitem__")
-
     def test_ffhq_dataset_has_protocol_methods(self) -> None:
         """FFHQDataset has __len__ and __getitem__ for DatasetProtocol."""
         from artifex.benchmarks.datasets.ffhq import FFHQDataset
 
         assert hasattr(FFHQDataset, "__len__")
         assert hasattr(FFHQDataset, "__getitem__")
-
-    def test_qm9_dataset_has_protocol_methods(self) -> None:
-        """QM9Dataset has __len__ and __getitem__ for DatasetProtocol."""
-        from artifex.benchmarks.datasets.qm9 import QM9Dataset
-
-        assert hasattr(QM9Dataset, "__len__")
-        assert hasattr(QM9Dataset, "__getitem__")
 
     def test_protein_dataset_has_protocol_methods(self) -> None:
         """SyntheticProteinDataset has __len__ and __getitem__ for DatasetProtocol."""
@@ -163,24 +149,6 @@ class TestDatasetProtocolConformance:
 
         assert hasattr(CelebADataset, "__len__")
         assert hasattr(CelebADataset, "__getitem__")
-
-    def test_crossdocked_instance_satisfies_protocol(self) -> None:
-        """CrossDockedDataset instance passes calibrax isinstance check."""
-        from artifex.benchmarks.datasets.crossdocked import CrossDockedDataset
-        from artifex.generative_models.core.configuration import DataConfig
-
-        config = DataConfig(
-            name="crossdocked_test",
-            dataset_name="CrossDocked2020",
-            split="train",
-            metadata={"demo_mode": True},
-        )
-        ds = CrossDockedDataset(
-            data_path="test_results/test_data/mock_crossdocked",
-            config=config,
-            rngs=nnx.Rngs(42),
-        )
-        assert isinstance(ds, DatasetProtocol)
 
 
 # ---------------------------------------------------------------------------

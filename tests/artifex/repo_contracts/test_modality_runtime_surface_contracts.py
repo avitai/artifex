@@ -274,27 +274,3 @@ def test_protein_geometric_examples_use_extension_bundle_contract() -> None:
             assert required_reference in contents, (
                 f"{relative_path} is missing {required_reference!r}"
             )
-
-
-def test_protein_ligand_demo_docs_use_generic_constraint_extension() -> None:
-    """The protein-ligand demo doc should teach the domain-agnostic constraint extension."""
-    contents = (REPO_ROOT / "docs/tutorials/protein/protein-ligand-benchmark-demo.md").read_text()
-
-    banned_references = [
-        '"use_chemical_constraints": True',
-        '"use_chemical_constraints": False',
-        "'use_chemical_constraints': True",
-        "'use_chemical_constraints': False",
-        'metadata={"use_chemical_constraints"',
-        "metadata={'use_chemical_constraints'",
-        "ChemicalConstraintConfig",
-    ]
-    required_references = [
-        "FlatBottomConstraintConfig",
-        "FlatBottomConstraintExtension",
-    ]
-
-    for banned_reference in banned_references:
-        assert banned_reference not in contents
-    for required_reference in required_references:
-        assert required_reference in contents

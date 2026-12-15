@@ -86,7 +86,7 @@ class ExtensionsRegistry:
         """Get all extensions available for a modality.
 
         Args:
-            modality: The modality name (e.g., 'image', 'molecular', 'geometric')
+            modality: The modality name (e.g., 'image', 'protein', 'geometric')
 
         Returns:
             List of extension names that support the specified modality

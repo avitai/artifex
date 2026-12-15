@@ -89,9 +89,6 @@ EMBED_LOOKUP = (
     " the float64 copy of {embed} looks up in float32 and its float32 rounding swamps the finite"
     " differences"
 )
-SE3_EMBED_DTYPE = EMBED_LOOKUP.format(
-    embed="SE3CouplingLayer's atom_embedding (se3_molecular.py:221)"
-)
 STORED_RNGS_TWICE = (
     "R027 {model} stores self.rngs ({where}) and so does {holder}, built from the same Rngs, so"
     " the two share one RngCount and tree mode refuses the module"
@@ -110,11 +107,6 @@ LDM_SAMPLING = (
     "R527 LDMModel.__call__ falls back to the Rngs the module stores (latent.py:443-444) for its"
     " reparameterisation, timestep and forward-diffusion draws (latent.py:400, 456; ddpm.py:85),"
     " so .eval() calls draw keys and differ, as R520 does for the VAE"
-)
-SE3_JIT_METHOD = (
-    "R523 SE3MolecularFlow.log_prob is decorated with nnx.jit (se3_molecular.py:442), whose"
-    " write-back of the module's stored Rngs raises TraceContextError under an outer jax.grad; the"
-    " undecorated method differentiates"
 )
 AUTOREGRESSIVE_SHARED_RNGS = (
     "R220 AutoregressiveModel stores its Rngs again as self._rngs (autoregressive/base.py:49),"
@@ -266,11 +258,7 @@ _BENCHMARK_HOST_VALUE_METRICS = {
     "image.ISMetric": "image.py:595-598",
     "image.LPIPSMetric": "image.py:381-382",
     "image.SSIMMetric": "image.py:496-497",
-    "molecular_flows.MolecularFlowsMetrics": "molecular_flows.py:342-358",
     "precision_recall.PrecisionRecallMetric": "precision_recall.py:204-208",
-    "protein_ligand.BindingAffinityMetric": "protein_ligand.py:68-73",
-    "protein_ligand.MolecularValidityMetric": "protein_ligand.py:170-175",
-    "protein_ligand.DrugLikenessMetric": "protein_ligand.py:359-364",
     "style_metrics.StyleGANMetrics": "style_metrics.py:560",
     "text.PerplexityMetric": "text.py:345",
 }
@@ -337,7 +325,6 @@ _VIEW_RNGS_PATHS = {
     "models.flow.neural_spline.RationalQuadraticSplineTransform": "rngs",
     "models.flow.neural_spline.SplineCouplingLayer": "spline_transform.rngs",
     "models.flow.real_nvp.RealNVP": "rngs",
-    "models.flow.se3_molecular.SE3MolecularFlow": "rngs",
     "models.gan.base.GAN": "rngs",
     "models.gan.conditional.ConditionalGAN": "rngs",
     "models.gan.cyclegan.CycleGAN": "rngs",
@@ -471,13 +458,6 @@ def _flow() -> dict[tuple[str, str], str]:
             (f"{_FLOW}.neural_spline.NeuralSplineFlow", check): SPLINE_SHARED_RNGS
             for check in ("tree_mode_split", "gradient_matches_finite_differences")
         },
-        **{
-            (f"{_FLOW}.se3_molecular.SE3MolecularFlow", check): SE3_JIT_METHOD
-            for check in gradients
-        },
-        (f"{_FLOW}.se3_molecular.SE3CouplingLayer", "gradient_matches_finite_differences"): (
-            SE3_EMBED_DTYPE
-        ),
     }
     for module in ("maf.MAFLayer", "maf.MAF", "iaf.IAFLayer", "iaf.IAF"):
         failures[(f"{_FLOW}.{module}", "gradient_matches_finite_differences")] = MADE_DEAD_UNITS

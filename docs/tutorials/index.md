@@ -333,22 +333,6 @@ Topics](../roadmap/planned-examples.md).
 </div>
 </div>
 
-<div class="example-card" data-tags="protein,ligand,se3,equivariance,advanced">
-<div class="card-header">
-<h3><a href="protein/protein-ligand-benchmark-demo.md">Protein-Ligand Benchmark</a></h3>
-<span class="difficulty advanced">Advanced</span>
-</div>
-<p>Protein-ligand binding site generation</p>
-<div class="tags">
-<span class="tag">Protein</span>
-<span class="tag">SE(3)</span>
-<span class="tag">Equivariant</span>
-</div>
-<div class="card-footer">
-<span class="time">⏱ 60 min</span>
-</div>
-</div>
-
 </div>
 
 ## Framework & Techniques
@@ -468,7 +452,7 @@ Topics](../roadmap/planned-examples.md).
 | **Diffusion** | [Basic](basic/diffusion-mnist.md), [Training](basic/diffusion-mnist-demo.md), [DiT](diffusion/dit-demo.md) | ⭐ - ⭐⭐⭐ |
 | **Flow** | [Basic](basic/flow-mnist.md) | ⭐ - ⭐⭐ |
 | **EBM** | [Simple EBM](energy/simple-ebm.md) | ⭐⭐⭐ |
-| **Protein** | [Modality](protein/protein-model-with-modality.md), [Point Cloud](protein/protein-point-cloud-example.md), [Extensions](protein/protein-extensions-with-config.md), [Ligand](protein/protein-ligand-benchmark-demo.md) | ⭐⭐ - ⭐⭐⭐ |
+| **Protein** | [Modality](protein/protein-model-with-modality.md), [Point Cloud](protein/protein-point-cloud-example.md), [Extensions](protein/protein-extensions-with-config.md) | ⭐⭐ - ⭐⭐⭐ |
 | **Geometric** | [Benchmark](geometric/geometric-benchmark-demo.md) | ⭐⭐⭐ |
 
 ### By Dataset
@@ -476,7 +460,7 @@ Topics](../roadmap/planned-examples.md).
 | Dataset | Examples |
 |---------|----------|
 | **MNIST** | [VAE](basic/vae-mnist.md) · [GAN](basic/simple-gan.md) · [Diffusion](basic/diffusion-mnist.md) · [Diffusion Training](basic/diffusion-mnist-demo.md) · [Flow](basic/flow-mnist.md) |
-| **Protein/3D** | [Modality](protein/protein-model-with-modality.md) · [Point Cloud](protein/protein-point-cloud-example.md) · [Extensions](protein/protein-extensions-with-config.md) · [Ligand](protein/protein-ligand-benchmark-demo.md) · [Geometric](geometric/geometric-benchmark-demo.md) |
+| **Protein/3D** | [Modality](protein/protein-model-with-modality.md) · [Point Cloud](protein/protein-point-cloud-example.md) · [Extensions](protein/protein-extensions-with-config.md) · [Geometric](geometric/geometric-benchmark-demo.md) |
 
 ### By Topic
 
@@ -486,9 +470,9 @@ Topics](../roadmap/planned-examples.md).
 
 **Transformers** · [DiT Demo](diffusion/dit-demo.md)
 
-**Equivariance** · [Protein-Ligand](protein/protein-ligand-benchmark-demo.md) · [Geometric](geometric/geometric-benchmark-demo.md)
+**Equivariance** · [Geometric](geometric/geometric-benchmark-demo.md)
 
-**Benchmarking** · [β-VAE](vae/multi-beta-vae-benchmark-demo.md) · [Protein-Ligand](protein/protein-ligand-benchmark-demo.md) · [Geometric](geometric/geometric-benchmark-demo.md)
+**Benchmarking** · [β-VAE](vae/multi-beta-vae-benchmark-demo.md) · [Geometric](geometric/geometric-benchmark-demo.md)
 
 **Configuration** · [Protein Extensions](protein/protein-extensions-with-config.md) · [Framework Features](framework/framework-features-demo.md)
 

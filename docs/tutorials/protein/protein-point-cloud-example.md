@@ -469,14 +469,6 @@ In this example, you learned:
 
     [:octicons-arrow-right-24: geometric-benchmark-demo.md](../geometric/geometric-benchmark-demo.md)
 
-- :material-flask: **Protein Ligand Benchmark**
-
-    ---
-
-    Advanced protein-ligand interaction modeling
-
-    [:octicons-arrow-right-24: protein-ligand-benchmark-demo.md](protein-ligand-benchmark-demo.md)
-
 </div>
 
 ## Additional Resources

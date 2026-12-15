@@ -15,7 +15,7 @@ Artifex is a JAX/Flax NNX generative modeling library under active development.
 The current checked-in runtime exposes typed model protocols, a centralized
 model factory, retained model-family packages for VAE, GAN, diffusion, flow,
 autoregressive, energy-based, and geometric work, and retained modality owners
-for image, text, audio, protein, molecular, tabular, and time-series data.
+for image, text, audio, protein, tabular, and time-series data.
 The repository also keeps narrower experimental surfaces for benchmarking,
 experimental production optimization, and multi-modal helpers. This preprint is
 therefore a status document for a research library in motion, not a completeness
@@ -121,8 +121,7 @@ has no evaluation package.
 The retained benchmark layer lives in `artifex.benchmarks` and currently exposes
 registry helpers such as `register_benchmark`, which registers into calibrax's
 benchmark registry, plus a small set of retained suites such as
-`GeometricBenchmarkSuite`, `ProteinLigandBenchmarkSuite`, and
-`MultiBetaVAEBenchmarkSuite`. This is an
+`GeometricBenchmarkSuite` and `MultiBetaVAEBenchmarkSuite`. This is an
 experimental benchmark substrate, not a claim that the repository ships one
 complete cross-modality benchmark platform.
 

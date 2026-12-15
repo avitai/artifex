@@ -12,7 +12,7 @@ from tests.artifex.nnx_conformance.cases.inputs import BATCH, normal
 
 
 _FLOW = "artifex.generative_models.models.flow"
-_FLOW_DIM, _CONDITION_DIM, _ATOMS = 4, 3, 6
+_FLOW_DIM, _CONDITION_DIM = 4, 3
 _GLOW_IMAGE = (4, 4, 4)
 
 
@@ -59,18 +59,6 @@ def _features_and_condition(key: jax.Array) -> tuple[jax.Array, ...]:
     )
 
 
-def _molecule(key: jax.Array, *, features: int | None = None) -> tuple[jax.Array, ...]:
-    """Coordinates, then atom features or atom types, then a mask whose last two atoms are padding."""
-    k1, k2 = jax.random.split(key)
-    coordinates = jax.random.normal(k1, (BATCH, _ATOMS, 3))
-    if features is None:
-        second = jax.random.randint(k2, (BATCH, _ATOMS), 0, 5)
-    else:
-        second = jax.random.normal(k2, (BATCH, _ATOMS, features))
-    mask = jnp.broadcast_to(jnp.arange(_ATOMS) < _ATOMS - 2, (BATCH, _ATOMS))
-    return coordinates, second, mask
-
-
 def _spline_inputs(key: jax.Array) -> tuple[jax.Array, ...]:
     bins = 4
     k1, k2, k3, k4 = jax.random.split(key, 4)
@@ -115,11 +103,9 @@ def cases() -> dict[str, Case]:
         maf,
         neural_spline,
         real_nvp,
-        se3_molecular,
     )
 
     spline = neural_spline
-    se3 = se3_molecular
     channels = _GLOW_IMAGE[-1]
     return {
         f"{_FLOW}.real_nvp.CouplingLayer": Case(
@@ -243,25 +229,6 @@ def cases() -> dict[str, Case]:
             ),
             inputs=normal(_FLOW_DIM),
             call=_model_both_ways,
-        ),
-        f"{_FLOW}.se3_molecular.SE3EquivariantLayer": Case(
-            build=lambda r: se3.SE3EquivariantLayer(8, 8, _ATOMS, rngs=r),
-            inputs=lambda key: _molecule(key, features=8),
-        ),
-        f"{_FLOW}.se3_molecular.SE3CouplingLayer": Case(
-            build=lambda r: se3.SE3CouplingLayer(8, _ATOMS, 5, rngs=r),
-            inputs=_molecule,
-            call=lambda module, coordinates, types, mask: (
-                module(coordinates, types, mask),
-                module(coordinates, types, mask, reverse=True),
-            ),
-        ),
-        f"{_FLOW}.se3_molecular.SE3MolecularFlow": Case(
-            build=lambda r: se3.SE3MolecularFlow(
-                hidden_dim=8, num_layers=1, num_coupling_layers=2, max_atoms=_ATOMS, rngs=r
-            ),
-            inputs=_molecule,
-            call=lambda module, coordinates, types, mask: module.log_prob(coordinates, types, mask),
         ),
         f"{_FLOW}.flow_matching.FlowMatchingModel": Case(
             build=lambda r: flow_matching.FlowMatchingModel(

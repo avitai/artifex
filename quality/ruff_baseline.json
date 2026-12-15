@@ -26,10 +26,6 @@
       "PLR0915": 1,
       "RET505": 1
     },
-    "src/artifex/benchmarks/datasets/crossdocked.py": {
-      "ANN202": 1,
-      "ANN204": 1
-    },
     "src/artifex/benchmarks/datasets/ffhq.py": {
       "ANN202": 2,
       "ANN204": 2,
@@ -52,11 +48,6 @@
       "ANN202": 1,
       "ARG002": 1,
       "RET504": 1
-    },
-    "src/artifex/benchmarks/datasets/qm9.py": {
-      "ANN202": 2,
-      "ANN204": 1,
-      "B007": 2
     },
     "src/artifex/benchmarks/datasets/synthetic_datasets.py": {
       "B007": 1,
@@ -100,23 +91,9 @@
       "PLR0913": 1,
       "RET504": 1
     },
-    "src/artifex/benchmarks/metrics/molecular_flows.py": {
-      "ANN001": 4,
-      "ANN003": 1,
-      "ANN204": 1,
-      "ARG002": 4,
-      "PLR1714": 2,
-      "PLR5501": 1,
-      "RET505": 1
-    },
     "src/artifex/benchmarks/metrics/precision_recall.py": {
       "PLR0402": 1,
       "PLR0913": 1
-    },
-    "src/artifex/benchmarks/metrics/protein_ligand.py": {
-      "ANN001": 6,
-      "ANN003": 3,
-      "ARG002": 8
     },
     "src/artifex/benchmarks/metrics/style_metrics.py": {
       "ANN001": 24,
@@ -174,20 +151,6 @@
       "B905": 2,
       "C901": 1,
       "RET505": 1
-    },
-    "src/artifex/benchmarks/suites/protein_ligand_suite.py": {
-      "ANN001": 4,
-      "ANN003": 4,
-      "ANN204": 2
-    },
-    "src/artifex/benchmarks/suites/se3_molecular_flows_suite.py": {
-      "ANN003": 2,
-      "ANN204": 2,
-      "ARG002": 1,
-      "B007": 1,
-      "C901": 1,
-      "RET504": 1,
-      "TRY400": 1
     },
     "src/artifex/benchmarks/suites/stylegan3_suite.py": {
       "ANN201": 1,
@@ -902,13 +865,6 @@
       "ANN202": 1,
       "ANN204": 2,
       "ARG002": 3
-    },
-    "src/artifex/generative_models/models/flow/se3_molecular.py": {
-      "ANN003": 2,
-      "ANN204": 3,
-      "ARG002": 2,
-      "PLR0913": 1,
-      "RET504": 4
     },
     "src/artifex/generative_models/models/gan/base.py": {
       "ANN204": 3,

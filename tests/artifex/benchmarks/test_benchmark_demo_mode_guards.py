@@ -3,18 +3,10 @@ from pathlib import Path
 import flax.nnx as nnx
 import pytest
 
-from artifex.benchmarks.datasets.crossdocked import CrossDockedDataset
 from artifex.benchmarks.datasets.geometric import ShapeNetDataset
 from artifex.benchmarks.datasets.protein_dataset import SyntheticProteinDataset
 from artifex.benchmarks.suites.protein_benchmarks import ProteinBenchmarkSuite
 from artifex.generative_models.core.configuration import DataConfig
-
-
-def test_crossdocked_requires_explicit_demo_mode() -> None:
-    config = DataConfig(name="crossdocked", dataset_name="crossdocked")
-
-    with pytest.raises(RuntimeError, match="demo"):
-        CrossDockedDataset(data_path="./tmp/crossdocked", config=config, rngs=nnx.Rngs(42))
 
 
 def test_synthetic_protein_dataset_requires_explicit_demo_mode() -> None:
