@@ -258,3 +258,38 @@ class TestPotentialGuidanceExtension:
                 PotentialGuidanceConfig(name="ok"),
                 potential_fn="not_callable",  # type: ignore[arg-type]
             )
+        with pytest.raises(ValueError, match="clip_mode"):
+            PotentialGuidanceConfig(
+                name="bad_mode",
+                clip_mode="invalid",  # type: ignore[arg-type]
+            )
+
+    def test_global_clip_mode_scales_full_tensor_and_supports_second_order_ad(self) -> None:
+        """Global clip mode caps the flattened L2 norm and keeps second-order AD finite."""
+
+        def quadratic_potential(x: jax.Array, context: dict) -> jax.Array:
+            del context
+            return -0.5 * jnp.sum(jnp.square(x))
+
+        config = PotentialGuidanceConfig(
+            name="global_clipped_guidance",
+            guidance_scale=1.0,
+            gradient_clip=1.3,
+            clip_mode="global",
+        )
+        ext = PotentialGuidanceExtension(config, potential_fn=quadratic_potential)
+        # Grad is [[-3, -4, 0], [0, 0, -12]], global L2 norm = 13.0 -> scale = 1.3 / 13.0 = 0.1
+        sample = jnp.array([[3.0, 4.0, 0.0], [0.0, 0.0, 12.0]])
+        grad = nnx.jit(lambda m, x: m.potential_grad(x, {}), graph=False)(ext, sample)
+        assert jnp.allclose(grad, -0.1 * sample, atol=1e-6)
+        assert jnp.allclose(jnp.linalg.norm(grad), 1.3, atol=1e-6)
+
+        # Below threshold: unclipped
+        small = jnp.array([[0.3, 0.4, 0.0], [0.0, 0.0, 0.0]])
+        grad_small = ext.potential_grad(small, {})
+        assert jnp.allclose(grad_small, -small, atol=1e-6)
+
+        # Second-order AD at zero stays finite and exact
+        jac = jax.jacobian(lambda x: ext.potential_grad(x, {}))(jnp.zeros((2, 3)))
+        assert jnp.all(jnp.isfinite(jac))
+        assert jnp.allclose(jac.reshape(6, 6), -jnp.eye(6), atol=1e-6)

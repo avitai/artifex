@@ -520,9 +520,12 @@ class PotentialGuidanceExtension(SamplingExtension):
         grad = jax.grad(lambda x: jnp.sum(self.potential_fn(x, context)))(arr)
         clip = self.config.gradient_clip
         if clip is not None:
-            grad_norm = (
-                safe_norm(grad, axis=-1, keepdims=True) if grad.ndim > 1 else safe_norm(grad)
-            )
+            if self.config.clip_mode == "global":
+                grad_norm = safe_norm(grad.reshape(-1))
+            elif grad.ndim > 1:
+                grad_norm = safe_norm(grad, axis=-1, keepdims=True)
+            else:
+                grad_norm = safe_norm(grad)
             clip_val = jnp.asarray(clip, dtype=grad.dtype)
             over = grad_norm > clip_val
             safe_denom = jnp.where(over, grad_norm, clip_val)
