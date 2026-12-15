@@ -187,3 +187,28 @@ class TestTabularResNetBlockAndResidualMLP:
             ResidualMLPConfig(in_features=8, hidden_dim=16, num_blocks=0)
         with pytest.raises(ValueError, match="norm"):
             TabularResNetBlockConfig(features=8, norm="invalid")  # type: ignore[arg-type]
+
+        # Precision and param_dtype forwarding through ResidualMLP and TabularResNetBlock.
+        with jax.enable_x64(True):
+            model64 = ResidualMLP(
+                ResidualMLPConfig(
+                    in_features=6,
+                    hidden_dim=12,
+                    num_blocks=2,
+                    out_features=3,
+                    dtype=jnp.float64,
+                    param_dtype=jnp.float64,
+                    precision=jax.lax.Precision.HIGHEST,
+                ),
+                rngs=nnx.Rngs(9),
+            )
+            assert model64.input_proj.precision == jax.lax.Precision.HIGHEST
+            assert model64.input_proj.kernel[...].dtype == jnp.float64
+            assert model64.output_proj is not None
+            assert model64.output_proj.precision == jax.lax.Precision.HIGHEST
+            for blk in model64.blocks:
+                assert blk.linear1.precision == jax.lax.Precision.HIGHEST
+                assert blk.linear2.precision == jax.lax.Precision.HIGHEST
+                assert blk.linear1.kernel[...].dtype == jnp.float64
+            y64 = model64(jnp.ones((4, 6), dtype=jnp.float64))
+            assert y64.dtype == jnp.float64 and y64.shape == (4, 3)

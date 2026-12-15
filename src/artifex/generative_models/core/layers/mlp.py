@@ -22,7 +22,10 @@ from collections.abc import Callable
 from typing import Literal
 
 import jax
+import jax.numpy as jnp
 from flax import nnx
+from flax.typing import PrecisionLike
+from jax.typing import DTypeLike
 
 from artifex.generative_models.core.gradient_checkpointing import apply_remat
 from artifex.generative_models.core.layers._utils import get_activation_function
@@ -39,16 +42,30 @@ def _count_params(module: nnx.Module) -> int:
     )
 
 
-def _make_norm(norm: NormKind, num_features: int, *, rngs: nnx.Rngs) -> nnx.Module | None:
+def _make_norm(
+    norm: NormKind,
+    num_features: int,
+    *,
+    dtype: DTypeLike | None = None,
+    param_dtype: DTypeLike = jnp.float32,
+    rngs: nnx.Rngs,
+) -> nnx.Module | None:
     """Construct a LayerNorm, BatchNorm, or ``None`` normalization layer."""
     if norm == "layer":
-        return nnx.LayerNorm(num_features=num_features, rngs=rngs)
+        return nnx.LayerNorm(
+            num_features=num_features,
+            dtype=dtype,
+            param_dtype=param_dtype,
+            rngs=rngs,
+        )
     if norm == "batch":
         return nnx.BatchNorm(
             num_features=num_features,
             use_running_average=False,
             momentum=0.9,
             epsilon=1e-5,
+            dtype=dtype,
+            param_dtype=param_dtype,
             rngs=rngs,
         )
     if norm == "none":
@@ -270,6 +287,9 @@ class TabularResNetBlockConfig:
         hidden_dropout_rate: Optional post-activation dropout probability
             (defaults to ``dropout_rate``).
         use_bias: Whether linear projections include a bias vector.
+        dtype: Optional computation dtype forwarded to linear and norm layers.
+        param_dtype: Parameter storage dtype forwarded to linear and norm layers.
+        precision: Optional XLA matmul precision forwarded to ``nnx.Linear``.
     """
 
     features: int
@@ -279,6 +299,9 @@ class TabularResNetBlockConfig:
     dropout_rate: float = 0.0
     hidden_dropout_rate: float | None = None
     use_bias: bool = True
+    dtype: DTypeLike | None = None
+    param_dtype: DTypeLike = jnp.float32
+    precision: PrecisionLike = None
 
     def __post_init__(self) -> None:
         """Validate dimensions, normalization kind, and dropout probabilities."""
@@ -320,11 +343,20 @@ class TabularResNetBlock(nnx.Module):
             else config.hidden_dropout_rate
         )
 
-        self.norm = _make_norm(config.norm, self.features, rngs=rngs)
+        self.norm = _make_norm(
+            config.norm,
+            self.features,
+            dtype=config.dtype,
+            param_dtype=config.param_dtype,
+            rngs=rngs,
+        )
         self.linear1 = nnx.Linear(
             in_features=self.features,
             out_features=self.hidden_features,
             use_bias=config.use_bias,
+            dtype=config.dtype,
+            param_dtype=config.param_dtype,
+            precision=config.precision,
             rngs=rngs,
         )
         self.activation = get_activation_function(config.activation)
@@ -335,6 +367,9 @@ class TabularResNetBlock(nnx.Module):
             in_features=self.hidden_features,
             out_features=self.features,
             use_bias=config.use_bias,
+            dtype=config.dtype,
+            param_dtype=config.param_dtype,
+            precision=config.precision,
             rngs=rngs,
         )
         self.residual_dropout = (
@@ -377,6 +412,9 @@ class ResidualMLPConfig:
         dropout_rate: Residual dropout probability inside each block.
         hidden_dropout_rate: Optional post-activation dropout inside each block.
         use_bias: Whether linear projections include a bias vector.
+        dtype: Optional computation dtype forwarded to linear and norm layers.
+        param_dtype: Parameter storage dtype forwarded to linear and norm layers.
+        precision: Optional XLA matmul precision forwarded to ``nnx.Linear``.
     """
 
     in_features: int
@@ -389,6 +427,9 @@ class ResidualMLPConfig:
     dropout_rate: float = 0.0
     hidden_dropout_rate: float | None = None
     use_bias: bool = True
+    dtype: DTypeLike | None = None
+    param_dtype: DTypeLike = jnp.float32
+    precision: PrecisionLike = None
 
     def __post_init__(self) -> None:
         """Validate dimensions, block count, and normalization kind."""
@@ -430,6 +471,9 @@ class ResidualMLP(nnx.Module):
             in_features=config.in_features,
             out_features=config.hidden_dim,
             use_bias=config.use_bias,
+            dtype=config.dtype,
+            param_dtype=config.param_dtype,
+            precision=config.precision,
             rngs=rngs,
         )
         block_cfg = TabularResNetBlockConfig(
@@ -440,17 +484,29 @@ class ResidualMLP(nnx.Module):
             dropout_rate=config.dropout_rate,
             hidden_dropout_rate=config.hidden_dropout_rate,
             use_bias=config.use_bias,
+            dtype=config.dtype,
+            param_dtype=config.param_dtype,
+            precision=config.precision,
         )
         self.blocks: nnx.List[TabularResNetBlock] = nnx.List(
             [TabularResNetBlock(block_cfg, rngs=rngs) for _ in range(config.num_blocks)]
         )
-        self.final_norm = _make_norm(config.norm, config.hidden_dim, rngs=rngs)
+        self.final_norm = _make_norm(
+            config.norm,
+            config.hidden_dim,
+            dtype=config.dtype,
+            param_dtype=config.param_dtype,
+            rngs=rngs,
+        )
         self.final_activation = get_activation_function(config.activation)
         self.output_proj = (
             nnx.Linear(
                 in_features=config.hidden_dim,
                 out_features=config.out_features,
                 use_bias=config.use_bias,
+                dtype=config.dtype,
+                param_dtype=config.param_dtype,
+                precision=config.precision,
                 rngs=rngs,
             )
             if config.out_features is not None

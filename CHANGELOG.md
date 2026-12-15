@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `AdaptiveLayerNormModulation`, `AdaLN`, `SwiGLU`) in
   `artifex.generative_models.core.layers.conditioning` and refactor `DiTBlock` and
   `FinalLayer` in `artifex.generative_models.models.backbones.dit` onto them.
+- Add optional `dtype`, `param_dtype`, and `precision` fields to `TabularResNetBlockConfig` and
+  `ResidualMLPConfig` in `artifex.generative_models.core.layers.mlp`, forwarding them to
+  underlying `nnx.Linear` and normalization layers.
 - Add `simpo_gamma: float = 0.0` (validated non-negative target reward margin for
   `reference_free=True`, Meng et al., NeurIPS 2024) to `DPOConfig` and `DPOTrainer`.
 - `core.sampling.sample_token` draws a token with temperature, top-k and top-p filtering, and
