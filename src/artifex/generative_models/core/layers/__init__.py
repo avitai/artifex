@@ -38,8 +38,19 @@ from artifex.generative_models.core.layers.clifford import (
     get_3d_clifford_kernel,
     MultiVectorActivation,
 )
+from artifex.generative_models.core.layers.conditioning import (
+    AdaLN,
+    AdaLNConfig,
+    AdaptiveLayerNormModulation,
+    AdaptiveLayerNormModulationConfig,
+    modulate,
+    SwiGLU,
+    SwiGLUConfig,
+)
 from artifex.generative_models.core.layers.egnn import EGNNBlock, EGNNLayer
 from artifex.generative_models.core.layers.flash_attention import (
+    chunked_dot_product_attention,
+    ChunkedAttentionConfig,
     flash_dot_product_attention,
     FlashMultiHeadAttention,
 )
@@ -138,10 +149,19 @@ __all__ = [
     "TransformerDecoderBlock",
     "TransformerEncoder",
     "TransformerDecoder",
-    # Flash attention
-    "FlashMultiHeadAttention",
-    "flash_dot_product_attention",
+    # Flash attention & adaptive conditioning
+    "AdaLN",
+    "AdaLNConfig",
+    "AdaptiveLayerNormModulation",
+    "AdaptiveLayerNormModulationConfig",
     "AttentionBackend",
+    "ChunkedAttentionConfig",
+    "FlashMultiHeadAttention",
+    "SwiGLU",
+    "SwiGLUConfig",
+    "chunked_dot_product_attention",
+    "flash_dot_product_attention",
+    "modulate",
     # EGNN layers
     "EGNNBlock",
     "EGNNLayer",

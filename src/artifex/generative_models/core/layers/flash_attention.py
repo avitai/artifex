@@ -27,6 +27,7 @@ Based on:
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import jax
@@ -159,6 +160,434 @@ def _contract_with_values(weights: Array, value: Array, precision: PrecisionLike
     return out.reshape((*out.shape[:-3], query_heads, out.shape[-1]))
 
 
+def _broadcast_bias_or_mask_seq(
+    tensor: Array,
+    *,
+    batch_shape: tuple[int, ...],
+    q_len: int,
+    kv_len: int,
+) -> Array:
+    """Broadcast leading batch dims and ``(q_len, kv_len)`` to match cuDNN layout checks."""
+    head_dim = tensor.shape[-3]
+    leading = tensor.shape[:-3]
+    if leading and leading != batch_shape:
+        # Preserve broadcastable batch-1 if every leading axis is 1; else broadcast to batch_shape.
+        if all(d == 1 for d in leading):
+            target_lead: tuple[int, ...] = (1,)
+            tensor = tensor.reshape((1, head_dim, tensor.shape[-2], tensor.shape[-1]))
+        else:
+            target_lead = batch_shape
+            tensor = jnp.broadcast_to(
+                tensor, (*batch_shape, head_dim, tensor.shape[-2], tensor.shape[-1])
+            )
+    else:
+        target_lead = leading
+    flat_batch = 1
+    for d in target_lead:
+        flat_batch *= d
+    tensor = tensor.reshape((flat_batch, head_dim, tensor.shape[-2], tensor.shape[-1]))
+    return jnp.broadcast_to(tensor, (flat_batch, head_dim, q_len, kv_len))
+
+
+def _pad_odd_cudnn_inputs(
+    q: Array,
+    k: Array,
+    v: Array,
+    b: Array,
+    m: Array | None,
+) -> tuple[Array, Array, Array, Array, Array]:
+    """Pad odd query or key lengths by 1 with masked key slots for cuDNN biased backward."""
+    orig_q_len, orig_kv_len = q.shape[1], k.shape[1]
+    pad_q, pad_k = orig_q_len % 2, orig_kv_len % 2
+    if pad_q:
+        q = jnp.pad(q, ((0, 0), (0, pad_q), (0, 0), (0, 0)))
+    if pad_k:
+        k = jnp.pad(k, ((0, 0), (0, pad_k), (0, 0), (0, 0)))
+        v = jnp.pad(v, ((0, 0), (0, pad_k), (0, 0), (0, 0)))
+    b_pad = jnp.pad(b, ((0, 0), (0, 0), (0, pad_q), (0, pad_k)))
+    if m is None:
+        valid_k = jnp.arange(orig_kv_len + pad_k) < orig_kv_len
+        m_pad = jnp.broadcast_to(
+            valid_k[None, None, None, :],
+            (1, 1, orig_q_len + pad_q, orig_kv_len + pad_k),
+        )
+    else:
+        m_pad = jnp.pad(m, ((0, 0), (0, 0), (0, pad_q), (0, pad_k)), constant_values=False)
+    return q, k, v, b_pad, m_pad
+
+
+def _prepare_cudnn_inputs(
+    query: Array,
+    key: Array,
+    value: Array,
+    bias: Array | None,
+    mask: Array | None,
+) -> tuple[Array, Array, Array, Array | None, Array | None, tuple[int, ...], int]:
+    """Adapt arbitrary-batch, broadcast-mask, and odd-length biased inputs for cuDNN.
+
+    Guards three constraints in ``jax._src.cudnn.fused_attention_stablehlo``:
+    1. Flattens arbitrary leading batch dims ``*B`` into 4D ``(B_flat, T, H, D)``.
+    2. Broadcasts ``bias`` and ``mask`` along ``(T, S)`` (cuDNN rejects ``bT != qT``
+       or ``bS != vS``).
+    3. Pads odd ``T`` or ``S`` by 1 when ``bias is not None`` and masks out the
+       padded key slot with ``False`` so cuDNN backward accepts arbitrary odd
+       sequence lengths without raising ``NotImplementedError``.
+    """
+    batch_shape = query.shape[:-3]
+    orig_q_len, orig_kv_len = query.shape[-3], key.shape[-3]
+    flat_batch = 1
+    for d in batch_shape:
+        flat_batch *= d
+
+    q = query.reshape((flat_batch, orig_q_len, query.shape[-2], query.shape[-1]))
+    k = key.reshape((flat_batch, orig_kv_len, key.shape[-2], key.shape[-1]))
+    v = value.reshape((flat_batch, orig_kv_len, value.shape[-2], value.shape[-1]))
+
+    b = (
+        _broadcast_bias_or_mask_seq(
+            bias, batch_shape=batch_shape, q_len=orig_q_len, kv_len=orig_kv_len
+        )
+        if bias is not None
+        else None
+    )
+    m = (
+        _broadcast_bias_or_mask_seq(
+            jnp.asarray(mask, dtype=bool),
+            batch_shape=batch_shape,
+            q_len=orig_q_len,
+            kv_len=orig_kv_len,
+        )
+        if mask is not None
+        else None
+    )
+    if b is not None and (orig_q_len % 2 != 0 or orig_kv_len % 2 != 0):
+        q, k, v, b, m = _pad_odd_cudnn_inputs(q, k, v, b, m)
+
+    return q, k, v, b, m, batch_shape, orig_q_len
+
+
+@dataclass(frozen=True)
+class _ChunkSpec:
+    """Static tiling geometry for chunked online-softmax attention."""
+
+    batch_shape: tuple[int, ...]
+    flat_batch: int
+    q_heads: int
+    q_len: int
+    kv_len: int
+    q_cs: int
+    k_cs: int
+    pad_q: int
+    pad_k: int
+    acc_dtype: Dtype
+
+
+def _tile_chunked_qkv(
+    q: Array,
+    k: Array,
+    v: Array,
+    spec: _ChunkSpec,
+    scale: float | None,
+) -> tuple[Array, Array, Array]:
+    """Scale, repeat GQA heads, pad, and tile Q/K/V into scan-major chunk sequences."""
+    head_dim = q.shape[-1]
+    kv_heads, val_dim = k.shape[-2], v.shape[-1]
+    if spec.q_heads % kv_heads != 0:
+        msg = f"Query heads ({spec.q_heads}) must be a multiple of KV heads ({kv_heads})"
+        raise ValueError(msg)
+    if kv_heads != spec.q_heads:
+        repeats = spec.q_heads // kv_heads
+        k = jnp.repeat(k, repeats, axis=-2)
+        v = jnp.repeat(v, repeats, axis=-2)
+
+    logit_scale = (1.0 / (head_dim**0.5)) if scale is None else float(scale)
+    q_flat = (q * jnp.asarray(logit_scale, dtype=q.dtype)).reshape(
+        (spec.flat_batch, spec.q_len, spec.q_heads, head_dim)
+    )
+    k_flat = k.reshape((spec.flat_batch, spec.kv_len, spec.q_heads, head_dim))
+    v_flat = v.reshape((spec.flat_batch, spec.kv_len, spec.q_heads, val_dim))
+
+    if spec.pad_q:
+        q_flat = jnp.pad(q_flat, ((0, 0), (0, spec.pad_q), (0, 0), (0, 0)))
+    if spec.pad_k:
+        k_flat = jnp.pad(k_flat, ((0, 0), (0, spec.pad_k), (0, 0), (0, 0)))
+        v_flat = jnp.pad(v_flat, ((0, 0), (0, spec.pad_k), (0, 0), (0, 0)))
+
+    num_q = (spec.q_len + spec.pad_q) // spec.q_cs
+    num_k = (spec.kv_len + spec.pad_k) // spec.k_cs
+    q_seq = jnp.swapaxes(
+        q_flat.reshape((spec.flat_batch, num_q, spec.q_cs, spec.q_heads, head_dim)), 0, 1
+    )
+    k_seq = jnp.swapaxes(
+        k_flat.reshape((spec.flat_batch, num_k, spec.k_cs, spec.q_heads, head_dim)), 0, 1
+    )
+    v_seq = jnp.swapaxes(
+        v_flat.reshape((spec.flat_batch, num_k, spec.k_cs, spec.q_heads, val_dim)), 0, 1
+    )
+    return q_seq, k_seq, v_seq
+
+
+def _tile_chunked_bias_and_mask(
+    bias: Array | None,
+    mask: Array | None,
+    spec: _ChunkSpec,
+) -> tuple[Array | None, Array | None]:
+    """Broadcast, pad, and tile optional additive bias and boolean mask for chunked scan."""
+    q_pad_len = spec.q_len + spec.pad_q
+    k_pad_len = spec.kv_len + spec.pad_k
+    num_q = q_pad_len // spec.q_cs
+    num_k = k_pad_len // spec.k_cs
+
+    b_seq: Array | None = None
+    if bias is not None:
+        b_flat = jnp.broadcast_to(
+            jnp.asarray(bias, dtype=spec.acc_dtype),
+            (*spec.batch_shape, spec.q_heads, spec.q_len, spec.kv_len),
+        ).reshape((spec.flat_batch, spec.q_heads, spec.q_len, spec.kv_len))
+        if spec.pad_q or spec.pad_k:
+            b_flat = jnp.pad(b_flat, ((0, 0), (0, 0), (0, spec.pad_q), (0, spec.pad_k)))
+        b_seq = jnp.transpose(
+            b_flat.reshape((spec.flat_batch, spec.q_heads, num_q, spec.q_cs, num_k, spec.k_cs)),
+            (2, 4, 0, 1, 3, 5),
+        )
+
+    valid_k = (jnp.arange(k_pad_len) < spec.kv_len)[None, None, None, :]
+    m_flat: Array | None = None
+    if mask is not None:
+        m_base = jnp.broadcast_to(
+            jnp.asarray(mask, dtype=bool),
+            (*spec.batch_shape, spec.q_heads, spec.q_len, spec.kv_len),
+        ).reshape((spec.flat_batch, spec.q_heads, spec.q_len, spec.kv_len))
+        if spec.pad_q or spec.pad_k:
+            m_base = jnp.pad(
+                m_base,
+                ((0, 0), (0, 0), (0, spec.pad_q), (0, spec.pad_k)),
+                constant_values=False,
+            )
+        m_flat = m_base & valid_k
+    elif spec.pad_k:
+        m_flat = jnp.broadcast_to(valid_k, (1, 1, q_pad_len, k_pad_len))
+
+    m_seq: Array | None = None
+    if m_flat is not None:
+        m_seq = jnp.transpose(
+            m_flat.reshape((m_flat.shape[0], m_flat.shape[1], num_q, spec.q_cs, num_k, spec.k_cs)),
+            (2, 4, 0, 1, 3, 5),
+        )
+    return b_seq, m_seq
+
+
+@dataclass(frozen=True)
+class ChunkedAttentionConfig:
+    """Configuration for memory-bounded online-softmax chunked XLA attention."""
+
+    scale: float | None = None
+    is_causal: bool = False
+    precision: PrecisionLike = None
+    query_chunk_size: int = 128
+    key_chunk_size: int = 128
+
+    def __post_init__(self) -> None:
+        """Validate chunk sizes are strictly positive."""
+        if self.query_chunk_size < 1 or self.key_chunk_size < 1:
+            msg = (
+                "Chunk sizes must be positive, got "
+                f"query_chunk_size={self.query_chunk_size}, key_chunk_size={self.key_chunk_size}"
+            )
+            raise ValueError(msg)
+
+
+@dataclass(frozen=True)
+class _KvStepCtx:
+    """Static and query-tile context for one online-softmax KV-tile step."""
+
+    q_c: Array
+    q_pos: Array
+    is_causal: bool
+    precision: PrecisionLike
+    acc_dtype: Dtype
+    neg_large: Array
+
+
+def _chunked_kv_step(
+    carry: tuple[Array, Array, Array],
+    kv_inputs: tuple[Array, Array, Array, Array | None, Array | None],
+    ctx: _KvStepCtx,
+) -> tuple[tuple[Array, Array, Array], None]:
+    """Perform one rematerialized KV-tile update of Milakov-Gimelshein online softmax."""
+    acc, row_max, row_sum = carry
+    k_c, v_c, k_pos, b_qk, m_qk = kv_inputs
+
+    logits = jnp.einsum(
+        "bqhd,bkhd->bhqk",
+        ctx.q_c,
+        k_c,
+        precision=ctx.precision,
+        preferred_element_type=ctx.acc_dtype,
+    )
+    if b_qk is not None:
+        logits = logits + b_qk
+    causal_ok = (k_pos[None, :] <= ctx.q_pos[:, None])[None, None, :, :] if ctx.is_causal else None
+    if causal_ok is not None:
+        logits = jnp.where(causal_ok, logits, ctx.neg_large)
+    if m_qk is not None:
+        logits = jnp.where(m_qk, logits, ctx.neg_large)
+
+    new_max = jnp.maximum(row_max, jnp.max(logits, axis=-1))
+    exp_scores = jnp.exp(logits - new_max[..., None])
+    zero = jnp.asarray(0.0, dtype=ctx.acc_dtype)
+    if m_qk is not None:
+        exp_scores = jnp.where(m_qk, exp_scores, zero)
+    if causal_ok is not None:
+        exp_scores = jnp.where(causal_ok, exp_scores, zero)
+
+    rescale = jnp.exp(row_max - new_max)
+    new_sum = row_sum * rescale + jnp.sum(exp_scores, axis=-1)
+    chunk_out = jnp.einsum(
+        "bhqk,bkhd->bqhd",
+        exp_scores,
+        v_c.astype(ctx.acc_dtype),
+        precision=ctx.precision,
+        preferred_element_type=ctx.acc_dtype,
+    )
+    new_acc = acc * jnp.swapaxes(rescale, -1, -2)[..., None] + chunk_out
+    return (new_acc, new_max, new_sum), None
+
+
+def chunked_dot_product_attention(
+    qkv: tuple[Array, Array, Array],
+    bias: Array | None = None,
+    mask: Array | None = None,
+    *,
+    config: ChunkedAttentionConfig | None = None,
+) -> Array:
+    """Memory-bounded online-softmax XLA attention (Milakov & Gimelshein 2018; Rabe & Staats 2021).
+
+    Computes exact scaled dot-product attention in ``O(query_chunk_size * key_chunk_size)``
+    peak intermediate memory using rematerialized ``jax.lax.scan`` tiles. Preserves
+    ``float64`` softmax accumulation when inputs are wider than ``float32`` and composes
+    cleanly under ``jax.jit``, ``jax.vmap``, ``jax.grad``, and ``jax.shard_map``.
+
+    Args:
+        qkv: Tuple ``(query, key, value)`` with shapes ``(*B, T, H_q, D)``,
+            ``(*B, S, H_kv, D)``, and ``(*B, S, H_kv, D_v)``.
+        bias: Optional additive logit bias broadcastable to ``(*B, H_q, T, S)``.
+        mask: Optional boolean attention mask broadcastable to ``(*B, H_q, T, S)``
+            where ``True`` marks valid positions.
+        config: Optional :class:`ChunkedAttentionConfig` controlling scale, causality,
+            precision, and tile sizes.
+
+    Returns:
+        Attention output of shape ``(*B, T, H_q, D_v)``.
+    """
+    cfg = ChunkedAttentionConfig() if config is None else config
+    query, key, value = qkv
+
+    compute_dtype = jnp.result_type(query.dtype, key.dtype, value.dtype)
+    acc_dtype = jnp.promote_types(compute_dtype, jnp.float32)
+    q = jnp.asarray(query, dtype=compute_dtype)
+    k = jnp.asarray(key, dtype=compute_dtype)
+    v = jnp.asarray(value, dtype=compute_dtype)
+
+    batch_shape = q.shape[:-3]
+    flat_batch = 1
+    for dim in batch_shape:
+        flat_batch *= dim
+    q_len, q_heads, val_dim = q.shape[-3], q.shape[-2], v.shape[-1]
+    kv_len = k.shape[-3]
+    is_causal = _resolve_causal(cfg.is_causal, q_len, kv_len)
+    q_cs = min(cfg.query_chunk_size, q_len)
+    k_cs = min(cfg.key_chunk_size, kv_len)
+    spec = _ChunkSpec(
+        batch_shape=batch_shape,
+        flat_batch=flat_batch,
+        q_heads=q_heads,
+        q_len=q_len,
+        kv_len=kv_len,
+        q_cs=q_cs,
+        k_cs=k_cs,
+        pad_q=(-q_len) % q_cs,
+        pad_k=(-kv_len) % k_cs,
+        acc_dtype=acc_dtype,
+    )
+
+    q_seq, k_seq, v_seq = _tile_chunked_qkv(q, k, v, spec, cfg.scale)
+    b_seq, m_seq = _tile_chunked_bias_and_mask(bias, mask, spec)
+    q_idx = jnp.arange(q_len + spec.pad_q).reshape((q_seq.shape[0], q_cs))
+    k_idx = jnp.arange(kv_len + spec.pad_k).reshape((k_seq.shape[0], k_cs))
+    neg_large = jnp.asarray(-0.7 * float(jnp.finfo(acc_dtype).max), dtype=acc_dtype)
+
+    def _scan_q(
+        carry: Array, q_in: tuple[Array, Array, Array | None, Array | None]
+    ) -> tuple[Array, Array]:
+        q_c, q_pos, b_q, m_q = q_in
+        init = (
+            jnp.zeros((flat_batch, q_cs, q_heads, val_dim), dtype=acc_dtype),
+            jnp.full((flat_batch, q_heads, q_cs), neg_large, dtype=acc_dtype),
+            jnp.zeros((flat_batch, q_heads, q_cs), dtype=acc_dtype),
+        )
+        ctx = _KvStepCtx(
+            q_c=q_c,
+            q_pos=q_pos,
+            is_causal=is_causal,
+            precision=cfg.precision,
+            acc_dtype=acc_dtype,
+            neg_large=neg_large,
+        )
+        step = jax.remat(lambda c, kv_in: _chunked_kv_step(c, kv_in, ctx))
+        (acc_out, _, sum_out), _ = jax.lax.scan(step, init, (k_seq, v_seq, k_idx, b_q, m_q))
+        denom = jnp.where(sum_out > 0.0, sum_out, jnp.ones_like(sum_out))
+        return carry, (acc_out / jnp.swapaxes(denom, -1, -2)[..., None]).astype(compute_dtype)
+
+    _, out_seq = jax.lax.scan(_scan_q, jnp.zeros((), dtype=jnp.int32), (q_seq, q_idx, b_seq, m_seq))
+    out_flat = jnp.swapaxes(out_seq, 0, 1).reshape(
+        (flat_batch, q_len + spec.pad_q, q_heads, val_dim)
+    )
+    return out_flat[:, :q_len, :, :].reshape((*batch_shape, q_len, q_heads, val_dim))
+
+
+def _align_leading_batch(tensor: Array | None, batch_shape: tuple[int, ...]) -> Array | None:
+    """Broadcast leading batch axes on >4D bias/mask tensors before Flax flattening."""
+    if tensor is None or len(batch_shape) <= 1:
+        return tensor
+    if tensor.ndim > 3 and tensor.shape[:-3] != batch_shape:
+        return jnp.broadcast_to(tensor, (*batch_shape, *tensor.shape[-3:]))
+    return tensor
+
+
+def _chunked_sizes_if_eligible(
+    query_chunk_size: int | None,
+    key_chunk_size: int | None,
+    *,
+    dropout_active: bool,
+    sow_weights: bool,
+) -> tuple[int, int] | None:
+    """Return resolved ``(query_chunk_size, key_chunk_size)`` when chunked XLA applies."""
+    if (query_chunk_size is None and key_chunk_size is None) or dropout_active or sow_weights:
+        return None
+    return (query_chunk_size or 128, key_chunk_size or 128)
+
+
+def _dispatch_cudnn_attention(
+    qkv: tuple[Array, Array, Array],
+    bias: Array | None,
+    mask: Array | None,
+    *,
+    kwargs: dict[str, Any],
+) -> Array:
+    """Run guarded cuDNN FlashAttention and restore original leading batch and query shapes."""
+    query, key, value = qkv
+    q_c, k_c, v_c, b_c, m_c, batch_shape, orig_q_len = _prepare_cudnn_inputs(
+        query, key, value, bias, mask
+    )
+    out = jax.nn.dot_product_attention(
+        q_c, k_c, v_c, bias=b_c, mask=m_c, implementation="cudnn", **kwargs
+    )
+    return out[:, :orig_q_len, :, :].reshape(
+        (*batch_shape, orig_q_len, query.shape[-2], value.shape[-1])
+    )
+
+
 def flash_dot_product_attention(
     query: Array,
     key: Array,
@@ -178,6 +607,8 @@ def flash_dot_product_attention(
     scale: float | None = None,
     query_seq_lengths: Array | None = None,
     key_value_seq_lengths: Array | None = None,
+    query_chunk_size: int | None = None,
+    key_chunk_size: int | None = None,
 ) -> Array:
     """Compute dot-product attention, fusing the kernel when that is possible.
 
@@ -204,6 +635,10 @@ def flash_dot_product_attention(
         scale: Logit scale; defaults to ``1 / sqrt(depth)``.
         query_seq_lengths: Unpadded query lengths, shape ``[batch]``.
         key_value_seq_lengths: Unpadded key/value lengths, shape ``[batch]``.
+        query_chunk_size: Optional query tile size for memory-bounded online-softmax
+            chunked XLA attention on the portable path.
+        key_chunk_size: Optional key/value tile size for memory-bounded online-softmax
+            chunked XLA attention on the portable path.
 
     Returns:
         Attention output with the same shape as ``query``.
@@ -225,22 +660,42 @@ def flash_dot_product_attention(
     )
 
     if backend is AttentionBackend.CUDNN:
-        return jax.nn.dot_product_attention(
-            query,
-            key,
-            value,
-            bias=bias,
-            mask=mask,
-            scale=scale,
-            is_causal=is_causal,
-            query_seq_lengths=query_seq_lengths,
-            key_value_seq_lengths=key_value_seq_lengths,
-            implementation="cudnn",
+        return _dispatch_cudnn_attention(
+            (query, key, value),
+            bias,
+            mask,
+            kwargs={
+                "scale": scale,
+                "is_causal": is_causal,
+                "query_seq_lengths": query_seq_lengths,
+                "key_value_seq_lengths": key_value_seq_lengths,
+            },
         )
 
     padding = _padding_mask(query_seq_lengths, key_value_seq_lengths, query_length, key_length)
     if padding is not None:
         mask = padding if mask is None else combine_masks(mask, padding)
+
+    chunk_sizes = _chunked_sizes_if_eligible(
+        query_chunk_size,
+        key_chunk_size,
+        dropout_active=(not deterministic and dropout_rate > 0.0),
+        sow_weights=(module is not None),
+    )
+    if chunk_sizes is not None:
+        q_cs, k_cs = chunk_sizes
+        return chunked_dot_product_attention(
+            (query, key, value),
+            bias=bias,
+            mask=mask,
+            config=ChunkedAttentionConfig(
+                scale=scale,
+                is_causal=is_causal,
+                precision=precision,
+                query_chunk_size=q_cs,
+                key_chunk_size=k_cs,
+            ),
+        )
 
     if scale is not None:
         query = query * jnp.asarray(scale * (query.shape[-1] ** 0.5), dtype=compute_dtype)
@@ -264,12 +719,13 @@ def flash_dot_product_attention(
         )
         return _contract_with_values(weights, value, precision)
 
+    batch_shape = query.shape[:-3]
     return _nnx_attention(
         query,
         key,
         value,
-        bias,
-        mask,
+        _align_leading_batch(bias, batch_shape),
+        _align_leading_batch(mask, batch_shape),
         broadcast_dropout=broadcast_dropout,
         dropout_rng=dropout_rng,
         dropout_rate=dropout_rate,
