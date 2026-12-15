@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- `ProteinBackboneConstraint`'s internal bond and angle metric helpers no longer return scalar
+  summaries. Four of them (`c_o_length_mean`, `c_n_next_length_mean`, `ca_c_o_angle_mean`,
+  `ca_c_o_angle_std`) were constant `0.0` and never measured; the others duplicated values that
+  `validate` and `__call__` compute from the per-bond arrays. Neither public result changes.
+
 ## [0.1.22] - 2026-12-14
 
 ### Changed
