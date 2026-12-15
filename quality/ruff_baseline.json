@@ -180,9 +180,9 @@
       "ANN001": 1,
       "ANN002": 1,
       "ANN003": 9,
-      "ANN201": 2,
-      "ANN204": 4,
-      "PLR0913": 2,
+      "ANN201": 1,
+      "ANN204": 3,
+      "PLR0913": 1,
       "RET506": 1
     },
     "src/artifex/generative_models/core/cli/config_commands.py": {
