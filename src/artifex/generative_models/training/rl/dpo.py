@@ -251,6 +251,8 @@ class DPOTrainer:
 
         margin = chosen_log_ratios - rejected_log_ratios
         scaled_margin = self.config.beta * margin
+        if self.config.reference_free and self.config.simpo_gamma > 0.0:
+            scaled_margin = scaled_margin - self.config.simpo_gamma
 
         if self.config.label_smoothing > 0:
             eps = self.config.label_smoothing
