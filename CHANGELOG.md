@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.22] - 2026-12-14
+
+### Changed
+
+- Updated sibling dependency pins to `calibrax==0.1.33` and `datarax==0.1.21`.
+
 ### Fixed
 
 - Cache the `@nnx.jit`-compiled train step per `loss_fn` in `train_epoch_streaming` via a
