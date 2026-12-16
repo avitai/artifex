@@ -88,7 +88,7 @@ The data system uses protocol-based interfaces for maximum flexibility:
 | **MemorySource** | Dataset backed by in-memory data | `__len__()`, `__getitem__()`, `__iter__()`, `get_batch()` |
 | **BaseProcessor** | Data preprocessing | `process()`, `preprocess()`, `postprocess()` |
 | **BaseEvaluationSuite** | Modality evaluation | `evaluate_batch()`, `compute_quality_metrics()` |
-| **ModelAdapter** | Model adaptation | `create()` |
+| **ModelAdapter** | Model adaptation | `adapt()` |
 
 ## Modality System
 

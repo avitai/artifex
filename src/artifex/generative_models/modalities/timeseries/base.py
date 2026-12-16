@@ -192,19 +192,6 @@ class TimeseriesModality(BaseModalityImplementation):
         # Timeseries extension implementations are registered through the extension registry.
         return extensions
 
-    def get_adapter(self, model_cls: type) -> Any:
-        """Get an adapter for the specified model class.
-
-        Args:
-            model_cls: The model class to adapt
-
-        Returns:
-            A model adapter for the specified model class
-        """
-        from .adapters import get_timeseries_adapter
-
-        return get_timeseries_adapter(model_cls, self.config)
-
     def preprocess(self, data: jnp.ndarray) -> jnp.ndarray:
         """Preprocess timeseries data.
 

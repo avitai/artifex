@@ -294,35 +294,6 @@ class TestImageModalityAdapter:
         # Should return model unchanged for now
         assert adapted_model is model
 
-    def test_create_method_raises(self):
-        """Test that create method raises NotImplementedError."""
-        adapter = ImageModalityAdapter()
-        rngs = nnx.Rngs(params=0, dropout=1, sample=2)
-
-        encoder = EncoderConfig(
-            name="encoder",
-            input_shape=(64, 64, 3),
-            latent_dim=128,
-            hidden_dims=(32,),
-            activation="relu",
-        )
-        decoder = DecoderConfig(
-            name="decoder",
-            latent_dim=128,
-            output_shape=(64, 64, 3),
-            hidden_dims=(32,),
-            activation="relu",
-        )
-        config = VAEConfig(
-            name="test",
-            encoder=encoder,
-            decoder=decoder,
-            encoder_type="dense",
-        )
-
-        with pytest.raises(NotImplementedError):
-            adapter.create(config, rngs=rngs)
-
 
 class TestModalityRegistry:
     """Test modality registry with image modality."""

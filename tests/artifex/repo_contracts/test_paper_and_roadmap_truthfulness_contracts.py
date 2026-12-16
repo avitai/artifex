@@ -68,7 +68,7 @@ def test_preprint_separates_shipped_experimental_and_roadmap_surfaces() -> None:
         adapter_protocol,
         optimizer,
         benchmark_registry,
-        "create(",
+        "def adapt(",
         "jit_compilation",
         "artifex.benchmarks.metrics",
     ]

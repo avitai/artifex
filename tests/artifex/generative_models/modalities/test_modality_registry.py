@@ -40,9 +40,9 @@ def model_adapter_factory():
         class _TestModelAdapter(ModelAdapter):
             """Test adapter implementation for testing."""
 
-            def create(self, config, *, rngs, **kwargs):
-                """Create a test model."""
-                return MockGenerativeModel()
+            def adapt(self, model, config):
+                """Return the model unchanged."""
+                return model
 
         return _TestModelAdapter()
 

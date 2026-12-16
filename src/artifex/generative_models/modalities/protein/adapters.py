@@ -9,10 +9,8 @@ import dataclasses
 from typing import Any
 
 import jax.numpy as jnp
-from flax import nnx
 
 from artifex.generative_models.modalities.base import ModelAdapter
-from artifex.generative_models.models.base import GenerativeModelProtocol
 
 
 # Type alias for protein data
@@ -114,27 +112,6 @@ class ProteinModelAdapter(ModelAdapter):
         # Default implementation just passes through the inputs
         return inputs
 
-    def create(
-        self,
-        config: Any,
-        *,
-        rngs: nnx.Rngs,
-        **kwargs: Any,
-    ) -> GenerativeModelProtocol:
-        """Create a model through the shared factory protein boundary.
-
-        Args:
-            config: Typed model configuration.
-            rngs: Random number generator keys.
-            **kwargs: Additional keyword arguments.
-
-        Returns:
-            The generic model family selected by the typed config.
-        """
-        from artifex.generative_models.factory import create_model
-
-        return create_model(config, modality="protein", rngs=rngs, **kwargs)
-
 
 class ProteinGeometricAdapter(ProteinModelAdapter):
     """Adapter for protein geometric models.
@@ -174,29 +151,6 @@ class ProteinGeometricAdapter(ProteinModelAdapter):
             adapted["positions"] = inputs["coordinates"]
 
         return adapted
-
-    def create(
-        self,
-        config: Any,
-        *,
-        rngs: nnx.Rngs,
-        **kwargs: Any,
-    ) -> GenerativeModelProtocol:
-        """Create a protein geometric model.
-
-        Args:
-            config: Model configuration (dataclass config)
-            rngs: Random number generator keys.
-            **kwargs: Additional keyword arguments.
-
-        Returns:
-            A generative model for proteins in geometric format.
-        """
-        # Import here to avoid circular imports
-        from artifex.generative_models.factory import create_model
-
-        # Create and return model with protein modality
-        return create_model(config, modality="protein", rngs=rngs, **kwargs)
 
 
 class ProteinDiffusionAdapter(ProteinModelAdapter):
@@ -241,26 +195,3 @@ class ProteinDiffusionAdapter(ProteinModelAdapter):
                 adapted["noise"] = jnp.zeros(shape)
 
         return adapted
-
-    def create(
-        self,
-        config: Any,
-        *,
-        rngs: nnx.Rngs,
-        **kwargs: Any,
-    ) -> GenerativeModelProtocol:
-        """Create a protein diffusion model.
-
-        Args:
-            config: Model configuration (dataclass config)
-            rngs: Random number generator keys.
-            **kwargs: Additional keyword arguments.
-
-        Returns:
-            A diffusion-based generative model for proteins.
-        """
-        # Import here to avoid circular imports
-        from artifex.generative_models.factory import create_model
-
-        # Create diffusion model with protein modality
-        return create_model(config, modality="protein", rngs=rngs, **kwargs)

@@ -488,7 +488,6 @@ nav:
               - inference/top_k.md
               - inference/vae_generator.md
       - Modalities Reference:
-          - modalities/adapters.md
           - modalities/base.md
           - modalities/config.md
           - modalities/datasets.md

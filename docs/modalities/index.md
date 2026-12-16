@@ -51,7 +51,6 @@ These pages document the retained timeseries helper package, which is not part
 of the shared registry-backed modality contract:
 
 - [Timeseries Base](base.md)
-- [Timeseries Adapters](adapters.md)
 - [Timeseries Datasets](datasets.md)
 - [Timeseries Evaluation](evaluation.md)
 - [Timeseries Representations](representations.md)

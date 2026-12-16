@@ -21,8 +21,8 @@ from artifex.generative_models.extensions.base import ModelExtension
 class ModelAdapter(Protocol):
     """Protocol defining interface for model adapters.
 
-    Model adapters adapt generic model classes to work with specific
-    data modalities by adding extensions and modifying behavior.
+    The factory builds a model from its config, and the adapter of the requested modality
+    then adapts that model.
     """
 
     def adapt(self, model: Any, config: Any) -> Any:
@@ -34,19 +34,6 @@ class ModelAdapter(Protocol):
 
         Returns:
             The adapted model instance.
-        """
-        ...
-
-    def create(self, config: Any, *, rngs: nnx.Rngs, **kwargs: Any) -> GenerativeModel:
-        """Create a model with modality-specific adaptations.
-
-        Args:
-            config: Typed model configuration.
-            rngs: Random number generator keys.
-            **kwargs: Additional keyword arguments for model creation.
-
-        Returns:
-            An initialized model instance.
         """
         ...
 

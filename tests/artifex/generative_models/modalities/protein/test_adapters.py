@@ -12,6 +12,7 @@ from artifex.generative_models.core.configuration import (
     PointCloudConfig,
     PointCloudNetworkConfig,
 )
+from artifex.generative_models.factory import create_model
 from artifex.generative_models.modalities.base import ModelAdapter
 from artifex.generative_models.modalities.protein.adapters import (
     ProteinDiffusionAdapter,
@@ -52,9 +53,8 @@ def test_protein_model_adapter_init():
     assert issubclass(adapter.__class__, ModelAdapter)
 
 
-def test_protein_model_adapter_create_keeps_generic_model_family():
-    """The exported default adapter should preserve the factory-selected model family."""
-    adapter = ProteinModelAdapter()
+def test_the_modality_keeps_the_model_family_of_the_config():
+    """The factory builds the family of the config, and the adapter returns that model."""
     config = PointCloudConfig(
         name="protein_point_cloud",
         network=PointCloudNetworkConfig(
@@ -69,7 +69,7 @@ def test_protein_model_adapter_create_keeps_generic_model_family():
         point_dim=3,
     )
 
-    model = adapter.create(config, rngs=nnx.Rngs(params=0))
+    model = create_model(config, modality="protein", rngs=nnx.Rngs(params=0))
 
     assert model.__class__.__name__ == "PointCloudModel"
 
