@@ -15,17 +15,3 @@ Diffusion model builder.
 ```python
 class DiffusionBuilder
 ```
-
-## Functions
-
-### create_backbone
-
-```python
-def create_backbone()
-```
-
-## Module Statistics
-
-- **Classes:** 1
-- **Functions:** 1
-- **Imports:** 5

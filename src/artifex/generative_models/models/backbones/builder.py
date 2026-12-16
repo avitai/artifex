@@ -1,8 +1,4 @@
-"""Backbone factory for diffusion models.
-
-Creates backbone networks from configuration objects, keeping the
-configuration module free of concrete model imports.
-"""
+"""Build a backbone network from its configuration."""
 
 from flax import nnx
 
@@ -14,6 +10,10 @@ from artifex.generative_models.core.configuration.backbone_config import (
     UNet2DConditionBackboneConfig,
     UNetBackboneConfig,
 )
+from artifex.generative_models.models.backbones.dit import DiffusionTransformer
+from artifex.generative_models.models.backbones.unet import UNet
+from artifex.generative_models.models.backbones.unet_1d import UNet1D
+from artifex.generative_models.models.backbones.unet_cross_attention import UNet2DCondition
 
 
 def create_backbone(config: BackboneConfig, *, rngs: nnx.Rngs) -> nnx.Module:
@@ -34,13 +34,9 @@ def create_backbone(config: BackboneConfig, *, rngs: nnx.Rngs) -> nnx.Module:
     """
     match config.backbone_type:
         case "unet":
-            from artifex.generative_models.models.backbones.unet import UNet
-
             return UNet(config=config, rngs=rngs)
 
         case "dit":
-            from artifex.generative_models.models.backbones.dit import DiffusionTransformer
-
             return DiffusionTransformer(
                 img_size=config.img_size,
                 patch_size=config.patch_size,
@@ -56,10 +52,6 @@ def create_backbone(config: BackboneConfig, *, rngs: nnx.Rngs) -> nnx.Module:
             )
 
         case "unet2d_condition":
-            from artifex.generative_models.models.backbones.unet_cross_attention import (
-                UNet2DCondition,
-            )
-
             return UNet2DCondition(
                 in_channels=config.in_channels,
                 out_channels=config.out_channels,
@@ -73,8 +65,6 @@ def create_backbone(config: BackboneConfig, *, rngs: nnx.Rngs) -> nnx.Module:
             )
 
         case "unet_1d":
-            from artifex.generative_models.models.backbones.unet_1d import UNet1D
-
             return UNet1D(config=config, rngs=rngs)
 
         case _:

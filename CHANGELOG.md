@@ -131,6 +131,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them.
 - `get_default_backbone` is gone from `core.base`. It read a `parameters` field that no typed
   configuration has; `create_backbone` builds a backbone from its configuration.
+- `create_backbone` and `get_backbone_config_type` live in
+  `generative_models.models.backbones.builder`, and `create_energy_function` in
+  `generative_models.models.energy.builder`. They were in `factory.builders`, a package
+  that builds whole models and that the models should not import.
 
 ### Changed
 

@@ -1,12 +1,4 @@
-"""Energy function factory for Energy-Based Models.
-
-Creates energy functions from configuration objects, keeping the
-configuration module free of concrete model imports.
-"""
-
-from __future__ import annotations
-
-from typing import TYPE_CHECKING
+"""Build an energy function from its configuration."""
 
 from flax import nnx
 
@@ -15,10 +7,11 @@ from artifex.generative_models.core.configuration.energy_config import (
     VALID_NETWORK_TYPES,
 )
 from artifex.generative_models.core.layers import get_activation_function
-
-
-if TYPE_CHECKING:
-    from artifex.generative_models.models.energy.base import EnergyFunction
+from artifex.generative_models.models.energy.base import (
+    CNNEnergyFunction,
+    EnergyFunction,
+    MLPEnergyFunction,
+)
 
 
 def create_energy_function(
@@ -47,11 +40,6 @@ def create_energy_function(
         ValueError: If required parameters are missing for the network type
         ValueError: If network_type is not supported
     """
-    from artifex.generative_models.models.energy.base import (
-        CNNEnergyFunction,
-        MLPEnergyFunction,
-    )
-
     activation = get_activation_function(config.activation)
 
     match config.network_type:
