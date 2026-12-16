@@ -8,6 +8,8 @@ from flax import nnx
 from substrax.rng import key_from
 
 from artifex.generative_models.core.base import GenerativeModel
+from artifex.generative_models.core.sampling.inference import inference_function
+from artifex.generative_models.core.sampling.tokens import decode_tokens
 
 
 class AutoregressiveModel(GenerativeModel):
@@ -17,7 +19,12 @@ class AutoregressiveModel(GenerativeModel):
     p(x1, x2, ..., xn) = ∏ p(xi | x1, ..., xi-1)
 
     This enables sequential generation while maintaining tractable likelihood computation.
+
+    The logits at position ``t`` are the prediction of token ``t + 1``, so a sequence begins
+    with a token that is given: the first token of a prompt, or ``START_TOKEN``.
     """
+
+    START_TOKEN = 0
 
     def __init__(
         self,
@@ -78,7 +85,7 @@ class AutoregressiveModel(GenerativeModel):
         top_p: float | None = None,
         **kwargs: Any,
     ) -> jax.Array:
-        """Generate samples autoregressively.
+        """Generate samples autoregressively, each beginning with ``START_TOKEN``.
 
         Args:
             n_samples: Number of samples to generate
@@ -98,68 +105,55 @@ class AutoregressiveModel(GenerativeModel):
         if max_length is None:
             max_length = self.sequence_length
 
-        # Get sampling key
-        sample_key = self._get_rng_key(rngs, "sample")
+        sequences = jnp.full((n_samples, max_length), self.START_TOKEN, dtype=jnp.int32)
+        return self._continue(
+            sequences,
+            1,
+            rngs=rngs,
+            temperature=temperature,
+            top_k=top_k,
+            top_p=top_p,
+            **kwargs,
+        )
 
-        # Initialize sequences (start with zeros or special tokens)
-        sequences = jnp.zeros((n_samples, max_length), dtype=jnp.int32)
+    def _continue(  # noqa: PLR0913  # the options of sample_token, by the same names
+        self,
+        sequences: jax.Array,
+        start: int,
+        *,
+        rngs: nnx.Rngs,
+        temperature: float = 1.0,
+        top_k: int | None = None,
+        top_p: float | None = None,
+        **kwargs: Any,
+    ) -> jax.Array:
+        """Fill the positions from ``start`` on, each from the prediction at the one before.
 
-        # Generate autoregressively
-        for pos in range(max_length):
-            # Get logits for current position
-            outputs = self(sequences, rngs=rngs, **kwargs)
-            logits = jnp.asarray(outputs["logits"])
+        The model runs in inference mode. ``start`` below 1 raises ``ValueError``, since no token
+        is given to predict the first one from.
 
-            # Extract logits for current position
-            current_logits = logits[:, pos, :]  # [n_samples, vocab_size]
+        Args:
+            sequences: Token buffer [batch_size, length] whose first ``start`` tokens are given.
+            start: The first position to fill, at least 1.
+            rngs: Random number generators.
+            temperature: Sampling temperature.
+            top_k: Number of most likely tokens to keep.
+            top_p: Probability the kept tokens reach.
+            **kwargs: Additional keyword arguments of the forward pass.
 
-            # Apply temperature
-            if temperature != 1.0:
-                current_logits = current_logits / temperature
-
-            # Apply top-k filtering
-            if top_k is not None:
-                top_k_logits, top_k_indices = jax.lax.top_k(current_logits, top_k)
-                # Create mask for top-k indices
-                batch_size = current_logits.shape[0]
-                vocab_range = jnp.arange(self.vocab_size)
-                vocab_mask = jnp.broadcast_to(
-                    vocab_range[None, None, :], (batch_size, top_k, self.vocab_size)
-                )
-                indices_mask = jnp.broadcast_to(
-                    top_k_indices[:, :, None], (batch_size, top_k, self.vocab_size)
-                )
-                top_k_mask = jnp.any(vocab_mask == indices_mask, axis=1)
-                # Set non-top-k logits to very negative value
-                current_logits = jnp.where(top_k_mask, current_logits, -1e9)
-
-            # Apply top-p (nucleus) sampling
-            if top_p is not None:
-                sorted_indices = jnp.argsort(-current_logits, axis=-1)
-                sorted_logits = jnp.take_along_axis(current_logits, sorted_indices, axis=-1)
-                sorted_probs = jax.nn.softmax(sorted_logits, axis=-1)
-                cumulative_probs = jnp.cumsum(sorted_probs, axis=-1)
-
-                # Find cutoff
-                cutoff_mask = cumulative_probs <= top_p
-                # Keep at least one token
-                cutoff_mask = cutoff_mask.at[:, 0].set(True)
-
-                # Set logits beyond cutoff to very negative value
-                filtered_sorted_logits = jnp.where(cutoff_mask, sorted_logits, -1e9)
-                # Map back to original order
-                current_logits = jnp.take_along_axis(
-                    filtered_sorted_logits, jnp.argsort(sorted_indices, axis=-1), axis=-1
-                )
-
-            # Sample next token
-            sample_key, subkey = jax.random.split(sample_key)
-            next_tokens = jax.random.categorical(subkey, current_logits, axis=-1)
-
-            # Update sequences - ensure integer type
-            sequences = sequences.at[:, pos].set(next_tokens.astype(jnp.int32))
-
-        return sequences
+        Returns:
+            The filled sequences [batch_size, length].
+        """
+        call = inference_function(self)
+        return decode_tokens(
+            lambda tokens: jnp.asarray(call(tokens, **kwargs)["logits"]),
+            sequences,
+            start,
+            self._get_rng_key(rngs, "sample"),
+            temperature=temperature,
+            top_k=top_k,
+            top_p=top_p,
+        )
 
     def compute_loss(
         self, logits: jax.Array, targets: jax.Array, mask: jax.Array | None = None
@@ -249,7 +243,7 @@ class AutoregressiveModel(GenerativeModel):
         }
 
     def log_prob(self, x: jax.Array, *, rngs: nnx.Rngs | None = None, **kwargs: Any) -> jax.Array:
-        """Compute log probability of sequences.
+        """Compute the log probability of sequences given their first token.
 
         Args:
             x: Input sequences [batch_size, sequence_length]
@@ -318,26 +312,9 @@ class AutoregressiveModel(GenerativeModel):
         sequences = jnp.zeros((batch_size * n_samples, self.sequence_length), dtype=jnp.int32)
         sequences = sequences.at[:, :prefix_length].set(expanded_conditioning.astype(jnp.int32))
 
-        # Get sampling key
-        sample_key = self._get_rng_key(rngs, "sample")
-
-        # Generate remaining tokens
-        for pos in range(prefix_length, self.sequence_length):
-            # Get logits for current position
-            outputs = self(sequences, rngs=rngs, **kwargs)
-            logits = outputs["logits"]
-
-            # Extract and temperature-scale logits for current position
-            current_logits = logits[:, pos, :] / temperature
-
-            # Sample next token
-            sample_key, subkey = jax.random.split(sample_key)
-            next_tokens = jax.random.categorical(subkey, current_logits, axis=-1)
-
-            # Update sequences - ensure integer type
-            sequences = sequences.at[:, pos].set(next_tokens.astype(jnp.int32))
-
-        return sequences
+        return self._continue(
+            sequences, prefix_length, rngs=rngs, temperature=temperature, **kwargs
+        )
 
     def _get_rng_key(self, rngs: nnx.Rngs | jax.Array | None, key_name: str) -> jax.Array:
         """Take a key from the caller's ``rngs``: the named stream, else the sampling streams.
