@@ -407,10 +407,8 @@ class DiffusionTransformer(nnx.Module):
             rngs=rngs,
         )
 
-        # Positional embedding
-        self.pos_embed = nnx.Param(
-            get_2d_sincos_pos_embed(hidden_size, img_size // patch_size), trainable=False
-        )
+        # An optimizer updates every nnx.Param, so a fixed table is a plain Variable.
+        self.pos_embed = nnx.Variable(get_2d_sincos_pos_embed(hidden_size, img_size // patch_size))
 
         # Time embedding
         self.time_embed = TimestepEmbedder(hidden_size, rngs=rngs)

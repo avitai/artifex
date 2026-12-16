@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `NeuralSplineFlow` holds its layers in `flow_layers`, as every other flow does, and uses the
   base class's `forward`, `inverse`, `log_prob`, `sample` and `generate`. `sample` draws from the
   `sample` stream.
+- Fixed tables are `nnx.Variable`s: the tables of `SinusoidalPositionalEncoding`,
+  `RotaryPositionalEncoding`, `FourierProcessor` and `DiffusionTransformer`.
+  `nnx.state(module, nnx.Param)` does not contain them.
 
 ### Fixed
 
@@ -60,6 +63,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `CrossModalAttention` passed every key to `nnx.MultiHeadAttention`, which reads the
   `dropout` stream at rate zero too, so sampling with `nnx.Rngs(sample=...)` raised
   `AttributeError`.
+- Training no longer changes the fixed position and frequency tables of
+  `SinusoidalPositionalEncoding`, `RotaryPositionalEncoding`, `FourierProcessor` and
+  `DiffusionTransformer`. They were `nnx.Param(..., trainable=False)`, and an optimizer over
+  `nnx.Param` updates those too.
 
 ### Removed
 

@@ -129,9 +129,8 @@ class FourierProcessor(nnx.Module):
         self.max_frequency = max_frequency
         self.include_original = include_original
 
-        # Create frequency basis
-        frequencies = jnp.linspace(0, max_frequency, num_frequencies)
-        self.frequencies = nnx.Param(frequencies, trainable=False)
+        # An optimizer updates every nnx.Param, so a fixed table is a plain Variable.
+        self.frequencies = nnx.Variable(jnp.linspace(0, max_frequency, num_frequencies))
 
     def __call__(
         self,

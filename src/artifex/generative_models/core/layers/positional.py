@@ -1,4 +1,4 @@
-"""Positional encoding implementations for transformers - CORRECTED VERSION.
+"""Positional encoding implementations for transformers.
 
 This module provides various positional encoding implementations that can be
 used with transformer models using Flax NNX.
@@ -80,7 +80,7 @@ class SinusoidalPositionalEncoding(PositionalEncoding):
     sine and cosine functions of different frequencies.
 
     Attributes:
-        pe: Non-trainable parameter storing the precomputed sinusoidal encodings.
+        pe: The precomputed sinusoidal encodings, not a trained parameter.
     """
 
     def __init__(
@@ -117,8 +117,8 @@ class SinusoidalPositionalEncoding(PositionalEncoding):
         else:
             pe = pe.at[:, 1::2].set(jnp.cos(position * div_term))
 
-        # Store PE as a non-trainable parameter (buffer)
-        self.pe = nnx.Param(pe, trainable=False)
+        # An optimizer updates every nnx.Param, so a fixed table is a plain Variable.
+        self.pe = nnx.Variable(pe)
 
     def __call__(
         self,
@@ -198,7 +198,7 @@ class LearnedPositionalEncoding(PositionalEncoding):
 
         # Initialize the learned positional encoding using Param class
         # The shape is (max_len, dim) as we learn one embedding vector per position.
-        self.pe = nnx.Param(self.kernel_init(key, (max_len, dim)), trainable=True)
+        self.pe = nnx.Param(self.kernel_init(key, (max_len, dim)))
 
     def __call__(
         self,
@@ -242,8 +242,8 @@ class RotaryPositionalEncoding(PositionalEncoding):
 
     Attributes:
         base: Base for frequency computation.
-        sin: Non-trainable precomputed sine values for rotation.
-        cos: Non-trainable precomputed cosine values for rotation.
+        sin: Precomputed sine of the angles, not a trained parameter.
+        cos: Precomputed cosine of the angles, not a trained parameter.
     """
 
     def __init__(
@@ -288,9 +288,9 @@ class RotaryPositionalEncoding(PositionalEncoding):
         sin_val = jnp.sin(sinusoid_inp)
         cos_val = jnp.cos(sinusoid_inp)
 
-        # Store as non-trainable parameters (buffers)
-        self.sin = nnx.Param(sin_val, trainable=False)
-        self.cos = nnx.Param(cos_val, trainable=False)
+        # An optimizer updates every nnx.Param, so a fixed table is a plain Variable.
+        self.sin = nnx.Variable(sin_val)
+        self.cos = nnx.Variable(cos_val)
 
     def _rotate_half(self, x: jax.Array) -> jax.Array:
         """Rotate the halves of the feature axis, mapping [x1; x2] to [-x2; x1].

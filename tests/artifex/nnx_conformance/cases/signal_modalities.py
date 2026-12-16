@@ -64,6 +64,7 @@ def cases() -> dict[str, Case]:
         f"{ts}.representations.FourierProcessor": Case(
             build=lambda r: timeseries.FourierProcessor(num_frequencies=4, rngs=r),
             inputs=normal(_STEPS, _FEATURES),
+            is_differentiable=False,
         ),
         f"{ts}.representations.MultiScaleProcessor": Case(
             build=lambda r: timeseries.MultiScaleProcessor([1, 2, 4], rngs=r),

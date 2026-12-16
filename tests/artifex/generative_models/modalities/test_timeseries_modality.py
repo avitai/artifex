@@ -2,6 +2,7 @@
 
 import dataclasses
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -327,6 +328,12 @@ class TestFourierProcessor:
         assert processor.num_frequencies == 32
         assert processor.max_frequency == 50.0
         assert processor.include_original is True
+
+    def test_the_frequencies_are_not_parameters(self, rngs: nnx.Rngs) -> None:
+        """An optimizer over the parameters leaves the fixed frequencies alone."""
+        processor = FourierProcessor(num_frequencies=4, rngs=rngs)
+
+        assert not jax.tree.leaves(nnx.state(processor, nnx.Param))
 
     def test_fourier_features(self, rngs):
         """Test Fourier feature computation."""
