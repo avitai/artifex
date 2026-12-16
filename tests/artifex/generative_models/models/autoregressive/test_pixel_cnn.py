@@ -12,6 +12,7 @@ import pytest
 from flax import nnx
 
 from artifex.generative_models.core.configuration import PixelCNNConfig
+from artifex.generative_models.core.sampling.tokens import sample_token
 from artifex.generative_models.models.autoregressive.pixel_cnn import (
     MaskedConv2D,
     PixelCNN,
@@ -637,6 +638,42 @@ def _small_pixel_cnn(**options: Any) -> PixelCNN:
     return PixelCNN(config, rngs=nnx.Rngs(0))
 
 
+class TestPixelCNNSampling:
+    """What generation draws, and where it can be called."""
+
+    def test_each_value_is_drawn_from_the_final_image(self) -> None:
+        """Drawing the values again from one pass over the result gives the result."""
+        model = _small_pixel_cnn()
+        images = model.generate(n_samples=3, rngs=nnx.Rngs(sample=1))
+        key = model._get_rng_key(nnx.Rngs(sample=1), "sample")
+
+        keys = jax.vmap(jax.random.fold_in, in_axes=(None, 0))(key, jnp.arange(24))
+        replayed = jax.vmap(sample_token, in_axes=(1, 0), out_axes=1)(model(images)["logits"], keys)
+
+        assert jnp.array_equal(replayed.reshape(images.shape), images)
+
+    def test_top_k_one_is_greedy(self) -> None:
+        """Keeping one value leaves nothing to chance."""
+        model = _small_pixel_cnn()
+        images = model.generate(n_samples=2, rngs=nnx.Rngs(sample=1), top_k=1)
+        best = jnp.argmax(model(images)["logits_spatial"], axis=-1)
+        assert jnp.array_equal(best, images)
+
+    def test_generation_compiles_and_maps(self) -> None:
+        """The same images come from a plain, a compiled and a mapped call."""
+        model = _small_pixel_cnn()
+
+        def draw(model: PixelCNN, key: jax.Array) -> jax.Array:
+            """One image for a key."""
+            return model.generate(n_samples=1, rngs=nnx.Rngs(sample=key))
+
+        keys = jax.random.split(jax.random.key(2), 3)
+        plain = jnp.stack([draw(model, key) for key in keys])
+
+        assert jnp.array_equal(nnx.jit(draw)(model, keys[0]), plain[0])
+        assert jnp.array_equal(nnx.vmap(draw, in_axes=(None, 0))(model, keys), plain)
+
+
 class TestPixelCNNOrder:
     """Which values a prediction reads."""
 
@@ -678,6 +715,28 @@ class TestPixelCNNInpainting:
         top_half_orig = conditioning[: h // 2, :, :]
         top_half_result = inpainted[0, : h // 2, :, :]
         assert jnp.array_equal(top_half_orig, top_half_result)
+
+    def test_the_mask_can_be_traced(self) -> None:
+        """The mask is an array like the image, so it may be an argument of a compiled call."""
+        model = _small_pixel_cnn()
+        image = jax.random.randint(jax.random.key(3), (4, 3, 2), 0, 256)
+        mask = jnp.array([[1, 1, 1], [1, 0, 1], [0, 0, 1], [1, 1, 0]])
+
+        @nnx.jit
+        def complete(model: PixelCNN, image: jax.Array, mask: jax.Array) -> jax.Array:
+            """Two completions of an image."""
+            return model.inpaint(image, mask, n_samples=2, rngs=nnx.Rngs(sample=1))
+
+        completed = complete(model, image, mask)
+
+        plain = model.inpaint(image, mask, n_samples=2, rngs=nnx.Rngs(sample=1))
+        assert jnp.array_equal(completed, plain)
+        assert jnp.array_equal(completed[:, mask == 1], jnp.stack([image[mask == 1]] * 2))
+
+    def test_a_token_prefix_is_refused(self) -> None:
+        """An image is conditioned on pixels."""
+        with pytest.raises(NotImplementedError, match="inpaint"):
+            _small_pixel_cnn().sample_with_conditioning(jnp.zeros((1, 2), jnp.int32))
 
     def test_inpaint_output_shape(self, pixel_cnn_config, rngs: nnx.Rngs):
         """Test inpainting returns correct shape."""
