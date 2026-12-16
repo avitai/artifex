@@ -70,6 +70,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SinusoidalPositionalEncoding`, `RotaryPositionalEncoding`, `FourierProcessor` and
   `DiffusionTransformer`. They were `nnx.Param(..., trainable=False)`, and an optimizer over
   `nnx.Param` updates those too.
+- The autoregressive, PixelCNN, flow and diffusion losses raise a `ValueError` that lists the
+  batch's keys and the keys they read when a batch has none of them. They used the whole dict as
+  the data and failed later with an unrelated error. The WaveNet loss reads the same keys as the
+  other autoregressive models.
 
 ### Removed
 

@@ -506,24 +506,10 @@ class ConditionalNormalizingFlow(NormalizingFlow):
         Returns:
             Dictionary containing canonical loss terms.
         """
-        # Extract data and conditioning from batch
-        if isinstance(batch, dict):
-            x = batch.get("x", batch.get("data"))
-            condition = batch.get("condition", batch.get("c"))
-        else:
-            # If batch is just data, assume no conditioning
-            x = batch
-            condition = None
-
-        # Handle missing conditioning
+        x = self._extract_data_from_batch(batch, ("x", "data"))
+        condition = batch.get("condition", batch.get("c")) if isinstance(batch, dict) else None
         if condition is None:
-            if x is None:
-                raise ValueError("Conditional flow loss requires batch data under 'x' or 'data'")
-            batch_size = x.shape[0]
-            condition = jnp.zeros((batch_size, self.condition_dim))
-
-        if x is None:
-            raise ValueError("Conditional flow loss requires batch data under 'x' or 'data'")
+            condition = jnp.zeros((x.shape[0], self.condition_dim))
 
         # Compute conditional log probability
         log_prob = self.log_prob(x, rngs=rngs, condition=condition)

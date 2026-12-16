@@ -559,14 +559,12 @@ class DiffusionModel(GenerativeModel):
         """
         del model_outputs, kwargs
 
+        x = self._extract_data_from_batch(batch, ("x", "data"))
         conditioning: Any | None = None
         loss_mask: jax.Array | None = None
         if isinstance(batch, dict):
-            x = batch.get("x", batch.get("data", batch))
             conditioning = batch.get("conditioning")
             loss_mask = batch.get("loss_mask")
-        else:
-            x = batch
 
         batch_size = x.shape[0]
         active_rngs = self.rngs if rngs is None else rngs

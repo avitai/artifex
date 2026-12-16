@@ -207,7 +207,8 @@ class AutoregressiveModel(GenerativeModel):
         """Compute loss for autoregressive model.
 
         Args:
-            batch: Input batch containing sequences
+            batch: Token sequences, or a dict with them under ``inputs``, ``x``, ``sequences``
+                or ``targets`` and an optional ``mask``
             model_outputs: Model outputs from forward pass
             rngs: Random number generators
             **kwargs: Additional keyword arguments
@@ -215,20 +216,8 @@ class AutoregressiveModel(GenerativeModel):
         Returns:
             Dictionary containing canonical loss terms.
         """
-        # Extract data from batch
-        if isinstance(batch, dict):
-            if "inputs" in batch:
-                x = batch["inputs"]
-            elif "x" in batch:
-                x = batch["x"]
-            elif "sequences" in batch:
-                x = batch["sequences"]
-            else:
-                x = batch.get("targets", batch)
-            mask = batch.get("mask", None)
-        else:
-            x = batch
-            mask = None
+        x = self._extract_data_from_batch(batch, ("inputs", "x", "sequences", "targets"))
+        mask = batch.get("mask") if isinstance(batch, dict) else None
 
         # Extract logits from model outputs
         logits = jnp.asarray(model_outputs["logits"])
