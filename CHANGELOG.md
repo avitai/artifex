@@ -291,6 +291,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gradient limit and temperature. They applied only to training.
 - The Langevin chains no longer fall back to one fixed random key when none is passed, which gave
   every such call the same noise.
+- The framework features example calls the VAE with the arguments it has, where a broad `except`
+  hid two errors and skipped the forward pass and generation. Its loss compares two different
+  arrays, where one random key made them equal and the loss zero, and each section runs once.
+- The training overview and the models index page ask a VAE for samples with `n_samples`.
 
 ### Removed
 

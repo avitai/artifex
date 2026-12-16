@@ -743,7 +743,7 @@ for epoch in range(training_config.num_epochs):
         trainer.save_checkpoint()
 
 # 8. Use the model's generation surface after training
-samples = model.generate(num_samples=16)
+samples = model.generate(n_samples=16)
 ```
 
 ## Key Design Principles

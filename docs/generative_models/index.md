@@ -85,7 +85,7 @@ inference pipeline in the current runtime. Generation remains family-owned.
 
 ```python
 # `model` above is a VAE built from `VAEConfig`.
-samples = model.sample(num_samples=16)
+samples = model.sample(n_samples=16)
 ```
 
 See [Inference Overview](../user-guide/inference/overview.md) for the retained
