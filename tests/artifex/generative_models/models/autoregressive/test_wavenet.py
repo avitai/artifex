@@ -4,6 +4,8 @@ This module provides complete tests for WaveNet components including
 CausalConv1D, GatedActivationUnit, and the main WaveNet model.
 """
 
+import dataclasses
+
 import jax
 import jax.numpy as jnp
 import pytest
@@ -105,6 +107,20 @@ class TestCausalConv1D:
                 f"kernel={kernel_size}, dilation={dilation}: "
                 f"expected padding={expected_padding}, got {conv.padding}"
             )
+
+    def test_dilation_spaces_the_inputs(self, base_rngs) -> None:
+        """The last output reads every ``dilation``-th input, and the length is kept."""
+        conv = CausalConv1D(
+            in_features=1, out_features=1, kernel_size=3, dilation=2, rngs=base_rngs
+        )
+        # One sequence for each position, where that input alone is not zero.
+        inputs = jnp.eye(8)[..., None]
+
+        outputs, reference = conv(inputs), conv(jnp.zeros_like(inputs))
+
+        assert outputs.shape == inputs.shape
+        changes = (outputs != reference)[:, -1, 0]
+        assert jnp.flatnonzero(changes).tolist() == [3, 5, 7]
 
     def test_output_shape(self, base_rngs):
         """Test CausalConv1D output shape."""
@@ -304,10 +320,7 @@ class TestWaveNet:
         assert jnp.all(jnp.isfinite(outputs["embedded"]))
 
     def test_receptive_field_computation(self, base_rngs):
-        """Test receptive field follows formula: 1 + sum((k-1) * d for all layers).
-
-        Receptive field = 1 + sum_{block, layer} (kernel_size - 1) * dilation_base^layer
-        """
+        """The receptive field is the number of inputs that a prediction depends on."""
         config = create_wavenet_config(
             num_blocks=2,
             layers_per_block=3,
@@ -316,20 +329,16 @@ class TestWaveNet:
         )
         model = WaveNet(config, rngs=base_rngs)
 
-        # Manually compute expected receptive field
-        # For each block, layers have dilations: 2^0=1, 2^1=2, 2^2=4
-        # (kernel_size - 1) = 1
-        # Each block contributes: 1*1 + 1*2 + 1*4 = 7
-        # Two blocks: 2 * 7 = 14
-        # Plus initial 1: 1 + 14 = 15
-        expected_rf = 1
-        for _ in range(config.num_blocks):
-            for layer in range(config.layers_per_block):
-                dilation = config.dilation_base**layer
-                expected_rf += (config.kernel_size - 1) * dilation
+        length = config.sequence_length
+        # One sequence for each position, where that token alone differs from zero.
+        tokens = jnp.eye(length, dtype=jnp.int32)
+        logits, reference = (model(x)["logits"][:, -1] for x in (tokens, jnp.zeros_like(tokens)))
+        changes = jnp.any(logits != reference, axis=-1)
 
-        computed_rf = model.compute_receptive_field()
-        assert computed_rf == expected_rf
+        # Two blocks with dilations 1, 2, 4 after an initial convolution of width 2.
+        assert length > 16
+        assert model.compute_receptive_field() == config.receptive_field == 2 + 2 * (1 + 2 + 4)
+        assert changes.tolist() == [False] * (length - 16) + [True] * 16
 
     def test_receptive_field_grows_with_depth(self, base_rngs):
         """Test that receptive field increases with more blocks/layers."""
@@ -470,6 +479,21 @@ class TestWaveNetGeneration:
 
 class TestWaveNetIntermediateOutputs:
     """Test suite for WaveNet intermediate outputs."""
+
+    def test_dropout_rate(self, simple_config, base_rngs, input_sequence) -> None:
+        """The config's rate drops while training, and not in inference."""
+        config = dataclasses.replace(simple_config, dropout_rate=0.5)
+        model = WaveNet(config, rngs=base_rngs)
+        first, second = (
+            model(input_sequence, rngs=nnx.Rngs(dropout=seed))["logits"] for seed in (0, 1)
+        )
+        model.eval()
+
+        assert jnp.any(first != second)
+        assert jnp.array_equal(
+            model(input_sequence)["logits"],
+            model(input_sequence, rngs=nnx.Rngs(0))["logits"],
+        )
 
     def test_get_intermediate_outputs_keys(self, simple_config, base_rngs, input_sequence):
         """Test get_intermediate_outputs returns all expected keys."""

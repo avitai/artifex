@@ -888,9 +888,9 @@ class TestWaveNetConfigReceptiveField:
         )
         # For kernel_size=2, dilation_base=2, layers_per_block=10, num_blocks=3:
         # Each block: sum(2^i for i in range(10)) = 1 + 2 + 4 + ... + 512 = 1023
-        # Total for 3 blocks: 1 + 3 * 1023 = 3070
-        # Formula: 1 + num_blocks * (dilation_base^layers_per_block - 1) for kernel=2
-        expected = 1 + 3 * (2**10 - 1)
+        # The initial convolution sees kernel_size inputs, and each dilated layer adds
+        # (kernel_size - 1) * dilation: 2 + 3 * 1023 = 3071
+        expected = 2 + 3 * (2**10 - 1)
         assert config.receptive_field == expected
 
     def test_receptive_field_single_block(self):
@@ -904,8 +904,8 @@ class TestWaveNetConfigReceptiveField:
             kernel_size=2,
             dilation_base=2,
         )
-        # 1 + 1*(1+2+4+8+16) = 1 + 31 = 32
-        expected = 1 + (2**5 - 1)
+        # 2 + (1 + 2 + 4 + 8 + 16) = 33
+        expected = 2 + (2**5 - 1)
         assert config.receptive_field == expected
 
 

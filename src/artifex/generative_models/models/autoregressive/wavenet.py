@@ -43,7 +43,8 @@ class CausalConv1D(nnx.Module):
             out_features=out_features,
             kernel_size=(kernel_size,),
             strides=(1,),
-            padding=0,  # We'll handle padding manually
+            padding="CAUSAL",
+            kernel_dilation=dilation,
             feature_group_count=1,
             rngs=rngs,
         )
@@ -58,16 +59,7 @@ class CausalConv1D(nnx.Module):
         Returns:
             Output tensor with causal padding applied
         """
-        # Apply left padding for causality
-        if self.padding > 0:
-            # Pad on the left with zeros
-            pad_config = [(0, 0), (self.padding, 0), (0, 0)]
-            x = jnp.pad(x, pad_config, mode="constant", constant_values=0)
-
-        # Apply convolution
-        x = self.conv(x)
-
-        return x
+        return self.conv(x)
 
 
 class GatedActivationUnit(nnx.Module):
@@ -120,9 +112,6 @@ class GatedActivationUnit(nnx.Module):
         tanh_out = jnp.tanh(self.tanh_conv(x))
         sigmoid_out = nnx.sigmoid(self.sigmoid_conv(x))
         return tanh_out * sigmoid_out
-
-
-# ResidualBlock is now imported from core layers as WaveNetResidualBlock
 
 
 class WaveNet(AutoregressiveModel):
@@ -180,6 +169,9 @@ class WaveNet(AutoregressiveModel):
             rngs=rngs,
         )
 
+        # Applied to the input of each residual block
+        self.dropout = nnx.Dropout(rate=config.dropout_rate)
+
         # Residual blocks with increasing dilation
         self.residual_blocks = nnx.List([])
         for block in range(self.num_blocks):
@@ -212,46 +204,27 @@ class WaveNet(AutoregressiveModel):
         )
 
     def __call__(
-        self, x: jax.Array, *, rngs: nnx.Rngs | None = None, training: bool = False, **kwargs
+        self,
+        x: jax.Array,
+        *,
+        rngs: nnx.Rngs | None = None,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         """Forward pass through WaveNet.
 
         Args:
             x: Input sequences [batch, length]
-            rngs: Random number generators
-            training: Whether in training mode
+            rngs: Dropout keys, required to train with dropout
             **kwargs: Additional keyword arguments
 
         Returns:
             dictionary containing logits and intermediate outputs
         """
-        # Input embedding
-        embedded = self.input_embedding(x)  # [batch, length, residual_channels]
-
-        # Initial convolution
-        residual = self.initial_conv(embedded)
-
-        # Collect skip connections
-        skip_connections = []
-
-        # Pass through residual blocks
-        for block in self.residual_blocks:
-            residual, skip = block(residual)
-            skip_connections.append(skip)
-
-        # Sum all skip connections
-        skip_sum = jnp.sum(jnp.stack(skip_connections, axis=0), axis=0)
-
-        # Post-processing
-        out = nnx.relu(skip_sum)
-        out = self.post_conv1(out)
-        out = nnx.relu(out)
-        logits = self.post_conv2(out)
-
+        outputs = self.get_intermediate_outputs(x, rngs=rngs)
         return {
-            "logits": logits,
-            "skip_connections": skip_connections,
-            "embedded": embedded,
+            "logits": outputs["logits"],
+            "skip_connections": outputs["skip_outputs"],
+            "embedded": outputs["embedded"],
         }
 
     def generate_fast(
@@ -288,14 +261,7 @@ class WaveNet(AutoregressiveModel):
         Returns:
             Size of the receptive field
         """
-        receptive_field = 1
-
-        for block in range(self.num_blocks):
-            for layer in range(self.num_layers):
-                dilation = self.dilation_base**layer
-                receptive_field += (self.kernel_size - 1) * dilation
-
-        return receptive_field
+        return self.config.receptive_field
 
     def loss_fn(
         self,
@@ -320,43 +286,33 @@ class WaveNet(AutoregressiveModel):
         return {**losses, "receptive_field": self.compute_receptive_field()}
 
     def get_intermediate_outputs(
-        self, x: jax.Array, *, rngs: nnx.Rngs | None = None, **kwargs
+        self,
+        x: jax.Array,
+        *,
+        rngs: nnx.Rngs | None = None,
     ) -> dict[str, Any]:
-        """Get intermediate outputs from all layers.
+        """Run the model and return the activations of every layer.
 
         Args:
-            x: Input sequences
-            rngs: Random number generators
-            **kwargs: Additional keyword arguments
+            x: Input sequences [batch, length]
+            rngs: Dropout keys, required to train with dropout
 
         Returns:
             dictionary with intermediate activations
         """
-        # Input embedding
-        embedded = self.input_embedding(x)
-
-        # Initial convolution
+        embedded = self.input_embedding(x)  # [batch, length, residual_channels]
         residual = self.initial_conv(embedded)
 
-        # Track all intermediate outputs
         residual_outputs = [residual]
         skip_outputs = []
-
-        # Pass through residual blocks
-        for i, block in enumerate(self.residual_blocks):
-            residual, skip = block(residual)
+        for block in self.residual_blocks:
+            residual, skip = block(self.dropout(residual, rngs=rngs))
             residual_outputs.append(residual)
             skip_outputs.append(skip)
 
-        # Sum skip connections
         skip_sum = jnp.sum(jnp.stack(skip_outputs, axis=0), axis=0)
-
-        # Post-processing
-        post1 = nnx.relu(skip_sum)
-        post1 = self.post_conv1(post1)
-
+        post1 = self.post_conv1(nnx.relu(skip_sum))
         post2 = nnx.relu(post1)
-        logits = self.post_conv2(post2)
 
         return {
             "embedded": embedded,
@@ -365,7 +321,7 @@ class WaveNet(AutoregressiveModel):
             "skip_sum": skip_sum,
             "post1": post1,
             "post2": post2,
-            "logits": logits,
+            "logits": self.post_conv2(post2),
         }
 
     def conditional_generate(

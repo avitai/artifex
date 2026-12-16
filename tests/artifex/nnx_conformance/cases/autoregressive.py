@@ -55,6 +55,7 @@ def cases() -> dict[str, Case]:
         skip_channels=6,
         num_blocks=1,
         layers_per_block=2,
+        dropout_rate=0.5,
     )
     pixel_config = PixelCNNConfig(
         name="pixel_cnn",
@@ -94,6 +95,8 @@ def cases() -> dict[str, Case]:
         f"{_AUTOREGRESSIVE}.wavenet.WaveNet": Case(
             build=lambda r: wavenet.WaveNet(wavenet_config, rngs=r),
             inputs=_tokens,
+            has_dropout=True,
+            rng_streams=("dropout",),
         ),
     }
 
