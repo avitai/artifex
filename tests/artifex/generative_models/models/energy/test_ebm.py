@@ -267,6 +267,7 @@ class TestEBM:
         assert retrieved_config["mcmc_steps"] == 60
         assert retrieved_config["mcmc_step_size"] == 0.01
         assert retrieved_config["mcmc_noise_scale"] == 0.005
+        assert retrieved_config["mcmc_clip_value"] == 0.03
         assert retrieved_config["alpha"] == 0.01
 
     @jax_required

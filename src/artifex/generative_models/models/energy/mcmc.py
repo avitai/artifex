@@ -412,6 +412,7 @@ def persistent_contrastive_divergence(
     n_mcmc_steps: int = 60,
     step_size: float = 0.01,
     noise_scale: float = 0.005,
+    grad_clip: float = 0.03,
     temperature: float = 1.0,
 ) -> tuple[jax.Array, jax.Array]:
     """Persistent Contrastive Divergence with sample buffer.
@@ -424,6 +425,7 @@ def persistent_contrastive_divergence(
         n_mcmc_steps: Number of MCMC steps
         step_size: Step size for Langevin dynamics
         noise_scale: Noise scale for Langevin dynamics
+        grad_clip: Largest magnitude of each gradient entry in a Langevin step
         temperature: Temperature for Boltzmann distribution (higher = more exploration)
 
     Returns:
@@ -448,6 +450,7 @@ def persistent_contrastive_divergence(
         step_size=step_size,
         noise_scale=noise_scale,
         rng_key=chain_key,
+        grad_clip=grad_clip,
         temperature=temperature,
     )
 

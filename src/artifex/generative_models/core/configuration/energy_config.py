@@ -77,7 +77,7 @@ class MCMCConfig(BaseConfig):
         n_steps: Number of MCMC steps per sample
         step_size: Step size for Langevin dynamics
         noise_scale: Scale of noise added during sampling
-        clip_value: Value to clip gradients at during sampling
+        clip_value: Largest magnitude of each gradient entry in a sampling step
         temperature: Temperature for energy scaling (higher = more exploration)
     """
 
@@ -85,7 +85,7 @@ class MCMCConfig(BaseConfig):
     n_steps: int = 60
     step_size: float = 0.01
     noise_scale: float = 0.005
-    clip_value: float = 1.0
+    clip_value: float = 0.03
     temperature: float = 1.0
 
     def __post_init__(self) -> None:
