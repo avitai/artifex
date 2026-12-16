@@ -1199,6 +1199,29 @@ class TestDropoutStreamResolution:
         assert block.mlp.dropout is None
 
 
+class TestKeysWithoutADropoutStream:
+    """A block without dropout accepts keys that have no dropout stream."""
+
+    @pytest.mark.parametrize("block_type", [TransformerEncoderBlock, TransformerDecoderBlock])
+    def test_a_block_without_dropout_reads_no_key(self, block_type: type[nnx.Module]) -> None:
+        """``nnx.MultiHeadAttention`` would look the stream up at rate zero too."""
+        block = block_type(hidden_dim=8, num_heads=2, rngs=nnx.Rngs(0))
+        x = jax.random.normal(jax.random.key(1), (2, 4, 8))
+        inputs = (x,) if block_type is TransformerEncoderBlock else (x, x)
+
+        outputs = block(*inputs, rngs=nnx.Rngs(sample=2))
+
+        assert jnp.array_equal(outputs, block(*inputs))
+
+    def test_attention_dropout_still_needs_its_key(self) -> None:
+        """Keys without a dropout stream are an error where the attention drops."""
+        block = TransformerEncoderBlock(
+            hidden_dim=8, num_heads=2, attention_dropout_rate=0.5, rngs=nnx.Rngs(0)
+        )
+        with pytest.raises(AttributeError, match="dropout"):
+            block(jnp.ones((2, 4, 8)), rngs=nnx.Rngs(sample=2))
+
+
 class TestDecoderCacheLifetime:
     """The kv cache must survive across incremental decoding steps."""
 

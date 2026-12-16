@@ -16,6 +16,7 @@ from artifex.generative_models.core.layers.conditioning import (
     modulate,
 )
 from artifex.generative_models.core.layers.flash_attention import flash_dot_product_attention
+from artifex.generative_models.core.layers.transformers import attention_dropout_rngs
 from artifex.generative_models.models.backbones.vit import PatchEmbedding
 
 
@@ -284,7 +285,11 @@ class DiTBlock(nnx.Module):
         norm_x = modulate(self.norm1(x), shift_msa, scale_msa)
         # For self-attention, inputs_q is the only required argument
         # The MultiHeadAttention will use it for key and value as well
-        attn_out = self.attn(inputs_q=norm_x, deterministic=deterministic, rngs=rngs)
+        attn_out = self.attn(
+            inputs_q=norm_x,
+            deterministic=deterministic,
+            rngs=attention_dropout_rngs(self.attn, rngs),
+        )
         if self.dropout is not None:
             attn_out = self.dropout(attn_out, deterministic=deterministic, rngs=rngs)
         x = x + gate_msa * attn_out

@@ -43,6 +43,7 @@ from artifex.generative_models.core.configuration.validation import (
 )
 from artifex.generative_models.core.layers.flash_attention import flash_dot_product_attention
 from artifex.generative_models.core.layers.transformers import (
+    attention_dropout_rngs,
     FeedForwardNetwork,
     TransformerEncoder,
 )
@@ -189,7 +190,7 @@ class PerceiverCrossAttentionBlock(nnx.Module):
             ctx_norm,
             ctx_norm,
             mask=attn_mask,
-            rngs=rngs,
+            rngs=attention_dropout_rngs(self.cross_attn, rngs),
         )
         if has_valid is not None:
             attn_out = jnp.where(has_valid[:, :, None], attn_out, jnp.zeros_like(attn_out))

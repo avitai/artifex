@@ -504,7 +504,6 @@ class CrossModalAttention(nnx.Module):
             value,
             mask=attn_mask,
             decode=False,
-            rngs=rngs,
         )
 
         if self.dropout is not None:
