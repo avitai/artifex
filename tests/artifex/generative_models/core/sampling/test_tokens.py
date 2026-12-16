@@ -1,0 +1,128 @@
+"""Tests for drawing a token from filtered logits."""
+
+import jax
+import jax.numpy as jnp
+import pytest
+
+from artifex.generative_models.core.sampling.tokens import decode_tokens, sample_token
+
+
+DRAWS = 1000
+
+
+def _drawn(probabilities: list[float], **options: float | int) -> set[int]:
+    """The tokens that appear in many independent draws from one distribution."""
+    logits = jnp.log(jnp.tile(jnp.asarray(probabilities), (DRAWS, 1)))
+    return set(sample_token(logits, jax.random.key(0), **options).tolist())
+
+
+def test_top_p_keeps_the_smallest_set_that_reaches_it() -> None:
+    """0.4 + 0.35 is the first sum that reaches 0.5, so exactly those two stay."""
+    assert _drawn([0.25, 0.4, 0.35], top_p=0.5) == {1, 2}
+
+
+def test_top_p_stops_at_the_token_that_reaches_it() -> None:
+    """A token is dropped once the more likely ones already hold ``top_p``."""
+    assert _drawn([0.5, 0.25, 0.25], top_p=0.5) == {0}
+
+
+def test_top_p_of_one_changes_nothing() -> None:
+    """The whole distribution is the nucleus of probability one."""
+    logits = jax.random.normal(jax.random.key(1), (DRAWS, 5))
+    key = jax.random.key(0)
+    assert jnp.array_equal(sample_token(logits, key, top_p=1.0), sample_token(logits, key))
+
+
+def test_top_k_keeps_the_most_likely_tokens() -> None:
+    """Only the ``top_k`` most likely tokens are drawn."""
+    assert _drawn([0.1, 0.5, 0.4], top_k=2) == {1, 2}
+
+
+def test_top_k_beyond_the_vocabulary_keeps_every_token() -> None:
+    """A large ``top_k`` is no filter."""
+    assert _drawn([0.3, 0.4, 0.3], top_k=10) == {0, 1, 2}
+
+
+def test_temperature_applies_before_top_p() -> None:
+    """A flatter distribution needs more tokens to reach the same probability."""
+    probabilities = [0.8, 0.15, 0.05]
+    assert _drawn(probabilities, top_p=0.5) == {0}
+    assert _drawn(probabilities, top_p=0.5, temperature=10.0) == {0, 1}
+
+
+@pytest.mark.parametrize(
+    "options", [{"temperature": 0.0}, {"top_k": 0}, {"top_p": 0.0}, {"top_p": 1.5}]
+)
+def test_values_without_a_meaning_are_refused(options: dict[str, float]) -> None:
+    """A filter that keeps nothing, or a division by zero, is an error."""
+    with pytest.raises(ValueError, match=next(iter(options))):
+        sample_token(jnp.zeros((1, 3)), jax.random.key(0), **options)
+
+
+def test_it_compiles_and_maps() -> None:
+    """The draw is the same under ``jit`` and ``vmap`` over keys."""
+    logits = jax.random.normal(jax.random.key(2), (4, 6))
+    keys = jax.random.split(jax.random.key(3), 5)
+
+    def draw(key: jax.Array) -> jax.Array:
+        return sample_token(logits, key, temperature=0.7, top_k=4, top_p=0.8)
+
+    eager = jnp.stack([draw(key) for key in keys])
+    assert jnp.array_equal(jax.jit(jax.vmap(draw))(keys), eager)
+
+
+VOCABULARY = 5
+
+
+def _count_up(tokens: jax.Array) -> jax.Array:
+    """Logits that predict each token's successor, modulo the vocabulary."""
+    return 100.0 * jax.nn.one_hot((tokens + 1) % VOCABULARY, VOCABULARY)
+
+
+def test_decoding_continues_the_given_tokens() -> None:
+    """Each position is filled from the prediction at the one before it."""
+    sequences = jnp.array([[3, 1, 0, 0, 0], [0, 2, 0, 0, 0]])
+    decoded = decode_tokens(_count_up, sequences, 2, jax.random.key(0), top_k=1)
+    assert decoded.tolist() == [[3, 1, 2, 3, 4], [0, 2, 3, 4, 0]]
+
+
+def test_a_sequence_ends_at_its_own_end_token() -> None:
+    """One that has ended is padded while the others go on."""
+    sequences = jnp.array([[2, 0, 0, 0], [0, 0, 0, 0]])
+    decoded = decode_tokens(
+        _count_up, sequences, 1, jax.random.key(0), top_k=1, eos_token_id=3, pad_token_id=4
+    )
+    assert decoded.tolist() == [[2, 3, 4, 4], [0, 1, 2, 3]]
+
+
+def test_decoding_pads_what_it_does_not_reach() -> None:
+    """Once every sequence has ended, the rest of the buffer is padding."""
+    decoded = decode_tokens(
+        _count_up,
+        jnp.array([[2, 1, 1, 1]]),
+        1,
+        jax.random.key(0),
+        top_k=1,
+        eos_token_id=3,
+        pad_token_id=4,
+    )
+    assert decoded.tolist() == [[2, 3, 4, 4]]
+
+
+def test_decoding_needs_a_given_token() -> None:
+    """The first token cannot be predicted from nothing."""
+    with pytest.raises(ValueError, match="given token"):
+        decode_tokens(_count_up, jnp.zeros((1, 3), jnp.int32), 0, jax.random.key(0))
+
+
+def test_decoding_is_the_same_compiled_and_mapped() -> None:
+    """``jit`` and ``vmap`` over keys draw what the plain calls draw."""
+    sequences = jnp.zeros((2, 6), jnp.int32)
+    keys = jax.random.split(jax.random.key(0), 3)
+
+    def draw(key: jax.Array) -> jax.Array:
+        return decode_tokens(lambda t: 0.1 * _count_up(t) / 10.0, sequences, 1, key)
+
+    plain = jnp.stack([draw(key) for key in keys])
+    assert jnp.array_equal(jax.jit(jax.vmap(draw))(keys), plain)
+    assert len({tuple(row) for row in plain.reshape(-1, 6).tolist()}) > 1

@@ -1639,7 +1639,6 @@
   "tests/artifex/generative_models/core/sampling/test_sampling_contract.py::test_the_key_is_a_required_keyword[milstein_step]": 0.001,
   "tests/artifex/generative_models/core/sampling/test_sampling_contract.py::test_the_key_is_a_required_keyword[nuts_sampling]": 0.001,
   "tests/artifex/generative_models/core/sampling/test_sampling_contract.py::test_the_key_is_a_required_keyword[sde_sampling]": 0.001,
-  "tests/artifex/generative_models/core/sampling/test_sampling_contract.py::test_the_package_exports_the_run_functions_the_steps_and_the_diagnostic": 0.001,
   "tests/artifex/generative_models/core/sampling/test_sampling_contract.py::test_the_removed_modules_are_gone[ancestral]": 0.001,
   "tests/artifex/generative_models/core/sampling/test_sampling_contract.py::test_the_removed_modules_are_gone[base]": 0.001,
   "tests/artifex/generative_models/core/sampling/test_sampling_contract.py::test_the_removed_modules_are_gone[diffusion]": 0.001,

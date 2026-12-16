@@ -10,12 +10,14 @@ from artifex.generative_models.core.sampling.blackjax_samplers import (
     nuts_sampling,
 )
 from artifex.generative_models.core.sampling.diagnostics import effective_sample_size
+from artifex.generative_models.core.sampling.inference import inference_function
 from artifex.generative_models.core.sampling.mcmc import mcmc_sampling
 from artifex.generative_models.core.sampling.sde import (
     euler_maruyama_step,
     milstein_step,
     sde_sampling,
 )
+from artifex.generative_models.core.sampling.tokens import decode_tokens, sample_token
 
 
 __all__ = [
@@ -24,10 +26,15 @@ __all__ = [
     "hmc_sampling",
     "mala_sampling",
     "nuts_sampling",
+    # Inference mode
+    "inference_function",
     # MCMC
     "mcmc_sampling",
     # SDE solvers
     "euler_maruyama_step",
     "milstein_step",
     "sde_sampling",
+    # Tokens
+    "decode_tokens",
+    "sample_token",
 ]
