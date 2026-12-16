@@ -155,6 +155,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   number of channels, so a network with `use_residual=True` gains parameters.
 - A convolutional energy network with a `dropout_rate` above 0 needs dropout keys in training,
   passed as `rngs` to the call or to `train_step`, like the MLP. It ignored the rate before.
+- `EnergyBasedModel.generate` runs the chain of the model's `MCMCConfig`, 60 steps by default, where
+  it ran 100 steps with fixed settings. The configuration is the model's `mcmc` attribute, which
+  replaces `mcmc_steps`, `mcmc_step_size`, `mcmc_noise_scale`, `mcmc_clip_value` and
+  `mcmc_temperature`, and `get_config` returns the configuration without copies of its values.
 
 ### Changed
 
@@ -278,6 +282,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing in the MLP and the CNN, `dropout_rate` did nothing in the CNN, and `DeepEBM` ignored
   `activation`, `use_bias`, `dropout_rate` and `batch_norm`.
 - `DeepEBM` with an `mlp` network flattens its images. Building one raised an error.
+- `EBM.generate` and `DeepEBM.generate` use the configured number of steps, step size, noise scale,
+  gradient limit and temperature. They applied only to training.
 
 ### Removed
 

@@ -403,6 +403,9 @@ learning_rates = {
 
 ### Sampling from the Model
 
+`generate` runs the chain of the model's `MCMCConfig`. An option passed to the call replaces the
+configured value for that call; `grad_clip` is the option for `clip_value`.
+
 ```python
 # Generate samples using Langevin dynamics MCMC
 n_samples = 16

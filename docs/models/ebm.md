@@ -75,12 +75,6 @@ def create_mnist_ebm()
 def create_simple_ebm()
 ```
 
-### get_config
-
-```python
-def get_config()
-```
-
 ### sample_from_buffer
 
 ```python
@@ -96,5 +90,5 @@ def train_step()
 ## Module Statistics
 
 - **Classes:** 3
-- **Functions:** 10
+- **Functions:** 9
 - **Imports:** 14

@@ -169,7 +169,7 @@ class TestEBMBuilderWithEBMConfig:
         builder = EBMBuilder()
         model = builder.build(ebm_config, rngs=rngs)
 
-        assert model.mcmc_steps == ebm_config.mcmc.n_steps
+        assert model.mcmc.n_steps == ebm_config.mcmc.n_steps
         assert model.alpha == ebm_config.alpha
 
 

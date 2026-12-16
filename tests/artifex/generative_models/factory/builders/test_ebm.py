@@ -134,7 +134,7 @@ class TestEBMBuilder:
 
         assert model is not None
         # Check if parameters were properly set
-        assert model.mcmc_steps == 200
+        assert model.mcmc.n_steps == 200
 
     def test_ebm_energy_computation(
         self, rngs, energy_network_config, mcmc_config, sample_buffer_config
@@ -186,7 +186,7 @@ class TestEBMBuilder:
 
         assert model is not None
         # Verify parameters were set from config
-        assert model.mcmc_steps == 100
+        assert model.mcmc.n_steps == 100
 
     def test_deep_ebm_config_preparation(
         self, rngs, cnn_energy_config, mcmc_config, sample_buffer_config

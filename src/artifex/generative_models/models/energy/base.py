@@ -14,6 +14,7 @@ import jax.numpy as jnp
 from flax import nnx
 
 from artifex.generative_models.core.base import GenerativeModel
+from artifex.generative_models.core.configuration.energy_config import MCMCConfig
 from artifex.generative_models.core.keyword_routing import call_with_accepted_keywords
 from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.energy.blocks import (
@@ -72,6 +73,7 @@ class EnergyBasedModel(GenerativeModel):
         self,
         energy_fn: EnergyFunction,
         *,
+        mcmc: MCMCConfig | None = None,
         rngs: nnx.Rngs | None = None,
         precision: jax.lax.Precision | None = None,
     ):
@@ -79,11 +81,14 @@ class EnergyBasedModel(GenerativeModel):
 
         Args:
             energy_fn: Energy function E(x)
+            mcmc: Settings of the model's Langevin chains; the defaults of ``MCMCConfig`` when
+                omitted
             rngs: Random number generators
             precision: Numerical precision for computations
         """
         super().__init__(rngs=rngs or nnx.Rngs(), precision=precision)
         self.energy_fn = energy_fn
+        self.mcmc = MCMCConfig(name="mcmc") if mcmc is None else mcmc
 
     def energy(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> jax.Array:
         """Compute energy E(x) for input data.
@@ -259,20 +264,20 @@ class EnergyBasedModel(GenerativeModel):
         n_samples: int = 1,
         *,
         shape: tuple[int, ...] | None = None,
-        n_steps: int = 100,
         rngs: nnx.Rngs | None = None,
         **chain_options: Any,
     ) -> jax.Array:
         """Generate samples using Langevin dynamics MCMC, in inference mode.
 
+        The chain runs with the model's ``mcmc`` settings, except those the call passes.
+
         Args:
             n_samples: Number of samples to generate
             shape: Shape of each sample (excluding batch dimension)
-            n_steps: Number of MCMC steps
             rngs: Keys for the samples, read from the ``sample`` stream; the model's own when
                 omitted.
-            **chain_options: Further options of ``langevin_dynamics``, such as ``step_size``,
-                ``noise_scale``, ``temperature`` and ``grad_clip``.
+            **chain_options: Options of ``langevin_dynamics`` for this call, such as ``n_steps``,
+                ``step_size``, ``noise_scale``, ``temperature`` and ``grad_clip``.
 
         Returns:
             Generated samples of shape (n_samples, *shape)
@@ -292,10 +297,19 @@ class EnergyBasedModel(GenerativeModel):
         return langevin_dynamics(
             energy_fn=inference_view(self).energy,
             initial_samples=samples,
-            n_steps=n_steps,
             rng_key=key,
-            **chain_options,
+            **{**self._chain_options(), **chain_options},
         )
+
+    def _chain_options(self) -> dict[str, Any]:
+        """Return the model's ``mcmc`` settings as options of ``langevin_dynamics``."""
+        return {
+            "n_steps": self.mcmc.n_steps,
+            "step_size": self.mcmc.step_size,
+            "noise_scale": self.mcmc.noise_scale,
+            "grad_clip": self.mcmc.clip_value,
+            "temperature": self.mcmc.temperature,
+        }
 
 
 class MLPEnergyFunction(EnergyFunction):
