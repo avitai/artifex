@@ -343,6 +343,25 @@ print(tokens.shape)  # (512,)
 print(tokens[:10])  # [2, 5234, 8761, 1234, 9876, 4321, 6543, 3, 0, 0]
 ```
 
+### Word-level tokenizer
+
+`TextTokenizer` keeps a vocabulary, so it can turn ids back into words. The vocabulary is the
+special tokens followed by placeholder words, which suits tests and demos. Use a trained tokenizer
+for real text.
+
+```python
+import jax
+
+from artifex.generative_models.modalities.text import TextTokenizer
+
+tokenizer = TextTokenizer(vocab_size=1000, max_length=16)
+ids = tokenizer.encode_batch(["token_10 token_11", "token_12"])  # (2, 16)
+print(tokenizer.decode_batch(ids))  # ['token_10 token_11', 'token_12']
+
+# Masking draws from the key it is given
+masked, is_masked = tokenizer.apply_masking(ids, key=jax.random.key(0))
+```
+
 ### Detokenization
 
 ```python

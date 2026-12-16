@@ -40,6 +40,7 @@ from .representations import (
     TextProcessor,
     TokenizationProcessor,
 )
+from .tokenization import TextTokenizer
 
 
 __all__ = [
@@ -64,4 +65,6 @@ __all__ = [
     "TextProcessor",
     "TokenizationProcessor",
     "create_text_processor",
+    # Tokenizer
+    "TextTokenizer",
 ]

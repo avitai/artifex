@@ -49,7 +49,6 @@ class TestExtensionsRegistry:
             "image_augmentation",
             "spectral_analysis",
             "temporal_analysis",
-            "advanced_tokenization",
             "text_embeddings",
         }
         expected_modalities = {"protein", "geometric", "image", "audio", "text"}

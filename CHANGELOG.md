@@ -91,6 +91,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `active_frames` in place of `energy_segments`; `segment_by_energy` still lists the segments.
 - `SpectralMetric` reports `higher_is_better=False`: the spectral convergence is zero for equal
   magnitudes. Comparisons that read the old direction ranked the worse model first.
+- The `AdvancedTokenization` extension is now the plain class
+  `artifex.generative_models.modalities.text.TextTokenizer`. It takes `vocab_size`, `max_length` and
+  `special_tokens`, which the extension read from a config field that does not exist, and
+  `apply_masking` takes a `key`. The registry no longer lists `advanced_tokenization`.
 
 ### Changed
 
@@ -178,6 +182,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   filters evenly in hertz, read the first 10 frames only, and included coefficient 0, the loudness.
   `SpectralMetric` uses the shared transform, whose frames cover both ends of the signal. Values of
   both metrics change.
+- The word-level tokenizer puts the end-of-sequence token before the padding and keeps it when the
+  text is too long. It truncates a pair from the longer sequence first, so the result never exceeds
+  the limit, where a long excess could leave more.
 
 ### Removed
 

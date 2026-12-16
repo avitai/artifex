@@ -191,7 +191,6 @@ EXTENSION_STRINGS = (
 )
 _EXTENSION_TYPE_LINES = {
     "nlp.embeddings.TextEmbeddings": "nlp/embeddings.py:602",
-    "nlp.tokenization.AdvancedTokenization": "nlp/tokenization.py:372",
     "protein.backbone.BondLengthExtension": "protein/backbone.py:81",
     "protein.backbone.BondAngleExtension": "protein/backbone.py:306",
     "protein.constraints.ProteinBackboneConstraint": "protein/constraints.py:179",
@@ -625,13 +624,6 @@ def _extensions() -> dict[tuple[str, str], str]:
     }
     measured = {
         "nlp.embeddings.TextEmbeddings": string_checks - {"gradient_matches_finite_differences"},
-        "nlp.tokenization.AdvancedTokenization": string_checks
-        - {
-            "rows_independent",
-            "train_dropout_varies",
-            "gradient_finite",
-            "gradient_matches_finite_differences",
-        },
         "protein.mixin.ProteinMixinExtension": string_checks - {"train_dropout_varies"},
     }
     for name in (

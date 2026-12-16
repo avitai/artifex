@@ -1,98 +1,51 @@
-"""Tests for advanced tokenization extension.
+"""Tests for the text tokenizer: vocabulary, encoding, special tokens, masking, truncation."""
 
-This module contains complete tests for the AdvancedTokenization extension
-that provides text tokenization utilities for generative models.
-"""
-
+import jax
 import jax.numpy as jnp
 import pytest
-from flax import nnx
 
-from artifex.generative_models.core.configuration import ExtensionConfig
-from artifex.generative_models.extensions.nlp.tokenization import AdvancedTokenization
-
-
-# =============================================================================
-# Fixtures
-# =============================================================================
+from artifex.generative_models.modalities.text import TextTokenizer
 
 
 @pytest.fixture
-def rngs():
-    """Create random number generator keys."""
-    return nnx.Rngs(0)
+def tokenizer() -> TextTokenizer:
+    """Create a tokenizer with the default vocabulary."""
+    return TextTokenizer()
 
 
-@pytest.fixture
-def config():
-    """Create a basic extension configuration."""
-    return ExtensionConfig(name="test_tokenization", weight=1.0, enabled=True)
+class TestTokenizerInitialization:
+    """Tests for tokenizer construction."""
 
-
-@pytest.fixture
-def disabled_config():
-    """Create a disabled extension configuration."""
-    return ExtensionConfig(name="test_tokenization", weight=1.0, enabled=False)
-
-
-@pytest.fixture
-def tokenizer(config, rngs):
-    """Create a tokenizer instance with default configuration."""
-    return AdvancedTokenization(config, rngs=rngs)
-
-
-@pytest.fixture
-def disabled_tokenizer(disabled_config, rngs):
-    """Create a disabled tokenizer instance."""
-    return AdvancedTokenization(disabled_config, rngs=rngs)
-
-
-# =============================================================================
-# Initialization Tests
-# =============================================================================
-
-
-class TestTokenizationInitialization:
-    """Tests for tokenizer initialization."""
-
-    def test_init_with_default_config(self, config, rngs):
-        """Test initialization with default ExtensionConfig."""
-        tokenizer = AdvancedTokenization(config, rngs=rngs)
-
-        # Check default values
+    def test_defaults(self, tokenizer):
+        """The default vocabulary has 50,000 entries and sequences hold 512 tokens."""
         assert tokenizer.vocab_size == 50000
         assert tokenizer.max_length == 512
-        assert tokenizer.enabled is True
-        assert tokenizer.weight == 1.0
-
-    def test_init_special_tokens(self, tokenizer):
-        """Test that special tokens are properly initialized."""
-        expected_special = {"pad", "unk", "bos", "eos", "mask"}
-        actual_special = set(tokenizer.special_tokens.keys())
-        assert expected_special == actual_special
-
-    def test_init_special_token_values(self, tokenizer):
-        """Test special token string values."""
-        assert tokenizer.special_tokens["pad"] == "<PAD>"
-        assert tokenizer.special_tokens["unk"] == "<UNK>"
-        assert tokenizer.special_tokens["bos"] == "<BOS>"
-        assert tokenizer.special_tokens["eos"] == "<EOS>"
-        assert tokenizer.special_tokens["mask"] == "<MASK>"
-
-    def test_init_vocabulary_built(self, tokenizer):
-        """Test that vocabulary is built during initialization."""
         assert len(tokenizer.token_to_id) == tokenizer.vocab_size
         assert len(tokenizer.id_to_token) == tokenizer.vocab_size
 
-    def test_init_invalid_config_type(self, rngs):
-        """Test that invalid config type raises TypeError."""
-        with pytest.raises(TypeError, match="config must be ExtensionConfig"):
-            AdvancedTokenization({"weight": 1.0}, rngs=rngs)
+    def test_sizes_are_constructor_arguments(self):
+        """Vocabulary size and sequence length are set at construction."""
+        tokenizer = TextTokenizer(vocab_size=32, max_length=8)
 
-    def test_init_disabled_config(self, disabled_config, rngs):
-        """Test initialization with disabled configuration."""
-        tokenizer = AdvancedTokenization(disabled_config, rngs=rngs)
-        assert tokenizer.enabled is False
+        assert len(tokenizer.token_to_id) == 32
+        assert tokenizer.tokenize("token_7").shape == (8,)
+
+    def test_special_tokens_can_be_renamed(self):
+        """A caller's special token replaces the default of the same role."""
+        tokenizer = TextTokenizer(vocab_size=16, special_tokens={"mask": "[MASK]"})
+
+        assert tokenizer.special_tokens == {
+            "pad": "<PAD>",
+            "unk": "<UNK>",
+            "bos": "<BOS>",
+            "eos": "<EOS>",
+            "mask": "[MASK]",
+        }
+
+    def test_vocabulary_smaller_than_the_special_tokens_is_refused(self):
+        """A vocabulary that cannot hold the special tokens raises."""
+        with pytest.raises(ValueError, match="vocab_size"):
+            TextTokenizer(vocab_size=4)
 
 
 # =============================================================================
@@ -356,6 +309,29 @@ class TestSpecialTokenOperations:
         # Should be truncated to max_length
         assert len(result) == tokenizer.max_length
 
+    def test_eos_follows_the_last_real_token_of_a_padded_sequence(self):
+        """EOS goes before the padding, so the length limit never cuts it off."""
+        tokenizer = TextTokenizer(vocab_size=32, max_length=8)
+        ids = tokenizer.token_to_id
+
+        result = tokenizer.add_special_tokens(tokenizer.tokenize("token_7 token_8"))
+
+        expected = [ids["<BOS>"], 7, 8, ids["<EOS>"], *[ids["<PAD>"]] * 4]
+        assert jnp.array_equal(result, jnp.array(expected))
+
+    def test_eos_survives_truncation(self):
+        """A full sequence loses text, not its end marker."""
+        tokenizer = TextTokenizer(vocab_size=32, max_length=4)
+
+        result = tokenizer.add_special_tokens(jnp.array([7, 8, 9, 10]))
+
+        assert result.tolist() == [
+            tokenizer.token_to_id["<BOS>"],
+            7,
+            8,
+            tokenizer.token_to_id["<EOS>"],
+        ]
+
 
 # =============================================================================
 # Sequence Truncation Tests
@@ -406,6 +382,20 @@ class TestSequenceTruncation:
 
         assert len(result) == tokenizer.max_length
 
+    @pytest.mark.parametrize(
+        ("length_a", "length_b", "limit", "expected"),
+        [(100, 90, 50, (25, 25)), (100, 90, 51, (26, 25)), (100, 10, 50, (40, 10))],
+    )
+    def test_truncate_pair_never_exceeds_the_limit(
+        self, tokenizer, length_a, length_b, limit, expected
+    ):
+        """Tokens leave the longer sequence first, until the pair fits the limit."""
+        result_a, result_b = tokenizer.truncate_sequences(
+            jnp.arange(length_a), jnp.arange(length_b), max_total_length=limit
+        )
+
+        assert (len(result_a), len(result_b)) == expected
+
 
 # =============================================================================
 # MLM Masking Tests
@@ -418,7 +408,9 @@ class TestMLMMasking:
     def test_apply_masking_returns_tuple(self, tokenizer):
         """Test masking returns tuple of masked tokens and positions."""
         tokens = jnp.arange(10) + 5  # Start from 5 to avoid special tokens
-        masked_tokens, mask_positions = tokenizer.apply_masking(tokens, mask_probability=0.15)
+        masked_tokens, mask_positions = tokenizer.apply_masking(
+            tokens, mask_probability=0.15, key=jax.random.key(0)
+        )
 
         assert isinstance(masked_tokens, jnp.ndarray)
         assert isinstance(mask_positions, jnp.ndarray)
@@ -428,7 +420,9 @@ class TestMLMMasking:
     def test_apply_masking_mask_token_used(self, tokenizer):
         """Test that maskable tokens are deterministically replaced by MASK."""
         tokens = jnp.arange(10) + 5
-        masked_tokens, mask_positions = tokenizer.apply_masking(tokens, mask_probability=1.0)
+        masked_tokens, mask_positions = tokenizer.apply_masking(
+            tokens, mask_probability=1.0, key=jax.random.key(0)
+        )
 
         mask_id = tokenizer.token_to_id["<MASK>"]
         assert jnp.array_equal(masked_tokens, jnp.full(tokens.shape, mask_id))
@@ -447,7 +441,9 @@ class TestMLMMasking:
                 6,
             ]
         )
-        masked_tokens, mask_positions = tokenizer.apply_masking(tokens, mask_probability=1.0)
+        masked_tokens, mask_positions = tokenizer.apply_masking(
+            tokens, mask_probability=1.0, key=jax.random.key(0)
+        )
 
         mask_id = tokenizer.token_to_id["<MASK>"]
         expected_tokens = jnp.array(
@@ -469,7 +465,9 @@ class TestMLMMasking:
     def test_apply_masking_2d(self, tokenizer):
         """Test masking works with batch input."""
         tokens = jnp.stack([jnp.arange(10) + 5] * 3)  # Batch of 3
-        masked_tokens, mask_positions = tokenizer.apply_masking(tokens, mask_probability=0.15)
+        masked_tokens, mask_positions = tokenizer.apply_masking(
+            tokens, mask_probability=0.15, key=jax.random.key(0)
+        )
 
         assert masked_tokens.shape == tokens.shape
         assert mask_positions.shape == tokens.shape
@@ -477,7 +475,9 @@ class TestMLMMasking:
     def test_apply_masking_mask_positions_binary(self, tokenizer):
         """Test mask positions are binary (0 or 1)."""
         tokens = jnp.arange(10) + 5
-        _, mask_positions = tokenizer.apply_masking(tokens, mask_probability=0.5)
+        _, mask_positions = tokenizer.apply_masking(
+            tokens, mask_probability=0.5, key=jax.random.key(0)
+        )
 
         unique_values = jnp.unique(mask_positions)
         assert jnp.all((unique_values == 0) | (unique_values == 1))
@@ -533,81 +533,3 @@ class TestTokenFrequencies:
         frequencies = tokenizer.compute_token_frequencies(tokens)
 
         assert isinstance(frequencies, dict)
-
-
-# =============================================================================
-# __call__ Method Tests
-# =============================================================================
-
-
-class TestCallMethod:
-    """Tests for the __call__ method."""
-
-    def test_call_with_text_input(self, tokenizer):
-        """Test __call__ with text input."""
-        inputs = {"text": "hello world"}
-        result = tokenizer(inputs, {})
-
-        assert "extension_type" in result
-        assert result["extension_type"] == "advanced_tokenization"
-        assert "input_tokens" in result
-        assert "input_position_ids" in result
-
-    def test_call_with_masking(self, tokenizer):
-        """Test __call__ with masking enabled."""
-        inputs = {"text": "token_5 token_6 token_7"}
-        result = tokenizer(inputs, {}, apply_masking=True, mask_probability=1.0)
-
-        assert "masked_tokens" in result
-        assert "mask_positions" in result
-        mask_id = tokenizer.token_to_id["<MASK>"]
-        assert jnp.array_equal(result["masked_tokens"][:3], jnp.full((3,), mask_id))
-        assert jnp.array_equal(result["mask_positions"][:3], jnp.ones((3,), dtype=jnp.int32))
-
-    def test_call_with_output_tokens(self, tokenizer):
-        """Test __call__ processes output tokens."""
-        inputs = {}
-        model_outputs = {"tokens": jnp.array([[5, 6, 7], [8, 9, 10]])}
-        result = tokenizer(inputs, model_outputs)
-
-        assert "token_frequencies" in result
-
-    def test_call_with_detokenize(self, tokenizer):
-        """Test __call__ with detokenization."""
-        inputs = {}
-        model_outputs = {"tokens": jnp.array([5, 6, 7])}
-        result = tokenizer(inputs, model_outputs, detokenize=True)
-
-        assert "decoded_text" in result
-
-    def test_call_with_batch_detokenize(self, tokenizer):
-        """Test __call__ with batch detokenization."""
-        inputs = {}
-        model_outputs = {"tokens": jnp.array([[5, 6, 7], [8, 9, 10]])}
-        result = tokenizer(inputs, model_outputs, detokenize=True)
-
-        assert "decoded_texts" in result
-        assert len(result["decoded_texts"]) == 2
-
-    def test_call_with_generated_tokens(self, tokenizer):
-        """Test __call__ processes generated tokens."""
-        inputs = {}
-        model_outputs = {"generated_tokens": jnp.array([5, 6, 7])}
-        result = tokenizer(inputs, model_outputs)
-
-        assert "generated_text" in result
-
-    def test_call_disabled_returns_minimal(self, disabled_tokenizer):
-        """Test disabled tokenizer returns minimal result."""
-        inputs = {"text": "hello world"}
-        result = disabled_tokenizer(inputs, {})
-
-        assert result == {"extension_type": "advanced_tokenization"}
-
-    def test_call_vocabulary_info_included(self, tokenizer):
-        """Test __call__ includes vocabulary info."""
-        inputs = {"text": "test"}
-        result = tokenizer(inputs, {})
-
-        assert "vocabulary_info" in result
-        assert result["vocabulary_info"]["vocab_size"] == 50000
