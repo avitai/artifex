@@ -297,10 +297,6 @@ src/artifex/generative_models/extensions/nlp/embeddings.py
     DOC501: Method `TextEmbeddings.extract_sentence_embedding` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `TextEmbeddings.extract_sentence_embedding` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------
-src/artifex/generative_models/extensions/nlp/tokenization.py
-    DOC501: Method `AdvancedTokenization.__init__` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `AdvancedTokenization.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError'].
---------------------
 src/artifex/generative_models/extensions/protein/backbone.py
     DOC501: Method `BondLengthExtension.__init__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `BondLengthExtension.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError'].

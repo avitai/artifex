@@ -9,6 +9,10 @@ not owe by design, each skipped with its reason. The checks are ``substrax.testi
 
 from __future__ import annotations
 
+import json
+from collections import Counter
+from pathlib import Path
+
 import pytest
 from flax import nnx
 from substrax.rng import rngs_from_seed
@@ -20,6 +24,7 @@ from tests.artifex.nnx_conformance.known_failures import KNOWN_FAILURES
 
 
 CASES = all_cases()
+DURATIONS = Path(__file__).resolve().parents[3] / ".test_durations"
 
 
 def _class_of(name: str) -> str:
@@ -65,6 +70,28 @@ def test_every_entry_names_a_case_and_a_check_that_runs(
     ]
 
     assert stale == []
+
+
+def test_every_recorded_duration_names_a_case_and_a_check_that_runs() -> None:
+    """A duration whose case is gone stays in the file: no test id of it is ever run again.
+
+    Two classes of one name give the same id twice, and pytest numbers those ids.
+    """
+    ids = Counter(parameter.id for parameter in _parameters())
+    runs = {
+        f"{name}{index}" if count > 1 else name
+        for name, count in ids.items()
+        for index in range(count)
+    }
+    marker = "::test_module_conforms["
+    recorded = [
+        test_id.partition(marker)[2].removesuffix("]")
+        for test_id in json.loads(DURATIONS.read_text(encoding="utf-8"))
+        if marker in test_id
+    ]
+
+    assert recorded, "no duration is recorded"
+    assert sorted(set(recorded) - runs) == []
 
 
 def test_no_check_is_both_a_known_failure_and_not_applicable() -> None:
