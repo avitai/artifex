@@ -40,6 +40,7 @@ from artifex.generative_models.training.utils import (
     extract_model_prediction,
     FLOW_PREDICTION_KEYS,
     reduce_masked_per_sample_loss,
+    require_matching_prediction_type,
     reshape_for_broadcast,
     sample_logit_normal,
     sample_u_shaped,
@@ -368,6 +369,9 @@ class FlowTrainer:
     ) -> tuple[jax.Array, dict[str, Any]]:
         """Compute flow matching loss with optional conditioning, mask, and Sinkhorn coupling.
 
+        A model whose ``config.prediction_type`` differs from the trainer's is refused with a
+        ``ValueError``.
+
         Args:
             model: Flow model to evaluate.
             batch: Batch dictionary with 'x', 'image', or 'data' key, plus optional
@@ -376,18 +380,8 @@ class FlowTrainer:
 
         Returns:
             Tuple of (total_loss, metrics_dict).
-
-        Raises:
-            ValueError: If ``model.config.prediction_type`` disagrees with
-                ``self.config.prediction_type``.
         """
-        model_config = getattr(model, "config", None)
-        model_pred_type = getattr(model_config, "prediction_type", None)
-        if model_pred_type is not None and model_pred_type != self.config.prediction_type:
-            raise ValueError(
-                f"FlowTrainer prediction_type='{self.config.prediction_type}' disagrees with "
-                f"model.config.prediction_type='{model_pred_type}'"
-            )
+        require_matching_prediction_type(model, self.config.prediction_type)
 
         x1 = extract_batch_data(batch, keys=("x", "image", "data"))
         conditioning = batch.get("conditioning")

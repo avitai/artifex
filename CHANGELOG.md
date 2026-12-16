@@ -165,6 +165,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   required keyword `key`, in place of `rng_key`.
 - `EnergyFunction`, `EnergyBasedModel`, `MLPEnergyFunction` and `CNNEnergyFunction` require `rngs`.
 - `NoiseScheduleProtocol` requires `predict_v` and `snr`; every `NoiseSchedule` has both.
+- `DiffusionTrainingConfig` uses the prediction types of `DiffusionConfig`: `"x0"` in place of
+  `"x_start"` and `"v"` in place of `"v_prediction"`. It refuses unknown options, and
+  `DiffusionTrainer` refuses a model configured with another prediction type.
 
 ### Changed
 
@@ -300,6 +303,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   schedule, which stores `1 - alphas_cumprod`. Subtracting it from one in float32 cost hundreds of
   rounding errors at the first timesteps. The diffusion trainer guide builds its schedules with
   `create_noise_schedule`.
+- `DiffusionTrainer` converts its `"snr"`, `"min_snr"` and `"edm"` weights to the prediction type;
+  every type got the same weight before. `"edm"` is the weight of Karras et al. (2022) with a
+  `sigma_data` setting. `"snr"` is one for a noise prediction, as in Hang et al. (2023).
 
 ### Removed
 

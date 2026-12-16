@@ -28,7 +28,7 @@ Example:
     # Create diffusion-specific trainer
     diff_trainer = DiffusionTrainer(
         noise_schedule,
-        DiffusionTrainingConfig(prediction_type="v_prediction"),
+        DiffusionTrainingConfig(prediction_type="v"),
     )
 
     # Integrate the explicit trainer-owned objective with the shared Trainer

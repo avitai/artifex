@@ -973,13 +973,13 @@ $$
 
 **Min-SNR-γ Weighting** ([Hang et al., 2023](https://arxiv.org/abs/2303.09556)):
 
-Clips weights at $w_t = \min(\text{SNR}(t), \gamma)$ where $\text{SNR}(t) = \bar{\alpha}_t / (1-\bar{\alpha}_t)$:
+Clips the weight of the clean-data error at $w_t = \min(\text{SNR}(t), \gamma)$, where $\text{SNR}(t) = \bar{\alpha}_t / (1-\bar{\alpha}_t)$. The noise error is $\text{SNR}(t)$ times the clean-data error, so a noise prediction divides the weight by it:
 
 $$
-L_{\text{min-SNR}} = \mathbb{E}\left[\min(\text{SNR}(t), \gamma) \cdot \|\epsilon - \epsilon_\theta(x_t, t)\|^2\right]
+L_{\text{min-SNR}} = \mathbb{E}\left[\min(\text{SNR}(t), \gamma) \cdot \|x_0 - x_\theta(x_t, t)\|^2\right] = \mathbb{E}\left[\frac{\min(\text{SNR}(t), \gamma)}{\text{SNR}(t)} \cdot \|\epsilon - \epsilon_\theta(x_t, t)\|^2\right]
 $$
 
-Typical $\gamma = 5$. Achieves **3.4× faster convergence** by preventing over-weighting easy steps.
+Hang et al. use $\gamma = 5$ and report 3.4× faster convergence than earlier weightings.
 
 ### Training Stability and Best Practices
 

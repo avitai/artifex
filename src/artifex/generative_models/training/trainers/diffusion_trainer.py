@@ -17,19 +17,35 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, get_args, Literal
 
 import jax
 import jax.numpy as jnp
 from flax import nnx
-from substrax.math import safe_divide
 
+from artifex.generative_models.core.configuration.diffusion_config import (
+    DiffusionPredictionType,
+    VALID_DIFFUSION_PREDICTION_TYPES,
+)
+from artifex.generative_models.core.configuration.validation import validate_positive_float
+from artifex.generative_models.core.noise_schedule import weight_for_prediction_type
 from artifex.generative_models.core.protocols import NoiseScheduleProtocol
 from artifex.generative_models.training.utils import (
     extract_batch_data,
     extract_model_prediction,
+    require_matching_prediction_type,
     sample_logit_normal,
 )
+
+
+TimestepSampling = Literal["uniform", "logit_normal", "mode"]
+LossWeighting = Literal["uniform", "snr", "min_snr", "edm"]
+
+_VALID_OPTIONS: dict[str, tuple[str, ...]] = {
+    "prediction_type": VALID_DIFFUSION_PREDICTION_TYPES,
+    "timestep_sampling": get_args(TimestepSampling),
+    "loss_weighting": get_args(LossWeighting),
+}
 
 
 @dataclass(slots=True)
@@ -39,32 +55,45 @@ class DiffusionTrainingConfig:
     Attributes:
         prediction_type: What the model predicts.
             - "epsilon": Predicts the added noise
-            - "v_prediction": Predicts v = sqrt(alpha)*noise - sqrt(1-alpha)*x0
-            - "x_start": Predicts the original clean data
+            - "x0": Predicts the original clean data
+            - "v": Predicts v = sqrt(alpha)*noise - sqrt(1-alpha)*x0
         timestep_sampling: How to sample timesteps during training.
             - "uniform": Uniform random sampling
             - "logit_normal": Logit-normal distribution (favors middle timesteps)
             - "mode": Mode-seeking (favors high-noise timesteps)
-        loss_weighting: How to weight the loss across timesteps.
-            - "uniform": Equal weighting
-            - "snr": Weight by signal-to-noise ratio
-            - "min_snr": Min-SNR-gamma weighting (3.4x faster convergence)
-            - "edm": EDM-style weighting
-        snr_gamma: Gamma parameter for min-SNR weighting (5.0 typical).
+        loss_weighting: How to weight the loss across timesteps. Every choice but "uniform" is a
+            weight on the squared error of the clean data, converted to ``prediction_type``, so
+            the objective is the same whichever quantity the model predicts.
+            - "uniform": Weight one on the error of the predicted quantity
+            - "snr": The signal-to-noise ratio, which is weight one on the noise error
+            - "min_snr": The ratio clipped at ``snr_gamma`` (Hang et al., 2023)
+            - "edm": ``(sigma^2 + sigma_data^2) / (sigma * sigma_data)^2`` with
+              ``sigma^2 = 1 / SNR`` (Karras et al., 2022, table 1)
+        snr_gamma: Largest ratio min-SNR weighting keeps; 5.0 in Hang et al.
+        sigma_data: Standard deviation of the data in EDM weighting; 0.5 in Karras et al.
         logit_normal_loc: Location parameter for logit-normal sampling.
         logit_normal_scale: Scale parameter for logit-normal sampling.
         ema_decay: EMA decay rate for model weights.
         ema_update_every: Update EMA every N training steps.
     """
 
-    prediction_type: Literal["epsilon", "v_prediction", "x_start"] = "epsilon"
-    timestep_sampling: Literal["uniform", "logit_normal", "mode"] = "uniform"
-    loss_weighting: Literal["uniform", "snr", "min_snr", "edm"] = "uniform"
+    prediction_type: DiffusionPredictionType = "epsilon"
+    timestep_sampling: TimestepSampling = "uniform"
+    loss_weighting: LossWeighting = "uniform"
     snr_gamma: float = 5.0
+    sigma_data: float = 0.5
     logit_normal_loc: float = -0.5
     logit_normal_scale: float = 1.0
     ema_decay: float = 0.9999
     ema_update_every: int = 10
+
+    def __post_init__(self) -> None:
+        """Refuse options outside their vocabulary and scales that are not positive."""
+        for option, valid in _VALID_OPTIONS.items():
+            if getattr(self, option) not in valid:
+                raise ValueError(f"{option} must be one of {valid}, got {getattr(self, option)!r}")
+        validate_positive_float(self.snr_gamma, "snr_gamma")
+        validate_positive_float(self.sigma_data, "sigma_data")
 
 
 class DiffusionTrainer:
@@ -89,7 +118,7 @@ class DiffusionTrainer:
 
         # Create trainer with noise schedule and config
         config = DiffusionTrainingConfig(
-            prediction_type="v_prediction",
+            prediction_type="v",
             timestep_sampling="logit_normal",
             loss_weighting="min_snr",
         )
@@ -171,14 +200,9 @@ class DiffusionTrainer:
             )
             return jnp.clip((t * num_timesteps).astype(jnp.int32), 0, num_timesteps - 1)
 
-        if self.config.timestep_sampling == "mode":
-            # Mode-seeking: favor high-noise timesteps
-            u = jax.random.uniform(key, (batch_size,))
-            t = u**2  # Quadratic bias toward t=0 (in normalized space)
-            # Map to favor high-noise (large timesteps)
-            return jnp.clip(((1 - t) * num_timesteps).astype(jnp.int32), 0, num_timesteps - 1)
-
-        return jax.random.randint(key, (batch_size,), 0, num_timesteps)
+        # Mode-seeking: the square favours t=0 in normalized time, the reflection high noise.
+        t = jax.random.uniform(key, (batch_size,)) ** 2
+        return jnp.clip(((1 - t) * num_timesteps).astype(jnp.int32), 0, num_timesteps - 1)
 
     def get_loss_weight(self, t: jax.Array) -> jax.Array:
         """Compute loss weight for given timesteps.
@@ -192,20 +216,15 @@ class DiffusionTrainer:
         if self.config.loss_weighting == "uniform":
             return jnp.ones_like(t, dtype=jnp.float32)
 
+        snr = self.noise_schedule.snr(t)
         if self.config.loss_weighting == "snr":
-            return self.noise_schedule.snr(t)
-
-        if self.config.loss_weighting == "min_snr":
-            # min-SNR-gamma weighting: weight = min(SNR, gamma) / SNR
-            # This down-weights low-noise timesteps where SNR is high
-            snr = self.noise_schedule.snr(t)
-            return safe_divide(jnp.minimum(snr, self.config.snr_gamma), snr, fill_value=1.0)
-
-        if self.config.loss_weighting == "edm":
-            # 1 / (sigma^2 + 1) with sigma^2 = (1 - alpha) / alpha is alpha itself
-            return self.noise_schedule.alphas_cumprod[t]
-
-        return jnp.ones_like(t, dtype=jnp.float32)
+            weight = snr
+        elif self.config.loss_weighting == "min_snr":
+            weight = jnp.minimum(snr, self.config.snr_gamma)
+        else:
+            # (sigma^2 + sigma_data^2) / (sigma * sigma_data)^2 at sigma^2 = 1 / snr
+            weight = snr + 1.0 / self.config.sigma_data**2
+        return weight_for_prediction_type(weight, snr, self.config.prediction_type)
 
     def compute_target(
         self,
@@ -226,13 +245,10 @@ class DiffusionTrainer:
         if self.config.prediction_type == "epsilon":
             return noise
 
-        if self.config.prediction_type == "v_prediction":
-            return self.noise_schedule.predict_v(x0, t, noise)
-
-        if self.config.prediction_type == "x_start":
+        if self.config.prediction_type == "x0":
             return x0
 
-        return noise
+        return self.noise_schedule.predict_v(x0, t, noise)
 
     def compute_loss(
         self,
@@ -242,6 +258,9 @@ class DiffusionTrainer:
     ) -> tuple[jax.Array, dict[str, Any]]:
         """Compute diffusion training loss.
 
+        A model whose ``config.prediction_type`` differs from the trainer's is refused with a
+        ``ValueError``.
+
         Args:
             model: Diffusion model to evaluate.
             batch: Batch dictionary with "image" or "data" key.
@@ -250,6 +269,8 @@ class DiffusionTrainer:
         Returns:
             Tuple of (total_loss, metrics_dict).
         """
+        require_matching_prediction_type(model, self.config.prediction_type)
+
         # Get input data using shared utility
         x = extract_batch_data(batch)
 
