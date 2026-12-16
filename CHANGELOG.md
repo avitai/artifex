@@ -129,6 +129,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `register_protein_modality` and the `MODALITY_REGISTRY` alias are gone. The modality registry
   already holds the shipped modalities; `register_modality` adds one and `list_modalities` reads
   them.
+- `get_default_backbone` is gone from `core.base`. It read a `parameters` field that no typed
+  configuration has; `create_backbone` builds a backbone from its configuration.
 
 ### Changed
 
