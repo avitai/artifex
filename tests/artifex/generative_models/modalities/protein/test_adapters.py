@@ -19,28 +19,9 @@ from artifex.generative_models.modalities.protein.adapters import (
     ProteinGeometricAdapter,
     ProteinModelAdapter,
 )
-from artifex.generative_models.modalities.protein.config import (
-    register_protein_modality,
-)
 from artifex.generative_models.modalities.protein.utils import (
     get_protein_adapter,
 )
-from artifex.generative_models.modalities.registry import (
-    _MODALITY_REGISTRY,
-)
-
-
-@pytest.fixture(autouse=True)
-def save_registry():
-    """Isolate protein-modality registry setup per test."""
-    saved = dict(_MODALITY_REGISTRY)
-    _MODALITY_REGISTRY.clear()
-    register_protein_modality(force_register=True)
-    try:
-        yield
-    finally:
-        _MODALITY_REGISTRY.clear()
-        _MODALITY_REGISTRY.update(saved)
 
 
 def test_protein_model_adapter_init():

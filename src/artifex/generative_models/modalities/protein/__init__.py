@@ -14,7 +14,6 @@ from artifex.generative_models.modalities.protein.adapters import (
 )
 from artifex.generative_models.modalities.protein.config import (
     create_default_protein_config,
-    register_protein_modality,
 )
 from artifex.generative_models.modalities.protein.modality import (
     ProteinModality,
@@ -34,11 +33,4 @@ __all__ = [
     "get_protein_adapter",
     # Configuration
     "create_default_protein_config",
-    "register_protein_modality",
 ]
-
-# We'll rely on explicit registration in tests to avoid
-# registering multiple times during test runs.
-# Do not register automatically when the module is imported.
-# The following line is commented out to prevent test failures.
-# register_protein_modality()
