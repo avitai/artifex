@@ -17,15 +17,6 @@
     "src/artifex/benchmarks/core/runner.py": {
       "ANN204": 1
     },
-    "src/artifex/benchmarks/datasets/celeba.py": {
-      "ANN202": 1,
-      "ANN204": 1,
-      "C901": 1,
-      "PLR0912": 1,
-      "PLR0913": 1,
-      "PLR0915": 1,
-      "RET505": 1
-    },
     "src/artifex/benchmarks/datasets/ffhq.py": {
       "ANN202": 2,
       "ANN204": 2,

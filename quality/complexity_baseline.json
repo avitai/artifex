@@ -18,15 +18,6 @@
       "qualname": "DatasetValidator.validate_data_quality",
       "rank": "C"
     },
-    "src/artifex/benchmarks/datasets/celeba.py:method:CelebADataset._load_celeba_data": {
-      "complexity": 20,
-      "endline": 233,
-      "kind": "method",
-      "lineno": 121,
-      "path": "src/artifex/benchmarks/datasets/celeba.py",
-      "qualname": "CelebADataset._load_celeba_data",
-      "rank": "C"
-    },
     "src/artifex/benchmarks/datasets/geometric.py:method:ShapeNetDataset._create_synthetic_shape": {
       "complexity": 11,
       "endline": 539,
@@ -92,18 +83,18 @@
     },
     "src/artifex/benchmarks/suites/multi_beta_vae_suite.py:method:MultiBetaVAEBenchmark.run": {
       "complexity": 12,
-      "endline": 263,
+      "endline": 261,
       "kind": "method",
-      "lineno": 167,
+      "lineno": 165,
       "path": "src/artifex/benchmarks/suites/multi_beta_vae_suite.py",
       "qualname": "MultiBetaVAEBenchmark.run",
       "rank": "C"
     },
     "src/artifex/benchmarks/suites/multi_beta_vae_suite.py:method:MultiBetaVAEBenchmarkSuite.run_all": {
       "complexity": 13,
-      "endline": 514,
+      "endline": 501,
       "kind": "method",
-      "lineno": 463,
+      "lineno": 450,
       "path": "src/artifex/benchmarks/suites/multi_beta_vae_suite.py",
       "qualname": "MultiBetaVAEBenchmarkSuite.run_all",
       "rank": "C"

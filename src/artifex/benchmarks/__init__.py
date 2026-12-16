@@ -63,16 +63,32 @@ def create_benchmark_suite(
     *,
     rngs: nnx.Rngs,
 ) -> GeometricBenchmarkSuite | MultiBetaVAEBenchmarkSuite:
-    """Create a benchmark suite of the specified type."""
+    """Create a benchmark suite of the specified type.
+
+    Args:
+        suite_type: ``"geometric"`` or ``"multi_beta_vae"``
+        config: The suite's configuration. ``"multi_beta_vae"`` requires a ``dataset`` entry
+            and reads ``benchmark_config`` and ``demo_mode``
+        rngs: Random number generator keys
+
+    Returns:
+        The suite
+
+    Raises:
+        ValueError: If the type is unknown or the dataset is missing
+    """
     if config is None:
         config = {}
 
     if suite_type == "geometric":
         return GeometricBenchmarkSuite(config=config, rngs=rngs)
     if suite_type == "multi_beta_vae":
+        if "dataset" not in config:
+            raise ValueError("the 'multi_beta_vae' suite needs a 'dataset' in its config")
         return MultiBetaVAEBenchmarkSuite(
-            dataset_config=config.get("dataset_config"),
+            dataset=config["dataset"],
             benchmark_config=config.get("benchmark_config"),
+            demo_mode=config.get("demo_mode", False),
             rngs=rngs,
         )
     raise ValueError(f"Unknown benchmark suite type: {suite_type}")

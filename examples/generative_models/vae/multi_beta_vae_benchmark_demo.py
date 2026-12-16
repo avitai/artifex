@@ -174,6 +174,7 @@ import jax
 import jax.numpy as jnp
 
 from artifex.benchmarks.core import metric_values
+from artifex.benchmarks.datasets.celeba_hub import load_celeba
 from artifex.benchmarks.suites.multi_beta_vae_suite import (
     MultiBetaVAEBenchmarkSuite,
 )
@@ -536,11 +537,7 @@ def run_benchmark_demo():
     # Create benchmark suite with small dataset for demo
     print("\nInitializing benchmark suite...")
     benchmark_suite = MultiBetaVAEBenchmarkSuite(
-        dataset_config={
-            "num_samples": 100,  # Small dataset for demo
-            "image_size": 64,  # Smaller images for speed
-            "include_attributes": True,
-        },
+        dataset=load_celeba(num_samples=100, image_size=64),  # A small set for the demo
         benchmark_config={
             "num_samples": 50,  # Evaluate on 50 samples
             "batch_size": 10,  # Process in batches of 10

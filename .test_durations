@@ -771,7 +771,6 @@
   "tests/artifex/generative_models/core/evaluation/benchmarks/test_runner.py::TestPerformanceTracker::test_get_current_performance": 0.001,
   "tests/artifex/generative_models/core/evaluation/benchmarks/test_runner.py::TestPerformanceTracker::test_performance_tracker_initialization": 0.001,
   "tests/artifex/generative_models/core/evaluation/benchmarks/test_runner.py::TestPerformanceTracker::test_track_metrics": 0.001,
-  "tests/artifex/generative_models/core/evaluation/suites/test_multi_beta_vae.py::test_celeba_dataset_initialization": 0.544,
   "tests/artifex/generative_models/core/evaluation/suites/test_multi_beta_vae.py::test_disentanglement_metrics": 4.806,
   "tests/artifex/generative_models/core/evaluation/suites/test_multi_beta_vae.py::test_image_metrics": 1.881,
   "tests/artifex/generative_models/core/evaluation/suites/test_multi_beta_vae.py::test_multi_beta_vae_benchmark": 11.524,
