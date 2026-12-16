@@ -158,6 +158,25 @@ class PointCloudModel(GeometricModel):
         outputs: dict[str, Any] = {"positions": coords, "embeddings": embeddings}
         return normalized_x, outputs, protein_atom_positions_shape
 
+    def _sync_after_projection(self, previous: Any, updated: Any) -> Any:
+        """Rebuild derived ``atom_positions`` from projected ``positions``."""
+        if not (isinstance(previous, dict) and isinstance(updated, dict)):
+            return updated
+        if "atom_positions" not in previous or "positions" not in updated:
+            return updated
+
+        atom_shape = previous["atom_positions"].shape
+        pos_changed = updated.get("positions") is not previous.get("positions")
+        atom_changed = updated.get("atom_positions") is not previous.get("atom_positions")
+        if atom_changed and "atom_positions" in updated:
+            raise ValueError(
+                "Point-cloud projections must target 'positions'; "
+                "'atom_positions' is a derived view"
+            )
+        if pos_changed:
+            return {**updated, "atom_positions": updated["positions"].reshape(atom_shape)}
+        return updated
+
     def __call__(
         self,
         x: jax.Array | dict[str, jax.Array] | None = None,
@@ -173,43 +192,14 @@ class PointCloudModel(GeometricModel):
         Returns:
             dictionary with model outputs.
         """
-        normalized_x, core_outputs, protein_atom_positions_shape = self._forward_point_cloud_core(
+        normalized_x, outputs, protein_atom_positions_shape = self._forward_point_cloud_core(
             x, rngs=rngs
         )
-        coords = core_outputs["positions"]
-        embeddings = core_outputs["embeddings"]
-
-        model_outputs: Any = coords
         if protein_atom_positions_shape is not None:
-            model_outputs = {
-                "positions": coords,
-                "atom_positions": coords.reshape(protein_atom_positions_shape),
-            }
+            outputs["atom_positions"] = outputs["positions"].reshape(protein_atom_positions_shape)
 
-        if self.extensions:
-            processed_coords, extension_outputs = self.apply_extensions(normalized_x, model_outputs)
-        else:
-            processed_coords = model_outputs
-            extension_outputs = {}
-
-        if isinstance(processed_coords, dict):
-            results = {
-                "positions": processed_coords["positions"],
-                "embeddings": embeddings,
-                "extension_outputs": extension_outputs,
-            }
-            if "atom_positions" in processed_coords:
-                results["atom_positions"] = processed_coords["atom_positions"]
-            return results
-
-        results = {
-            "positions": processed_coords,
-            "embeddings": embeddings,
-            "extension_outputs": extension_outputs,
-        }
-        if protein_atom_positions_shape is not None:
-            results["atom_positions"] = processed_coords.reshape(protein_atom_positions_shape)
-        return results
+        processed_outputs, extension_outputs = self.apply_extensions(normalized_x, outputs)
+        return {**processed_outputs, "extension_outputs": extension_outputs}
 
     def sample(self, n_samples: int, *, rngs: nnx.Rngs | None = None) -> jax.Array:
         """Generate point cloud samples.

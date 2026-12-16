@@ -113,6 +113,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `dihedral_constraint` attributes of the protein models: read `model.extensions["backbone"]`.
   Each of them was a second reference to the same module. Only `ModelExtension`s run in the
   forward pass.
+- `PointCloudModel` passes its output dictionary (`positions`, `embeddings`, and `atom_positions`
+  when present) to every extension in the forward pass, matching the dictionary passed to
+  `get_loss_fn`. Projecting `atom_positions` directly raises `ValueError`; projections target
+  `positions`, and `atom_positions` is rebuilt from it after each projecting extension.
 
 ### Changed
 
@@ -219,6 +223,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Gaussian that keeps a constant image constant up to the border.
 - `PointCloudModel` and `ProteinPointCloudModel` leave the mapping they are called with unchanged.
   They added `positions`, `mask` and `features` to it.
+- `ProteinPointCloudModel.__call__` applies `aatype` embeddings and populates 4D `atom_positions`
+  before running extensions even when `atom_positions` is omitted from the input, preserving the
+  input batch size and feeding valid residue/atom coordinates to protein extensions.
+- `GeometricModel.apply_extensions` passes a shallow copy of dict outputs to `extension.project`
+  and merges dict projection returns back into the previous output dict, preserving untouched keys
+  such as `embeddings` for downstream extensions and returned outputs across geometric models.
 
 ### Removed
 
