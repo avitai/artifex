@@ -116,29 +116,6 @@ class TestFlatBottomConstraintExtension:
         assert all(isinstance(v, jax.Array) for v in metrics.values())
         assert metrics["is_feasible"] == 0.0
 
-    def test_masked_loss_and_dict_payload(self) -> None:
-        """Masks ignore padded elements and dict payloads respect value_key / mask_key."""
-        config = FlatBottomConstraintConfig(
-            name="masked_band",
-            lower=0.0,
-            upper=1.0,
-            tolerance=0.0,
-            value_key="coords",
-            mask_key="valid",
-        )
-        ext = FlatBottomConstraintExtension(config)
-        outputs = {"coords": jnp.array([0.5, 10.0]), "other": jnp.array([1.0])}
-        batch = {"valid": jnp.array([1.0, 0.0])}
-
-        metrics = ext(batch, outputs)
-        assert jnp.isclose(metrics["loss"], 0.0)
-        assert jnp.isclose(metrics["max_violation"], 0.0)
-        assert metrics["is_feasible"] == 1.0
-
-        projected = ext.project(outputs)
-        assert jnp.allclose(projected["coords"], jnp.array([0.5, 1.0]))
-        assert jnp.allclose(projected["other"], jnp.array([1.0]))
-
     def test_disabled_extension_is_noop(self) -> None:
         """Disabled extension returns zero loss and leaves outputs unprojected."""
         config = FlatBottomConstraintConfig(
@@ -188,6 +165,47 @@ class TestBoxConstraintExtension:
             BoxConstraintExtension(FlatBottomConstraintConfig(name="wrong"))  # type: ignore[arg-type]
 
 
+class TestIntervalConstraints:
+    """What the box and the flat-bottom constraint share."""
+
+    @pytest.mark.parametrize(
+        ("extension_class", "config_class"),
+        [
+            (BoxConstraintExtension, BoxConstraintConfig),
+            (FlatBottomConstraintExtension, FlatBottomConstraintConfig),
+        ],
+    )
+    def test_mask_of_the_batch_and_value_of_the_outputs(self, extension_class, config_class):
+        """The loss and the metrics skip the entries ``mask_key`` marks as padding."""
+        config = config_class(
+            name="masked", lower=0.0, upper=1.0, tolerance=0.0, value_key="x", mask_key="valid"
+        )
+        extension = extension_class(config)
+        outputs = {"x": jnp.array([0.5, 3.0, 10.0]), "other": jnp.array([1.0])}
+        batch = {"valid": jnp.array([1.0, 1.0, 0.0])}
+
+        metrics = extension(batch, outputs)
+
+        # the excesses are 0 and 2; the third entry is padding
+        assert float(extension.loss_fn(batch, outputs)) == 2.0
+        assert float(metrics["loss"]) == 2.0
+        assert float(metrics["max_violation"]) == 2.0
+        assert float(metrics["violation_rate"]) == 0.5
+        projected = extension.project(outputs)
+        assert jnp.array_equal(projected["x"], jnp.array([0.5, 1.0, 1.0]))
+        assert jnp.array_equal(projected["other"], outputs["other"])
+
+    def test_only_the_flat_bottom_projection_keeps_the_tolerance(self) -> None:
+        """A box projects onto its bounds, a flat bottom onto the interval it does not penalise."""
+        bounds = {"lower": 0.0, "upper": 1.0, "tolerance": 0.25}
+        box = BoxConstraintExtension(BoxConstraintConfig(name="box", **bounds))
+        flat = FlatBottomConstraintExtension(FlatBottomConstraintConfig(name="flat", **bounds))
+        values = jnp.array([-2.0, 2.0])
+
+        assert jnp.array_equal(box.project(values), jnp.array([0.0, 1.0]))
+        assert jnp.array_equal(flat.project(values), jnp.array([-0.25, 1.25]))
+
+
 class TestPotentialGuidanceExtension:
     """Tests for PotentialGuidanceExtension in Tree Mode, JIT, and grad."""
 
@@ -228,6 +246,15 @@ class TestPotentialGuidanceExtension:
 
         _, mask = ext.filter_samples(sample, ctx)
         assert jnp.allclose(mask, jnp.array([0.0, 1.0]))
+
+    def test_modify_score_needs_the_sample(self) -> None:
+        """The potential is a function of the sample, so a context without one raises."""
+        ext = PotentialGuidanceExtension(
+            PotentialGuidanceConfig(name="guidance"), potential_fn=lambda x, _: jnp.sum(x)
+        )
+
+        with pytest.raises(KeyError, match="sample"):
+            ext.modify_score(jnp.zeros(3), jnp.array(0.5), {})
 
     def test_gradient_through_clipping_at_zero_is_finite_and_exact(self) -> None:
         """Second-order differentiation through clipped guidance stays finite at zero grad."""

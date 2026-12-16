@@ -38,7 +38,7 @@ def _metrics_and_loss(module: nnx.Module, positions: jax.Array) -> PyTree:
 
 def _sampling(module: nnx.Module, score: jax.Array, t: jax.Array) -> PyTree:
     return (
-        module.modify_score(score, t, {}),
+        module.modify_score(score, t, {"sample": score}),
         module.filter_samples(score, {}),
         module.post_process_sample(score, {}),
     )
@@ -210,6 +210,9 @@ EXEMPT: dict[str, str] = {
     f"{_BASE}.Extension": "base class with no __call__; each subclass's case runs it",
     f"{_BASE}.ModelExtension": _ABSTRACT.format(method="__call__") + " runs it",
     f"{_BASE}.ConstraintExtension": _ABSTRACT.format(method="validate") + " runs it",
+    f"{_EXTENSIONS}.base.constraints._IntervalConstraint": (
+        "private base of the box and flat-bottom constraints; each one's case runs it"
+    ),
     f"{_BASE}.AugmentationExtension": _ABSTRACT.format(method="augment") + " runs it",
     f"{_BASE}.LossExtension": _ABSTRACT.format(method="compute_loss") + " runs it",
     f"{_BASE}.EvaluationExtension": _ABSTRACT.format(method="compute_metrics") + " runs it",
