@@ -22,6 +22,7 @@ from artifex.generative_models.modalities.text import (
     generate_text_from_strings,
     PositionEncodingProcessor,
     SequenceAugmentationProcessor,
+    simple_tokenize,
     TextEvaluationSuite,
     TextMetrics,
     TextModality,
@@ -193,6 +194,18 @@ class TestTextModality:
         assert tokens.dtype == jnp.int32
         assert tokens[0, 0] == modality.bos_token_id  # BOS token
         assert tokens[0, -1] == modality.pad_token_id  # Should be padded
+
+    def test_preprocess_text_gives_the_ids_of_the_datasets(self, config, rngs):
+        """The modality and the datasets share one vocabulary."""
+        modality = TextModality(config, rngs=rngs)
+        text = "The quick brown fox"
+        expected = simple_tokenize(
+            text,
+            vocab_size=modality.vocab_size,
+            max_length=modality.max_length,
+            case_sensitive=modality.case_sensitive,
+        )
+        assert modality.preprocess_text(text)[0].tolist() == expected.tolist()
 
     def test_preprocess_text_batch(self, config, rngs):
         """Test preprocessing batch of texts."""

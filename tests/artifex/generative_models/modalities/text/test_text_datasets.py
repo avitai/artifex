@@ -47,8 +47,23 @@ class TestSimpleTokenize:
 
     def test_truncation(self) -> None:
         long_text = " ".join(f"word{i}" for i in range(100))
-        tokens = simple_tokenize(long_text, max_length=16)
+        tokens = simple_tokenize(long_text, max_length=16, eos_token_id=3)
         assert tokens.shape == (16,)
+        assert int(tokens[-1]) == 3
+
+    def test_word_ids_are_the_same_in_every_process(self) -> None:
+        """The ids are literals: Python salts ``hash`` per process, so it cannot give them."""
+        tokens = simple_tokenize("the cat sat", vocab_size=10000, max_length=5)
+        assert tokens.tolist() == [2, 1606, 3847, 7109, 3]
+
+    @pytest.mark.parametrize("max_length", [0, 1])
+    def test_a_length_without_room_for_the_markers_raises(self, max_length: int) -> None:
+        with pytest.raises(ValueError, match="max_length"):
+            simple_tokenize("the cat", max_length=max_length)
+
+    def test_a_vocabulary_without_room_for_words_raises(self) -> None:
+        with pytest.raises(ValueError, match="vocab_size"):
+            simple_tokenize("the cat", vocab_size=4)
 
 
 # --- Data generation functions ---
