@@ -252,6 +252,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `GeometricModel.apply_extensions` passes a shallow copy of dict outputs to `extension.project`
   and merges dict projection returns back into the previous output dict, preserving untouched keys
   such as `embeddings` for downstream extensions and returned outputs across geometric models.
+- Energy models keep their mode: `score()` switched a model in evaluation back to training, and
+  `generate()` left a model in training without dropout. `EBM.train_step` computes its loss in the
+  mode of the model.
 
 ### Removed
 
