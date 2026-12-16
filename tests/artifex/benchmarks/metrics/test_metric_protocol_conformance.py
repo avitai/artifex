@@ -335,7 +335,7 @@ class TestAudioMetricConformance:
         config = EvaluationConfig(
             name="spectral",
             metrics=["spectral"],
-            metric_params={"higher_is_better": True, "spectral": {}},
+            metric_params={"higher_is_better": False, "spectral": {}},
             eval_batch_size=4,
         )
         metric = SpectralMetric(config=config, rngs=rngs)
@@ -359,7 +359,7 @@ class TestAudioMetricConformance:
         config = EvaluationConfig(
             name="spectral",
             metrics=["spectral"],
-            metric_params={"higher_is_better": True, "spectral": {}},
+            metric_params={"higher_is_better": False, "spectral": {}},
             eval_batch_size=4,
         )
         metric = SpectralMetric(config=config, rngs=rngs)
