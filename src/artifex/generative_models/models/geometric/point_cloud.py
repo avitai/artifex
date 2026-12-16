@@ -83,6 +83,81 @@ class PointCloudModel(GeometricModel):
             rngs=rngs,
         )
 
+    def _normalize_inputs(
+        self,
+        x: jax.Array | dict[str, jax.Array] | None,
+    ) -> tuple[dict[str, Any], int, tuple[int, int, int, int] | None]:
+        """Copy caller inputs into a normalized dict and flatten protein shapes."""
+        if x is None:
+            return {}, 1, None
+        normalized: dict[str, Any] = {"positions": x} if isinstance(x, jax.Array) else dict(x)
+
+        batch_size = 1
+        for key in ("positions", "features"):
+            if normalized.get(key) is not None:
+                batch_size = normalized[key].shape[0]
+                break
+
+        protein_atom_positions_shape: tuple[int, int, int, int] | None = None
+        if "atom_positions" in normalized and len(normalized["atom_positions"].shape) == 4:
+            batch_size, num_residues, num_atoms, _ = normalized["atom_positions"].shape
+            protein_atom_positions_shape = (batch_size, num_residues, num_atoms, 3)
+            normalized["positions"] = normalized["atom_positions"].reshape(
+                batch_size, num_residues * num_atoms, 3
+            )
+
+        if (
+            "atom_mask" in normalized
+            and "mask" not in normalized
+            and len(normalized["atom_mask"].shape) == 3
+        ):
+            mask = normalized["atom_mask"]
+            batch_size, num_residues, num_atoms = mask.shape
+            normalized["mask"] = mask.reshape(batch_size, num_residues * num_atoms)
+
+        return normalized, batch_size, protein_atom_positions_shape
+
+    def _align_point_axis(self, array: jax.Array, *, constant_values: int = 0) -> jax.Array:
+        """Pad or truncate axis 1 of a batched point tensor to ``self.num_points``."""
+        length = array.shape[1]
+        if length == self.num_points:
+            return array
+        if length < self.num_points:
+            padding = [(0, 0), (0, self.num_points - length)] + [(0, 0)] * (array.ndim - 2)
+            return jnp.pad(array, padding, constant_values=constant_values)
+        return array[:, : self.num_points, ...]
+
+    def _build_attention_mask(self, normalized_x: dict[str, Any]) -> jax.Array | None:
+        """Build a ``[batch, 1, 1, num_points]`` boolean attention mask when present."""
+        mask = normalized_x.get("mask")
+        if mask is None:
+            return None
+        aligned_mask = self._align_point_axis(mask, constant_values=0)
+        return (aligned_mask > 0)[:, None, None, :]
+
+    def _forward_point_cloud_core(
+        self,
+        x: jax.Array | dict[str, jax.Array] | None = None,
+        *,
+        rngs: nnx.Rngs | None = None,
+    ) -> tuple[dict[str, Any], dict[str, Any], tuple[int, int, int, int] | None]:
+        """Run the point-cloud backbone without applying extensions."""
+        normalized_x, batch_size, protein_atom_positions_shape = self._normalize_inputs(x)
+
+        pos_indices = jnp.arange(self.num_points)
+        embeddings = self.pos_embedding(pos_indices)[None, :, :].repeat(batch_size, axis=0)
+
+        if "features" in normalized_x:
+            embeddings = embeddings + self._align_point_axis(normalized_x["features"])
+
+        attention_mask = self._build_attention_mask(normalized_x)
+        for block in self.transformer_blocks:
+            embeddings = block(embeddings, mask=attention_mask, rngs=rngs)
+
+        coords = self.coord_proj(embeddings)
+        outputs: dict[str, Any] = {"positions": coords, "embeddings": embeddings}
+        return normalized_x, outputs, protein_atom_positions_shape
+
     def __call__(
         self,
         x: jax.Array | dict[str, jax.Array] | None = None,
@@ -98,125 +173,21 @@ class PointCloudModel(GeometricModel):
         Returns:
             dictionary with model outputs.
         """
-        # The flattened arrays below go into a dict of the model's own, not the caller's
-        if isinstance(x, jax.Array):
-            x = {"positions": x}
-        elif x is not None:
-            x = dict(x)
-
-        # Get batch size
-        batch_size = 1
-        protein_atom_positions_shape: tuple[int, int, int, int] | None = None
-        if x is not None:
-            if isinstance(x, dict):
-                # Try to extract batch size from positions or features
-                if "positions" in x and x["positions"] is not None:
-                    batch_size = x["positions"].shape[0]
-                elif "features" in x and x["features"] is not None:
-                    batch_size = x["features"].shape[0]
-            else:
-                # Direct array input (though we should have converted it by now)
-                batch_size = x.shape[0]
-
-        # Special handling for protein model inputs
-        if x is not None and isinstance(x, dict) and ("atom_positions" in x or "atom_mask" in x):
-            # If we have protein-specific inputs, reshape them
-            if "atom_positions" in x:
-                positions = x["atom_positions"]
-                if len(positions.shape) == 4:  # [batch, residues, atoms, 3]
-                    batch_size, num_residues, num_atoms, _ = positions.shape
-                    protein_atom_positions_shape = (batch_size, num_residues, num_atoms, 3)
-                    # Reshape to [batch, residues*atoms, 3]
-                    positions = positions.reshape(batch_size, num_residues * num_atoms, 3)
-                    x["positions"] = positions
-
-            if "atom_mask" in x and "mask" not in x:
-                mask = x["atom_mask"]
-                if len(mask.shape) == 3:  # [batch, residues, atoms]
-                    batch_size, num_residues, num_atoms = mask.shape
-                    # Reshape to [batch, residues*atoms]
-                    mask = mask.reshape(batch_size, num_residues * num_atoms)
-                    x["mask"] = mask
-
-        # Create position indices for embeddings
-        pos_indices = jnp.arange(self.num_points)
-
-        # Get positional embeddings
-        embeddings = self.pos_embedding(pos_indices)  # [num_points, embed_dim]
-
-        # Add batch dimension
-        embeddings = embeddings[None, :, :].repeat(
-            batch_size, axis=0
-        )  # [batch, num_points, embed_dim]
-
-        # Add input features if provided
-        if x is not None and "features" in x:
-            # Make sure features match the same shape as the embeddings
-            features = x["features"]
-
-            # Handle potential shape mismatch
-            if features.shape[1] != self.num_points:
-                # If the features have a different number of points, we'll need to adjust
-                if features.shape[1] < self.num_points:
-                    # We need to pad the features
-                    padding = [(0, 0), (0, self.num_points - features.shape[1]), (0, 0)]
-                    features = jnp.pad(features, padding)
-                else:
-                    # We need to truncate the features
-                    features = features[:, : self.num_points, :]
-
-            embeddings = embeddings + features
-
-        # Apply mask if provided
-        mask = None
-        attention_mask = None  # Initialize to None by default
-        if x is not None and isinstance(x, dict) and "mask" in x:
-            mask = x["mask"]
-
-            # Handle potential shape mismatch
-            if mask.shape[1] != self.num_points:
-                # If the mask has a different number of points, we'll need to adjust
-                if mask.shape[1] < self.num_points:
-                    # We need to pad the mask
-                    padding = [(0, 0), (0, self.num_points - mask.shape[1])]
-                    mask = jnp.pad(mask, padding, constant_values=0)
-                else:
-                    # We need to truncate the mask
-                    mask = mask[:, : self.num_points]
-
-            # Convert mask to attention mask for transformer blocks
-            # For self-attention, create [batch, 1, 1, sequence_length] mask
-            # which will broadcast correctly in the attention calculation
-            if mask is not None:
-                # Convert to boolean mask where True = keep, False = mask out
-                bool_mask = mask > 0
-
-                # Prepare for attention with correct broadcasting dimensions
-                # [batch, points] -> [batch, 1, 1, points]
-                attention_mask = bool_mask[:, None, None, :]
-
-        # Pass through transformer blocks
-        for block in self.transformer_blocks:
-            embeddings = block(
-                embeddings,
-                mask=attention_mask,
-                rngs=rngs,
-            )
-
-        # Project to 3D coordinates
-        coords = self.coord_proj(embeddings)  # [batch, num_points, 3]
+        normalized_x, core_outputs, protein_atom_positions_shape = self._forward_point_cloud_core(
+            x, rngs=rngs
+        )
+        coords = core_outputs["positions"]
+        embeddings = core_outputs["embeddings"]
 
         model_outputs: Any = coords
         if protein_atom_positions_shape is not None:
-            _, num_residues, num_atoms, _ = protein_atom_positions_shape
             model_outputs = {
                 "positions": coords,
-                "atom_positions": coords.reshape(batch_size, num_residues, num_atoms, 3),
+                "atom_positions": coords.reshape(protein_atom_positions_shape),
             }
 
-        # Apply extensions (constraints) if any
         if self.extensions:
-            processed_coords, extension_outputs = self.apply_extensions(x or {}, model_outputs)
+            processed_coords, extension_outputs = self.apply_extensions(normalized_x, model_outputs)
         else:
             processed_coords = model_outputs
             extension_outputs = {}
@@ -237,10 +208,7 @@ class PointCloudModel(GeometricModel):
             "extension_outputs": extension_outputs,
         }
         if protein_atom_positions_shape is not None:
-            _, num_residues, num_atoms, _ = protein_atom_positions_shape
-            results["atom_positions"] = processed_coords.reshape(
-                batch_size, num_residues, num_atoms, 3
-            )
+            results["atom_positions"] = processed_coords.reshape(protein_atom_positions_shape)
         return results
 
     def sample(self, n_samples: int, *, rngs: nnx.Rngs | None = None) -> jax.Array:
