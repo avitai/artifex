@@ -7,13 +7,16 @@ import jax
 import jax.numpy as jnp
 import pytest
 from flax import nnx
+from substrax.testing.compiles import expect_compiles
 
 from artifex.generative_models.core.configuration import (
+    PixelCNNConfig,
     TransformerConfig,
     TransformerNetworkConfig,
 )
 from artifex.generative_models.core.configuration.autoregressive_config import WaveNetConfig
 from artifex.generative_models.models.autoregressive import (
+    PixelCNN,
     TransformerAutoregressiveModel,
     WaveNet,
 )
@@ -150,6 +153,56 @@ def test_generation_compiles(build: Callable[[], AutoregressiveModel]) -> None:
     key = jax.random.key(1)
     plain = model.generate(n_samples=2, rngs=nnx.Rngs(sample=key))
     assert jnp.array_equal(generate(model, key), plain)
+
+
+def _pixel_cnn() -> PixelCNN:
+    config = PixelCNNConfig(
+        name="pixel_cnn",
+        image_shape=(2, 2, 1),
+        hidden_channels=8,
+        num_layers=1,
+        num_residual_blocks=1,
+    )
+    return PixelCNN(config, rngs=nnx.Rngs(0))
+
+
+@pytest.mark.parametrize(
+    ("build", "draw"),
+    [
+        (_transformer, lambda model, rngs: model.generate(n_samples=2, top_k=2, rngs=rngs)),
+        (_transformer, lambda model, rngs: model.beam_search(PROMPT, beam_size=2)),
+        (_wavenet, lambda model, rngs: model.generate(n_samples=2, rngs=rngs)),
+        (_pixel_cnn, lambda model, rngs: model.generate(n_samples=2, top_k=2, rngs=rngs)),
+        (
+            _pixel_cnn,
+            lambda model, rngs: model.inpaint(
+                jnp.zeros((2, 2, 1)), jnp.eye(2, dtype=jnp.int32), rngs=rngs
+            ),
+        ),
+    ],
+    ids=["transformer", "beam-search", "wavenet", "pixel-cnn", "inpaint"],
+)
+def test_a_second_draw_compiles_nothing(
+    build: Callable[[], AutoregressiveModel],
+    draw: Callable[[AutoregressiveModel, nnx.Rngs], object],
+) -> None:
+    """A plain call reuses the compiled loop of the call before it, with the current weights."""
+    model, twin = build(), build()
+    first = draw(model, nnx.Rngs(sample=1))
+    with expect_compiles(0):
+        second = draw(twin, nnx.Rngs(sample=1))
+    assert all(map(jnp.array_equal, jax.tree.leaves(second), jax.tree.leaves(first)))
+
+
+def test_a_draw_reads_the_weights_of_its_own_call() -> None:
+    """Weights changed between two calls change the second call's tokens."""
+    model = _wavenet()
+    before = model.generate(n_samples=2, top_k=1, rngs=nnx.Rngs(sample=1))
+    other = nnx.state(WaveNet(model.config, rngs=nnx.Rngs(7)), nnx.Param)
+    nnx.update(model, other)
+    sequences = model.generate(n_samples=2, top_k=1, rngs=nnx.Rngs(sample=1))
+    assert not jnp.array_equal(sequences, before)
+    assert _is_greedy(model, sequences, 1)
 
 
 def test_the_wavenet_reads_a_masked_start_as_no_history() -> None:

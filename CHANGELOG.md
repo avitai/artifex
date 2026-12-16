@@ -27,8 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `core.sampling.sample_token` draws a token with temperature, top-k and top-p filtering, and
   `decode_tokens` fills a batch of sequences with it, stopping each at its end token. Both
   compile and map.
-- `core.sampling.inference_function` returns a pure function that calls a model in inference mode,
-  for use inside `jax.lax` loops.
+- `core.sampling.run_in_inference_mode` compiles a sampling loop over a model in inference mode.
+  A later call with the same options and shapes reuses the program, with the current weights.
 - `TransformerEncoderBlock` takes the `activation`, `layer_norm_epsilon` and `attention_fn`, and
   `core.layers.positional.rotary_dot_product_attention` is an `attention_fn` with rotary
   positions.
@@ -159,8 +159,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `top_p` keeps the token that reaches the probability, as published. It kept only the tokens
   below it.
 - `beam_search` starts from one beam, so it no longer returns copies of one sequence.
-- Autoregressive decoding runs the model with dropout off and compiles one loop. It recompiled
-  the transformer at every length.
+- Autoregressive decoding runs the model with dropout off and compiles one loop, which later
+  calls reuse. It recompiled the transformer at every length.
 - `TransformerAutoregressiveModel` reads `positional_encoding`, `attention_dropout_rate`,
   `use_bias`, `activation` and `layer_norm_eps` from its network config. It used the sinusoidal
   encoding for `"learned"` and `"rotary"`, and the defaults of the other four.

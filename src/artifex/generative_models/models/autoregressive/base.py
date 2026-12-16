@@ -1,5 +1,6 @@
 """Base class for autoregressive generative models."""
 
+from collections.abc import Callable
 from typing import Any
 
 import jax
@@ -8,8 +9,24 @@ from flax import nnx
 from substrax.rng import key_from
 
 from artifex.generative_models.core.base import GenerativeModel
-from artifex.generative_models.core.sampling.inference import inference_function
+from artifex.generative_models.core.sampling.inference import run_in_inference_mode
 from artifex.generative_models.core.sampling.tokens import decode_tokens
+
+
+def _decode(
+    call: Callable[..., dict[str, Any]],
+    sequences: jax.Array,
+    key: jax.Array,
+    forward_arguments: dict[str, Any],
+    **options: Any,
+) -> jax.Array:
+    """Fill the token buffer from the model's logits; ``options`` are those of decode_tokens."""
+    return decode_tokens(
+        lambda tokens: jnp.asarray(call(tokens, **forward_arguments)["logits"]),
+        sequences,
+        key=key,
+        **options,
+    )
 
 
 class AutoregressiveModel(GenerativeModel):
@@ -144,12 +161,13 @@ class AutoregressiveModel(GenerativeModel):
         Returns:
             The filled sequences [batch_size, length].
         """
-        call = inference_function(self)
-        return decode_tokens(
-            lambda tokens: jnp.asarray(call(tokens, **kwargs)["logits"]),
+        return run_in_inference_mode(
+            _decode,
+            self,
             sequences,
-            start,
             self._get_rng_key(rngs, "sample"),
+            kwargs,
+            start=start,
             temperature=temperature,
             top_k=top_k,
             top_p=top_p,

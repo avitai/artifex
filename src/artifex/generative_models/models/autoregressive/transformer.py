@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, cast
 
 import jax
@@ -17,7 +18,7 @@ from artifex.generative_models.core.layers import (
 )
 from artifex.generative_models.core.layers.flash_attention import flash_dot_product_attention
 from artifex.generative_models.core.layers.positional import rotary_dot_product_attention
-from artifex.generative_models.core.sampling.inference import inference_function
+from artifex.generative_models.core.sampling.inference import run_in_inference_mode
 from artifex.generative_models.models.autoregressive.base import AutoregressiveModel
 
 
@@ -26,6 +27,31 @@ _ADDED_ENCODINGS = {
     "sinusoidal": SinusoidalPositionalEncoding,
     "learned": LearnedPositionalEncoding,
 }
+
+
+def _search_beams(
+    call: Callable[..., dict[str, Any]],
+    sequences: jax.Array,
+    forward_arguments: dict[str, Any],
+    *,
+    start: int,
+) -> tuple[jax.Array, jax.Array]:
+    """Extend the beams from ``start`` to the end of the buffer; return them with their scores."""
+    beam_size, length = sequences.shape
+
+    def extend(
+        beams: tuple[jax.Array, jax.Array], position: jax.Array
+    ) -> tuple[tuple[jax.Array, jax.Array], None]:
+        sequences, scores = beams
+        logits = call(sequences, **forward_arguments)["logits"][:, position - 1]
+        extended = (scores[:, None] + nnx.log_softmax(logits, axis=-1)).flatten()
+        scores, best = jax.lax.top_k(extended, beam_size)
+        beam, token = jnp.divmod(best, logits.shape[-1])
+        return (sequences[beam].at[:, position].set(token), scores), None
+
+    # The beams begin as copies of one prefix: only the first may be extended at first.
+    scores = jnp.full(beam_size, -jnp.inf).at[0].set(0.0)
+    return jax.lax.scan(extend, (sequences, scores), jnp.arange(start, length))[0]
 
 
 class TransformerAutoregressiveModel(AutoregressiveModel):
@@ -366,23 +392,7 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         start_pos = len(prompt)
         sequences = jnp.zeros((beam_size, max_length), dtype=jnp.int32)
         sequences = sequences.at[:, :start_pos].set(prompt)
-        # The beams begin as copies of one prefix: only the first may be extended at first.
-        scores = jnp.full(beam_size, -jnp.inf).at[0].set(0.0)
-
-        call = inference_function(self)
-
-        def extend(
-            beams: tuple[jax.Array, jax.Array], position: jax.Array
-        ) -> tuple[tuple[jax.Array, jax.Array], None]:
-            sequences, scores = beams
-            logits = call(sequences, **kwargs)["logits"][:, position - 1]
-            extended = (scores[:, None] + nnx.log_softmax(logits, axis=-1)).flatten()
-            scores, best = jax.lax.top_k(extended, beam_size)
-            beam, token = jnp.divmod(best, self.vocab_size)
-            return (sequences[beam].at[:, position].set(token), scores), None
-
-        beams, _ = jax.lax.scan(extend, (sequences, scores), jnp.arange(start_pos, max_length))
-        return beams
+        return run_in_inference_mode(_search_beams, self, sequences, kwargs, start=start_pos)
 
     def get_attention_weights(
         self,
