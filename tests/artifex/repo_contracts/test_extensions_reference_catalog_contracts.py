@@ -31,7 +31,7 @@ OWNER_PAGES: dict[str, dict[str, object]] = {
             "SamplingExtension": ["modify_score", "filter_samples"],
             "LossExtension": ["compute_loss", "get_weight_at_step"],
             "EvaluationExtension": ["compute_metrics"],
-            "CallbackExtension": ["on_train_begin", "on_epoch_end", "on_batch_end"],
+            "CallbackExtension": ["is_due", "on_train_begin", "on_epoch_end", "on_batch_end"],
             "ModalityExtension": ["preprocess", "postprocess", "get_input_spec"],
             "ExtensionDict": ["__contains__"],
         },

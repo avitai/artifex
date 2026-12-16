@@ -107,8 +107,6 @@ def callback_config():
     return CallbackExtensionConfig(
         name="test_callback",
         frequency=10,
-        on_train=True,
-        on_eval=True,
     )
 
 
@@ -570,8 +568,6 @@ class TestCallbackExtension:
         """CallbackExtension should initialize correctly."""
         extension = CallbackExtension(callback_config, rngs=mock_rngs)
         assert extension.config.frequency == 10
-        assert extension.config.on_train is True
-        assert extension.config.on_eval is True
 
     def test_callback_extension_lifecycle_methods(self, mock_rngs, callback_config):
         """CallbackExtension should have lifecycle hook methods."""
@@ -579,12 +575,12 @@ class TestCallbackExtension:
 
         # All lifecycle methods should exist and be callable
         # They should not raise errors when called
-        extension.on_train_begin(trainer=None)
-        extension.on_train_end(trainer=None)
-        extension.on_epoch_begin(trainer=None, epoch=0)
-        extension.on_epoch_end(trainer=None, epoch=0, logs={})
-        extension.on_batch_begin(trainer=None, batch_idx=0)
-        extension.on_batch_end(trainer=None, batch_idx=0, logs={})
+        extension.on_train_begin(None)
+        extension.on_train_end(None)
+        extension.on_epoch_begin(None, 0)
+        extension.on_epoch_end(None, 0, {})
+        extension.on_batch_begin(None, 0)
+        extension.on_batch_end(None, 0, {})
 
     def test_callback_extension_inheritance(self, mock_rngs, callback_config):
         """CallbackExtension should inherit from Extension."""
