@@ -1,7 +1,7 @@
 """Protein-specific graph model implementation."""
 
 import logging
-from typing import Any, cast
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -14,10 +14,6 @@ from artifex.generative_models.core.configuration import (
     ProteinGraphConfig,
 )
 from artifex.generative_models.extensions.protein import create_protein_extensions
-from artifex.generative_models.extensions.protein.constraints import (
-    ProteinBackboneConstraint,
-    ProteinDihedralConstraint,
-)
 from artifex.generative_models.models.geometric.graph import GraphModel
 
 
@@ -54,14 +50,12 @@ class ProteinGraphModel(GraphModel):
         self.backbone_indices = list(config.backbone_indices)
         self.total_num_atoms = config.total_atoms
 
-        extensions_dict = None
+        extensions = None
         if config.extensions is not None:
-            built_extensions = create_protein_extensions(config.extensions, rngs=rngs)
-            if len(built_extensions):
-                extensions_dict = cast(dict[str, nnx.Module], built_extensions)
+            extensions = create_protein_extensions(config.extensions, rngs=rngs)
 
-        # Initialize base GraphModel with extensions (wrap in nnx.Dict for Flax 0.12.0+)
-        super().__init__(config, extensions=extensions_dict, rngs=rngs)
+        # Initialize base GraphModel with extensions
+        super().__init__(config, extensions=extensions, rngs=rngs)
 
         # Amino acid type embedding
         self.aatype_embedding = nnx.Embed(
@@ -69,15 +63,6 @@ class ProteinGraphModel(GraphModel):
             features=self.node_dim,
             rngs=rngs,
         )
-
-        # Store references to specific extension types for easier access
-        # (Don't initialize to None - only create when extension exists)
-        if hasattr(self, "extension_modules"):
-            for name, extension in self.extension_modules.items():
-                if isinstance(extension, ProteinBackboneConstraint):
-                    self.backbone_constraint = extension
-                elif isinstance(extension, ProteinDihedralConstraint):
-                    self.dihedral_constraint = extension
 
     def __call__(
         self,
@@ -109,7 +94,7 @@ class ProteinGraphModel(GraphModel):
             outputs: dict[str, Any] = dict(base_outputs)
             outputs.update(protein_outputs)
 
-            if hasattr(self, "extension_modules") and self.extension_modules:
+            if self.extensions:
                 processed_outputs, extension_outputs = self.apply_extensions({}, outputs)
                 outputs.update(processed_outputs)
                 outputs["extension_outputs"] = extension_outputs
@@ -143,7 +128,7 @@ class ProteinGraphModel(GraphModel):
         outputs: dict[str, Any] = dict(base_outputs)
         outputs.update(protein_outputs)
 
-        if hasattr(self, "extension_modules") and self.extension_modules:
+        if self.extensions:
             processed_outputs, extension_outputs = self.apply_extensions(x, outputs)
             outputs.update(processed_outputs)
             outputs["extension_outputs"] = extension_outputs

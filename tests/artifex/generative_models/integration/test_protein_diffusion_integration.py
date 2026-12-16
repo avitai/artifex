@@ -167,12 +167,12 @@ class TestProteinDiffusionIntegration:
         )
 
         # Verify extensions were properly added
-        assert "backbone" in model.extension_modules
-        assert "dihedral" in model.extension_modules
+        assert "backbone" in model.extensions
+        assert "dihedral" in model.extensions
 
         # Verify extension types
-        assert isinstance(model.extension_modules["backbone"], ProteinBackboneConstraint)
-        assert isinstance(model.extension_modules["dihedral"], ProteinDihedralConstraint)
+        assert isinstance(model.extensions["backbone"], ProteinBackboneConstraint)
+        assert isinstance(model.extensions["dihedral"], ProteinDihedralConstraint)
 
     def test_protein_model_forward_pass(self, rng, protein_config, model_input):
         """Test forward pass through protein-specific model."""

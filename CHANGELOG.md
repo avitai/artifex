@@ -108,6 +108,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   takes its random keys per call: `extension(images, rngs=rngs)`. The `key` and `deterministic`
   arguments of the call and of `augment` are gone. `AdvancedImageAugmentation` raises without
   `rngs` in training mode, and its flip and cutout methods take `rngs`.
+- A geometric model holds its extensions in `extensions`, an `nnx.Dict`, whatever mapping it was
+  given. `extension_modules` is gone, and so are the `backbone_constraint` and
+  `dihedral_constraint` attributes of the protein models: read `model.extensions["backbone"]`.
+  Each of them was a second reference to the same module. Only `ModelExtension`s run in the
+  forward pass.
 
 ### Changed
 
