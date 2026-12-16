@@ -95,7 +95,7 @@ def cases() -> dict[str, Case]:
 EXEMPT: dict[str, str] = {
     f"{_TEXT}.representations.TokenizationProcessor": (
         "its methods map Python strings to token ids and back on the host (tokenize_text,"
-        " encode_batch, decode_batch), so no check can pass an array through it; its defects are"
-        " R377 (6 of 9 real words map to UNK) and R297 (salted hash token ids)"
+        " encode_batch, decode_batch), so no check can pass an array through it; its defect is"
+        " R377 (6 of 9 real words map to UNK)"
     ),
 }

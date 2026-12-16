@@ -246,6 +246,22 @@ class TestMultiModalModality:
         assert "quality_scores" in metrics
         assert "overall_score" in metrics
 
+    def test_projection_without_a_projector_follows_the_suite_key(self):
+        """Audio has no projector: its random projection is set by the key the suite is given."""
+        audio = jax.random.normal(jax.random.key(1), (4, 6))
+
+        def project(seed: int) -> jax.Array:
+            suite = MultiModalEvaluationSuite(
+                modalities=["text", "audio"], alignment_dim=8, rngs=nnx.Rngs(seed)
+            )
+            first = suite._project("audio", audio)
+            assert jnp.array_equal(first, suite._project("audio", audio))
+            return first
+
+        assert project(0).shape == (4, 8)
+        assert jnp.array_equal(project(0), project(0))
+        assert not jnp.array_equal(project(0), project(1))
+
     def test_multi_modal_text_evaluator_uses_full_text_token_defaults(self, rngs):
         """Text evaluator config should reuse the standard special-token defaults."""
         suite = MultiModalEvaluationSuite(modalities=["text"], rngs=rngs)

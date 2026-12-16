@@ -9,6 +9,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import fold_in_name, stream_key
 
 from artifex.generative_models.modalities.multi_modal.base import (
     validate_multi_modal_helper_modalities,
@@ -98,6 +99,7 @@ class MultiModalEvaluationSuite(nnx.Module):
 
         # Store as nnx.Dict for proper parameter tracking
         self.alignment_projectors = nnx.Dict(projectors)
+        self.projection_key = nnx.Variable(stream_key(rngs, "params"))
 
     def _init_modality_evaluators(self, rngs: nnx.Rngs | None):
         """Initialize evaluators for individual modalities.
@@ -279,6 +281,32 @@ class MultiModalEvaluationSuite(nnx.Module):
         else:
             return 0.0
 
+    def _project(self, modality: str, features: jax.Array) -> jax.Array:
+        """Project one modality's features to the alignment dimension.
+
+        A modality without a projector gets a fixed random projection, whose key is derived from
+        the key the suite was built with and the modality's name. A suite built without ``rngs``
+        has no projectors and compares the features as they are.
+
+        Args:
+            modality: Name of the modality
+            features: Features with shape (batch, features)
+
+        Returns:
+            The projected features
+        """
+        projectors = dict(self.alignment_projectors.items())
+        if not projectors:
+            return features
+        if modality in projectors:
+            return projectors[modality](features)
+
+        width = features.shape[-1]
+        if width == self.alignment_dim:
+            return features
+        key = fold_in_name(self.projection_key[...], modality)
+        return features @ (jax.random.normal(key, (width, self.alignment_dim)) * 0.02)
+
     def _compute_pairwise_alignment(
         self,
         features1: jax.Array,
@@ -339,30 +367,9 @@ class MultiModalEvaluationSuite(nnx.Module):
         feat1 = feat1[:min_samples]
         feat2 = feat2[:min_samples]
 
-        # Project to common alignment dimension if projectors are available
-        # Get projector keys using .keys() to avoid nnx.Dict membership issues
-        projector_keys = set(self.alignment_projectors.keys())
-        if projector_keys:
-            if modality1 in projector_keys:
-                feat1 = self.alignment_projectors[modality1](feat1)
-            else:
-                # If no projector, create a simple linear projection to alignment dim
-                current_dim = feat1.shape[-1]
-                if current_dim != self.alignment_dim:
-                    # Simple projection using random matrix (not trainable, just for compatibility)
-                    key = jax.random.key(hash(modality1) % 2**32)
-                    W = jax.random.normal(key, (current_dim, self.alignment_dim)) * 0.02
-                    feat1 = feat1 @ W
-
-            if modality2 in projector_keys:
-                feat2 = self.alignment_projectors[modality2](feat2)
-            else:
-                # If no projector, create a simple linear projection to alignment dim
-                current_dim = feat2.shape[-1]
-                if current_dim != self.alignment_dim:
-                    key = jax.random.key(hash(modality2) % 2**32)
-                    W = jax.random.normal(key, (current_dim, self.alignment_dim)) * 0.02
-                    feat2 = feat2 @ W
+        # Project to the common alignment dimension
+        feat1 = self._project(modality1, feat1)
+        feat2 = self._project(modality2, feat2)
 
         if self.alignment_method == "cosine":
             # Cosine similarity

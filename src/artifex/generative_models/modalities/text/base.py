@@ -14,6 +14,7 @@ import jax.numpy as jnp
 from flax import nnx
 
 from artifex.generative_models.core.configuration import BaseConfig, ModalityConfig
+from artifex.generative_models.modalities.text.datasets import simple_tokenize
 
 
 class TextRepresentation(Enum):
@@ -226,51 +227,21 @@ class TextModality(nnx.Module):
         Returns:
             Token sequences as JAX array
         """
-        if isinstance(text, str):
-            text = [text]
-
-        # Simple tokenization for now (can be extended with real tokenizers)
-        tokenized = []
-        for t in text:
-            tokens = self._simple_tokenize(t)
-            tokenized.append(tokens)
-
-        # Pad sequences to max_length
-        max_len = self.max_length
-        padded = []
-        for tokens in tokenized:
-            if len(tokens) > max_len:
-                tokens = tokens[:max_len]
-            else:
-                tokens = tokens + [self.pad_token_id] * (max_len - len(tokens))
-            padded.append(tokens)
-
-        return jnp.array(padded, dtype=jnp.int32)
-
-    def _simple_tokenize(self, text: str) -> list[int]:
-        """Simple whitespace tokenization.
-
-        Args:
-            text: Input text
-
-        Returns:
-            List of token IDs
-        """
-        if not self.case_sensitive:
-            text = text.lower()
-
-        # Split on whitespace and convert to token IDs
-        words = text.strip().split()
-        tokens = []
-
-        for word in words:
-            # Simple hash-based token assignment (replace with real tokenizer)
-            token_id = hash(word) % (self.vocab_size - 4) + 4
-            tokens.append(token_id)
-
-        # Add BOS and EOS tokens
-        tokens = [self.bos_token_id, *tokens, self.eos_token_id]
-        return tokens
+        texts = [text] if isinstance(text, str) else text
+        return jnp.stack(
+            [
+                simple_tokenize(
+                    sample,
+                    vocab_size=self.vocab_size,
+                    max_length=self.max_length,
+                    pad_token_id=self.pad_token_id,
+                    bos_token_id=self.bos_token_id,
+                    eos_token_id=self.eos_token_id,
+                    case_sensitive=self.case_sensitive,
+                )
+                for sample in texts
+            ]
+        )
 
     def postprocess_tokens(self, tokens: jax.Array) -> list[str]:
         """Convert token sequences back to text.

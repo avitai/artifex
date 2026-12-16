@@ -185,6 +185,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The word-level tokenizer puts the end-of-sequence token before the padding and keeps it when the
   text is too long. It truncates a pair from the longer sequence first, so the result never exceeds
   the limit, where a long excess could leave more.
+- Word ids of `simple_tokenize`, `TextModality.preprocess_text` and the text datasets are the same
+  in every process. They came from Python's `hash`, which is salted per process, so saved tokens and
+  models did not match after a restart. A text that is too long keeps its end token, and sizes with
+  no room for words or markers raise. Ids change. The multi-modal alignment score takes its random
+  projections from the `rngs` the suite is built with, not from a salted hash.
 
 ### Removed
 

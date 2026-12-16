@@ -248,12 +248,15 @@ def simple_tokenize(
     eos_token_id: int = 3,
     case_sensitive: bool = False,
 ) -> jnp.ndarray:
-    """Simple hash-based tokenization.
+    """Tokenize text on whitespace, with each word's id taken from a digest of the word.
+
+    The words go between the beginning and end tokens. Words that do not fit are dropped, and the
+    end token stays.
 
     Args:
         text: Input text string.
-        vocab_size: Size of the vocabulary.
-        max_length: Maximum sequence length.
+        vocab_size: Size of the vocabulary, special tokens included.
+        max_length: Length of the result, at least two.
         pad_token_id: Token ID for padding.
         bos_token_id: Token ID for beginning of sequence.
         eos_token_id: Token ID for end of sequence.
