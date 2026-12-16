@@ -710,11 +710,10 @@
       "RET504": 1
     },
     "src/artifex/generative_models/models/autoregressive/wavenet.py": {
-      "ANN003": 7,
+      "ANN003": 5,
       "ANN204": 3,
-      "ARG002": 7,
-      "B007": 3,
-      "RET504": 1
+      "ARG002": 3,
+      "B007": 1
     },
     "src/artifex/generative_models/models/backbones/dit.py": {
       "ANN204": 5,

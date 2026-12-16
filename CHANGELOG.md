@@ -54,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TransformerAutoregressiveModel` requires `rngs`, like the other models, and has no
   `use_positional_encoding` attribute; `pos_encoding` is `None` when nothing is added to the
   embeddings.
+- `WaveNet.__call__` takes no `training` argument, which it never read. `eval()` and `train()`
+  set the mode.
 
 ### Fixed
 
@@ -100,6 +102,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TransformerAutoregressiveModel` reads `positional_encoding`, `attention_dropout_rate`,
   `use_bias`, `activation` and `layer_norm_eps` from its network config. It used the sinusoidal
   encoding for `"learned"` and `"rotary"`, and the defaults of the other four.
+- WaveNet applies its config's `dropout_rate`, to the input of each residual block. It read the
+  rate and dropped nothing.
+- The WaveNet `receptive_field` counts the initial convolution, so it is the number of inputs
+  that a prediction depends on. It was `kernel_size - 1` too small.
+- `CausalConv1D` applies its `dilation`. It padded for the dilation and convolved without it, so
+  the output was too long. The models use it with a dilation of 1.
 
 ### Removed
 

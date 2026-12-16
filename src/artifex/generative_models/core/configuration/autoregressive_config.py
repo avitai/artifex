@@ -332,7 +332,7 @@ class WaveNetConfig(AutoregressiveConfig):
         Returns:
             Size of the receptive field in timesteps
         """
-        receptive_field = 1
+        receptive_field = self.kernel_size  # the initial convolution
         for _ in range(self.num_blocks):
             for layer in range(self.layers_per_block):
                 dilation = self.dilation_base**layer
