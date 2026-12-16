@@ -137,6 +137,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `generative_models.models.backbones.builder`, and `create_energy_function` in
   `generative_models.models.energy.builder`. They were in `factory.builders`, a package
   that builds whole models and that the models should not import.
+- `EnergyBasedModel.generate` passes its other keywords to `langevin_dynamics`. It ignored
+  `temperature` and `grad_clip`; a keyword the sampler does not take now raises `TypeError`.
 
 ### Changed
 
@@ -252,6 +254,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Energy models keep their mode: `score()` switched a model in evaluation back to training, and
   `generate()` left a model in training without dropout. `EBM.train_step` computes its loss in the
   mode of the model.
+- `EnergyBasedModel.generate(rngs=...)` draws from the given keys, which it ignored.
 
 ### Removed
 
