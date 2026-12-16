@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from datarax.core.index_words import to_words
 from flax import nnx
+from substrax.testing.accuracy import assert_forward_error
 
 from artifex.generative_models.modalities.audio import (
     AudioModality,
@@ -315,7 +316,7 @@ class TestSpectrogramProcessor:
             hop_length=64,
             n_mel_channels=n_mel_channels,
         )
-        processor = SpectrogramProcessor(config=config, rngs=rngs)
+        processor = SpectrogramProcessor(config)
 
         t = jnp.linspace(0.0, config.duration, 2048)
         waveform = jnp.sin(2 * jnp.pi * 440.0 * t)[None, :]
@@ -325,6 +326,54 @@ class TestSpectrogramProcessor:
 
         assert reconstructed.shape == waveform.shape
         assert jnp.isfinite(reconstructed).all()
+
+    @pytest.fixture
+    def stft_processor(self):
+        """A processor whose frames overlap by three quarters."""
+        return SpectrogramProcessor(
+            config=AudioModalityConfig(
+                representation=AudioRepresentation.STFT,
+                sample_rate=16000,
+                duration=2048 / 16000,
+                n_fft=256,
+                hop_length=64,
+            )
+        )
+
+    def test_the_inverse_transform_returns_the_signal(self, stft_processor):
+        """With the phase known, the overlap-add restores the amplitude as well as the shape."""
+        waveform = jax.random.normal(jax.random.key(1), (3, 2048))
+
+        restored = stft_processor._istft(stft_processor._stft(waveform))
+
+        # Two FFTs of 256 points, each with an error that grows with its log2(256) passes.
+        assert_forward_error(restored, waveform, condition=2 * 8, what="the round trip")
+
+    def test_a_sine_keeps_its_amplitude(self, stft_processor):
+        """The estimate from magnitudes alone has the energy the magnitudes hold."""
+        time = jnp.arange(2048) / 16000
+        waveform = 0.5 * jnp.sin(2 * jnp.pi * 500.0 * time)[None, :]
+
+        estimate = stft_processor.from_representation(stft_processor.to_representation(waveform))
+
+        middle = slice(256, -256)
+        ratio = jnp.std(estimate[:, middle]) / jnp.std(waveform[:, middle])
+        # The unnormalised overlap-add of a Hann window at this hop scales by 1.5.
+        assert 0.75 < ratio < 1.25
+
+    def test_the_starting_phase_comes_from_the_caller(self, stft_processor):
+        """No key gives one answer; two keys give two."""
+        features = stft_processor.to_representation(jax.random.normal(jax.random.key(1), (1, 2048)))
+
+        def estimate(seed):
+            return stft_processor.from_representation(features, rngs=nnx.Rngs(sample=seed))
+
+        assert jnp.array_equal(
+            stft_processor.from_representation(features),
+            stft_processor.from_representation(features),
+        )
+        assert jnp.array_equal(estimate(0), estimate(0))
+        assert not jnp.array_equal(estimate(0), estimate(1))
 
     def test_metrics_with_reference(self, audio_config):
         """Test metrics computation with reference audio."""

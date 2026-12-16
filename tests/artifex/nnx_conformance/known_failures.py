@@ -712,11 +712,6 @@ def _modalities() -> dict[tuple[str, str], str]:
         "R370 WaveformProcessor normalises by the largest magnitude in the whole batch"
         " (audio/representations.py:69-70), so a row's output depends on the others"
     )
-    failures[(f"{audio}.SpectrogramProcessor", "rows_independent")] = (
-        "R431 SpectrogramProcessor's Griffin-Lim draws its initial phase from the literal key 0"
-        " over the whole batch's shape (audio/representations.py:203), so a row mapped alone"
-        " starts from row 0's phase (forward transform: rows agree exactly; inverse: 4.5)"
-    )
     failures[
         (
             f"{_MODALITIES}.timeseries.representations.TrendDecompositionProcessor",

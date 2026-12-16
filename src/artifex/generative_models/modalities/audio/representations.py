@@ -4,27 +4,32 @@ This module handles conversion between different audio representations including
 raw waveforms, mel-spectrograms, and STFT representations.
 """
 
+from typing import Any
+
 import jax
 import jax.numpy as jnp
+import numpy as np
 from flax import nnx
+from jax.scipy.signal import istft, stft
+from scipy.signal import get_window
+from substrax.rng import SAMPLE_STREAM, stream_key
+
+from artifex.generative_models.core.spectrogram import mel_filter_bank
 
 from .base import AudioModalityConfig, AudioRepresentation
+
+
+_GRIFFIN_LIM_ITERATIONS = 10
 
 
 class AudioProcessor(nnx.Module):
     """Base class for audio representation processing."""
 
-    def __init__(
-        self,
-        config: AudioModalityConfig,
-        *,
-        rngs: nnx.Rngs | None = None,
-    ):
+    def __init__(self, config: AudioModalityConfig) -> None:
         """Initialize audio processor.
 
         Args:
             config: Audio modality configuration
-            rngs: Random number generators (unused for processing)
         """
         super().__init__()
         self.config = config
@@ -40,11 +45,14 @@ class AudioProcessor(nnx.Module):
         """
         raise NotImplementedError("Subclasses must implement to_representation")
 
-    def from_representation(self, features: jnp.ndarray) -> jnp.ndarray:
+    def from_representation(
+        self, features: jax.Array, *, rngs: nnx.Rngs | None = None
+    ) -> jax.Array:
         """Convert from representation back to raw waveform.
 
         Args:
             features: Audio features in representation format
+            rngs: Random keys for processors whose inverse is an estimate
 
         Returns:
             Raw waveform audio
@@ -70,11 +78,14 @@ class WaveformProcessor(AudioProcessor):
             return jnp.where(max_val > 0, audio / max_val, audio)
         return audio
 
-    def from_representation(self, features: jnp.ndarray) -> jnp.ndarray:
+    def from_representation(
+        self, features: jax.Array, *, rngs: nnx.Rngs | None = None
+    ) -> jax.Array:
         """Identity transform for raw waveforms.
 
         Args:
             features: Raw waveform features
+            rngs: Unused
 
         Returns:
             Same waveform
@@ -85,197 +96,72 @@ class WaveformProcessor(AudioProcessor):
 class SpectrogramProcessor(AudioProcessor):
     """Processor for spectrogram representations (STFT and Mel-spectrogram)."""
 
-    def __init__(
-        self,
-        config: AudioModalityConfig,
-        *,
-        rngs: nnx.Rngs | None = None,
-    ):
+    def __init__(self, config: AudioModalityConfig) -> None:
         """Initialize spectrogram processor.
 
         Args:
             config: Audio modality configuration
-            rngs: Random number generators
         """
-        super().__init__(config, rngs=rngs)
+        super().__init__(config)
 
         # Precompute mel filter bank if needed
         if config.representation == AudioRepresentation.MEL_SPECTROGRAM:
-            self.mel_filters = self._create_mel_filters()
+            self.mel_filters = mel_filter_bank(
+                config.n_fft // 2 + 1,
+                config.n_mel_channels,
+                0.0,
+                config.sample_rate / 2,
+                config.sample_rate,
+            )
         else:
             self.mel_filters = None
 
-    def _create_mel_filters(self) -> jnp.ndarray:
-        """Create mel-scale filter bank.
+    @property
+    def _framing(self) -> dict[str, Any]:
+        """The frame settings the transform and its inverse share."""
+        return {
+            "nperseg": self.config.n_fft,
+            "noverlap": self.config.n_fft - self.config.hop_length,
+        }
 
-        Returns:
-            Mel filter bank of shape (n_mel_channels, n_fft // 2 + 1)
-        """
-        # Simple triangular mel filter bank implementation
-        n_fft = self.config.n_fft
-        n_mels = self.config.n_mel_channels
-        sample_rate = self.config.sample_rate
+    @property
+    def _window_sum(self) -> float:
+        """Sum of the window, by which ``jax.scipy.signal`` divides the transform."""
+        return float(np.sum(get_window("hann", self.config.n_fft)))
 
-        # Frequency bins
-        freqs = jnp.linspace(0, sample_rate // 2, n_fft // 2 + 1)
+    def _stft(self, audio: jax.Array) -> jax.Array:
+        """Compute the complex transform, the signal reflected past both ends."""
+        _, _, spectrum = stft(audio, boundary="even", padded=False, **self._framing)
+        return spectrum * self._window_sum
 
-        # Mel scale conversion (simplified)
-        def hz_to_mel(f):
-            return 2595 * jnp.log10(1 + f / 700)
+    def _istft(self, spectrum: jax.Array) -> jax.Array:
+        """Invert :meth:`_stft`, in the least-squares sense if no signal has this transform."""
+        _, audio = istft(spectrum / self._window_sum, **self._framing)
+        return audio
 
-        def mel_to_hz(m):
-            return 700 * (10 ** (m / 2595) - 1)
-
-        # Create mel points
-        mel_min = hz_to_mel(0)
-        mel_max = hz_to_mel(sample_rate // 2)
-        mel_points = jnp.linspace(mel_min, mel_max, n_mels + 2)
-        hz_points = mel_to_hz(mel_points)
-
-        # Create triangular filters
-        filters = jnp.zeros((n_mels, n_fft // 2 + 1))
-
-        for i in range(n_mels):
-            left = hz_points[i]
-            center = hz_points[i + 1]
-            right = hz_points[i + 2]
-
-            # Triangular filter
-            left_slope = (freqs - left) / (center - left)
-            right_slope = (right - freqs) / (right - center)
-
-            filter_vals = jnp.maximum(0, jnp.minimum(left_slope, right_slope))
-            filters = filters.at[i].set(filter_vals)
-
-        return filters
-
-    def _stft(self, audio: jnp.ndarray) -> jnp.ndarray:
-        """Compute Short-Time Fourier Transform.
+    def _griffin_lim(self, magnitude: jax.Array, *, rngs: nnx.Rngs | None) -> jax.Array:
+        """Estimate a signal whose transform has this magnitude (Griffin and Lim, 1984).
 
         Args:
-            audio: Raw waveform of shape (..., n_samples)
+            magnitude: Magnitudes of shape ``(..., n_fft // 2 + 1, n_frames)``.
+            rngs: Source of a random starting phase; the phase starts at zero without it.
 
         Returns:
-            STFT magnitude of shape (..., n_fft // 2 + 1, n_frames)
+            Waveform of shape ``(..., (n_frames - 1) * hop_length)``.
         """
-        # Simple STFT implementation using JAX
-        n_fft = self.config.n_fft
-        hop_length = self.config.hop_length
+        if rngs is None:
+            spectrum = magnitude.astype(jnp.complex64)
+        else:
+            key = stream_key(rngs, SAMPLE_STREAM)
+            phase = jax.random.uniform(key, magnitude.shape, maxval=2 * jnp.pi)
+            spectrum = magnitude * jnp.exp(1j * phase)
 
-        # Pad audio
-        pad_amount = n_fft // 2
-        audio_padded = jnp.pad(audio, ((0, 0), (pad_amount, pad_amount)), mode="reflect")
+        def iterate(current: jax.Array, _: None) -> tuple[jax.Array, None]:
+            consistent = self._stft(self._istft(current))
+            return magnitude * jnp.exp(1j * jnp.angle(consistent)), None
 
-        # Create windowed frames using vectorized dynamic_slice
-        n_frames = (audio_padded.shape[-1] - n_fft) // hop_length + 1
-        window = jnp.hanning(n_fft)
-
-        # Compute start indices for all frames
-        frame_starts = jnp.arange(n_frames) * hop_length
-
-        def extract_frame(start: jax.Array) -> jax.Array:
-            """Extract and window a single frame from the last axis."""
-            frame = jax.lax.dynamic_slice_in_dim(audio_padded, start, n_fft, axis=-1)
-            return frame * window
-
-        # vmap over frame indices to extract all frames at once
-        frames = jax.vmap(extract_frame)(frame_starts)  # (n_frames, ..., n_fft)
-
-        # Rearrange to (..., n_fft, n_frames)
-        # frames is (n_frames, batch, n_fft) -> move n_frames to last axis
-        frames = jnp.moveaxis(frames, 0, -1)  # (..., n_fft, n_frames)
-
-        # Apply FFT
-        fft_result = jnp.fft.rfft(frames, axis=-2)  # (..., n_fft // 2 + 1, n_frames)
-        magnitude = jnp.abs(fft_result)
-
-        return magnitude
-
-    def _istft(self, stft_magnitude: jnp.ndarray) -> jnp.ndarray:
-        """Inverse Short-Time Fourier Transform using Griffin-Lim algorithm.
-
-        Args:
-            stft_magnitude: STFT magnitude of shape (..., n_fft // 2 + 1, n_frames)
-
-        Returns:
-            Reconstructed waveform
-        """
-        # Simple Griffin-Lim reconstruction
-        n_iter = 10  # Number of Griffin-Lim iterations
-
-        # Initialize random phase
-        phase = jax.random.uniform(jax.random.key(0), stft_magnitude.shape) * 2 * jnp.pi
-
-        for _ in range(n_iter):
-            # Combine magnitude and phase
-            complex_stft = stft_magnitude * jnp.exp(1j * phase)
-
-            # ISTFT
-            waveform = self._istft_once(complex_stft)
-
-            # Forward STFT to get new phase
-            new_stft = self._stft_complex(waveform)
-            phase = jnp.angle(new_stft)
-
-        # Final reconstruction
-        complex_stft = stft_magnitude * jnp.exp(1j * phase)
-        return self._istft_once(complex_stft)
-
-    def _stft_complex(self, audio: jnp.ndarray) -> jnp.ndarray:
-        """Compute complex STFT."""
-        n_fft = self.config.n_fft
-        hop_length = self.config.hop_length
-
-        # Similar to _stft but returns complex values
-        pad_amount = n_fft // 2
-        audio_padded = jnp.pad(audio, ((0, 0), (pad_amount, pad_amount)), mode="reflect")
-
-        n_frames = (audio_padded.shape[-1] - n_fft) // hop_length + 1
-        window = jnp.hanning(n_fft)
-
-        # Vectorized frame extraction
-        frame_starts = jnp.arange(n_frames) * hop_length
-
-        def extract_frame(start: jax.Array) -> jax.Array:
-            frame = jax.lax.dynamic_slice_in_dim(audio_padded, start, n_fft, axis=-1)
-            return frame * window
-
-        frames = jax.vmap(extract_frame)(frame_starts)
-        frames = jnp.moveaxis(frames, 0, -1)  # (..., n_fft, n_frames)
-
-        return jnp.fft.rfft(frames, axis=-2)
-
-    def _istft_once(self, complex_stft: jnp.ndarray) -> jnp.ndarray:
-        """Single ISTFT operation."""
-        n_fft = self.config.n_fft
-        hop_length = self.config.hop_length
-
-        # IFFT
-        frames = jnp.fft.irfft(complex_stft, n=n_fft, axis=-2)
-
-        # Overlap-add reconstruction using lax.scan
-        n_frames = frames.shape[-1]
-        audio_length = (n_frames - 1) * hop_length + n_fft
-        window = jnp.hanning(n_fft)
-
-        # Scan over frame indices for overlap-add
-        def add_frame(
-            audio: jax.Array,
-            frame_idx: jax.Array,
-        ) -> tuple[jax.Array, None]:
-            start = frame_idx * hop_length
-            windowed_frame = frames[..., frame_idx] * window
-            audio_segment = jax.lax.dynamic_slice_in_dim(audio, start, n_fft, axis=-1)
-            updated_segment = audio_segment + windowed_frame
-            audio = jax.lax.dynamic_update_slice_in_dim(audio, updated_segment, start, axis=-1)
-            return audio, None
-
-        audio_init = jnp.zeros((*frames.shape[:-2], audio_length))
-        audio, _ = jax.lax.scan(add_frame, audio_init, jnp.arange(n_frames))
-
-        # Remove padding
-        pad_amount = n_fft // 2
-        return audio[..., pad_amount:-pad_amount]
+        spectrum, _ = jax.lax.scan(iterate, spectrum, length=_GRIFFIN_LIM_ITERATIONS)
+        return self._istft(spectrum)
 
     def to_representation(self, audio: jnp.ndarray) -> jnp.ndarray:
         """Convert waveform to spectrogram representation.
@@ -287,14 +173,14 @@ class SpectrogramProcessor(AudioProcessor):
             Spectrogram representation
         """
         # Compute STFT magnitude
-        stft_magnitude = self._stft(audio)
+        stft_magnitude = jnp.abs(self._stft(audio))
 
         if self.config.representation == AudioRepresentation.MEL_SPECTROGRAM:
             mel_filters = self.mel_filters
             if mel_filters is None:
                 raise ValueError("mel spectrogram representation requires mel filters")
             # Apply mel filters
-            mel_spec = jnp.einsum("...ft,mf->...mt", stft_magnitude, mel_filters)
+            mel_spec = mel_filters @ stft_magnitude
 
             # Convert to log scale
             log_mel = jnp.log(mel_spec + 1e-8)
@@ -303,11 +189,15 @@ class SpectrogramProcessor(AudioProcessor):
             # Return log STFT magnitude
             return jnp.log(stft_magnitude + 1e-8)
 
-    def from_representation(self, features: jnp.ndarray) -> jnp.ndarray:
+    def from_representation(
+        self, features: jax.Array, *, rngs: nnx.Rngs | None = None
+    ) -> jax.Array:
         """Convert spectrogram back to waveform.
 
         Args:
             features: Spectrogram features
+            rngs: Source of a random starting phase for the estimate, drawn from the ``sample``
+                stream; the phase starts at zero without it
 
         Returns:
             Reconstructed waveform
@@ -319,32 +209,26 @@ class SpectrogramProcessor(AudioProcessor):
             if mel_filters is None:
                 raise ValueError("mel spectrogram representation requires mel filters")
 
-            # Pseudo-inverse mel filter (simplified)
-            mel_filters_pinv = jnp.linalg.pinv(mel_filters + 1e-8)
-            stft_magnitude = jnp.einsum("...mt,fm->...ft", mel_spec, mel_filters_pinv)
+            # The least-squares spectrum can be negative where the bands overlap; a magnitude cannot
+            stft_magnitude = jnp.maximum(jnp.linalg.pinv(mel_filters) @ mel_spec, 0.0)
         else:
             # Convert from log STFT to linear STFT
             stft_magnitude = jnp.exp(features)
 
         # Reconstruct waveform using Griffin-Lim
-        return self._istft(stft_magnitude)
+        return self._griffin_lim(stft_magnitude, rngs=rngs)
 
 
-def create_audio_processor(
-    config: AudioModalityConfig,
-    *,
-    rngs: nnx.Rngs | None = None,
-) -> AudioProcessor:
+def create_audio_processor(config: AudioModalityConfig) -> AudioProcessor:
     """Factory function to create appropriate audio processor.
 
     Args:
         config: Audio modality configuration
-        rngs: Random number generators
 
     Returns:
         Appropriate audio processor instance
     """
     if config.representation == AudioRepresentation.RAW_WAVEFORM:
-        return WaveformProcessor(config, rngs=rngs)
+        return WaveformProcessor(config)
     else:
-        return SpectrogramProcessor(config, rngs=rngs)
+        return SpectrogramProcessor(config)

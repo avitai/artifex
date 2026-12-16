@@ -477,11 +477,8 @@
       "ANN204": 2
     },
     "src/artifex/generative_models/modalities/audio/representations.py": {
-      "ANN001": 2,
-      "ANN202": 2,
-      "ANN204": 2,
       "ARG002": 1,
-      "RET504": 2,
+      "RET504": 1,
       "RET505": 2
     },
     "src/artifex/generative_models/modalities/base.py": {
