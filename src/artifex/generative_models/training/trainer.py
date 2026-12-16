@@ -7,11 +7,12 @@ from collections.abc import Callable
 from importlib.metadata import version
 from itertools import islice
 from pathlib import Path
-from typing import Any, cast, NamedTuple, TYPE_CHECKING
+from typing import Any, cast, NamedTuple
 
 import jax
 import jax.numpy as jnp
 import optax
+from datarax.pipeline import Pipeline
 from datarax.sources import MemorySource, MemorySourceConfig
 from flax import nnx
 from substrax.checkpoint import OrbaxCheckpointStore, Producer, resolve_checkpoint_dir
@@ -20,19 +21,12 @@ from artifex.generative_models.core.configuration import (
     SchedulerConfig,
     TrainingConfig,
 )
+from artifex.generative_models.extensions.base import CallbackExtension, Extension
 from artifex.generative_models.training.callbacks import CallbackList
 from artifex.generative_models.training.loops.streaming import create_data_pipeline
 from artifex.generative_models.training.optimizers import create_optimizer
 from artifex.generative_models.training.schedulers import create_scheduler
 from artifex.generative_models.utils.logging import Logger, MetricsLogger
-
-
-if TYPE_CHECKING:
-    from datarax.pipeline import Pipeline
-
-    from artifex.generative_models.extensions.base import (
-        Extension,
-    )
 
 
 TrainerLossFn = Callable[
@@ -61,6 +55,13 @@ class _EpochContext(NamedTuple):
     val_data: dict[str, Any] | None
     batch_size: int
     val_interval: int
+
+
+def _require_no_callbacks(extensions: dict[str, Extension]) -> None:
+    """Refuse callback extensions, whose hooks run through the trainer's callback list."""
+    for name, extension in extensions.items():
+        if isinstance(extension, CallbackExtension):
+            raise ValueError(f"extension {name!r} is a callback: pass it in callbacks=")
 
 
 class Trainer:
@@ -115,7 +116,8 @@ class Trainer:
             log_callback: Callback function for logging.
             callbacks: CallbackList for training lifecycle hooks.
             extensions: Dictionary mapping extension names to Extension instances.
-                       Extensions can provide auxiliary losses and callbacks.
+                       Extensions can provide auxiliary losses. A ``CallbackExtension``
+                       here raises ``ValueError``: it goes in ``callbacks``.
 
         Raises:
             TypeError: If model is not an nnx.Module or training_config is invalid.
@@ -159,6 +161,7 @@ class Trainer:
         self.log_callback = log_callback
         self.callbacks = callbacks
         self.extensions: dict[str, Extension] = extensions if extensions is not None else {}
+        _require_no_callbacks(self.extensions)
 
         # Store training metrics for convenience
         self.train_metrics: list[dict[str, Any]] = []
@@ -388,11 +391,6 @@ class Trainer:
         if self.callbacks is not None:
             self.callbacks.on_batch_begin(self, self.step)
 
-        for _ext_name, ext in self.extensions.items():
-            on_batch_begin = getattr(ext, "on_batch_begin", None)
-            if on_batch_begin is not None:
-                on_batch_begin(self, self.step)
-
         self.rng, step_rng = jax.random.split(self.rng)
         if self._compiled_step is None:
             self._compiled_step = self._build_compiled_step()
@@ -414,11 +412,6 @@ class Trainer:
 
         if self.callbacks is not None:
             self.callbacks.on_batch_end(self, self.step, metrics)
-
-        for _ext_name, ext in self.extensions.items():
-            on_batch_end = getattr(ext, "on_batch_end", None)
-            if on_batch_end is not None:
-                on_batch_end(self, self.step, metrics)
 
         return metrics
 
@@ -529,10 +522,6 @@ class Trainer:
         metrics: dict[str, Any] = {}
         if self.callbacks is not None:
             self.callbacks.on_train_begin(self)
-        for _ext_name, ext in self.extensions.items():
-            on_train_begin = getattr(ext, "on_train_begin", None)
-            if on_train_begin is not None:
-                on_train_begin(self)
 
         try:
             for epoch in range(num_epochs):
@@ -587,10 +576,6 @@ class Trainer:
         finally:
             if self.callbacks is not None:
                 self.callbacks.on_train_end(self)
-            for _ext_name, ext in self.extensions.items():
-                on_train_end = getattr(ext, "on_train_end", None)
-                if on_train_end is not None:
-                    on_train_end(self)
 
     def _run_epoch(self, pipeline: Pipeline, context: _EpochContext) -> list[dict[str, Any]]:
         """Train over one pass of ``pipeline``; return the per-step metrics.

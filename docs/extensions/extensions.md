@@ -62,6 +62,7 @@ Imported config types remain owned by `artifex.generative_models.core.configurat
 
 ### `CallbackExtension`
 
+- `is_due()`
 - `on_train_begin()`
 - `on_epoch_end()`
 - `on_batch_end()`

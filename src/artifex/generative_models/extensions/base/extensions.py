@@ -21,6 +21,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.callbacks import BaseCallback
 
 from artifex.generative_models.core.configuration import (
     AugmentationExtensionConfig,
@@ -471,13 +472,19 @@ class EvaluationExtension(Extension):
 # =============================================================================
 
 
-class CallbackExtension(Extension):
-    """Extension that hooks into training lifecycle events.
+class CallbackExtension(Extension, BaseCallback):
+    """Extension that runs at points of the training loop, outside the compiled step.
 
-    CallbackExtensions enable custom behavior at various training stages:
-    - train_begin/end
-    - epoch_begin/end
-    - batch_begin/end
+    It is a ``substrax.callbacks`` callback with an extension's configuration and registry
+    entry. Override the hooks it needs among ``on_train_begin``, ``on_train_end``,
+    ``on_epoch_begin``, ``on_epoch_end``, ``on_batch_begin``, ``on_batch_end``,
+    ``on_validation_begin`` and ``on_validation_end``, and pass it to the trainer in a
+    ``CallbackList``::
+
+        Trainer(..., callbacks=CallbackList([extension]))
+
+    Its state stays out of the model: a Python value that changes between steps would make
+    the compiled step retrace.
     """
 
     def __init__(self, config: CallbackExtensionConfig, *, rngs: nnx.Rngs | None = None) -> None:
@@ -488,60 +495,18 @@ class CallbackExtension(Extension):
             rngs: Optional random number generator keys.
         """
         super().__init__(config, rngs=rngs)
+        self._frequency = config.frequency
 
-    def on_train_begin(self, trainer: Any) -> None:
-        """Called at the start of training.
-
-        Args:
-            trainer: The trainer instance.
-        """
-        pass
-
-    def on_train_end(self, trainer: Any) -> None:
-        """Called at the end of training.
+    def is_due(self, step: int) -> bool:
+        """Return whether a hook that works every ``config.frequency`` steps runs at ``step``.
 
         Args:
-            trainer: The trainer instance.
+            step: The batch number the trainer passed to the hook.
+
+        Returns:
+            True at each multiple of the frequency, and never while the extension is disabled.
         """
-        pass
-
-    def on_epoch_begin(self, trainer: Any, epoch: int) -> None:
-        """Called at the start of each epoch.
-
-        Args:
-            trainer: The trainer instance.
-            epoch: Current epoch number.
-        """
-        pass
-
-    def on_epoch_end(self, trainer: Any, epoch: int, logs: dict[str, Any]) -> None:
-        """Called at the end of each epoch.
-
-        Args:
-            trainer: The trainer instance.
-            epoch: Current epoch number.
-            logs: Metrics from the epoch.
-        """
-        pass
-
-    def on_batch_begin(self, trainer: Any, batch_idx: int) -> None:
-        """Called at the start of each batch.
-
-        Args:
-            trainer: The trainer instance.
-            batch_idx: Current batch index.
-        """
-        pass
-
-    def on_batch_end(self, trainer: Any, batch_idx: int, logs: dict[str, Any]) -> None:
-        """Called at the end of each batch.
-
-        Args:
-            trainer: The trainer instance.
-            batch_idx: Current batch index.
-            logs: Metrics from the batch.
-        """
-        pass
+        return self.is_enabled() and step % self._frequency == 0
 
 
 # =============================================================================

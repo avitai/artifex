@@ -220,14 +220,10 @@ class CallbackExtensionConfig(ExtensionConfig):
     Callback extensions hook into training lifecycle events.
 
     Attributes:
-        frequency: How often to run the callback (in steps).
-        on_train: Whether to run during training.
-        on_eval: Whether to run during evaluation.
+        frequency: Steps between two runs of a hook that asks ``CallbackExtension.is_due``.
     """
 
     frequency: int = 1
-    on_train: bool = True
-    on_eval: bool = True
 
     def __post_init__(self) -> None:
         """Validate callback extension configuration."""

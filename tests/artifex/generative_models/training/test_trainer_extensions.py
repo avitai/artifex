@@ -13,14 +13,12 @@ import pytest
 from flax import nnx
 
 from artifex.generative_models.core.configuration import (
-    CallbackExtensionConfig,
     ExtensionConfig,
     LossExtensionConfig,
     OptimizerConfig,
     TrainingConfig,
 )
 from artifex.generative_models.extensions.base import (
-    CallbackExtension,
     LossExtension,
     ModelExtension,
 )
@@ -100,33 +98,6 @@ class TestLossExtension(LossExtension):
         return jnp.array(0.0)
 
 
-class TestCallbackExtension(CallbackExtension):
-    """Test callback extension for lifecycle hooks."""
-
-    def __init__(self, config: CallbackExtensionConfig, *, rngs: nnx.Rngs):
-        super().__init__(config, rngs=rngs)
-        self.train_begin_called = False
-        self.train_end_called = False
-        self.batch_begin_count = 0
-        self.batch_end_count = 0
-
-    def on_train_begin(self, trainer: Any) -> None:
-        del trainer  # Unused
-        self.train_begin_called = True
-
-    def on_train_end(self, trainer: Any) -> None:
-        del trainer  # Unused
-        self.train_end_called = True
-
-    def on_batch_begin(self, trainer: Any, batch_idx: int) -> None:
-        del trainer, batch_idx  # Unused
-        self.batch_begin_count += 1
-
-    def on_batch_end(self, trainer: Any, batch_idx: int, logs: dict) -> None:
-        del trainer, batch_idx, logs  # Unused
-        self.batch_end_count += 1
-
-
 @pytest.fixture
 def rngs():
     """Create RNGs for testing."""
@@ -173,17 +144,6 @@ def loss_extension_config():
         enabled=True,
         weight_schedule="constant",
         warmup_steps=0,
-    )
-
-
-@pytest.fixture
-def callback_extension_config():
-    """Create callback extension config for testing."""
-    return CallbackExtensionConfig(
-        name="test-callback",
-        weight=1.0,
-        enabled=True,
-        frequency=1,
     )
 
 
@@ -446,65 +406,6 @@ class TestExtensionGradients:
 
         # Params should have changed (gradients flowed)
         assert not jnp.allclose(initial_dense_kernel, updated_dense_kernel)
-
-
-# =============================================================================
-# Callback Extension Tests
-# =============================================================================
-
-
-class TestCallbackExtensionIntegration:
-    """Tests for callback extension integration."""
-
-    def test_callback_on_batch_begin_called(
-        self,
-        simple_model,
-        training_config,
-        callback_extension_config,
-        rngs,
-        test_batch,
-        explicit_loss_fn,
-    ):
-        """Callback on_batch_begin should be called before each train step."""
-        callback_ext = TestCallbackExtension(callback_extension_config, rngs=rngs)
-
-        trainer = Trainer(
-            model=simple_model,
-            training_config=training_config,
-            loss_fn=explicit_loss_fn,
-            extensions={"callback": callback_ext},
-        )
-
-        trainer.train_step(test_batch)
-        trainer.train_step(test_batch)
-
-        assert callback_ext.batch_begin_count == 2
-
-    def test_callback_on_batch_end_called(
-        self,
-        simple_model,
-        training_config,
-        callback_extension_config,
-        rngs,
-        test_batch,
-        explicit_loss_fn,
-    ):
-        """Callback on_batch_end should be called after each train step."""
-        callback_ext = TestCallbackExtension(callback_extension_config, rngs=rngs)
-
-        trainer = Trainer(
-            model=simple_model,
-            training_config=training_config,
-            loss_fn=explicit_loss_fn,
-            extensions={"callback": callback_ext},
-        )
-
-        # Run multiple train steps
-        trainer.train_step(test_batch)
-        trainer.train_step(test_batch)
-
-        # Callback should have been called twice
-        assert callback_ext.batch_end_count == 2
 
 
 # =============================================================================

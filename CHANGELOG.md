@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with its defaults, and `create_extension` passes further keyword arguments to the constructor.
 - The registry ships `box_constraint` and `flat_bottom_constraint`.
 - `TextEmbeddingConfig.dropout_rate`, 0 by default. A `padding_idx` outside the vocabulary raises.
+- `CallbackExtension.is_due(step)` says whether a hook that works every `frequency` steps runs.
 
 ### Breaking
 
@@ -117,6 +118,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when present) to every extension in the forward pass, matching the dictionary passed to
   `get_loss_fn`. Projecting `atom_positions` directly raises `ValueError`; projections target
   `positions`, and `atom_positions` is rebuilt from it after each projecting extension.
+- A `CallbackExtension` is a `substrax.callbacks.BaseCallback` and runs from the trainer's
+  callback list, `Trainer(callbacks=CallbackList([extension]))`, which calls all eight hooks and
+  honours `should_stop`. `Trainer(extensions=...)` called four of them and now refuses one.
+  `CallbackExtensionConfig` has no `on_train` and `on_eval`, which nothing read.
 
 ### Changed
 
