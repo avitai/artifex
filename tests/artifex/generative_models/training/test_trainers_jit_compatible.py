@@ -23,6 +23,9 @@ import optax
 import pytest
 from flax import nnx
 
+from artifex.generative_models.core.configuration import NoiseScheduleConfig
+from artifex.generative_models.core.noise_schedule import create_noise_schedule, NoiseSchedule
+
 
 # =============================================================================
 # Test Fixtures
@@ -114,21 +117,6 @@ class SimpleAutoregressiveModel(nnx.Module):
         return self.fc(h)
 
 
-class SimpleNoiseSchedule:
-    """Simple noise schedule for testing."""
-
-    def __init__(self, num_timesteps: int = 1000):
-        self.num_timesteps = num_timesteps
-        betas = jnp.linspace(0.0001, 0.02, num_timesteps)
-        alphas = 1.0 - betas
-        self.alphas_cumprod = jnp.cumprod(alphas)
-
-    def add_noise(self, x: jax.Array, noise: jax.Array, t: jax.Array) -> jax.Array:
-        sqrt_alpha = jnp.sqrt(self.alphas_cumprod[t])[:, None]
-        sqrt_one_minus_alpha = jnp.sqrt(1.0 - self.alphas_cumprod[t])[:, None]
-        return sqrt_alpha * x + sqrt_one_minus_alpha * noise
-
-
 @pytest.fixture
 def diffusion_model() -> SimpleDiffusionModel:
     """Create a simple diffusion model for testing."""
@@ -160,9 +148,9 @@ def autoregressive_model() -> SimpleAutoregressiveModel:
 
 
 @pytest.fixture
-def noise_schedule() -> SimpleNoiseSchedule:
-    """Create a simple noise schedule for testing."""
-    return SimpleNoiseSchedule(num_timesteps=1000)
+def noise_schedule() -> NoiseSchedule:
+    """Return the linear schedule of DDPM."""
+    return create_noise_schedule(NoiseScheduleConfig(name="linear", schedule_type="linear"))
 
 
 @pytest.fixture
@@ -193,7 +181,7 @@ class TestDiffusionTrainerJITCompatible:
 
     def test_trainer_init_without_model_optimizer(
         self,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
     ) -> None:
         """DiffusionTrainer should initialize without model/optimizer."""
         from artifex.generative_models.training.trainers.diffusion_trainer import (
@@ -213,7 +201,7 @@ class TestDiffusionTrainerJITCompatible:
 
     def test_train_step_signature(
         self,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
     ) -> None:
         """train_step should take model, optimizer, batch, key as arguments."""
         from artifex.generative_models.training.trainers.diffusion_trainer import (
@@ -236,7 +224,7 @@ class TestDiffusionTrainerJITCompatible:
     def test_train_step_executes(
         self,
         diffusion_model: SimpleDiffusionModel,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
         sample_batch: dict,
         rng_key: jax.Array,
     ) -> None:
@@ -259,7 +247,7 @@ class TestDiffusionTrainerJITCompatible:
     def test_train_step_updates_model_params(
         self,
         diffusion_model: SimpleDiffusionModel,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
         sample_batch: dict,
         rng_key: jax.Array,
     ) -> None:
@@ -297,7 +285,7 @@ class TestDiffusionTrainerJITCompatible:
     def test_train_step_jit_wrappable(
         self,
         diffusion_model: SimpleDiffusionModel,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
         sample_batch: dict,
         rng_key: jax.Array,
     ) -> None:
@@ -322,7 +310,7 @@ class TestDiffusionTrainerJITCompatible:
     def test_update_ema_takes_model_argument(
         self,
         diffusion_model: SimpleDiffusionModel,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
     ) -> None:
         """update_ema should take model as argument."""
         from artifex.generative_models.training.trainers.diffusion_trainer import (
