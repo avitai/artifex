@@ -190,17 +190,12 @@ EXTENSION_STRINGS = (
     " string before it reaches the module's other properties"
 )
 _EXTENSION_TYPE_LINES = {
-    "nlp.embeddings.TextEmbeddings": "nlp/embeddings.py:602",
     "protein.backbone.BondLengthExtension": "protein/backbone.py:81",
     "protein.backbone.BondAngleExtension": "protein/backbone.py:306",
     "protein.constraints.ProteinBackboneConstraint": "protein/constraints.py:179",
     "protein.constraints.ProteinDihedralConstraint": "protein/constraints.py:870",
     "protein.mixin.ProteinMixinExtension": "protein/mixin.py:70",
 }
-TEXT_EMBEDDINGS_RNGS = (
-    "R390/R440 TextEmbeddings stores self.rngs (nlp/embeddings.py:185) beside the _rngs the"
-    " Extension base stores, one RngCount at two paths, so tree mode refuses the module"
-)
 AUGMENTATION_EVAL = (
     "R540 AdvancedImageAugmentation.augment decides by its deterministic=False flag, not the"
     " module's mode (vision/augmentation.py:54-57), so .eval() still augments, drawing from the"
@@ -623,7 +618,6 @@ def _extensions() -> dict[tuple[str, str], str]:
         "gradient_matches_finite_differences",
     }
     measured = {
-        "nlp.embeddings.TextEmbeddings": string_checks - {"gradient_matches_finite_differences"},
         "protein.mixin.ProteinMixinExtension": string_checks - {"train_dropout_varies"},
     }
     for name in (
@@ -644,7 +638,9 @@ def _extensions() -> dict[tuple[str, str], str]:
         )
         failures |= {(f"{_EXTENSIONS}.{name}", check): defect for check in checks}
     embeddings = f"{_EXTENSIONS}.nlp.embeddings.TextEmbeddings"
-    failures[(embeddings, "gradient_matches_finite_differences")] = TEXT_EMBEDDINGS_RNGS
+    failures[(embeddings, "gradient_matches_finite_differences")] = EMBED_LOOKUP.format(
+        embed="its token_embedding and position_embedding (nlp/embeddings.py:78-80)"
+    )
     augmentation = f"{_EXTENSIONS}.vision.augmentation.AdvancedImageAugmentation"
     failures[(augmentation, "eval_deterministic")] = AUGMENTATION_EVAL.format(
         effect="two .eval() calls differ"

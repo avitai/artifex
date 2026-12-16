@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `register_extension` takes the extension's `config_class`, which `create_extension(name)` builds
   with its defaults, and `create_extension` passes further keyword arguments to the constructor.
 - The registry ships `box_constraint` and `flat_bottom_constraint`.
+- `TextEmbeddingConfig.dropout_rate`, 0 by default. A `padding_idx` outside the vocabulary raises.
 
 ### Breaking
 
@@ -99,6 +100,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `special_tokens`, which the extension read from a config field that does not exist, and
   `apply_masking` takes a `key`. The registry no longer lists `advanced_tokenization`.
 - `ExtensionsRegistry.register_extension` takes `Extension` classes only, not any `nnx.Module`.
+- `TextEmbeddings` takes a `TextEmbeddingConfig` and refuses any other. The sizes come from its
+  fields, and the `embedding_dim`, `vocab_size`, `max_position_embeddings`, `dropout_rate` and
+  `use_position_embeddings` attributes are gone. The module's mode decides dropout: call `.eval()`
+  in place of passing `deterministic=True`. Its output has no `extension_type` entry.
 
 ### Changed
 
@@ -197,6 +202,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `create_extension("spectral_analysis")` and `create_extension("temporal_analysis")` build without
   a config. The registry imports the shipped extensions when it is imported, so an error in one is
   raised instead of leaving that extension out.
+- Every field of `TextEmbeddingConfig` is read. `TextEmbeddings` looked for its sizes in a config
+  field that does not exist, so it always built 50,000 tokens by 512 features. The padding token's
+  embedding is zero and is not trained, and an even `context_window` keeps the sequence length.
 
 ### Removed
 

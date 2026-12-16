@@ -24,7 +24,7 @@ extension families and domain-agnostic base constraint/guidance primitives:
 - `protein`: canonical typed bundle flow and the reference implementation
 - `vision`: image augmentation helpers
 - `audio_processing`: spectral and temporal analysis helpers
-- `nlp`: token embedding helpers
+- `nlp`: token embeddings with learned, sinusoidal or rotary positions
 
 The top-level `artifex.generative_models.extensions` barrel stays curated: it
 exports the shared registry/base types plus protein convenience helpers. The

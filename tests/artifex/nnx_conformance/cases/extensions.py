@@ -51,7 +51,6 @@ def cases() -> dict[str, Case]:
         AudioSpectralConfig,
         AudioTemporalConfig,
         BoxConstraintConfig,
-        ExtensionConfig,
         FlatBottomConstraintConfig,
         ImageAugmentationConfig,
         PotentialGuidanceConfig,
@@ -59,6 +58,7 @@ def cases() -> dict[str, Case]:
         ProteinExtensionConfig,
         ProteinMixinConfig,
         SamplingExtensionConfig,
+        TextEmbeddingConfig,
     )
     from artifex.generative_models.extensions.audio_processing import (  # noqa: PLC0415
         spectral,
@@ -68,9 +68,7 @@ def cases() -> dict[str, Case]:
         constraints as base_constraints,
         extensions,
     )
-    from artifex.generative_models.extensions.nlp import (  # noqa: PLC0415
-        embeddings,
-    )
+    from artifex.generative_models.extensions.nlp import embeddings  # noqa: PLC0415
     from artifex.generative_models.extensions.protein import (  # noqa: PLC0415
         backbone,
         constraints,
@@ -79,7 +77,13 @@ def cases() -> dict[str, Case]:
     from artifex.generative_models.extensions.vision import augmentation  # noqa: PLC0415
 
     protein = ProteinExtensionConfig(name="protein")
-    plain = ExtensionConfig(name="extension")
+    text = TextEmbeddingConfig(
+        name="embeddings",
+        vocab_size=100,
+        embedding_dim=8,
+        max_sequence_length=6,
+        dropout_rate=0.1,
+    )
     spectrum = AudioSpectralConfig(name="spectral", n_fft=512, hop_length=128, n_mels=16)
     protein_cases = {
         f"{_EXTENSIONS}.protein.backbone.BondLengthExtension": backbone.BondLengthExtension,
@@ -163,8 +167,7 @@ def cases() -> dict[str, Case]:
             call=lambda module, aatype: module({"aatype": aatype}, {}),
         ),
         f"{_EXTENSIONS}.nlp.embeddings.TextEmbeddings": Case(
-            # R534: the config cannot set the sizes, so this builds the defaults (50,000 x 512).
-            build=lambda r: embeddings.TextEmbeddings(plain, rngs=r),
+            build=lambda r: embeddings.TextEmbeddings(text, rngs=r),
             inputs=integers(0, 100, 6),
             call=lambda module, tokens, *, rngs: module({"tokens": tokens}, {}, rngs=rngs),
             has_dropout=True,

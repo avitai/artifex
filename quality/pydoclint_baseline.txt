@@ -292,8 +292,6 @@ src/artifex/generative_models/core/losses/regularization.py
     DOC503: Function `gradient_penalty` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------
 src/artifex/generative_models/extensions/nlp/embeddings.py
-    DOC501: Method `TextEmbeddings.__init__` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `TextEmbeddings.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError'].
     DOC501: Method `TextEmbeddings.compute_similarity` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `TextEmbeddings.compute_similarity` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
     DOC501: Method `TextEmbeddings.extract_sentence_embedding` has raise statements, but the docstring does not have a "Raises" section

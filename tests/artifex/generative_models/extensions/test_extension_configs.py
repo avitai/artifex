@@ -614,6 +614,7 @@ class TestTextEmbeddingConfig:
         assert config.max_sequence_length == 512
         assert config.padding_idx == 0
         assert config.use_positional_encoding is True
+        assert config.dropout_rate == 0.0
 
     def test_parameter_validation(self):
         """Test parameter validation."""
@@ -628,6 +629,12 @@ class TestTextEmbeddingConfig:
 
         with pytest.raises(ValueError, match="padding_idx must be non-negative"):
             TextEmbeddingConfig(name="test", padding_idx=-1)
+
+        with pytest.raises(ValueError, match="padding_idx must be smaller than vocab_size"):
+            TextEmbeddingConfig(name="test", vocab_size=4, padding_idx=4)
+
+        with pytest.raises(ValueError, match="dropout_rate"):
+            TextEmbeddingConfig(name="test", dropout_rate=1.5)
 
 
 # =============================================================================
