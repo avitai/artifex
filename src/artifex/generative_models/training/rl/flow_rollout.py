@@ -21,15 +21,15 @@ from flax import nnx
 from substrax.control_flow.errors import error_if
 from substrax.math import safe_divide, safe_sqrt
 
+from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.losses.divergence import gaussian_kl_divergence
+from artifex.generative_models.core.model_outputs import (
+    extract_model_prediction,
+    FLOW_PREDICTION_KEYS,
+)
 from artifex.generative_models.training.rl.types import (
     GeneratedBatch,
     IterativeGenerationBatch,
-)
-from artifex.generative_models.training.utils import (
-    extract_model_prediction,
-    FLOW_PREDICTION_KEYS,
-    reshape_for_broadcast,
 )
 
 
@@ -193,8 +193,8 @@ def flow_sde_step_mean_std(
     batch_size = x_k.shape[0]
     t_vec = jnp.broadcast_to(jnp.asarray(t_k, dtype=x_k.dtype), (batch_size,))
     dt_vec = jnp.broadcast_to(jnp.asarray(dt_k, dtype=x_k.dtype), (batch_size,))
-    t_bcast = reshape_for_broadcast(t_vec, batch_size, x_k.ndim)
-    dt_bcast = reshape_for_broadcast(dt_vec, batch_size, x_k.ndim)
+    t_bcast = expand_dims_to_match(t_vec, x_k.ndim)
+    dt_bcast = expand_dims_to_match(dt_vec, x_k.ndim)
 
     sigma = jnp.maximum(1.0 - t_bcast, 0.0)
     safe_dt = jnp.maximum(dt_bcast, 0.0)
@@ -437,10 +437,8 @@ def rollout_flow_grpo_window(
             cfg.velocity_fn,
         )
 
-        dt_bcast = reshape_for_broadcast(
-            jnp.full((batch_size,), dt_k, dtype=x_curr.dtype),
-            batch_size,
-            x_curr.ndim,
+        dt_bcast = expand_dims_to_match(
+            jnp.full((batch_size,), dt_k, dtype=x_curr.dtype), x_curr.ndim
         )
         x_ode = x_curr + dt_bcast * v_k
         mean, std = flow_sde_step_mean_std(

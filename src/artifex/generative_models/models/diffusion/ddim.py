@@ -8,9 +8,9 @@ from flax import nnx
 from substrax.math import safe_sqrt
 
 from artifex.generative_models.core.configuration import DDIMConfig
+from artifex.generative_models.core.model_outputs import extract_model_prediction
 from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel
-from artifex.generative_models.training.utils import extract_model_prediction
 
 
 class DDIMModel(DDPMModel):

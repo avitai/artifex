@@ -23,6 +23,7 @@ import numpy as np
 from flax import nnx
 from substrax.math import safe_divide
 
+from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import NoiseScheduleConfig
 from artifex.generative_models.core.configuration.diffusion_config import DiffusionPredictionType
 
@@ -128,9 +129,8 @@ def extract_timesteps_into_tensor(
             "or divide the batch size evenly"
         )
 
-    res = arr[timesteps]
-    target_shape = (batch_size,) + (1,) * (len(broadcast_shape) - 1)
-    return jnp.broadcast_to(res.reshape(target_shape), broadcast_shape)
+    values = expand_dims_to_match(arr[timesteps], len(broadcast_shape))
+    return jnp.broadcast_to(values, broadcast_shape)
 
 
 def weight_for_prediction_type(

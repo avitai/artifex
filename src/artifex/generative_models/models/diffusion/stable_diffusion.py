@@ -14,6 +14,7 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 
+from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import StableDiffusionConfig
 from artifex.generative_models.models.backbones.unet_cross_attention import UNet2DCondition
 from artifex.generative_models.models.diffusion.clip_text_encoder import CLIPTextEncoder
@@ -229,13 +230,8 @@ class StableDiffusionModel(nnx.Module):
             noise = jax.random.normal(self.rngs.noise(), x.shape)
 
         # Get schedule values
-        sqrt_alpha = self.sqrt_alphas_cumprod[t]
-        sqrt_one_minus_alpha = self.sqrt_one_minus_alphas_cumprod[t]
-
-        # Broadcast for spatial dimensions
-        while len(sqrt_alpha.shape) < len(x.shape):
-            sqrt_alpha = sqrt_alpha[..., None]
-            sqrt_one_minus_alpha = sqrt_one_minus_alpha[..., None]
+        sqrt_alpha = expand_dims_to_match(self.sqrt_alphas_cumprod[t], x.ndim)
+        sqrt_one_minus_alpha = expand_dims_to_match(self.sqrt_one_minus_alphas_cumprod[t], x.ndim)
 
         noisy = sqrt_alpha * x + sqrt_one_minus_alpha * noise
         return noisy, noise
