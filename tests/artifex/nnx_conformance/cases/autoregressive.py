@@ -63,6 +63,7 @@ def cases() -> dict[str, Case]:
         hidden_channels=_CHANNELS,
         num_layers=2,
         num_residual_blocks=1,
+        dropout_rate=0.5,
     )
     image = (4, 4, _CHANNELS)
     return {
@@ -71,12 +72,16 @@ def cases() -> dict[str, Case]:
             inputs=normal(*image),
         ),
         f"{_AUTOREGRESSIVE}.pixel_cnn.PixelCNNResidualBlock": Case(
-            build=lambda r: pixel_cnn.PixelCNNResidualBlock(_CHANNELS, rngs=r),
+            build=lambda r: pixel_cnn.PixelCNNResidualBlock(_CHANNELS, dropout_rate=0.5, rngs=r),
             inputs=normal(*image),
+            has_dropout=True,
+            rng_streams=("dropout",),
         ),
         f"{_AUTOREGRESSIVE}.pixel_cnn.PixelCNN": Case(
             build=lambda r: pixel_cnn.PixelCNN(pixel_config, rngs=r),
             inputs=_pixels,
+            has_dropout=True,
+            rng_streams=("dropout",),
         ),
         f"{_AUTOREGRESSIVE}.transformer.TransformerAutoregressiveModel": Case(
             build=lambda r: transformer.TransformerAutoregressiveModel(transformer_config, rngs=r),

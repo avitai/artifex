@@ -123,6 +123,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   green. Every channel was predicted without the others, though generation fills them one by one.
 - PixelCNN `generate` and `inpaint` run the model in inference mode and compile one loop, so they
   can be called inside `nnx.jit` and `nnx.vmap`, with a traced `inpaint` mask.
+- PixelCNN reads `kernel_size` and `dropout_rate` from its config. Its hidden layers were always
+  3 by 3 and dropped nothing. Dropout sits between the two convolutions of a residual block, as
+  in PixelCNN++.
 
 ### Removed
 
