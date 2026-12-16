@@ -18,11 +18,11 @@ from artifex.generative_models.core.configuration.energy_config import (
     DeepEBMConfig,
     EBMConfig,
 )
-from artifex.generative_models.factory.builders.energy_builder import create_energy_function
 from artifex.generative_models.models.energy.base import (
     EnergyBasedModel,
     EnergyFunction,
 )
+from artifex.generative_models.models.energy.builder import create_energy_function
 from artifex.generative_models.models.energy.mcmc import SampleBuffer
 
 
