@@ -11,7 +11,10 @@ from flax import nnx
 
 from artifex.generative_models.core.configuration import ExtensionConfig, TextEmbeddingConfig
 from artifex.generative_models.core.layers.positional import apply_rope, precompute_rope_freqs
-from artifex.generative_models.extensions.nlp.embeddings import TextEmbeddings
+from artifex.generative_models.extensions.nlp.embeddings import (
+    create_sinusoidal_positions,
+    TextEmbeddings,
+)
 
 
 # =============================================================================
@@ -845,20 +848,12 @@ class TestSinusoidalUtilityFunctions:
 
     def test_create_sinusoidal_positions_shape(self):
         """Test sinusoidal positions have correct shape."""
-        from artifex.generative_models.extensions.nlp.embeddings import (
-            create_sinusoidal_positions,
-        )
-
         result = create_sinusoidal_positions(max_seq_len=100, dim=256)
 
         assert result.shape == (100, 256)
 
     def test_create_sinusoidal_positions_bounded(self):
         """Test sinusoidal positions are bounded."""
-        from artifex.generative_models.extensions.nlp.embeddings import (
-            create_sinusoidal_positions,
-        )
-
         result = create_sinusoidal_positions(max_seq_len=100, dim=256)
 
         assert jnp.all(result >= -1.0)
@@ -866,10 +861,6 @@ class TestSinusoidalUtilityFunctions:
 
     def test_create_sinusoidal_positions_different_base(self):
         """Test different base values produce different encodings."""
-        from artifex.generative_models.extensions.nlp.embeddings import (
-            create_sinusoidal_positions,
-        )
-
         result1 = create_sinusoidal_positions(max_seq_len=50, dim=64, base=10000.0)
         result2 = create_sinusoidal_positions(max_seq_len=50, dim=64, base=5000.0)
 

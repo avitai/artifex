@@ -19,6 +19,17 @@ from artifex.generative_models.core.configuration import (
     ModalityExtensionConfig,
     SamplingExtensionConfig,
 )
+from artifex.generative_models.extensions.base import (
+    AugmentationExtension,
+    CallbackExtension,
+    ConstraintExtension,
+    EvaluationExtension,
+    Extension,
+    LossExtension,
+    ModalityExtension,
+    ModelExtension,
+    SamplingExtension,
+)
 
 
 # =============================================================================
@@ -121,45 +132,33 @@ class TestExtensionBase:
 
     def test_extension_is_nnx_module(self, mock_rngs, extension_config):
         """Extension should inherit from nnx.Module."""
-        from artifex.generative_models.extensions.base import Extension
-
         extension = Extension(extension_config, rngs=mock_rngs)
         assert isinstance(extension, nnx.Module)
 
     def test_extension_stores_config(self, mock_rngs, extension_config):
         """Extension should store the configuration."""
-        from artifex.generative_models.extensions.base import Extension
-
         extension = Extension(extension_config, rngs=mock_rngs)
         assert extension.config == extension_config
         assert extension.config.name == "test_extension"
 
     def test_extension_is_enabled(self, mock_rngs, extension_config):
         """Extension should have is_enabled method."""
-        from artifex.generative_models.extensions.base import Extension
-
         extension = Extension(extension_config, rngs=mock_rngs)
         assert extension.is_enabled() is True
 
     def test_extension_disabled(self, mock_rngs):
         """Disabled extension should return False for is_enabled."""
-        from artifex.generative_models.extensions.base import Extension
-
         config = ExtensionConfig(name="disabled", enabled=False)
         extension = Extension(config, rngs=mock_rngs)
         assert extension.is_enabled() is False
 
     def test_extension_weight_property(self, mock_rngs, extension_config):
         """Extension should have weight property from config."""
-        from artifex.generative_models.extensions.base import Extension
-
         extension = Extension(extension_config, rngs=mock_rngs)
         assert extension.weight == 1.0
 
     def test_extension_requires_frozen_dataclass_config(self, mock_rngs):
         """Extension should only accept frozen dataclass configs."""
-        from artifex.generative_models.extensions.base import Extension
-
         # Should raise TypeError for dict config
         with pytest.raises(TypeError, match="config must be"):
             Extension({"name": "test"}, rngs=mock_rngs)
@@ -175,7 +174,6 @@ class TestModelExtension:
 
     def test_model_extension_init(self, mock_rngs, extension_config):
         """ModelExtension should initialize correctly."""
-        from artifex.generative_models.extensions.base import ModelExtension
 
         class TestModelExtension(ModelExtension):
             def __call__(self, inputs, model_outputs, **kwargs):
@@ -187,15 +185,12 @@ class TestModelExtension:
 
     def test_model_extension_call_abstract(self, mock_rngs, extension_config):
         """ModelExtension.__call__ should raise NotImplementedError."""
-        from artifex.generative_models.extensions.base import ModelExtension
-
         extension = ModelExtension(extension_config, rngs=mock_rngs)
         with pytest.raises(NotImplementedError):
             extension({}, {})
 
     def test_model_extension_loss_fn_default(self, mock_rngs, extension_config):
         """ModelExtension.loss_fn should return 0.0 by default."""
-        from artifex.generative_models.extensions.base import ModelExtension
 
         class TestModelExtension(ModelExtension):
             def __call__(self, inputs, model_outputs, **kwargs):
@@ -207,8 +202,6 @@ class TestModelExtension:
 
     def test_model_extension_loss_fn_disabled(self, mock_rngs):
         """Disabled ModelExtension should return 0.0 loss."""
-        from artifex.generative_models.extensions.base import ModelExtension
-
         config = ExtensionConfig(name="test", enabled=False, weight=5.0)
 
         class TestModelExtension(ModelExtension):
@@ -226,7 +219,6 @@ class TestModelExtension:
 
     def test_model_extension_inheritance(self, mock_rngs, extension_config):
         """ModelExtension should inherit from Extension."""
-        from artifex.generative_models.extensions.base import Extension, ModelExtension
 
         class TestModelExtension(ModelExtension):
             def __call__(self, inputs, model_outputs, **kwargs):
@@ -247,7 +239,6 @@ class TestConstraintExtension:
 
     def test_constraint_extension_init(self, mock_rngs, constraint_config):
         """ConstraintExtension should initialize correctly."""
-        from artifex.generative_models.extensions.base import ConstraintExtension
 
         class TestConstraintExtension(ConstraintExtension):
             def __call__(self, inputs, model_outputs, **kwargs):
@@ -262,7 +253,6 @@ class TestConstraintExtension:
 
     def test_constraint_extension_validate_abstract(self, mock_rngs, constraint_config):
         """ConstraintExtension.validate should be abstract."""
-        from artifex.generative_models.extensions.base import ConstraintExtension
 
         class TestConstraintExtension(ConstraintExtension):
             def __call__(self, inputs, model_outputs, **kwargs):
@@ -274,7 +264,6 @@ class TestConstraintExtension:
 
     def test_constraint_extension_project_default(self, mock_rngs, constraint_config):
         """ConstraintExtension.project should return outputs unchanged by default."""
-        from artifex.generative_models.extensions.base import ConstraintExtension
 
         class TestConstraintExtension(ConstraintExtension):
             def __call__(self, inputs, model_outputs, **kwargs):
@@ -290,8 +279,6 @@ class TestConstraintExtension:
 
     def test_constraint_extension_project_disabled(self, mock_rngs):
         """Disabled ConstraintExtension.project should return unchanged outputs."""
-        from artifex.generative_models.extensions.base import ConstraintExtension
-
         config = ConstraintExtensionConfig(name="test", enabled=False, projection_enabled=True)
 
         class TestConstraintExtension(ConstraintExtension):
@@ -313,10 +300,6 @@ class TestConstraintExtension:
 
     def test_constraint_extension_inheritance(self, mock_rngs, constraint_config):
         """ConstraintExtension should inherit from ModelExtension."""
-        from artifex.generative_models.extensions.base import (
-            ConstraintExtension,
-            ModelExtension,
-        )
 
         class TestConstraintExtension(ConstraintExtension):
             def __call__(self, inputs, model_outputs, **kwargs):
@@ -339,7 +322,6 @@ class TestAugmentationExtension:
 
     def test_augmentation_extension_init(self, mock_rngs, augmentation_config):
         """AugmentationExtension should initialize correctly."""
-        from artifex.generative_models.extensions.base import AugmentationExtension
 
         class TestAugmentExtension(AugmentationExtension):
             def augment(self, data, *, key=None, deterministic=False):
@@ -351,15 +333,12 @@ class TestAugmentationExtension:
 
     def test_augmentation_extension_augment_abstract(self, mock_rngs, augmentation_config):
         """AugmentationExtension.augment should be abstract."""
-        from artifex.generative_models.extensions.base import AugmentationExtension
-
         extension = AugmentationExtension(augmentation_config, rngs=mock_rngs)
         with pytest.raises(NotImplementedError):
             extension.augment(jnp.zeros((4, 32, 32, 3)))
 
     def test_augmentation_extension_call_applies_augment(self, mock_rngs, augmentation_config):
         """AugmentationExtension.__call__ should apply augmentation."""
-        from artifex.generative_models.extensions.base import AugmentationExtension
 
         class TestAugmentExtension(AugmentationExtension):
             def augment(self, data, *, key=None, deterministic=False):
@@ -372,7 +351,6 @@ class TestAugmentationExtension:
 
     def test_augmentation_extension_deterministic(self, mock_rngs, augmentation_config):
         """Deterministic augmentation should be reproducible."""
-        from artifex.generative_models.extensions.base import AugmentationExtension
 
         class TestAugmentExtension(AugmentationExtension):
             def augment(self, data, *, key=None, deterministic=False):
@@ -392,10 +370,6 @@ class TestAugmentationExtension:
 
     def test_augmentation_extension_inheritance(self, mock_rngs, augmentation_config):
         """AugmentationExtension should inherit from Extension."""
-        from artifex.generative_models.extensions.base import (
-            AugmentationExtension,
-            Extension,
-        )
 
         class TestAugmentExtension(AugmentationExtension):
             def augment(self, data, *, key=None, deterministic=False):
@@ -415,16 +389,12 @@ class TestSamplingExtension:
 
     def test_sampling_extension_init(self, mock_rngs, sampling_config):
         """SamplingExtension should initialize correctly."""
-        from artifex.generative_models.extensions.base import SamplingExtension
-
         extension = SamplingExtension(sampling_config, rngs=mock_rngs)
         assert extension.config.guidance_scale == 7.5
         assert extension.config.temperature == 0.8
 
     def test_sampling_extension_modify_score_default(self, mock_rngs, sampling_config):
         """SamplingExtension.modify_score should return score unchanged by default."""
-        from artifex.generative_models.extensions.base import SamplingExtension
-
         extension = SamplingExtension(sampling_config, rngs=mock_rngs)
         score = jnp.ones((4, 64))
         timestep = jnp.array([0.5])
@@ -435,8 +405,6 @@ class TestSamplingExtension:
 
     def test_sampling_extension_filter_samples_default(self, mock_rngs, sampling_config):
         """SamplingExtension.filter_samples should pass all samples by default."""
-        from artifex.generative_models.extensions.base import SamplingExtension
-
         extension = SamplingExtension(sampling_config, rngs=mock_rngs)
         samples = jnp.ones((8, 64))
         context = {}
@@ -447,8 +415,6 @@ class TestSamplingExtension:
 
     def test_sampling_extension_post_process_sample_default(self, mock_rngs, sampling_config):
         """SamplingExtension.post_process_sample should return sample unchanged."""
-        from artifex.generative_models.extensions.base import SamplingExtension
-
         extension = SamplingExtension(sampling_config, rngs=mock_rngs)
         sample = jnp.ones((1, 64))
         context = {}
@@ -458,8 +424,6 @@ class TestSamplingExtension:
 
     def test_sampling_extension_inheritance(self, mock_rngs, sampling_config):
         """SamplingExtension should inherit from Extension."""
-        from artifex.generative_models.extensions.base import Extension, SamplingExtension
-
         extension = SamplingExtension(sampling_config, rngs=mock_rngs)
         assert isinstance(extension, Extension)
 
@@ -474,7 +438,6 @@ class TestLossExtension:
 
     def test_loss_extension_init(self, mock_rngs, loss_config):
         """LossExtension should initialize correctly."""
-        from artifex.generative_models.extensions.base import LossExtension
 
         class TestLossExtension(LossExtension):
             def compute_loss(self, predictions, targets, context):
@@ -486,16 +449,12 @@ class TestLossExtension:
 
     def test_loss_extension_compute_loss_abstract(self, mock_rngs, loss_config):
         """LossExtension.compute_loss should be abstract."""
-        from artifex.generative_models.extensions.base import LossExtension
-
         extension = LossExtension(loss_config, rngs=mock_rngs)
         with pytest.raises(NotImplementedError):
             extension.compute_loss(jnp.ones(4), jnp.zeros(4), {})
 
     def test_loss_extension_get_weight_at_step_constant(self, mock_rngs):
         """LossExtension with constant schedule should return fixed weight."""
-        from artifex.generative_models.extensions.base import LossExtension
-
         config = LossExtensionConfig(
             name="test", weight=0.5, weight_schedule="constant", warmup_steps=0
         )
@@ -511,8 +470,6 @@ class TestLossExtension:
 
     def test_loss_extension_get_weight_at_step_linear(self, mock_rngs):
         """LossExtension with linear schedule should ramp up weight."""
-        from artifex.generative_models.extensions.base import LossExtension
-
         config = LossExtensionConfig(
             name="test", weight=1.0, weight_schedule="linear", warmup_steps=100
         )
@@ -529,7 +486,6 @@ class TestLossExtension:
 
     def test_loss_extension_inheritance(self, mock_rngs, loss_config):
         """LossExtension should inherit from Extension."""
-        from artifex.generative_models.extensions.base import Extension, LossExtension
 
         class TestLossExtension(LossExtension):
             def compute_loss(self, predictions, targets, context):
@@ -549,7 +505,6 @@ class TestEvaluationExtension:
 
     def test_evaluation_extension_init(self, mock_rngs, evaluation_config):
         """EvaluationExtension should initialize correctly."""
-        from artifex.generative_models.extensions.base import EvaluationExtension
 
         class TestEvalExtension(EvaluationExtension):
             def compute_metrics(self, generated, reference=None):
@@ -561,15 +516,12 @@ class TestEvaluationExtension:
 
     def test_evaluation_extension_compute_metrics_abstract(self, mock_rngs, evaluation_config):
         """EvaluationExtension.compute_metrics should be abstract."""
-        from artifex.generative_models.extensions.base import EvaluationExtension
-
         extension = EvaluationExtension(evaluation_config, rngs=mock_rngs)
         with pytest.raises(NotImplementedError):
             extension.compute_metrics(jnp.ones((4, 64)))
 
     def test_evaluation_extension_returns_dict(self, mock_rngs, evaluation_config):
         """EvaluationExtension.compute_metrics should return dict of metrics."""
-        from artifex.generative_models.extensions.base import EvaluationExtension
 
         class TestEvalExtension(EvaluationExtension):
             def compute_metrics(self, generated, reference=None):
@@ -584,10 +536,6 @@ class TestEvaluationExtension:
 
     def test_evaluation_extension_inheritance(self, mock_rngs, evaluation_config):
         """EvaluationExtension should inherit from Extension."""
-        from artifex.generative_models.extensions.base import (
-            EvaluationExtension,
-            Extension,
-        )
 
         class TestEvalExtension(EvaluationExtension):
             def compute_metrics(self, generated, reference=None):
@@ -607,8 +555,6 @@ class TestCallbackExtension:
 
     def test_callback_extension_init(self, mock_rngs, callback_config):
         """CallbackExtension should initialize correctly."""
-        from artifex.generative_models.extensions.base import CallbackExtension
-
         extension = CallbackExtension(callback_config, rngs=mock_rngs)
         assert extension.config.frequency == 10
         assert extension.config.on_train is True
@@ -616,8 +562,6 @@ class TestCallbackExtension:
 
     def test_callback_extension_lifecycle_methods(self, mock_rngs, callback_config):
         """CallbackExtension should have lifecycle hook methods."""
-        from artifex.generative_models.extensions.base import CallbackExtension
-
         extension = CallbackExtension(callback_config, rngs=mock_rngs)
 
         # All lifecycle methods should exist and be callable
@@ -631,8 +575,6 @@ class TestCallbackExtension:
 
     def test_callback_extension_inheritance(self, mock_rngs, callback_config):
         """CallbackExtension should inherit from Extension."""
-        from artifex.generative_models.extensions.base import CallbackExtension, Extension
-
         extension = CallbackExtension(callback_config, rngs=mock_rngs)
         assert isinstance(extension, Extension)
 
@@ -647,7 +589,6 @@ class TestModalityExtension:
 
     def test_modality_extension_init(self, mock_rngs, modality_config):
         """ModalityExtension should initialize correctly."""
-        from artifex.generative_models.extensions.base import ModalityExtension
 
         class TestModalityExtension(ModalityExtension):
             def preprocess(self, raw_data):
@@ -662,23 +603,18 @@ class TestModalityExtension:
 
     def test_modality_extension_preprocess_abstract(self, mock_rngs, modality_config):
         """ModalityExtension.preprocess should be abstract."""
-        from artifex.generative_models.extensions.base import ModalityExtension
-
         extension = ModalityExtension(modality_config, rngs=mock_rngs)
         with pytest.raises(NotImplementedError):
             extension.preprocess(jnp.ones((4, 32, 32, 3)))
 
     def test_modality_extension_postprocess_abstract(self, mock_rngs, modality_config):
         """ModalityExtension.postprocess should be abstract."""
-        from artifex.generative_models.extensions.base import ModalityExtension
-
         extension = ModalityExtension(modality_config, rngs=mock_rngs)
         with pytest.raises(NotImplementedError):
             extension.postprocess(jnp.ones((4, 64)))
 
     def test_modality_extension_get_input_spec(self, mock_rngs, modality_config):
         """ModalityExtension.get_input_spec should return input specification."""
-        from artifex.generative_models.extensions.base import ModalityExtension
 
         class TestModalityExtension(ModalityExtension):
             def preprocess(self, raw_data):
@@ -696,7 +632,6 @@ class TestModalityExtension:
 
     def test_modality_extension_inheritance(self, mock_rngs, modality_config):
         """ModalityExtension should inherit from Extension."""
-        from artifex.generative_models.extensions.base import Extension, ModalityExtension
 
         class TestModalityExtension(ModalityExtension):
             def preprocess(self, raw_data):
@@ -719,7 +654,6 @@ class TestExtensionJITCompatibility:
 
     def test_model_extension_loss_fn_jittable(self, mock_rngs, extension_config):
         """ModelExtension.loss_fn should be JIT-compilable."""
-        from artifex.generative_models.extensions.base import ModelExtension
 
         class JittableExtension(ModelExtension):
             def __call__(self, inputs, model_outputs, **kwargs):
@@ -742,7 +676,6 @@ class TestExtensionJITCompatibility:
 
     def test_augmentation_extension_augment_jittable(self, mock_rngs, augmentation_config):
         """AugmentationExtension.augment should be JIT-compilable."""
-        from artifex.generative_models.extensions.base import AugmentationExtension
 
         class JittableAugmentation(AugmentationExtension):
             def augment(self, data, *, key=None, deterministic=False):
@@ -760,7 +693,6 @@ class TestExtensionJITCompatibility:
 
     def test_sampling_extension_modify_score_jittable(self, mock_rngs, sampling_config):
         """SamplingExtension.modify_score should be JIT-compilable."""
-        from artifex.generative_models.extensions.base import SamplingExtension
 
         class GuidanceExtension(SamplingExtension):
             def modify_score(self, score, timestep, context):
@@ -793,15 +725,12 @@ class TestExtensionStateManagement:
 
     def test_extension_state_extraction(self, mock_rngs, extension_config):
         """Extension state should be extractable with nnx.state."""
-        from artifex.generative_models.extensions.base import Extension
-
         extension = Extension(extension_config, rngs=mock_rngs)
         state = nnx.state(extension)
         assert state is not None
 
     def test_model_extension_state_update(self, mock_rngs, extension_config):
         """ModelExtension state should be updatable with nnx.update."""
-        from artifex.generative_models.extensions.base import ModelExtension
 
         class StatefulExtension(ModelExtension):
             def __init__(self, config, *, rngs):
