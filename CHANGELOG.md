@@ -55,6 +55,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `train_epoch_staged` (and move `staged._epoch_runner_cache` to a `WeakKeyDictionary`),
   preventing cached JIT wrappers from strongly pinning ephemeral `loss_fn` closures and
   leaking compiled executables.
+- A transformer block without dropout accepts an `nnx.Rngs` that has no `dropout` stream.
+  `TransformerEncoderBlock`, `TransformerDecoderBlock`, `DiTBlock`, `PerceiverCrossAttentionBlock`
+  and `CrossModalAttention` passed every key to `nnx.MultiHeadAttention`, which reads the
+  `dropout` stream at rate zero too, so sampling with `nnx.Rngs(sample=...)` raised
+  `AttributeError`.
 
 ### Removed
 

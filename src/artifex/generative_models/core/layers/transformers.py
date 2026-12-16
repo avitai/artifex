@@ -128,6 +128,24 @@ class FeedForwardNetwork(nnx.Module):
         return x
 
 
+def attention_dropout_rngs(
+    attention: nnx.MultiHeadAttention, rngs: nnx.Rngs | None
+) -> nnx.Rngs | None:
+    """Return the dropout keys of an attention call, or None for an attention without dropout.
+
+    ``nnx.MultiHeadAttention`` reads the ``dropout`` stream of the keys it is given at every
+    rate, while ``nnx.Dropout`` reads it only to drop.
+
+    Args:
+        attention: The attention layer.
+        rngs: The keys of the block's call.
+
+    Returns:
+        The keys to pass to the attention.
+    """
+    return rngs if attention.dropout_rate > 0 else None
+
+
 def create_attention_mask(
     mask: jax.Array,
     num_heads: int,
@@ -291,7 +309,7 @@ class TransformerEncoderBlock(nnx.Module):
         x = self.attention(
             inputs_q=x,  # Explicit parameter name
             mask=mask,
-            rngs=rngs,
+            rngs=attention_dropout_rngs(self.attention, rngs),
         )
 
         # Apply dropout if needed
@@ -478,7 +496,7 @@ class TransformerDecoderBlock(nnx.Module):
         x = self.self_attention(
             inputs_q=x,  # Explicit parameter name for self-attention
             mask=self_attention_mask,
-            rngs=rngs,
+            rngs=attention_dropout_rngs(self.self_attention, rngs),
             decode=decode,
         )
 
@@ -497,7 +515,7 @@ class TransformerDecoderBlock(nnx.Module):
             inputs_k=encoder_output,  # key from encoder
             inputs_v=encoder_output,  # value from encoder
             mask=cross_attention_mask,
-            rngs=rngs,
+            rngs=attention_dropout_rngs(self.cross_attention, rngs),
         )
 
         # Apply dropout if needed
