@@ -1,14 +1,14 @@
 """Tests for the Multi-β VAE controllable generation benchmark suite."""
 
-from unittest.mock import patch
-
 import flax.nnx as nnx
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
+from artifex.benchmarks import create_benchmark_suite
 from artifex.benchmarks.core import metric_values
-from artifex.benchmarks.datasets.celeba import CelebADataset
+from artifex.benchmarks.datasets.celeba import CELEBA_ATTRIBUTES, CelebADataset
 from artifex.benchmarks.metrics.disentanglement import (
     DisentanglementMetric,
     MutualInformationGapMetric,
@@ -26,48 +26,14 @@ from artifex.benchmarks.suites.multi_beta_vae_suite import (
 from artifex.generative_models.core.configuration import EvaluationConfig
 
 
-def mock_celeba_load(self):
-    """Mock the _load_celeba_data method to avoid network access."""
-    # Create mock images
-    self.images = jnp.ones((self.num_samples, self.image_size, self.image_size, 3)) * 0.5
-
-    # Create mock attributes if needed
-    if self.include_attributes:
-        self.attributes = jnp.zeros(
-            (self.num_samples, len(self.attribute_names)), dtype=jnp.float32
-        )
-        # Set some random attributes for testing
-        key = self.rngs.params() if self.rngs and "params" in self.rngs else jax.random.key(0)
-        self.attributes = jax.random.bernoulli(key, 0.5, self.attributes.shape).astype(jnp.float32)
-
-        # Extract selected attributes
-        self.selected_attribute_indices = [
-            self.attribute_names.index(attr)
-            for attr in self.selected_attributes
-            if attr in self.attribute_names
-        ]
-        self.selected_attributes_data = self.attributes[:, self.selected_attribute_indices]
-    else:
-        self.attributes = None
-        self.selected_attributes_data = None
-
-    # Create splits
-    if self.split == "all":
-        self.train_indices = jnp.arange(0, int(0.8 * self.num_samples))
-        self.val_indices = jnp.arange(int(0.8 * self.num_samples), int(0.9 * self.num_samples))
-        self.test_indices = jnp.arange(int(0.9 * self.num_samples), self.num_samples)
-    elif self.split == "train":
-        self.train_indices = jnp.arange(self.num_samples)
-        self.val_indices = jnp.array([])
-        self.test_indices = jnp.array([])
-    elif self.split == "val":
-        self.train_indices = jnp.array([])
-        self.val_indices = jnp.arange(self.num_samples)
-        self.test_indices = jnp.array([])
-    elif self.split == "test":
-        self.train_indices = jnp.array([])
-        self.val_indices = jnp.array([])
-        self.test_indices = jnp.arange(self.num_samples)
+def _columns(samples: int) -> dict[str, np.ndarray]:
+    """Return CelebA columns: 8-bit RGB images of 8 x 6 pixels and the 40 attributes."""
+    generator = np.random.default_rng(0)
+    columns: dict[str, np.ndarray] = {
+        name: generator.integers(0, 2, samples).astype(bool) for name in CELEBA_ATTRIBUTES
+    }
+    columns["image"] = generator.integers(0, 256, (samples, 8, 6, 3), dtype=np.uint8)
+    return columns
 
 
 class MockMultiBetaVAE(nnx.Module):
@@ -142,15 +108,9 @@ def rngs():
 
 
 @pytest.fixture
-def mock_dataset(rngs):
-    """Create a mock CelebA dataset."""
-    with patch.object(CelebADataset, "_load_celeba_data", mock_celeba_load):
-        return CelebADataset(
-            num_samples=20,
-            image_size=32,
-            include_attributes=True,
-            rngs=rngs,
-        )
+def mock_dataset():
+    """Create a small CelebA dataset."""
+    return CelebADataset.from_columns(_columns(20), image_size=32)
 
 
 @pytest.fixture
@@ -159,30 +119,42 @@ def mock_model(rngs):
     return MockMultiBetaVAE(rngs=rngs)
 
 
-@patch.object(CelebADataset, "_load_celeba_data", mock_celeba_load)
-def test_celeba_dataset_initialization(rngs):
-    """Test CelebA dataset initialization."""
-    dataset = CelebADataset(
-        num_samples=10,
-        image_size=32,
-        include_attributes=True,
-        rngs=rngs,
-    )
+class TestCelebADataset:
+    """The dataset resizes the images and keeps the evaluated attributes."""
 
-    assert len(dataset) == 10
-    assert dataset.image_size == 32
-    assert dataset.include_attributes
+    def test_the_columns_become_arrays(self) -> None:
+        columns = _columns(10)
+        dataset = CelebADataset.from_columns(columns, image_size=32)
 
-    # Test batch retrieval
-    batch = dataset.get_batch(batch_size=5)
-    assert batch["images"].shape == (5, 32, 32, 3)
-    assert "attributes" in batch
-    assert batch["attributes"].shape[0] == 5
+        assert len(dataset) == 10
+        batch = dataset.get_batch(batch_size=4, start_idx=3)
+        assert set(batch) == {"images", "attributes"}
+        assert batch["images"].shape == (4, 32, 32, 3)
+        assert 0.0 <= float(batch["images"].min()) <= float(batch["images"].max()) <= 1.0
+        for column, name in enumerate(dataset.attribute_names):
+            np.testing.assert_array_equal(batch["attributes"][:, column], columns[name][3:7])
 
-    # Test individual sample retrieval
-    sample = dataset[0]
-    assert sample["images"].shape == (32, 32, 3)
-    assert "attributes" in sample
+    def test_a_sample_is_a_row_of_a_batch(self) -> None:
+        dataset = CelebADataset.from_columns(_columns(3), image_size=16)
+        sample, batch = dataset[1], dataset.get_batch(3)
+        for name, value in sample.items():
+            np.testing.assert_array_equal(value, batch[name][1])
+
+    def test_the_last_batch_is_short_and_a_start_past_the_end_is_refused(self) -> None:
+        dataset = CelebADataset.from_columns(_columns(5), image_size=8)
+        assert len(dataset.get_batch(batch_size=4, start_idx=3)["images"]) == 2
+        with pytest.raises(IndexError, match="start_idx 5"):
+            dataset.get_batch(batch_size=4, start_idx=5)
+
+    def test_a_missing_attribute_is_refused(self) -> None:
+        columns = _columns(2)
+        del columns["Smiling"]
+        with pytest.raises(KeyError, match="Smiling"):
+            CelebADataset.from_columns(columns, image_size=8)
+
+    def test_attributes_of_another_length_are_refused(self) -> None:
+        with pytest.raises(ValueError, match="attributes must have shape"):
+            CelebADataset(np.zeros((2, 8, 8, 3)), np.zeros((3, 1)), ("Smiling",))
 
 
 def test_disentanglement_metrics(rngs):
@@ -351,20 +323,15 @@ def test_multi_beta_vae_benchmark(mock_dataset, mock_model, rngs):
     metrics = metric_values(result)
     assert "mig_score" in metrics or "dci_score" in metrics
     assert "fid_score" in metrics
-    assert "lpips_distance" in metrics  # Updated to use lpips_distance
+    assert "lpips_distance" in metrics
     assert "ssim_score" in metrics
 
 
-@patch.object(CelebADataset, "_load_celeba_data", mock_celeba_load)
-def test_multi_beta_vae_benchmark_suite(mock_model, rngs):
+def test_multi_beta_vae_benchmark_suite(mock_dataset, mock_model, rngs):
     """Test the Multi-β VAE benchmark suite."""
     # Create benchmark suite
     benchmark_suite = MultiBetaVAEBenchmarkSuite(
-        dataset_config={
-            "num_samples": 20,
-            "image_size": 32,
-            "include_attributes": True,
-        },
+        dataset=mock_dataset,
         benchmark_config={
             "num_samples": 10,
             "batch_size": 5,
@@ -375,7 +342,7 @@ def test_multi_beta_vae_benchmark_suite(mock_model, rngs):
 
     # Check suite initialization
     assert len(benchmark_suite.benchmarks) == 1
-    assert isinstance(benchmark_suite.dataset, CelebADataset)
+    assert benchmark_suite.dataset is mock_dataset
 
     # Run all benchmarks
     results = benchmark_suite.run_all(mock_model)
@@ -394,3 +361,18 @@ def test_multi_beta_vae_benchmark_suite(mock_model, rngs):
     # Check metrics
     metrics = metric_values(result)
     assert len(metrics) > 0
+
+
+def test_the_benchmark_evaluates_the_whole_dataset_by_default(mock_dataset, mock_model, rngs):
+    """Without ``num_samples`` every sample is evaluated."""
+    benchmark = MultiBetaVAEBenchmark(mock_dataset, batch_size=8, demo_mode=True, rngs=rngs)
+    result = benchmark.run(mock_model)
+    assert result.metadata["num_samples"] == result.metadata["dataset_size"] == len(mock_dataset)
+
+
+def test_the_suite_factory_needs_a_dataset(mock_dataset, rngs):
+    """The factory passes the dataset and the demo switch on."""
+    with pytest.raises(ValueError, match="needs a 'dataset'"):
+        create_benchmark_suite("multi_beta_vae", rngs=rngs)
+    config = {"dataset": mock_dataset, "demo_mode": True}
+    assert create_benchmark_suite("multi_beta_vae", config, rngs=rngs).dataset is mock_dataset

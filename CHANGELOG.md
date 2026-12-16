@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `core.layers.positional.rotary_dot_product_attention` is an `attention_fn` with rotary
   positions.
 - PixelCNN `generate` and `inpaint` take `top_k` and `top_p`.
+- `artifex.benchmarks.datasets.celeba_hub.load_celeba` draws a seeded uniform sample of a CelebA
+  split at a pinned revision, and downloads only the files of that split.
 
 ### Breaking
 
@@ -65,6 +67,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one key per value, so a seed gives other images than before. `sample_with_conditioning` raises
   `NotImplementedError` and names `inpaint`; a token prefix has no meaning for an image. The
   forward pass takes no `training` argument, which it never read.
+- `CelebADataset` holds arrays: it takes `images`, `attributes` and `attribute_names`, or is built
+  with `from_columns`. `load_celeba` replaces its download. `MultiBetaVAEBenchmarkSuite` and
+  `create_benchmark_suite("multi_beta_vae", ...)` take a `dataset` in place of `dataset_config`,
+  and evaluate all of it unless `num_samples` is given.
 
 ### Fixed
 
@@ -126,6 +132,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PixelCNN reads `kernel_size` and `dropout_rate` from its config. Its hidden layers were always
   3 by 3 and dropped nothing. Dropout sits between the two convolutions of a residual block, as
   in PixelCNN++.
+- The CelebA loader asks for the splits the dataset has (`valid`, where it asked for `validation`)
+  and refuses a missing attribute, where it recorded 0 for every image. It took the first rows of
+  a split, which is grouped by person, at whatever revision was current.
 
 ### Removed
 

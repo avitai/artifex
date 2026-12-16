@@ -21,7 +21,6 @@ from artifex.benchmarks.core import (
     BenchmarkSuite,
     metric_values,
 )
-from artifex.benchmarks.datasets.celeba import CelebADataset
 from artifex.benchmarks.metrics.disentanglement import (
     DisentanglementMetric,
     MutualInformationGapMetric,
@@ -32,6 +31,7 @@ from artifex.benchmarks.metrics.image import (
     LPIPSMetric,
     SSIMMetric,
 )
+from artifex.generative_models.core.configuration import EvaluationConfig
 from artifex.generative_models.core.protocols.evaluation import (
     BatchableDatasetProtocol,
     BenchmarkModelProtocol,
@@ -53,8 +53,8 @@ class MultiBetaVAEBenchmark(Benchmark):
 
     def __init__(
         self,
-        dataset: CelebADataset,
-        num_samples: int = 1000,
+        dataset: BatchableDatasetProtocol,
+        num_samples: int | None = None,
         batch_size: int = 32,
         demo_mode: bool = False,
         *,
@@ -63,8 +63,9 @@ class MultiBetaVAEBenchmark(Benchmark):
         """Initialize the Multi-β VAE controllable generation benchmark.
 
         Args:
-            dataset: CelebA dataset for evaluation
-            num_samples: Number of samples to evaluate
+            dataset: Batches with ``images`` and, for the disentanglement metrics,
+                ``attributes``
+            num_samples: Number of samples to evaluate, all of them when omitted
             batch_size: Batch size for evaluation
             demo_mode: Whether to allow retained synthetic/demo benchmark paths
             rngs: Random number generator keys
@@ -95,13 +96,10 @@ class MultiBetaVAEBenchmark(Benchmark):
 
         super().__init__(config)
         self.dataset = dataset
-        self.num_samples = num_samples
+        self.num_samples = len(dataset) if num_samples is None else num_samples
         self.batch_size = batch_size
         self.demo_mode = demo_mode
         self.rngs = rngs
-
-        # Import EvaluationConfig for metrics
-        from artifex.generative_models.core.configuration import EvaluationConfig
 
         # Initialize metrics with proper configurations
         mig_config = EvaluationConfig(
@@ -237,7 +235,7 @@ class MultiBetaVAEBenchmark(Benchmark):
             metadata={
                 "num_samples": self.num_samples,
                 "batch_size": self.batch_size,
-                "dataset_size": len(self.dataset),
+                "dataset_size": len(dataset_to_use),
                 "target_metrics": self.config.metadata.get("target_metrics", {}),
             },
         )
@@ -252,7 +250,7 @@ class MultiBetaVAEBenchmark(Benchmark):
         fid_str = f"{fid_score:.3f}" if isinstance(fid_score, (float, int)) else fid_score
         logger.info("  FID Score: %s", fid_str)
 
-        lpips_score = final_metrics.get("lpips_distance", "N/A")  # Updated to use lpips_distance
+        lpips_score = final_metrics.get("lpips_distance", "N/A")
         lpips_str = f"{lpips_score:.3f}" if isinstance(lpips_score, (float, int)) else lpips_score
         logger.info("  LPIPS Score: %s", lpips_str)
 
@@ -399,7 +397,7 @@ class MultiBetaVAEBenchmarkSuite(BenchmarkSuite):
 
     def __init__(
         self,
-        dataset_config: dict[str, Any] | None = None,
+        dataset: BatchableDatasetProtocol,
         benchmark_config: dict[str, Any] | None = None,
         demo_mode: bool = False,
         *,
@@ -408,8 +406,9 @@ class MultiBetaVAEBenchmarkSuite(BenchmarkSuite):
         """Initialize the Multi-β VAE benchmark suite.
 
         Args:
-            dataset_config: Configuration for CelebA dataset
-            benchmark_config: Configuration for benchmarks
+            dataset: The evaluation set, such as ``load_celeba()`` of
+                ``artifex.benchmarks.datasets.celeba_hub``
+            benchmark_config: Arguments of :class:`MultiBetaVAEBenchmark`
             demo_mode: Whether to allow retained synthetic/demo benchmark paths
             rngs: Random number generator keys
         """
@@ -421,20 +420,8 @@ class MultiBetaVAEBenchmarkSuite(BenchmarkSuite):
         self.rngs = rngs
         self.demo_mode = demo_mode
 
-        # Default configurations
-        self.dataset_config = dataset_config or {
-            "num_samples": 10000,
-            "image_size": 128,
-            "include_attributes": True,
-        }
-
-        self.benchmark_config = benchmark_config or {
-            "num_samples": 1000,
-            "batch_size": 32,
-        }
-
-        # Initialize dataset
-        self.dataset = CelebADataset(**self.dataset_config, rngs=rngs)
+        self.benchmark_config = benchmark_config or {}
+        self.dataset = dataset
 
         # Initialize benchmarks
         self._setup_benchmarks()

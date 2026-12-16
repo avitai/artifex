@@ -24,7 +24,8 @@ jupyter lab examples/generative_models/vae/multi_beta_vae_benchmark_demo.ipynb
 - `MultiBetaVAEBenchmarkSuite(..., demo_mode=True)`
 - retained disentanglement metrics plus demo-mode `FIDMetric` and `LPIPSMetric`
 - a checked-in mock `MultiBetaVAE` implementation that exposes the expected benchmark interface
-- small CelebA-style batches for a quick local walkthrough
+- 100 CelebA images from `load_celeba`, which needs the `benchmarks` extra and downloads about
+  1.2 GB into the Hugging Face cache on the first run
 
 ## Why It Is Demo-Only
 

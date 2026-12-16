@@ -16,6 +16,7 @@ OPTIONAL_SURFACES = {
     "typer": ("cli", "artifex.cli.__main__"),
     "trimesh": ("benchmarks", "artifex.benchmarks"),
     "graphviz": ("analysis", "artifex.generative_models.utils.code_analysis"),
+    "datasets": ("benchmarks", "artifex.benchmarks.datasets.celeba_hub"),
 }
 
 
@@ -42,17 +43,18 @@ def _import_without(package: str, modules: tuple[str, ...]) -> ChildResult:
 
 
 def test_optional_packages_are_declared_as_extras_not_runtime_dependencies() -> None:
-    """typer, trimesh and graphviz live behind extras and reach the test environment."""
+    """typer, trimesh, graphviz and datasets live behind extras and reach the test environment."""
     project = _project()
     runtime = _names(project["dependencies"])
     extras = project["optional-dependencies"]
 
-    assert not {"typer", "trimesh", "graphviz"} & runtime
+    assert not {"typer", "trimesh", "graphviz", "datasets"} & runtime
     assert _names(extras["cli"]) == {"typer"}
     assert _names(extras["geometric"]) == {"trimesh"}
     assert _names(extras["analysis"]) == {"graphviz"}
     assert "avitai-artifex[cli,geometric]" in extras["benchmarks"]
-    assert "avitai-artifex[analysis,cli,geometric]" in extras["test"]
+    assert "datasets" in _names(extras["benchmarks"])
+    assert "avitai-artifex[analysis,benchmarks]" in extras["test"]
     assert "avitai-artifex[analysis]" in extras["dev"]
 
 
