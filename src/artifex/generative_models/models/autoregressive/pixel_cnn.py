@@ -136,6 +136,7 @@ class PixelCNNResidualBlock(nnx.Module):
         channels: int,
         kernel_size: tuple[int, int] = (3, 3),
         image_channels: int = 1,
+        dropout_rate: float = 0.0,
         *,
         rngs: nnx.Rngs,
     ) -> None:
@@ -145,9 +146,11 @@ class PixelCNNResidualBlock(nnx.Module):
             channels: Number of input and output channels
             kernel_size: Size of the convolution kernels
             image_channels: Number of image channels that the features are divided between
+            dropout_rate: Dropout rate between the two convolutions, as in PixelCNN++
             rngs: Random number generators
         """
         super().__init__()
+        self.dropout = nnx.Dropout(rate=dropout_rate)
         self.channels = channels
         self.kernel_size = kernel_size
         self.conv1 = MaskedConv2D(
@@ -167,11 +170,11 @@ class PixelCNNResidualBlock(nnx.Module):
             rngs=rngs,
         )
 
-    def __call__(self, x: jax.Array, **kwargs: Any) -> jax.Array:
+    def __call__(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> jax.Array:
         """Apply the residual block to inputs."""
         residual = x
         x = nnx.relu(self.conv1(x))
-        x = self.conv2(x)
+        x = self.conv2(self.dropout(x, rngs=rngs))
         return residual + x
 
 
@@ -236,6 +239,8 @@ class PixelCNN(AutoregressiveModel):
             rngs=rngs,
         )
 
+        kernel_size = (config.kernel_size, config.kernel_size)
+
         # Hidden layers with mask type B
         self.hidden_convs = nnx.List([])
         for _ in range(self.num_layers - 1):
@@ -243,7 +248,7 @@ class PixelCNN(AutoregressiveModel):
                 MaskedConv2D(
                     in_features=self.hidden_channels,
                     out_features=self.hidden_channels,
-                    kernel_size=(3, 3),
+                    kernel_size=kernel_size,
                     mask_type="B",
                     image_channels=channels,
                     rngs=rngs,
@@ -256,8 +261,9 @@ class PixelCNN(AutoregressiveModel):
             self.residual_blocks.append(
                 PixelCNNResidualBlock(
                     channels=self.hidden_channels,
-                    kernel_size=(3, 3),
+                    kernel_size=kernel_size,
                     image_channels=channels,
+                    dropout_rate=config.dropout_rate,
                     rngs=rngs,
                 )
             )
@@ -306,7 +312,7 @@ class PixelCNN(AutoregressiveModel):
 
         # Residual blocks
         for block in self.residual_blocks:
-            h = block(h)
+            h = block(h, rngs=rngs)
 
         # Output predictions for each channel
         channel_logits = []

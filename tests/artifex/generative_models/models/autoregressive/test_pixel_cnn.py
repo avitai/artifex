@@ -673,13 +673,29 @@ class TestPixelCNNSampling:
         assert jnp.array_equal(nnx.jit(draw)(model, keys[0]), plain[0])
         assert jnp.array_equal(nnx.vmap(draw, in_axes=(None, 0))(model, keys), plain)
 
+    def test_generation_leaves_dropout_off(self) -> None:
+        """A model in training mode draws the same images, and stays in training mode."""
+        model = _small_pixel_cnn(dropout_rate=0.5)
+        training = model.generate(n_samples=2, rngs=nnx.Rngs(sample=1))
+        assert model.residual_blocks[0].dropout.deterministic is False
+        model.eval()
+        assert jnp.array_equal(model.generate(n_samples=2, rngs=nnx.Rngs(sample=1)), training)
 
-class TestPixelCNNOrder:
-    """Which values a prediction reads."""
 
-    def test_a_prediction_depends_on_the_values_before_it(self) -> None:
+class TestPixelCNNConfigIsRead:
+    """Every option of the configuration reaches the network."""
+
+    def test_kernel_size(self) -> None:
+        """The hidden layers use the configured kernel."""
+        model = _small_pixel_cnn(kernel_size=5)
+        kernels = [layer.conv.kernel.shape[:2] for layer in model.hidden_convs]
+        kernels += [block.conv1.conv.kernel.shape[:2] for block in model.residual_blocks]
+        assert set(kernels) == {(5, 5)}
+
+    @pytest.mark.parametrize("kernel_size", [2, 3, 4])
+    def test_a_prediction_depends_on_the_values_before_it(self, kernel_size: int) -> None:
         """Values are ordered by row, column and channel, as ``logits`` is."""
-        model = _small_pixel_cnn(image_shape=(4, 3, 3), hidden_channels=24)
+        model = _small_pixel_cnn(kernel_size=kernel_size, image_shape=(4, 3, 3), hidden_channels=24)
         # One image for each value, where that value alone differs from zero.
         images = 255 * jnp.eye(36, dtype=jnp.int32).reshape(36, 4, 3, 3)
 
@@ -690,6 +706,13 @@ class TestPixelCNNOrder:
         # The two later channels of a pixel read the earlier ones.
         red = jnp.arange(0, 36, 3)
         assert jnp.all(changed[red, red + 1] & changed[red, red + 2] & changed[red + 1, red + 2])
+
+    def test_dropout_rate(self) -> None:
+        """Dropout changes the output with its key while training."""
+        model = _small_pixel_cnn(dropout_rate=0.5)
+        images = jnp.ones((1, 4, 3, 2), jnp.int32)
+        first, other = (model(images, rngs=nnx.Rngs(dropout=seed))["logits"] for seed in (0, 1))
+        assert not jnp.array_equal(first, other)
 
 
 class TestPixelCNNInpainting:
