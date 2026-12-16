@@ -282,6 +282,7 @@ source = create_audio_dataset(
 ### Normalization
 
 ```python
+import jax
 import jax.numpy as jnp
 
 def normalize_audio(audio: jax.Array) -> jax.Array:
@@ -310,7 +311,7 @@ def rms_normalize(audio: jax.Array, target_rms: float = 0.1) -> jax.Array:
     return audio * (target_rms / (rms + 1e-8))
 
 # Usage
-audio = jnp.array([...])  # Raw audio
+audio = 0.5 * jnp.sin(2 * jnp.pi * 440 * jnp.arange(16000) / 16000)  # 1 s at 16 kHz
 normalized = normalize_audio(audio)
 rms_normalized = rms_normalize(audio, target_rms=0.1)
 ```
@@ -349,7 +350,7 @@ def resample_audio(
     return resampled
 
 # Usage
-audio = jnp.array([...])  # Audio at 16kHz
+audio = 0.5 * jnp.sin(2 * jnp.pi * 440 * jnp.arange(16000) / 16000)  # 1 s at 16 kHz
 audio_22k = resample_audio(audio, orig_sr=16000, target_sr=22050)
 audio_8k = resample_audio(audio, orig_sr=16000, target_sr=8000)
 ```
@@ -383,7 +384,7 @@ def trim_or_pad(
         return jnp.concatenate([audio, padding])
 
 # Usage
-audio = jnp.array([...])  # Variable length audio
+audio = 0.5 * jnp.sin(2 * jnp.pi * 440 * jnp.arange(12000) / 16000)  # 0.75 s
 fixed_length = trim_or_pad(audio, target_length=16000)
 print(fixed_length.shape)  # (16000,)
 ```
@@ -465,7 +466,7 @@ def time_shift(audio: jax.Array, key, max_shift: int = 1600):
         Time-shifted audio
     """
     shift = jax.random.randint(key, (), -max_shift, max_shift)
-    return jnp.roll(audio, int(shift))
+    return jnp.roll(audio, shift)
 
 def time_stretch(audio: jax.Array, key, rate_range=(0.8, 1.2)):
     """Randomly stretch or compress audio in time.
@@ -480,21 +481,9 @@ def time_stretch(audio: jax.Array, key, rate_range=(0.8, 1.2)):
     """
     rate = jax.random.uniform(key, minval=rate_range[0], maxval=rate_range[1])
 
-    # Simple resampling for time stretching
-    orig_length = len(audio)
-    new_length = int(orig_length / rate)
-
-    indices = jnp.linspace(0, orig_length - 1, new_length)
-    stretched = jnp.interp(indices, jnp.arange(orig_length), audio)
-
-    # Pad or trim to original length
-    if len(stretched) < orig_length:
-        padding = jnp.zeros(orig_length - len(stretched))
-        stretched = jnp.concatenate([stretched, padding])
-    else:
-        stretched = stretched[:orig_length]
-
-    return stretched
+    # Read the signal at `rate` times its speed; a faster one ends early and leaves zeros.
+    positions = jnp.arange(audio.shape[-1])
+    return jnp.interp(rate * positions, positions, audio, right=0.0)
 
 def add_gaussian_noise(audio: jax.Array, key, noise_level: float = 0.005):
     """Add Gaussian noise to audio.
@@ -525,7 +514,7 @@ def random_gain(audio: jax.Array, key, gain_range=(0.7, 1.3)):
     return audio * gain
 
 # Usage
-audio = jnp.array([...])  # Audio waveform
+audio = 0.5 * jnp.sin(2 * jnp.pi * 440 * jnp.arange(16000) / 16000)  # 1 s at 16 kHz
 key = jax.random.key(0)
 keys = jax.random.split(key, 4)
 
@@ -538,6 +527,14 @@ gained = random_gain(audio, keys[3], gain_range=(0.8, 1.2))
 ### Frequency-Domain Augmentations
 
 ```python
+def random_bands(key, length: int, num_masks: int, mask_param: int) -> jax.Array:
+    """Mark the positions of `num_masks` random bands, each narrower than `mask_param`."""
+    width_key, start_key = jax.random.split(key)
+    widths = jax.random.randint(width_key, (num_masks, 1), 0, mask_param)
+    starts = jax.random.randint(start_key, (num_masks, 1), 0, length - widths)
+    positions = jnp.arange(length)
+    return jnp.any((positions >= starts) & (positions < starts + widths), axis=0)
+
 def frequency_mask(
     spectrogram: jax.Array,
     key,
@@ -550,29 +547,13 @@ def frequency_mask(
         spectrogram: Input spectrogram (freq_bins, time_frames)
         key: Random key
         num_masks: Number of masks to apply
-        mask_param: Maximum width of mask
+        mask_param: Upper bound of the mask width
 
     Returns:
         Masked spectrogram
     """
-    masked_spec = spectrogram.copy()
-    n_freq_bins = spectrogram.shape[0]
-
-    keys = jax.random.split(key, num_masks * 2)
-
-    for i in range(num_masks):
-        # Random mask width
-        mask_width = jax.random.randint(keys[2*i], (), 0, mask_param)
-
-        # Random starting frequency
-        start_freq = jax.random.randint(
-            keys[2*i + 1], (), 0, n_freq_bins - mask_width
-        )
-
-        # Apply mask
-        masked_spec = masked_spec.at[start_freq:start_freq+mask_width, :].set(0)
-
-    return masked_spec
+    bands = random_bands(key, spectrogram.shape[0], num_masks, mask_param)
+    return jnp.where(bands[:, None], 0, spectrogram)
 
 def time_mask(
     spectrogram: jax.Array,
@@ -586,29 +567,13 @@ def time_mask(
         spectrogram: Input spectrogram (freq_bins, time_frames)
         key: Random key
         num_masks: Number of masks to apply
-        mask_param: Maximum width of mask
+        mask_param: Upper bound of the mask width
 
     Returns:
         Masked spectrogram
     """
-    masked_spec = spectrogram.copy()
-    n_time_frames = spectrogram.shape[1]
-
-    keys = jax.random.split(key, num_masks * 2)
-
-    for i in range(num_masks):
-        # Random mask width
-        mask_width = jax.random.randint(keys[2*i], (), 0, mask_param)
-
-        # Random starting time
-        start_time = jax.random.randint(
-            keys[2*i + 1], (), 0, n_time_frames - mask_width
-        )
-
-        # Apply mask
-        masked_spec = masked_spec.at[:, start_time:start_time+mask_width].set(0)
-
-    return masked_spec
+    bands = random_bands(key, spectrogram.shape[1], num_masks, mask_param)
+    return jnp.where(bands, 0, spectrogram)
 
 def spec_augment(
     spectrogram: jax.Array,
@@ -701,11 +666,9 @@ def augment_audio_batch(audio_batch: jax.Array, key):
     return augmented
 
 # Usage in training
-key = jax.random.key(0)
-for batch in data_loader:
-    key, subkey = jax.random.split(key)
-    augmented_audio = augment_audio_batch(batch["audio"], subkey)
-    # Use augmented_audio for training
+batch = {"audio": jnp.stack([audio, 0.5 * audio])}
+augmented_audio = augment_audio_batch(batch["audio"], jax.random.key(0))
+print(augmented_audio.shape)  # (2, 16000)
 ```
 
 ## Working with Different Sample Rates
@@ -770,7 +733,7 @@ def convert_sample_rate(
     return resample_audio(audio, orig_sr, target_sr)
 
 # Usage
-audio_16k = jnp.array([...])  # Audio at 16 kHz
+audio_16k = 0.5 * jnp.sin(2 * jnp.pi * 440 * jnp.arange(16000) / 16000)  # 1 s
 
 # Upsample to 22.05 kHz
 audio_22k = convert_sample_rate(audio_16k, 16000, 22050)
@@ -816,25 +779,24 @@ train_source = create_audio_dataset(
     "synthetic",
     config=audio_config,
     rngs=rngs,
-    n_samples=10000,
+    n_samples=256,
     audio_types=("sine", "noise", "chirp"),
-    shuffle=True,
 )
 
 val_source = create_audio_dataset(
     "synthetic",
     config=audio_config,
     rngs=rngs,
-    n_samples=1000,
+    n_samples=64,
     audio_types=("sine", "noise", "chirp"),
 )
 
 # Training loop — MemorySource exposes the raw data via .data
-train_audio = train_source.data["audio"]  # (10000, 16000)
-val_audio = val_source.data["audio"]      # (1000, 16000)
+train_audio = train_source.data["audio"]  # (256, 16000)
+val_audio = val_source.data["audio"]      # (64, 16000)
 
 batch_size = 32
-num_epochs = 10
+num_epochs = 2
 key = jax.random.key(42)
 
 for epoch in range(num_epochs):
@@ -880,7 +842,7 @@ mel_source = create_audio_dataset(
     "synthetic",
     config=mel_config,
     rngs=rngs,
-    n_samples=5000,
+    n_samples=64,
     audio_types=("sine", "chirp"),
 )
 
@@ -895,7 +857,7 @@ spectral_config = AudioSpectralConfig(
 spectral = SpectralAnalysis(config=spectral_config, rngs=rngs)
 
 # Training with spectrograms
-mel_audio = mel_source.data["audio"]  # (5000, n_time_steps)
+mel_audio = mel_source.data["audio"]  # (64, 32000)
 
 for epoch in range(num_epochs):
     for i in range(mel_audio.shape[0] // batch_size):
