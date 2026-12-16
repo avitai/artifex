@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from functools import partial
 from typing import Any
 
 import jax
@@ -11,9 +10,34 @@ import jax.numpy as jnp
 from flax import nnx
 
 from artifex.generative_models.core.configuration import PixelCNNConfig
-from artifex.generative_models.core.sampling.inference import inference_function
+from artifex.generative_models.core.sampling.inference import run_in_inference_mode
 from artifex.generative_models.core.sampling.tokens import sample_token
 from artifex.generative_models.models.autoregressive.base import AutoregressiveModel
+
+
+def _draw_in_raster_order(
+    call: Callable[..., dict[str, Any]],
+    images: jax.Array,
+    is_missing: jax.Array,
+    key: jax.Array,
+    forward_arguments: dict[str, Any],
+    **options: Any,
+) -> jax.Array:
+    """Draw the missing pixels one channel at a time; ``options`` are those of sample_token."""
+    batch_size, height, width, channels = images.shape
+
+    def draw(values: jax.Array, position: jax.Array) -> jax.Array:
+        logits = call(values.reshape(images.shape), **forward_arguments)["logits"][:, position]
+        drawn = sample_token(logits, jax.random.fold_in(key, position), **options)
+        return values.at[:, position].set(drawn.astype(values.dtype))
+
+    def visit(values: jax.Array, position: jax.Array) -> tuple[jax.Array, None]:
+        missing = is_missing.reshape(-1)[position // channels]
+        return jax.lax.cond(missing, draw, lambda kept, _: kept, values, position), None
+
+    values = images.reshape(batch_size, -1)
+    positions = jnp.arange(height * width * channels)
+    return jax.lax.scan(visit, values, positions)[0].reshape(images.shape)
 
 
 def _follows_channel_order(
@@ -361,18 +385,20 @@ class PixelCNN(AutoregressiveModel):
         return self._draw_pixels(
             jnp.zeros((n_samples, *self.image_shape), dtype=jnp.int32),
             jnp.ones((height, width), dtype=jnp.bool_),
-            partial(sample_token, temperature=temperature, top_k=top_k, top_p=top_p),
             rngs,
-            **kwargs,
+            kwargs,
+            temperature=temperature,
+            top_k=top_k,
+            top_p=top_p,
         )
 
     def _draw_pixels(
         self,
         images: jax.Array,
         is_missing: jax.Array,
-        draw_values: Callable[[jax.Array, jax.Array], jax.Array],
         rngs: nnx.Rngs | None,
-        **kwargs: Any,
+        forward_arguments: dict[str, Any],
+        **options: Any,
     ) -> jax.Array:
         """Draw the missing pixels in raster order, channel by channel.
 
@@ -381,29 +407,22 @@ class PixelCNN(AutoregressiveModel):
         Args:
             images: Integer images [batch, height, width, channels]
             is_missing: Boolean mask [height, width] of the pixels to draw
-            draw_values: Draws a value from each row of logits with a key
             rngs: Random number generators (the model's own if None)
-            **kwargs: Additional keyword arguments of the forward pass
+            forward_arguments: Additional keyword arguments of the forward pass
+            **options: The options of ``sample_token``
 
         Returns:
             The completed images.
         """
-        key = self._get_rng_key(self._rngs if rngs is None else rngs, "sample")
-        call = inference_function(self)
-        batch_size, height, width, channels = images.shape
-
-        def draw(values: jax.Array, position: jax.Array) -> jax.Array:
-            logits = call(values.reshape(images.shape), **kwargs)["logits"][:, position]
-            drawn = draw_values(logits, jax.random.fold_in(key, position))
-            return values.at[:, position].set(drawn.astype(values.dtype))
-
-        def visit(values: jax.Array, position: jax.Array) -> tuple[jax.Array, None]:
-            missing = is_missing.reshape(-1)[position // channels]
-            return jax.lax.cond(missing, draw, lambda kept, _: kept, values, position), None
-
-        values = images.reshape(batch_size, -1)
-        positions = jnp.arange(height * width * channels)
-        return jax.lax.scan(visit, values, positions)[0].reshape(images.shape)
+        return run_in_inference_mode(
+            _draw_in_raster_order,
+            self,
+            images,
+            is_missing,
+            self._get_rng_key(self._rngs if rngs is None else rngs, "sample"),
+            forward_arguments,
+            **options,
+        )
 
     def loss_fn(
         self,
@@ -534,7 +553,9 @@ class PixelCNN(AutoregressiveModel):
         return self._draw_pixels(
             jnp.tile(conditioning[None].astype(jnp.int32), (n_samples, 1, 1, 1)),
             mask == 0,
-            partial(sample_token, temperature=temperature, top_k=top_k, top_p=top_p),
             rngs,
-            **kwargs,
+            kwargs,
+            temperature=temperature,
+            top_k=top_k,
+            top_p=top_p,
         )

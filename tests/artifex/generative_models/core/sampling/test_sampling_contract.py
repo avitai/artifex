@@ -257,11 +257,11 @@ def test_the_package_exports() -> None:
         "effective_sample_size",
         "euler_maruyama_step",
         "hmc_sampling",
-        "inference_function",
         "mala_sampling",
         "mcmc_sampling",
         "milstein_step",
         "nuts_sampling",
+        "run_in_inference_mode",
         "sample_token",
         "sde_sampling",
     ]
