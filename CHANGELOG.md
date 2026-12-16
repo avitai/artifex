@@ -89,6 +89,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TemporalAnalysis.detect_beats` returns one boolean per frame, and `estimate_tempo` raises for a
   signal too short to hold a period in its range, where it answered 120 BPM. The call returns
   `active_frames` in place of `energy_segments`; `segment_by_energy` still lists the segments.
+- `SpectralMetric` reports `higher_is_better=False`: the spectral convergence is zero for equal
+  magnitudes. Comparisons that read the old direction ranked the worse model first.
 
 ### Changed
 
@@ -172,6 +174,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   amplitude. The mel inverse no longer passes negative magnitudes on.
 - `SpectralAnalysis` places its mel band edges at their exact frequencies and reads `f_min` and
   `f_max`. The edges were rounded down to an FFT bin, so the mel spectra and MFCCs change.
+- `MelCepstralMetric` compares mel cepstra over every frame, at coefficients 1 to 13. It spaced its
+  filters evenly in hertz, read the first 10 frames only, and included coefficient 0, the loudness.
+  `SpectralMetric` uses the shared transform, whose frames cover both ends of the signal. Values of
+  both metrics change.
 
 ### Removed
 

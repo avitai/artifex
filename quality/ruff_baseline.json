@@ -34,13 +34,12 @@
       "RET504": 1
     },
     "src/artifex/benchmarks/metrics/audio.py": {
-      "ANN001": 14,
+      "ANN001": 10,
       "ANN003": 2,
-      "ANN202": 6,
+      "ANN202": 1,
       "ANN204": 2,
       "ARG002": 2,
-      "PLR0913": 1,
-      "RET504": 2
+      "PLR0913": 1
     },
     "src/artifex/benchmarks/metrics/core.py": {
       "PLR0402": 1,
