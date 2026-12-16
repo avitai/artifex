@@ -4,8 +4,11 @@ import jax
 import jax.numpy as jnp
 import pytest
 from flax import nnx
+from jax.test_util import check_grads
+from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
 from artifex.generative_models.core.configuration import (
+    BoxConstraintConfig,
     ProteinDihedralConfig,
     ProteinExtensionConfig,
     ProteinExtensionsConfig,
@@ -14,7 +17,7 @@ from artifex.generative_models.core.configuration import (
 from artifex.generative_models.core.configuration.geometric_config import (
     PointCloudNetworkConfig,
 )
-from artifex.generative_models.extensions.base import Extension
+from artifex.generative_models.extensions.base import BoxConstraintExtension, Extension
 from artifex.generative_models.modalities.protein.losses import (
     create_protein_structure_loss,
 )
@@ -366,3 +369,197 @@ def test_the_forward_pass_leaves_its_input_alone(model_config, protein_data):
 
     assert batch.keys() == protein_data.keys()
     assert all(batch[name] is protein_data[name] for name in batch)
+
+
+def test_amino_acid_only_forward_preserves_batch_conditioning_and_protein_extensions(model_config):
+    """Forward calls without ``atom_positions`` condition on ``aatype`` and pass 4D coordinates."""
+    model = ProteinPointCloudModel(model_config, rngs=nnx.Rngs(params=0, dropout=1))
+    model.eval()
+    aa_zeros = jnp.zeros((2, model.num_residues), dtype=jnp.int32)
+    aa_fives = jnp.full((2, model.num_residues), 5, dtype=jnp.int32)
+
+    out_zeros = model({"aatype": aa_zeros})
+    out_fives = model({"aatype": aa_fives})
+
+    expected_shape = (2, model.num_residues, model.num_atoms, 3)
+    assert out_zeros["positions"].shape == expected_shape
+    assert out_zeros["atom_positions"].shape == expected_shape
+    assert jnp.array_equal(out_zeros["positions"], out_zeros["atom_positions"])
+    assert not jnp.allclose(out_zeros["positions"], out_fives["positions"])
+    assert out_zeros["extension_outputs"]["backbone"]["distances"]["N-CA"].shape == (
+        2,
+        model.num_residues,
+    )
+    assert out_zeros["extension_outputs"]["dihedral"]["dihedrals"]["phi"].shape == (
+        2,
+        model.num_residues,
+    )
+
+    out_none = model(None)
+    assert out_none["atom_positions"].shape == (1, model.num_residues, model.num_atoms, 3)
+    assert out_none["extension_outputs"]["backbone"]["distances"]["N-CA"].shape == (
+        1,
+        model.num_residues,
+    )
+
+    out_flat = model(jnp.ones((3, model.num_points, 3)))
+    assert out_flat["atom_positions"].shape == (3, model.num_residues, model.num_atoms, 3)
+    assert out_flat["extension_outputs"]["backbone"]["distances"]["N-CA"].shape == (
+        3,
+        model.num_residues,
+    )
+
+    # Verify forward- and reverse-mode gradients of aa_proj, coord_proj, and
+    # transformer_blocks through aatype-only forward + loss_fn against float64
+    # central finite differences (excluding pos_embedding, a pre-existing XFAIL).
+    with jax.enable_x64(True):
+        smooth_network = PointCloudNetworkConfig(
+            name="smooth_protein_pc_network",
+            hidden_dims=(16,),
+            embed_dim=16,
+            num_heads=2,
+            num_layers=1,
+            use_positional_encoding=True,
+            activation="gelu",
+            dropout_rate=0.0,
+        )
+        smooth_config = ProteinPointCloudConfig(
+            name="smooth_protein_pc",
+            network=smooth_network,
+            num_points=model_config.num_points,
+            point_dim=3,
+            num_residues=model_config.num_residues,
+            num_atoms_per_residue=model_config.num_atoms_per_residue,
+            backbone_indices=model_config.backbone_indices,
+            extensions=model_config.extensions,
+            dropout_rate=0.0,
+        )
+        smooth_model = ProteinPointCloudModel(smooth_config, rngs=nnx.Rngs(params=0, dropout=1))
+        smooth_model.eval()
+        aa_input = jax.random.randint(jax.random.PRNGKey(3), (2, smooth_model.num_residues), 0, 20)
+        _ = smooth_model({"aatype": aa_input})
+        graphdef, params, rest = nnx.split(smooth_model, nnx.Param, ..., graph=False)
+        params64 = jax.tree.map(lambda a: a.astype(jnp.float64), params)
+        rest64 = jax.tree.map(
+            lambda a: (
+                a.astype(jnp.float64)
+                if hasattr(a, "dtype") and jnp.issubdtype(a.dtype, jnp.floating)
+                else a
+            ),
+            rest,
+        )
+        target64 = jax.random.normal(
+            jax.random.PRNGKey(4),
+            (2, smooth_model.num_residues, smooth_model.num_atoms, 3),
+            dtype=jnp.float64,
+        )
+        loss_batch = {
+            "atom_positions": target64,
+            "atom_mask": jnp.ones(
+                (2, smooth_model.num_residues, smooth_model.num_atoms), dtype=jnp.float64
+            ),
+        }
+
+        def total_loss(p):
+            mod = nnx.merge(graphdef, p, rest64)
+            return mod.loss_fn(loss_batch, mod({"aatype": aa_input}))["total_loss"]
+
+        grads = jax.grad(total_loss)(params64)
+        assert float(jnp.linalg.norm(grads["aa_proj"]["kernel"][...])) > 0.0
+        assert float(jnp.linalg.norm(grads["aa_proj"]["bias"][...])) > 0.0
+        assert float(jnp.linalg.norm(grads["coord_proj"]["kernel"][...])) > 0.0
+        tb_grad_norm = float(
+            jnp.sqrt(sum(jnp.sum(x * x) for x in jax.tree.leaves(grads["transformer_blocks"])))
+        )
+        assert tb_grad_norm > 0.0
+
+        present_aa = {int(v) for v in aa_input.ravel()}
+        absent_aa = sorted(set(range(20)) - present_aa)
+        assert absent_aa
+        aa_kernel_grad = grads["aa_proj"]["kernel"][...]
+        for idx in absent_aa:
+            assert bool(jnp.all(aa_kernel_grad[idx] == 0.0))
+
+        for group, seed in (("aa_proj", 11), ("coord_proj", 13), ("transformer_blocks", 17)):
+            group_leaves = jax.tree.leaves(params64[group])
+            keys = jax.random.split(jax.random.PRNGKey(seed), len(group_leaves))
+            raw_dir = [
+                jax.random.normal(k, leaf.shape, dtype=jnp.float64)
+                for k, leaf in zip(keys, group_leaves)
+            ]
+            dir_norm = jnp.sqrt(sum(jnp.sum(x * x) for x in raw_dir))
+            direction = jax.tree.map(jnp.zeros_like, params64)
+            direction[group] = jax.tree.unflatten(
+                jax.tree.structure(params64[group]),
+                [x / dir_norm for x in raw_dir],
+            )
+            dir_deriv = float(
+                sum(
+                    jnp.sum(g * d)
+                    for g, d in zip(jax.tree.leaves(grads), jax.tree.leaves(direction))
+                )
+            )
+            assert abs(dir_deriv) > 1e-2
+            check_grads(
+                jax.jit(
+                    lambda step, d=direction: total_loss(
+                        jax.tree.map(lambda p, u: p + step * u, params64, d)
+                    )
+                ),
+                (jnp.zeros((), jnp.float64),),
+                order=1,
+                modes=("fwd", "rev"),
+                eps=1e-6,
+                rtol=1e-7,
+                atol=1e-7,
+            )
+
+
+def test_protein_point_cloud_projecting_extension_syncs_4d_positions_and_atom_positions(
+    model_config, rngs
+):
+    """Projecting ``positions`` on ProteinPointCloudModel syncs 4D views for downstream extensions."""
+    bound = 0.5
+    model = ProteinPointCloudModel(model_config, rngs=rngs)
+    model.eval()
+    box = BoxConstraintExtension(
+        BoxConstraintConfig(
+            name="box",
+            value_key="positions",
+            projection_enabled=True,
+            lower=-bound,
+            upper=bound,
+        ),
+        rngs=rngs,
+    )
+    # Place the projecting box constraint ahead of protein extensions.
+    model.extensions = nnx.Dict({"box": box, **dict(model.extensions.items())})
+
+    aa = jax.random.randint(jax.random.PRNGKey(5), (2, model.num_residues), 0, 20)
+    outputs = model({"aatype": aa})
+
+    raw_coords = model.coord_proj(outputs["embeddings"])
+    assert int(jnp.sum(jnp.abs(raw_coords) > bound)) > 0
+
+    expected_shape = (2, model.num_residues, model.num_atoms, 3)
+    assert outputs["atom_positions"].shape == expected_shape
+    assert outputs["positions"].shape == expected_shape
+    # Pure assignment (results["positions"] = results["atom_positions"]), zero arithmetic.
+    assert jnp.array_equal(outputs["positions"], outputs["atom_positions"])
+    assert float(jnp.max(jnp.abs(outputs["atom_positions"]))) <= bound
+
+    # Downstream backbone distances match the projected 4D atom_positions (not unprojected coords).
+    def n_ca_distance(atoms: jax.Array) -> jax.Array:
+        return jnp.linalg.norm(atoms[:, :, 1, :] - atoms[:, :, 0, :], axis=-1)
+
+    with jax.enable_x64(True):
+        atoms64 = outputs["atom_positions"].astype(jnp.float64)
+        expected_n_ca = n_ca_distance(atoms64)
+        dist_condition = mixed_condition_number(n_ca_distance, atoms64)
+
+    assert_forward_error(
+        outputs["extension_outputs"]["backbone"]["distances"]["N-CA"],
+        expected_n_ca,
+        condition=dist_condition,
+        what="downstream backbone N-CA distances from projected 4D atom_positions",
+    )

@@ -90,6 +90,19 @@ class GeometricModel(GenerativeModel):
         """
         raise NotImplementedError("Must be implemented by subclass")
 
+    def _sync_after_projection(self, previous: Any, updated: Any) -> Any:
+        """Keep derived coordinate views aligned after an extension projects outputs.
+
+        Args:
+            previous: Output payload before ``extension.project``.
+            updated: Output payload returned by ``extension.project``.
+
+        Returns:
+            Synchronized output payload for downstream extensions and callers.
+        """
+        del previous
+        return updated
+
     def apply_extensions(self, inputs: Any, outputs: Any) -> tuple[Any, dict[str, Any]]:
         """Apply the model extensions to the outputs; a pure loss extension adds nothing here.
 
@@ -110,7 +123,16 @@ class GeometricModel(GenerativeModel):
             extension_outputs[name] = ext_result
 
             if isinstance(extension, ConstraintExtension):
-                processed_outputs = extension.project(processed_outputs)
+                previous_outputs = processed_outputs
+                project_input = (
+                    dict(processed_outputs)
+                    if isinstance(processed_outputs, dict)
+                    else processed_outputs
+                )
+                projected = extension.project(project_input)
+                if isinstance(previous_outputs, dict) and isinstance(projected, dict):
+                    projected = {**previous_outputs, **projected}
+                processed_outputs = self._sync_after_projection(previous_outputs, projected)
 
         return processed_outputs, extension_outputs
 

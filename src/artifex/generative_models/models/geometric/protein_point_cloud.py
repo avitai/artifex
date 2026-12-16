@@ -63,26 +63,17 @@ class ProteinPointCloudModel(PointCloudModel):
 
         prepared = dict(x)
         aatype = prepared["aatype"]
-        batch_size, seq_length = aatype.shape
+        aa_batch_size, seq_length = aatype.shape
         aa_embeddings = self._encode_aatype(aatype)
 
-        if "atom_positions" in prepared:
-            atom_positions = prepared["atom_positions"]
-            if len(atom_positions.shape) == 4:
-                batch_size, num_residues, num_atoms, coords_dim = atom_positions.shape
-                prepared["positions"] = atom_positions.reshape(
-                    batch_size, num_residues * num_atoms, coords_dim
-                )
+        if aa_embeddings.ndim == 3:
+            aa_embeddings = (
+                aa_embeddings[:, :, None, :]
+                .repeat(self.num_atoms, axis=2)
+                .reshape(aa_batch_size, seq_length * self.num_atoms, self.embed_dim)
+            )
 
-            if aa_embeddings.ndim == 3:
-                aa_embeddings = (
-                    aa_embeddings[:, :, None, :]
-                    .repeat(self.num_atoms, axis=2)
-                    .reshape(batch_size, seq_length * self.num_atoms, self.embed_dim)
-                )
-
-            prepared["features"] = aa_embeddings
-
+        prepared["features"] = aa_embeddings
         return prepared
 
     def _resolve_atom_shape(
@@ -114,19 +105,20 @@ class ProteinPointCloudModel(PointCloudModel):
             Dictionary of outputs.
         """
         prepared_x = self._prepare_protein_inputs(x)
-        outputs = super().__call__(prepared_x, rngs=rngs)
+        normalized_x, outputs, input_atom_shape = self._forward_point_cloud_core(
+            prepared_x, rngs=rngs
+        )
 
-        if "positions" in outputs:
-            positions = outputs["positions"]
-            atom_shape = self._resolve_atom_shape(positions, None)
-            if atom_shape is not None:
-                positions = positions.reshape(atom_shape)
-                outputs["positions"] = positions
+        atom_shape = self._resolve_atom_shape(outputs["positions"], input_atom_shape)
+        if atom_shape is not None:
+            outputs["atom_positions"] = outputs["positions"].reshape(atom_shape)
 
-            if len(positions.shape) == 4:
-                outputs["atom_positions"] = positions
+        processed_outputs, extension_outputs = self.apply_extensions(normalized_x, outputs)
+        results = {**processed_outputs, "extension_outputs": extension_outputs}
+        if "atom_positions" in results and results["atom_positions"].ndim == 4:
+            results["positions"] = results["atom_positions"]
 
-        return outputs
+        return results
 
     def sample(self, n_samples: int = 1, *, rngs: nnx.Rngs | None = None) -> jax.Array:
         """Generate samples from the model.
