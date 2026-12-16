@@ -398,9 +398,6 @@
       "RET505": 1
     },
     "src/artifex/generative_models/extensions/registry.py": {
-      "ANN201": 1,
-      "ANN202": 1,
-      "ANN204": 1,
       "PLR0913": 1
     },
     "src/artifex/generative_models/extensions/vision/augmentation.py": {

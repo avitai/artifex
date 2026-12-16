@@ -37,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   split at a pinned revision, and downloads only the files of that split.
 - `ShapeNetDataset` with `data_source="modelnet"` downloads the ModelNet40 archive from its
   publisher, checks its SHA-256 and stores the categories asked for.
+- `register_extension` takes the extension's `config_class`, which `create_extension(name)` builds
+  with its defaults, and `create_extension` passes further keyword arguments to the constructor.
+- The registry ships `box_constraint` and `flat_bottom_constraint`.
 
 ### Breaking
 
@@ -95,6 +98,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `artifex.generative_models.modalities.text.TextTokenizer`. It takes `vocab_size`, `max_length` and
   `special_tokens`, which the extension read from a config field that does not exist, and
   `apply_masking` takes a `key`. The registry no longer lists `advanced_tokenization`.
+- `ExtensionsRegistry.register_extension` takes `Extension` classes only, not any `nnx.Module`.
 
 ### Changed
 
@@ -190,6 +194,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   models did not match after a restart. A text that is too long keeps its end token, and sizes with
   no room for words or markers raise. Ids change. The multi-modal alignment score takes its random
   projections from the `rngs` the suite is built with, not from a salted hash.
+- `create_extension("spectral_analysis")` and `create_extension("temporal_analysis")` build without
+  a config. The registry imports the shipped extensions when it is imported, so an error in one is
+  raised instead of leaving that extension out.
 
 ### Removed
 

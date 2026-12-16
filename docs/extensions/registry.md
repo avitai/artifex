@@ -6,7 +6,10 @@
 
 **Source:** `src/artifex/generative_models/extensions/registry.py`
 
-Registry and discovery surface for the shipped extension families.
+Finds extensions by name, modality or capability and builds them from their configs.
+`register_extension()` takes the extension's config class, and `create_extension(name)` without a
+config builds one with its defaults. Further keyword arguments of `create_extension()` go to the
+extension's constructor.
 
 ## Top-Level Module Exports
 
