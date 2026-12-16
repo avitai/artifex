@@ -402,11 +402,11 @@ learning_rates = {
 ```python
 # Generate samples using Langevin dynamics MCMC
 n_samples = 16
-model.eval()  # Set to evaluation mode for sampling
 samples = model.generate(
     n_samples=n_samples,
     shape=(784,),         # Shape of each sample (must match input_dim for MLP)
     n_steps=100,          # More steps = better quality
+    rngs=nnx.Rngs(0),     # Keys for this draw; the model's own when omitted
     step_size=0.01,
     noise_scale=0.005,
 )

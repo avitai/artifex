@@ -254,9 +254,8 @@ class EnergyBasedModel(GenerativeModel):
         *,
         shape: tuple[int, ...] | None = None,
         n_steps: int = 100,
-        step_size: float = 0.01,
-        noise_scale: float = 0.005,
-        **kwargs,
+        rngs: nnx.Rngs | None = None,
+        **chain_options: Any,
     ) -> jax.Array:
         """Generate samples using Langevin dynamics MCMC, in inference mode.
 
@@ -264,9 +263,10 @@ class EnergyBasedModel(GenerativeModel):
             n_samples: Number of samples to generate
             shape: Shape of each sample (excluding batch dimension)
             n_steps: Number of MCMC steps
-            step_size: Step size for Langevin dynamics
-            noise_scale: Standard deviation of noise added at each step
-            **kwargs: Additional arguments
+            rngs: Keys for the samples, read from the ``sample`` stream; the model's own when
+                omitted.
+            **chain_options: Further options of ``langevin_dynamics``, such as ``step_size``,
+                ``noise_scale``, ``temperature`` and ``grad_clip``.
 
         Returns:
             Generated samples of shape (n_samples, *shape)
@@ -277,7 +277,7 @@ class EnergyBasedModel(GenerativeModel):
         if shape is None:
             raise ValueError("shape must be provided for sample generation")
 
-        sample_key = self.rngs.sample()
+        sample_key = (self.rngs if rngs is None else rngs).sample()
 
         # Initialize samples from uniform noise
         key, subkey = jax.random.split(sample_key)
@@ -287,9 +287,8 @@ class EnergyBasedModel(GenerativeModel):
             energy_fn=inference_view(self).energy,
             initial_samples=samples,
             n_steps=n_steps,
-            step_size=step_size,
-            noise_scale=noise_scale,
             rng_key=key,
+            **chain_options,
         )
 
 
