@@ -368,18 +368,6 @@
     "src/artifex/generative_models/core/sampling/sde.py": {
       "PLR0913": 3
     },
-    "src/artifex/generative_models/extensions/audio_processing/spectral.py": {
-      "ANN204": 1,
-      "ARG002": 2,
-      "RET504": 5,
-      "RET505": 1
-    },
-    "src/artifex/generative_models/extensions/audio_processing/temporal.py": {
-      "ANN204": 1,
-      "ARG002": 2,
-      "RET504": 2,
-      "RET505": 3
-    },
     "src/artifex/generative_models/extensions/base/extensions.py": {
       "ARG002": 7,
       "PLR0911": 1,

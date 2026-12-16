@@ -81,6 +81,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SpectrogramProcessor`, `WaveformProcessor` and `create_audio_processor` no longer take `rngs`,
   which nothing read. `from_representation` takes it, and draws the starting phase of the
   Griffin-Lim estimate from its `sample` stream. The phase starts at zero without it.
+- `SpectralAnalysis` takes an `AudioSpectralConfig` and `TemporalAnalysis` an `AudioTemporalConfig`.
+  They asked for an `ExtensionConfig` and looked for sizes in an `extensions` field it does not
+  have, so every instance ran at the defaults.
+- The audio extensions return features only. The `extension_type` and `error` entries are gone, and
+  outputs without a waveform raise `KeyError`.
+- `TemporalAnalysis.detect_beats` returns one boolean per frame, and `estimate_tempo` raises for a
+  signal too short to hold a period in its range, where it answered 120 BPM. The call returns
+  `active_frames` in place of `energy_segments`; `segment_by_energy` still lists the segments.
+
+### Changed
+
+- The audio extensions run under `jit`, `grad` and `vmap` and take a batch in every method but
+  `segment_by_energy`. `AudioSpectralConfig` gained `window_type`.
 
 ### Fixed
 
@@ -157,6 +170,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SpectrogramProcessor` inverts its own transform. The overlap-add skipped the division by the
   summed squared window, so a Hann window with three quarters overlap returned 1.5 times the
   amplitude. The mel inverse no longer passes negative magnitudes on.
+- `SpectralAnalysis` places its mel band edges at their exact frequencies and reads `f_min` and
+  `f_max`. The edges were rounded down to an FFT bin, so the mel spectra and MFCCs change.
 
 ### Removed
 

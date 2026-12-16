@@ -205,6 +205,7 @@ OWNER_PAGES: dict[str, dict[str, object]] = {
                 "compute_rhythm_features",
                 "compute_temporal_features",
                 "compute_pulse_clarity",
+                "active_frames",
                 "segment_by_energy",
             ],
         },
