@@ -40,7 +40,7 @@ This example depends on the following Artifex source files:
 
 ## What You'll Learn
 
-1. **PyTorch3D-Style Data Loading** - ShapeNet dataset with automatic fallbacks
+1. **Shape Loading** - `ShapeNetDataset` over synthetic shapes, ModelNet40 or local ShapeNet files
 2. **Point Cloud Generation** - Training geometric generative models
 3. **Chamfer Distance Loss** - Geometric loss functions
 4. **Complete Training Pipeline** - Real optimization with schedulers
@@ -49,7 +49,7 @@ This example depends on the following Artifex source files:
 
 ## Key Features Demonstrated
 
-- PyTorch3D-inspired ShapeNet data loading with synthetic fallback
+- Shape loading from the source `data_source` names
 - Complete training loop with Adam optimizer and cosine scheduler
 - Geometric loss functions (Chamfer distance)
 - Complete evaluation metrics
@@ -77,7 +77,7 @@ jupyter lab examples/generative_models/geometric/geometric_benchmark_demo.ipynb
 ## Expected Output
 
 The demo will:
-1. Initialize PyTorch3D-style ShapeNet dataset (or synthetic fallback)
+1. Initialize the shape dataset from its configured source
 2. Create point cloud model with transformer architecture
 3. Train for 50 epochs with real optimization
 4. Generate visualizations every 25 epochs
@@ -109,8 +109,8 @@ This demo uses a focused subset (airplanes) for efficient training.
 
 ## Troubleshooting
 
-**Issue:** Dataset download fails
-**Solution:** The example automatically falls back to synthetic data
+**Issue:** The dataset raises `FileNotFoundError`
+**Solution:** Put the ShapeNet files in `data_path`, or set `data_source` to "synthetic"
 
 **Issue:** Training too slow
 **Solution:** Reduce num_epochs or batch_size in configuration
@@ -138,7 +138,6 @@ We import complete components for geometric model training:
 """
 
 # %%
-import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -151,12 +150,6 @@ import numpy as np
 import optax
 from substrax.artifacts import resolve_output_dir
 
-
-# Add project root to path for imports
-project_root = Path(__file__).parent.parent
-sys.path.insert(0, str(project_root / "src"))
-
-# Import all necessary components
 from artifex.benchmarks.datasets.geometric import (
     ShapeNetDataset,
 )
@@ -1010,10 +1003,10 @@ def main():
             "num_points": 1024,  # Manageable size for demo
             "synsets": ["02691156"],  # Just airplanes for focused demo
             "normalize": True,
-            "data_source": "synthetic",  # Use synthetic for reliable demo
+            # Box models, which need no download. "modelnet" downloads the ModelNet40 meshes
+            # (2 GB) to data_path, and "shapenet" reads ShapeNet Core from it.
+            "data_source": "synthetic",
             "demo_mode": True,
-            # Note: Change to "auto" to try downloading real ShapeNet data
-            # "data_source": "auto",  # Try real data: ShapeNet -> ModelNet -> synthetic
             "models_per_synset": 30,  # Enough for meaningful training
             "split_ratios": {"train": 0.7, "val": 0.15, "test": 0.15},
         },
@@ -1176,7 +1169,7 @@ def main():
 
     print("✅ COMPLETE DEMO COMPLETED SUCCESSFULLY!")
     print("\n🏆 Key Achievements:")
-    print("   ✅ PyTorch3D-style dataset loading with fallbacks")
+    print("   ✅ Shape loading from the configured source")
     print("   ✅ Complete training pipeline with real optimization")
     print("   ✅ Complete evaluation metrics")
     print("   ✅ Production-ready logging and checkpointing")
@@ -1207,7 +1200,7 @@ if __name__ == "__main__":
 
 ### What You Learned
 
-- ✅ **PyTorch3D-Style Data Loading**: ShapeNet dataset with automatic fallbacks
+- ✅ **Shape Loading**: `ShapeNetDataset` over the configured source
 - ✅ **Point Cloud Generation**: Training transformer-based geometric models
 - ✅ **Chamfer Distance Loss**: Core geometric loss for point clouds
 - ✅ **Complete Training Pipeline**: Real optimization with Adam and cosine schedule
@@ -1243,7 +1236,7 @@ The demo trains a point cloud generation model that:
 
 ### Experiments to Try
 
-1. **Real Data**: Change `data_source` to "auto" to download ShapeNet
+1. **Real Data**: Change `data_source` to "modelnet" to download ModelNet40 (2 GB)
 2. **More Categories**: Add synsets like cars (02958343) or chairs (03001627)
 3. **Larger Models**: Increase `embed_dim` to 256 or `num_layers` to 8
 4. **Different Optimizers**: Try AdamW with weight_decay=1e-4
@@ -1259,8 +1252,8 @@ The demo trains a point cloud generation model that:
 
 ### Troubleshooting Common Issues
 
-**Problem:** Dataset download fails
-**Solution:** Uses synthetic fallback automatically
+**Problem:** The dataset raises `FileNotFoundError`
+**Solution:** Put the ShapeNet files in `data_path`, or set `data_source` to "synthetic"
 
 **Problem:** Training too slow
 **Solution:** Reduce num_epochs or batch_size

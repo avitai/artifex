@@ -188,7 +188,6 @@ tmp/
 # Test and benchmark results
 test_results/
 benchmark_results/
-test_shapenet_data/
 
 # JAX/ML specific
 *.npy

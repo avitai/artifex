@@ -2,12 +2,6 @@ src/artifex/benchmarks/datasets/ffhq.py
     DOC501: Method `FFHQDataset.__getitem__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `FFHQDataset.__getitem__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['IndexError'].
 --------------------
-src/artifex/benchmarks/datasets/geometric.py
-    DOC501: Method `ShapeNetDataset.__init__` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `ShapeNetDataset.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError'].
-    DOC501: Method `ShapeNetDataset.__getitem__` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `ShapeNetDataset.__getitem__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['IndexError'].
---------------------
 src/artifex/benchmarks/datasets/protein_dataset.py
     DOC501: Method `SyntheticProteinDataset.__init__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `SyntheticProteinDataset.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError'].

@@ -122,7 +122,7 @@ dependencies ship behind extras:
 | --- | --- | --- |
 | `cli` | typer | the `artifex` command and `python -m artifex.cli` |
 | `geometric` | trimesh | the mesh datasets under `artifex.benchmarks.datasets` |
-| `benchmarks` | `cli`, `geometric`, datasets, huggingface-hub | `artifex.benchmarks` |
+| `benchmarks` | `cli`, `geometric`, datasets | `artifex.benchmarks` |
 | `analysis` | graphviz | `artifex.generative_models.utils.code_analysis` |
 | `logging` | mlflow, wandb, tensorboard | the experiment trackers |
 

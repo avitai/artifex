@@ -28,7 +28,7 @@ jupyter lab examples/generative_models/geometric/geometric_benchmark_demo.ipynb
 
 ## Why It Is Demo-Only
 
-- benchmark-grade ShapeNet assets are not auto-downloaded by the supported runtime
+- ShapeNet Core needs a registered account, so you download it and pass its directory as `data_path`
 - the shipped walkthrough intentionally opts into retained synthetic data for reproducibility
 - the public CLI does not ship a supported benchmark runner for this workflow
 
