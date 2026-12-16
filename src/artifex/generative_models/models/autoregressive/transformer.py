@@ -14,6 +14,7 @@ from artifex.generative_models.core.layers import (
     SinusoidalPositionalEncoding,
     TransformerEncoderBlock,
 )
+from artifex.generative_models.core.sampling.inference import inference_function
 from artifex.generative_models.models.autoregressive.base import AutoregressiveModel
 
 
@@ -194,7 +195,8 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
 
         Args:
             n_samples: Number of sequences to generate
-            prompt: Optional prompt tokens [prompt_len] or [batch, prompt_len]
+            prompt: Optional prompt tokens [prompt_len] or [batch, prompt_len]; without one,
+                each sequence begins with ``START_TOKEN``
             max_length: Maximum generation length
             rngs: Random number generators
             temperature: Sampling temperature
@@ -233,72 +235,22 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
             elif n_samples < batch_size:
                 prompt = prompt[:n_samples]
 
-            # Initialize sequences with prompt
-            sequences = jnp.zeros((n_samples, max_length), dtype=jnp.int32)
-            sequences = sequences.at[:, :prompt_len].set(prompt)
-            start_pos = prompt_len
         else:
-            # Initialize empty sequences
-            sequences = jnp.zeros((n_samples, max_length), dtype=jnp.int32)
-            start_pos = 0
+            prompt = jnp.full((n_samples, 1), self.START_TOKEN, dtype=jnp.int32)
+            prompt_len = 1
 
-        # Get sampling key
-        sample_key = self._get_rng_key(rngs, "sample")
+        sequences = jnp.zeros((n_samples, max_length), dtype=jnp.int32)
+        sequences = sequences.at[:, :prompt_len].set(prompt)
 
-        # Generate autoregressively
-        for pos in range(start_pos, max_length):
-            # Only process up to current position for efficiency
-            current_seq = sequences[:, : pos + 1]
-
-            # Get logits for current position
-            outputs = self(current_seq, rngs=rngs, **kwargs)
-            logits = cast(jax.Array, outputs["logits"])
-
-            # Extract logits for current position
-            current_logits = logits[:, pos, :]  # [n_samples, vocab_size]
-
-            # Apply temperature
-            if temperature != 1.0:
-                current_logits = current_logits / temperature
-
-            # Apply top-k filtering
-            if top_k is not None:
-                top_k_logits, top_k_indices = jax.lax.top_k(current_logits, top_k)
-                # Create mask for top-k indices
-                vocab_range = jnp.arange(self.vocab_size)[None, :]  # [1, vocab_size]
-                top_k_indices_expanded = top_k_indices[:, :, None]  # [batch, top_k, 1]
-                # [batch, vocab_size]
-                top_k_mask = jnp.any(vocab_range == top_k_indices_expanded, axis=1)
-                # Set non-top-k logits to very negative value
-                current_logits = jnp.where(top_k_mask, current_logits, -1e9)
-
-            # Apply top-p (nucleus) sampling
-            if top_p is not None:
-                sorted_indices = jnp.argsort(-current_logits, axis=-1)
-                sorted_logits = jnp.take_along_axis(current_logits, sorted_indices, axis=-1)
-                sorted_probs = nnx.softmax(sorted_logits, axis=-1)
-                cumulative_probs = jnp.cumsum(sorted_probs, axis=-1)
-
-                # Find cutoff
-                cutoff_mask = cumulative_probs <= top_p
-                # Keep at least one token
-                cutoff_mask = cutoff_mask.at[:, 0].set(True)
-
-                # Set logits beyond cutoff to very negative value
-                filtered_sorted_logits = jnp.where(cutoff_mask, sorted_logits, -1e9)
-                # Map back to original order
-                current_logits = jnp.take_along_axis(
-                    filtered_sorted_logits, jnp.argsort(sorted_indices, axis=-1), axis=-1
-                )
-
-            # Sample next token
-            sample_key, subkey = jax.random.split(sample_key)
-            next_tokens = jax.random.categorical(subkey, current_logits, axis=-1)
-
-            # Update sequences
-            sequences = sequences.at[:, pos].set(next_tokens.astype(jnp.int32))
-
-        return sequences
+        return self._continue(
+            sequences,
+            prompt_len,
+            rngs=rngs,
+            temperature=temperature,
+            top_k=top_k,
+            top_p=top_p,
+            **kwargs,
+        )
 
     def generate_with_cache(
         self,
@@ -330,81 +282,6 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         raise NotImplementedError(
             "KV-cached transformer generation is not implemented; use generate(...) instead."
         )
-
-        if rngs is None:
-            rngs = self._rngs
-
-        if max_length is None:
-            max_length = self.sequence_length
-
-        # Initialize sequences
-        if prompt is not None:
-            prompt_len = len(prompt)
-            sequences = jnp.tile(prompt[None, :], (n_samples, 1))
-            # Pad to max_length
-            padding = jnp.zeros((n_samples, max_length - prompt_len))
-            sequences = jnp.concatenate([sequences, padding], axis=1)
-            start_pos = prompt_len
-        else:
-            sequences = jnp.zeros((n_samples, max_length))
-            start_pos = 0
-
-        # Get sampling key
-        sample_key = self._get_rng_key(rngs, "sample")
-
-        # Generate autoregressively
-        for pos in range(start_pos, max_length):
-            # Only process up to current position for efficiency
-            current_seq = sequences[:, : pos + 1]
-
-            # Get logits for current position
-            outputs = self(current_seq, rngs=rngs, **kwargs)
-            logits = cast(jax.Array, outputs["logits"])
-
-            # Extract logits for current position
-            current_logits = logits[:, pos, :]  # [n_samples, vocab_size]
-
-            # Apply temperature
-            if temperature != 1.0:
-                current_logits = current_logits / temperature
-
-            # Apply top-k filtering
-            if top_k is not None:
-                top_k_logits, top_k_indices = jax.lax.top_k(current_logits, top_k)
-                # Set non-top-k logits to very negative value
-                current_logits = jnp.where(
-                    jnp.arange(self.vocab_size)[None, :] == top_k_indices[:, :, None],
-                    current_logits[:, None, :],
-                    -1e9,
-                ).min(axis=1)
-
-            # Apply top-p (nucleus) sampling
-            if top_p is not None:
-                sorted_indices = jnp.argsort(-current_logits, axis=-1)
-                sorted_logits = jnp.take_along_axis(current_logits, sorted_indices, axis=-1)
-                sorted_probs = nnx.softmax(sorted_logits, axis=-1)
-                cumulative_probs = jnp.cumsum(sorted_probs, axis=-1)
-
-                # Find cutoff
-                cutoff_mask = cumulative_probs <= top_p
-                # Keep at least one token
-                cutoff_mask = cutoff_mask.at[:, 0].set(True)
-
-                # Set logits beyond cutoff to very negative value
-                filtered_sorted_logits = jnp.where(cutoff_mask, sorted_logits, -1e9)
-                # Map back to original order
-                current_logits = jnp.take_along_axis(
-                    filtered_sorted_logits, jnp.argsort(sorted_indices, axis=-1), axis=-1
-                )
-
-            # Sample next token
-            sample_key, subkey = jax.random.split(sample_key)
-            next_tokens = jax.random.categorical(subkey, current_logits, axis=-1)
-
-            # Update sequences
-            sequences = sequences.at[:, pos].set(next_tokens)
-
-        return sequences
 
     def compute_perplexity(
         self, sequences: jax.Array, *, rngs: nnx.Rngs | None = None, **kwargs
@@ -449,18 +326,15 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         prompt: jax.Array | None = None,
         beam_size: int = 4,
         max_length: int | None = None,
-        *,
-        rngs: nnx.Rngs | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> tuple[jax.Array, jax.Array]:
-        """Generate sequences using beam search.
+        """Generate sequences using beam search, with the model in inference mode.
 
         Args:
             prompt: Optional prompt tokens [prompt_len]
             beam_size: Size of the beam
             max_length: Maximum generation length
-            rngs: Random number generators
-            **kwargs: Additional keyword arguments
+            **kwargs: Additional keyword arguments of the forward pass
 
         Returns:
             Tuple of (sequences, scores) for top beam_size sequences
@@ -468,54 +342,28 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         if max_length is None:
             max_length = self.sequence_length
 
-        # Initialize beam
-        if prompt is not None:
-            prompt_len = len(prompt)
-            # Start with prompt repeated for each beam
-            sequences = jnp.tile(prompt[None, :], (beam_size, 1))
-            # Pad to max_length
-            padding = jnp.zeros((beam_size, max_length - prompt_len))
-            sequences = jnp.concatenate([sequences, padding], axis=1)
-            scores = jnp.zeros(beam_size)
-            start_pos = prompt_len
-        else:
-            sequences = jnp.zeros((beam_size, max_length))
-            scores = jnp.zeros(beam_size)
-            start_pos = 0
+        if prompt is None:
+            prompt = jnp.array([self.START_TOKEN])
+        start_pos = len(prompt)
+        sequences = jnp.zeros((beam_size, max_length), dtype=jnp.int32)
+        sequences = sequences.at[:, :start_pos].set(prompt)
+        # The beams begin as copies of one prefix: only the first may be extended at first.
+        scores = jnp.full(beam_size, -jnp.inf).at[0].set(0.0)
 
-        # Beam search
-        for pos in range(start_pos, max_length):
-            # Get logits for all beams
-            current_seq = sequences[:, : pos + 1]
-            outputs = self(current_seq, rngs=rngs, **kwargs)
-            logits = outputs["logits"]
+        call = inference_function(self)
 
-            # Extract logits for current position
-            current_logits = logits[:, pos, :]  # [beam_size, vocab_size]
+        def extend(
+            beams: tuple[jax.Array, jax.Array], position: jax.Array
+        ) -> tuple[tuple[jax.Array, jax.Array], None]:
+            sequences, scores = beams
+            logits = call(sequences, **kwargs)["logits"][:, position - 1]
+            extended = (scores[:, None] + nnx.log_softmax(logits, axis=-1)).flatten()
+            scores, best = jax.lax.top_k(extended, beam_size)
+            beam, token = jnp.divmod(best, self.vocab_size)
+            return (sequences[beam].at[:, position].set(token), scores), None
 
-            # Compute log probabilities
-            log_probs = nnx.log_softmax(current_logits, axis=-1)
-
-            # Expand scores for all possible next tokens
-            expanded_scores = scores[:, None] + log_probs  # [beam_size, vocab_size]
-
-            # Find top beam_size candidates
-            flat_scores = expanded_scores.flatten()
-            top_indices = jnp.argsort(-flat_scores)[:beam_size]
-
-            # Convert flat indices back to beam and token indices
-            beam_indices = top_indices // self.vocab_size
-            token_indices = top_indices % self.vocab_size
-
-            # Update sequences and scores
-            new_sequences = sequences[beam_indices]
-            new_sequences = new_sequences.at[:, pos].set(token_indices)
-            new_scores = flat_scores[top_indices]
-
-            sequences = new_sequences
-            scores = new_scores
-
-        return sequences, scores
+        beams, _ = jax.lax.scan(extend, (sequences, scores), jnp.arange(start_pos, max_length))
+        return beams
 
     def get_attention_weights(
         self,
@@ -539,12 +387,3 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         raise NotImplementedError(
             "Attention-weight extraction is not implemented by the retained transformer surface."
         )
-
-        if layer_idx is None:
-            layer_idx = self.num_layers - 1
-
-        # This is a simplified version - in practice, you'd need to modify
-        # the transformer layers to return attention weights
-        # For now, return placeholder
-        batch_size, seq_len = x.shape
-        return jnp.zeros((batch_size, self.num_heads, seq_len, seq_len))

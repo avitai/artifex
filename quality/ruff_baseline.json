@@ -703,18 +703,16 @@
     },
     "src/artifex/generative_models/models/autoregressive/transformer.py": {
       "ANN002": 1,
-      "ANN003": 6,
+      "ANN003": 5,
       "ANN204": 1,
-      "ARG002": 4,
-      "C901": 1,
-      "PLR0912": 1,
+      "ARG002": 2,
       "PLR0913": 2,
       "RET504": 1
     },
     "src/artifex/generative_models/models/autoregressive/wavenet.py": {
       "ANN003": 7,
       "ANN204": 3,
-      "ARG002": 9,
+      "ARG002": 7,
       "B007": 3,
       "RET504": 1
     },

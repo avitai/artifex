@@ -529,7 +529,6 @@ sequences, scores = model.beam_search(
     prompt=prompt,
     beam_size=5,
     max_length=128,
-    rngs=rngs
 )
 print(f"Top sequence shape: {sequences.shape}")  # [beam_size, max_length]
 print(f"Scores shape: {scores.shape}")            # [beam_size]

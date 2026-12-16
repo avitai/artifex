@@ -282,50 +282,6 @@ class WaveNet(AutoregressiveModel):
             "Incremental cached WaveNet generation is not implemented; use generate(...) instead."
         )
 
-        if rngs is None:
-            rngs = self._rngs
-
-        if max_length is None:
-            max_length = self.sequence_length
-
-        # Initialize sequences
-        sequences = jnp.zeros((n_samples, max_length), dtype=jnp.int32)
-
-        # Get sampling key
-        sample_key = self._get_rng_key(rngs, "sample")
-
-        # For fast generation, we'd need to implement incremental convolution
-        # For now, use the standard autoregressive generation
-        for pos in range(max_length):
-            # Only process up to current position
-            current_seq = sequences[:, : pos + 1]
-
-            # Pad to minimum required length for the model
-            min_length = max(pos + 1, self.kernel_size)
-            if current_seq.shape[1] < min_length:
-                padding = jnp.zeros((n_samples, min_length - current_seq.shape[1]), dtype=jnp.int32)
-                current_seq = jnp.concatenate([padding, current_seq], axis=1)
-
-            # Get logits
-            outputs = self(current_seq, rngs=rngs, training=False, **kwargs)
-            logits = outputs["logits"]
-
-            # Extract logits for last position
-            current_logits = logits[:, -1, :]  # [n_samples, vocab_size]
-
-            # Apply temperature
-            if temperature != 1.0:
-                current_logits = current_logits / temperature
-
-            # Sample next token
-            sample_key, subkey = jax.random.split(sample_key)
-            next_tokens = jax.random.categorical(subkey, current_logits, axis=-1)
-
-            # Update sequences
-            sequences = sequences.at[:, pos].set(next_tokens)
-
-        return sequences
-
     def compute_receptive_field(self) -> int:
         """Compute the receptive field of the model.
 
@@ -447,24 +403,6 @@ class WaveNet(AutoregressiveModel):
             jnp.tile(conditioning[None, :], (n_samples, 1))
         )
 
-        # Get sampling key
-        sample_key = self._get_rng_key(rngs, "sample")
-
-        # Generate new tokens
-        for pos in range(conditioning_length, total_length):
-            # Get logits for current sequence
-            current_seq = sequences[:, : pos + 1]
-            outputs = self(current_seq, rngs=rngs, training=False, **kwargs)
-            logits = outputs["logits"]
-
-            # Extract logits for current position
-            current_logits = logits[:, pos, :] / temperature
-
-            # Sample next token
-            sample_key, subkey = jax.random.split(sample_key)
-            next_tokens = jax.random.categorical(subkey, current_logits, axis=-1)
-
-            # Update sequences
-            sequences = sequences.at[:, pos].set(next_tokens)
-
-        return sequences
+        return self._continue(
+            sequences, conditioning_length, rngs=rngs, temperature=temperature, **kwargs
+        )

@@ -144,15 +144,6 @@
       "qualname": "get_config_path",
       "rank": "C"
     },
-    "src/artifex/generative_models/core/base.py:method:MLP.get_num_params": {
-      "complexity": 14,
-      "endline": 658,
-      "kind": "method",
-      "lineno": 631,
-      "path": "src/artifex/generative_models/core/base.py",
-      "qualname": "MLP.get_num_params",
-      "rank": "C"
-    },
     "src/artifex/generative_models/core/cli/config_commands.py:function:_load_supported_typed_document": {
       "complexity": 16,
       "endline": 257,
@@ -443,9 +434,9 @@
     },
     "src/artifex/generative_models/extensions/nlp/embeddings.py:method:TextEmbeddings.__call__": {
       "complexity": 13,
-      "endline": 669,
+      "endline": 580,
       "kind": "method",
-      "lineno": 594,
+      "lineno": 505,
       "path": "src/artifex/generative_models/extensions/nlp/embeddings.py",
       "qualname": "TextEmbeddings.__call__",
       "rank": "C"
@@ -470,9 +461,9 @@
     },
     "src/artifex/generative_models/extensions/protein/constraints.py:function:calculate_dihedral_angles": {
       "complexity": 14,
-      "endline": 1182,
+      "endline": 1149,
       "kind": "function",
-      "lineno": 1081,
+      "lineno": 1048,
       "path": "src/artifex/generative_models/extensions/protein/constraints.py",
       "qualname": "calculate_dihedral_angles",
       "rank": "C"
@@ -542,7 +533,7 @@
     },
     "src/artifex/generative_models/modalities/tabular/datasets.py:function:create_synthetic_tabular_dataset": {
       "complexity": 12,
-      "endline": 252,
+      "endline": 249,
       "kind": "function",
       "lineno": 159,
       "path": "src/artifex/generative_models/modalities/tabular/datasets.py",
@@ -593,15 +584,6 @@
       "path": "src/artifex/generative_models/modalities/timeseries/base.py",
       "qualname": "TimeseriesModalityConfig.__post_init__",
       "rank": "D"
-    },
-    "src/artifex/generative_models/models/autoregressive/transformer.py:method:TransformerAutoregressiveModel.generate": {
-      "complexity": 12,
-      "endline": 301,
-      "kind": "method",
-      "lineno": 181,
-      "path": "src/artifex/generative_models/models/autoregressive/transformer.py",
-      "qualname": "TransformerAutoregressiveModel.generate",
-      "rank": "C"
     },
     "src/artifex/generative_models/models/diffusion/latent.py:method:LDMModel._compute_latent_spatial_shape": {
       "complexity": 13,
@@ -695,9 +677,9 @@
     },
     "src/artifex/generative_models/models/vae/encoders.py:function:create_encoder": {
       "complexity": 11,
-      "endline": 340,
+      "endline": 343,
       "kind": "function",
-      "lineno": 276,
+      "lineno": 279,
       "path": "src/artifex/generative_models/models/vae/encoders.py",
       "qualname": "create_encoder",
       "rank": "C"
@@ -722,9 +704,9 @@
     },
     "src/artifex/generative_models/training/trainer.py:method:Trainer.train": {
       "complexity": 20,
-      "endline": 594,
+      "endline": 593,
       "kind": "method",
-      "lineno": 481,
+      "lineno": 480,
       "path": "src/artifex/generative_models/training/trainer.py",
       "qualname": "Trainer.train",
       "rank": "C"

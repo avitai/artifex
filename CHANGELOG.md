@@ -44,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `precompute_rope_freqs` and `apply_rope` are in `core.layers.positional`, next to
   `RotaryPositionalEncoding`, which uses them too. `extensions.nlp.embeddings` had its own copy
   and no longer defines them.
+- An autoregressive sample begins with `AutoregressiveModel.START_TOKEN` (token 0) or with the
+  prompt, and the first drawn token is the next one. `beam_search` takes no `rngs`.
+  `generate` refuses a `temperature` that is not positive, a `top_k` below 1 and a `top_p` outside
+  (0, 1].
 
 ### Fixed
 
@@ -79,6 +83,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   batch's keys and the keys they read when a batch has none of them. They used the whole dict as
   the data and failed later with an unrelated error. The WaveNet loss reads the same keys as the
   other autoregressive models.
+- The transformer and WaveNet draw token `t` from the prediction at `t - 1`, which is what their
+  loss trains. `generate`, `sample_with_conditioning`, `conditional_generate` and `beam_search`
+  read the logits at `t`, where the model sees the empty slot it is about to fill.
+- `top_p` keeps the token that reaches the probability, as published. It kept only the tokens
+  below it.
+- `beam_search` starts from one beam, so it no longer returns copies of one sequence.
+- Autoregressive decoding runs the model with dropout off and compiles one loop. It recompiled
+  the transformer at every length.
 
 ### Removed
 
