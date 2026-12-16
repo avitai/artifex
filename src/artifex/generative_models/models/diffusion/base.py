@@ -6,7 +6,6 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
-from substrax.math import safe_divide
 
 from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.configuration import DiffusionConfig
@@ -23,6 +22,7 @@ from artifex.generative_models.core.noise_schedule import (
     create_noise_schedule,
     extract_timesteps_into_tensor,
     NoiseSchedule,
+    weight_for_prediction_type,
 )
 from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.backbones.builder import create_backbone
@@ -147,7 +147,7 @@ class DiffusionModel(GenerativeModel):
                 f"Valid options are: {sorted(DIFFUSION_LOSSES)}"
             )
 
-        self.prediction_type: str = config.prediction_type
+        self.prediction_type = config.prediction_type
         if self.prediction_type not in VALID_DIFFUSION_PREDICTION_TYPES:
             raise ValueError(
                 f"Unsupported diffusion prediction_type '{self.prediction_type}'. "
@@ -498,12 +498,9 @@ class DiffusionModel(GenerativeModel):
         if self.snr_gamma is None:
             return jnp.ones((t.shape[0],), dtype=dtype)
         snr_t = self.noise_schedule.snr(t)
-        clipped_snr = jnp.minimum(snr_t, self.snr_gamma)
-        if self.prediction_type == "epsilon":
-            return safe_divide(clipped_snr, snr_t, fill_value=1.0)
-        if self.prediction_type == "x0":
-            return clipped_snr
-        return safe_divide(clipped_snr, snr_t + 1.0)
+        return weight_for_prediction_type(
+            jnp.minimum(snr_t, self.snr_gamma), snr_t, self.prediction_type
+        )
 
     def _reduce_diffusion_loss(
         self,

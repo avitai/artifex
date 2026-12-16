@@ -478,10 +478,11 @@ for epoch in range(num_epochs):
 
 | Parameter | Options | Description |
 |-----------|---------|-------------|
-| `prediction_type` | `"epsilon"`, `"v_prediction"`, `"sample"` | What the model predicts |
+| `prediction_type` | `"epsilon"`, `"x0"`, `"v"` | What the model predicts |
 | `timestep_sampling` | `"uniform"`, `"logit_normal"`, `"mode"` | How timesteps are sampled |
 | `loss_weighting` | `"uniform"`, `"snr"`, `"min_snr"`, `"edm"` | Loss weighting scheme |
-| `snr_gamma` | float (default 5.0) | Gamma for min-SNR weighting |
+| `snr_gamma` | float (default 5.0) | Largest ratio min-SNR weighting keeps |
+| `sigma_data` | float (default 0.5) | Data standard deviation in EDM weighting |
 | `ema_decay` | float (default 0.9999) | EMA decay rate |
 
 ### Training with EMA (Exponential Moving Average)

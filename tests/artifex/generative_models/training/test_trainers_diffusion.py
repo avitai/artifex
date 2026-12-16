@@ -16,6 +16,7 @@ References:
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Literal
 
 import jax
@@ -120,13 +121,13 @@ class TestDiffusionTrainingConfig:
         )
 
         config = DiffusionTrainingConfig(
-            prediction_type="v_prediction",
+            prediction_type="v",
             timestep_sampling="logit_normal",
             loss_weighting="min_snr",
             snr_gamma=3.0,
             ema_decay=0.999,
         )
-        assert config.prediction_type == "v_prediction"
+        assert config.prediction_type == "v"
         assert config.timestep_sampling == "logit_normal"
         assert config.loss_weighting == "min_snr"
         assert config.snr_gamma == 3.0
@@ -138,7 +139,7 @@ class TestDiffusionTrainingConfig:
             DiffusionTrainingConfig,
         )
 
-        for pred_type in ["epsilon", "v_prediction", "x_start"]:
+        for pred_type in ["epsilon", "v", "x0"]:
             config = DiffusionTrainingConfig(prediction_type=pred_type)
             assert config.prediction_type == pred_type
 
@@ -151,6 +152,26 @@ class TestDiffusionTrainingConfig:
         for sampling in ["uniform", "logit_normal", "mode"]:
             config = DiffusionTrainingConfig(timestep_sampling=sampling)
             assert config.timestep_sampling == sampling
+
+    @pytest.mark.parametrize("option", ["prediction_type", "timestep_sampling", "loss_weighting"])
+    def test_config_refuses_unknown_options(self, option: str) -> None:
+        """An option outside the vocabulary is an error, not the default behaviour."""
+        from artifex.generative_models.training.trainers.diffusion_trainer import (
+            DiffusionTrainingConfig,
+        )
+
+        with pytest.raises(ValueError, match=option):
+            DiffusionTrainingConfig(**{option: "unknown"})
+
+    @pytest.mark.parametrize("option", ["snr_gamma", "sigma_data"])
+    def test_config_refuses_non_positive_scales(self, option: str) -> None:
+        """Both scales divide or bound a positive weight."""
+        from artifex.generative_models.training.trainers.diffusion_trainer import (
+            DiffusionTrainingConfig,
+        )
+
+        with pytest.raises(ValueError, match=option):
+            DiffusionTrainingConfig(**{option: 0.0})
 
     def test_config_all_loss_weighting(self) -> None:
         """DiffusionTrainingConfig should support all loss weighting schemes."""
@@ -295,7 +316,7 @@ class TestLossWeighting:
             DiffusionTrainingConfig,
         )
 
-        config = DiffusionTrainingConfig(loss_weighting="snr")
+        config = DiffusionTrainingConfig(prediction_type="x0", loss_weighting="snr")
         trainer = DiffusionTrainer(noise_schedule, config)
 
         t_low = jnp.array([10])  # Low noise
@@ -347,37 +368,51 @@ class TestLossWeighting:
         # Weight should be close to 1.0
         assert weight[0] > 0.5  # Should be reasonably close to 1
 
+    @pytest.mark.parametrize("prediction_type", ["epsilon", "x0", "v"])
     @pytest.mark.parametrize("weighting", ["snr", "min_snr", "edm"])
-    def test_weights_match_float64_at_every_timestep(
+    def test_weights_match_the_published_formulas_at_every_timestep(
         self,
         noise_schedule: NoiseSchedule,
         weighting: Literal["snr", "min_snr", "edm"],
+        prediction_type: Literal["epsilon", "x0", "v"],
     ) -> None:
-        """Weights keep float32 accuracy where ``alphas_cumprod`` is close to one.
+        """Each weight is its clean-data form over ``SNR`` for noise and ``SNR + 1`` for velocity.
 
-        Each weight is a quotient and a product of positive schedule values, so its relative
-        condition number is at most two: one for the numerator and one for the denominator.
+        Hang et al. (2023), sections 3.4 and 4.2, give the two SNR weights and the divisors;
+        Karras et al. (2022), table 1, give the EDM weight with ``sigma**2 = 1 / SNR``. A relative
+        change of the ratio changes every weight by at most as much, and the ratio has two inputs,
+        so the condition number is at most two.
         """
         from artifex.generative_models.training.trainers.diffusion_trainer import (
             DiffusionTrainer,
             DiffusionTrainingConfig,
         )
 
-        trainer = DiffusionTrainer(
-            noise_schedule, DiffusionTrainingConfig(loss_weighting=weighting)
+        config = DiffusionTrainingConfig(
+            prediction_type=prediction_type, loss_weighting=weighting, sigma_data=0.5
         )
+        trainer = DiffusionTrainer(noise_schedule, config)
         alphas_cumprod, one_minus = _float64_schedule(noise_schedule)
         snr = alphas_cumprod / one_minus
-        expected = {
+        sigma = np.sqrt(one_minus / alphas_cumprod)
+        clean_data_weight = {
             "snr": snr,
-            "min_snr": np.minimum(snr, trainer.config.snr_gamma) / snr,
-            "edm": 1.0 / (one_minus / alphas_cumprod + 1.0),
+            "min_snr": np.minimum(snr, config.snr_gamma),
+            "edm": (sigma**2 + 0.5**2) / (sigma * 0.5) ** 2,
         }[weighting]
+        expected = clean_data_weight / {"epsilon": snr, "x0": 1.0, "v": snr + 1.0}[prediction_type]
 
-        weights = np.asarray(trainer.get_loss_weight(jnp.arange(noise_schedule.num_timesteps)))
+        weights = np.asarray(
+            jax.jit(trainer.get_loss_weight)(jnp.arange(noise_schedule.num_timesteps))
+        )
 
         for step, (weight, reference) in enumerate(zip(weights, expected, strict=True)):
-            assert_forward_error(weight, reference, condition=2.0, what=f"{weighting} at {step}")
+            assert_forward_error(
+                weight,
+                reference,
+                condition=2.0,
+                what=f"{weighting} weight of {prediction_type} at {step}",
+            )
 
 
 # =============================================================================
@@ -427,9 +462,7 @@ class TestPredictionTargets:
             DiffusionTrainingConfig,
         )
 
-        trainer = DiffusionTrainer(
-            noise_schedule, DiffusionTrainingConfig(prediction_type="v_prediction")
-        )
+        trainer = DiffusionTrainer(noise_schedule, DiffusionTrainingConfig(prediction_type="v"))
         steps = jnp.arange(noise_schedule.num_timesteps)
         ones = jnp.ones((noise_schedule.num_timesteps, 2, 3))
         alphas_cumprod, one_minus = _float64_schedule(noise_schedule)
@@ -457,7 +490,7 @@ class TestPredictionTargets:
             DiffusionTrainingConfig,
         )
 
-        config = DiffusionTrainingConfig(prediction_type="x_start")
+        config = DiffusionTrainingConfig(prediction_type="x0")
         trainer = DiffusionTrainer(noise_schedule, config)
 
         x0 = jnp.ones((2, 16)) * 0.5
@@ -497,6 +530,25 @@ class TestDiffusionLossComputation:
 
         assert loss.shape == ()
         assert jnp.isfinite(loss)
+
+    def test_compute_loss_refuses_a_model_with_another_prediction_type(
+        self,
+        noise_schedule: NoiseSchedule,
+        sample_batch: dict,
+        rng_key: jax.Array,
+    ) -> None:
+        """A model that reads its output as noise cannot be trained to predict the velocity."""
+        from artifex.generative_models.training.trainers.diffusion_trainer import (
+            DiffusionTrainer,
+            DiffusionTrainingConfig,
+        )
+
+        model = SimpleDiffusionModel(rngs=nnx.Rngs(0))
+        model.config = SimpleNamespace(prediction_type="epsilon")
+        trainer = DiffusionTrainer(noise_schedule, DiffusionTrainingConfig(prediction_type="v"))
+
+        with pytest.raises(ValueError, match="disagrees with model.config.prediction_type"):
+            trainer.compute_loss(model, sample_batch, rng_key)
 
     def test_compute_loss_returns_metrics(
         self,

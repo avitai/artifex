@@ -22,6 +22,27 @@ FLOW_PREDICTION_KEYS: tuple[str, ...] = (
 )
 
 
+def require_matching_prediction_type(model: nnx.Module, prediction_type: str) -> None:
+    """Refuse a model whose configuration names another prediction type than its trainer.
+
+    A model that reads its output as one quantity and is trained to predict another trains without
+    an error and then samples wrongly. A model without a configured prediction type is accepted.
+
+    Args:
+        model: The model to train.
+        prediction_type: The prediction type the trainer is configured with.
+
+    Raises:
+        ValueError: If ``model.config.prediction_type`` is set to something else.
+    """
+    configured = getattr(getattr(model, "config", None), "prediction_type", None)
+    if configured is not None and configured != prediction_type:
+        raise ValueError(
+            f"The trainer's prediction_type='{prediction_type}' disagrees with "
+            f"model.config.prediction_type='{configured}'"
+        )
+
+
 def extract_batch_data(
     batch: dict[str, Any],
     keys: tuple[str, ...] = ("image", "data"),
