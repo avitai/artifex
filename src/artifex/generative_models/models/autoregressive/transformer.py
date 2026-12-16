@@ -121,14 +121,20 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         self.causal_mask = create_causal_mask(config.sequence_length)
 
     def __call__(
-        self, x: jax.Array, *args, rngs: nnx.Rngs | None = None, **kwargs
+        self,
+        x: jax.Array,
+        *,
+        rngs: nnx.Rngs | None = None,
+        mask: jax.Array | None = None,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         """Forward pass through transformer.
 
         Args:
             x: Input token indices [batch, seq_len]
-            *args: Additional positional arguments for interface compatibility
             rngs: Random number generators
+            mask: Boolean padding mask [batch, seq_len], True for a real token. No position
+                attends to padding, except a padded position to itself
             **kwargs: Additional keyword arguments
 
         Returns:
@@ -151,6 +157,11 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
 
         # Expand mask for batch and heads: [1, 1, seq_len, seq_len]
         attention_mask = attention_mask[None, None, :, :]
+        if mask is not None:
+            # Without its own token, a padded position at the start would have nothing to
+            # attend to, and the softmax of an empty set spreads over every later token.
+            own_token = jnp.eye(seq_len, dtype=jnp.bool_)
+            attention_mask = attention_mask & (mask.astype(jnp.bool_)[:, None, None, :] | own_token)
 
         # Pass through transformer layers
         hidden_states = embeddings
