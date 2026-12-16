@@ -98,8 +98,7 @@ class TestEBM:
         # Check basic attributes
         assert ebm.sample_buffer is not None
         assert isinstance(ebm.sample_buffer, SampleBuffer)
-        assert ebm.mcmc_steps == 60
-        assert ebm.mcmc_step_size == 0.01
+        assert ebm.mcmc is config.mcmc
         assert ebm.alpha == 0.01
 
     @jax_required
@@ -261,12 +260,12 @@ class TestEBM:
         assert retrieved_config["input_dim"] == 10
         assert retrieved_config["energy_network"]["network_type"] == "mlp"
         assert retrieved_config["energy_network"]["hidden_dims"] == (32, 16)
-        assert retrieved_config["sample_buffer_capacity"] == 128
-        assert retrieved_config["sample_buffer_reinit_prob"] == 0.1
-        assert retrieved_config["mcmc_steps"] == 60
-        assert retrieved_config["mcmc_step_size"] == 0.01
-        assert retrieved_config["mcmc_noise_scale"] == 0.005
-        assert retrieved_config["mcmc_clip_value"] == 0.03
+        assert retrieved_config["sample_buffer"]["capacity"] == 128
+        assert retrieved_config["sample_buffer"]["reinit_prob"] == 0.1
+        assert retrieved_config["mcmc"]["n_steps"] == 60
+        assert retrieved_config["mcmc"]["step_size"] == 0.01
+        assert retrieved_config["mcmc"]["noise_scale"] == 0.005
+        assert retrieved_config["mcmc"]["clip_value"] == 0.03
         assert retrieved_config["alpha"] == 0.01
 
     @jax_required
