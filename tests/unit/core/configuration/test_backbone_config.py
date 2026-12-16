@@ -23,7 +23,7 @@ from artifex.generative_models.core.configuration.backbone_config import (
     UNetBackboneConfig,
 )
 from artifex.generative_models.core.configuration.base_network import BaseNetworkConfig
-from artifex.generative_models.factory.builders.backbone_builder import (
+from artifex.generative_models.models.backbones.builder import (
     create_backbone,
     get_backbone_config_type,
 )

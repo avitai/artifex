@@ -24,7 +24,7 @@ from artifex.generative_models.core.noise_schedule import (
     extract_timesteps_into_tensor,
     NoiseSchedule,
 )
-from artifex.generative_models.factory.builders.backbone_builder import create_backbone
+from artifex.generative_models.models.backbones.builder import create_backbone
 from artifex.generative_models.training.utils import (
     extract_model_prediction,
     reduce_masked_per_sample_loss,

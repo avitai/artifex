@@ -7767,8 +7767,6 @@
   "tests/unit/core/configuration/test_energy_function_factory.py::TestCreateCNNEnergyFunction::test_cnn_hidden_dims_from_config": 0.009,
   "tests/unit/core/configuration/test_energy_function_factory.py::TestCreateCNNEnergyFunction::test_cnn_input_channels_required": 0.001,
   "tests/unit/core/configuration/test_energy_function_factory.py::TestCreateCNNEnergyFunction::test_create_cnn_energy_function": 0.009,
-  "tests/unit/core/configuration/test_energy_function_factory.py::TestCreateEnergyFunctionExists::test_factory_accepts_config_and_rngs": 0.007,
-  "tests/unit/core/configuration/test_energy_function_factory.py::TestCreateEnergyFunctionExists::test_factory_function_exists": 0.001,
   "tests/unit/core/configuration/test_energy_function_factory.py::TestCreateMLPEnergyFunction::test_create_mlp_energy_function": 0.006,
   "tests/unit/core/configuration/test_energy_function_factory.py::TestCreateMLPEnergyFunction::test_mlp_hidden_dims_from_config": 0.007,
   "tests/unit/core/configuration/test_energy_function_factory.py::TestCreateMLPEnergyFunction::test_mlp_input_dim_required": 0.002,

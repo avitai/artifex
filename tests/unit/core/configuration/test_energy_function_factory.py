@@ -12,6 +12,8 @@ from flax import nnx
 from artifex.generative_models.core.configuration.energy_config import (
     EnergyNetworkConfig,
 )
+from artifex.generative_models.models.energy.base import CNNEnergyFunction, MLPEnergyFunction
+from artifex.generative_models.models.energy.builder import create_energy_function
 
 
 # =============================================================================
@@ -50,34 +52,6 @@ def cnn_energy_config():
 
 
 # =============================================================================
-# Factory Function Existence Tests
-# =============================================================================
-
-
-class TestCreateEnergyFunctionExists:
-    """Test that create_energy_function factory exists."""
-
-    def test_factory_function_exists(self):
-        """Test that create_energy_function function exists."""
-        from artifex.generative_models.factory.builders.energy_builder import (
-            create_energy_function,
-        )
-
-        assert create_energy_function is not None
-        assert callable(create_energy_function)
-
-    def test_factory_accepts_config_and_rngs(self, mlp_energy_config, rngs):
-        """Test that factory accepts config and rngs parameters."""
-        from artifex.generative_models.factory.builders.energy_builder import (
-            create_energy_function,
-        )
-
-        # Should not raise - just test call signature
-        result = create_energy_function(mlp_energy_config, input_dim=10, rngs=rngs)
-        assert result is not None
-
-
-# =============================================================================
 # MLP Energy Function Tests
 # =============================================================================
 
@@ -87,11 +61,6 @@ class TestCreateMLPEnergyFunction:
 
     def test_create_mlp_energy_function(self, mlp_energy_config, rngs):
         """Test creating MLPEnergyFunction from config."""
-        from artifex.generative_models.factory.builders.energy_builder import (
-            create_energy_function,
-        )
-        from artifex.generative_models.models.energy.base import MLPEnergyFunction
-
         energy_fn = create_energy_function(mlp_energy_config, input_dim=10, rngs=rngs)
 
         assert energy_fn is not None
@@ -99,10 +68,6 @@ class TestCreateMLPEnergyFunction:
 
     def test_mlp_hidden_dims_from_config(self, mlp_energy_config, rngs):
         """Test that hidden_dims are used from config."""
-        from artifex.generative_models.factory.builders.energy_builder import (
-            create_energy_function,
-        )
-
         energy_fn = create_energy_function(mlp_energy_config, input_dim=10, rngs=rngs)
 
         # Check that hidden_dims from config were used
@@ -110,20 +75,12 @@ class TestCreateMLPEnergyFunction:
 
     def test_mlp_input_dim_required(self, mlp_energy_config, rngs):
         """Test that input_dim is required for MLP energy function."""
-        from artifex.generative_models.factory.builders.energy_builder import (
-            create_energy_function,
-        )
-
         with pytest.raises((ValueError, TypeError)):
             # input_dim not provided
             create_energy_function(mlp_energy_config, rngs=rngs)
 
     def test_mlp_use_bias_from_config(self, rngs):
         """Test that use_bias is used from config."""
-        from artifex.generative_models.factory.builders.energy_builder import (
-            create_energy_function,
-        )
-
         config_with_bias = EnergyNetworkConfig(
             name="test",
             hidden_dims=(32,),
@@ -156,11 +113,6 @@ class TestCreateCNNEnergyFunction:
 
     def test_create_cnn_energy_function(self, cnn_energy_config, rngs):
         """Test creating CNNEnergyFunction from config."""
-        from artifex.generative_models.factory.builders.energy_builder import (
-            create_energy_function,
-        )
-        from artifex.generative_models.models.energy.base import CNNEnergyFunction
-
         energy_fn = create_energy_function(cnn_energy_config, input_channels=3, rngs=rngs)
 
         assert energy_fn is not None
@@ -168,10 +120,6 @@ class TestCreateCNNEnergyFunction:
 
     def test_cnn_hidden_dims_from_config(self, cnn_energy_config, rngs):
         """Test that hidden_dims are used from config."""
-        from artifex.generative_models.factory.builders.energy_builder import (
-            create_energy_function,
-        )
-
         energy_fn = create_energy_function(cnn_energy_config, input_channels=3, rngs=rngs)
 
         # Check that hidden_dims from config were used
@@ -179,10 +127,6 @@ class TestCreateCNNEnergyFunction:
 
     def test_cnn_input_channels_required(self, cnn_energy_config, rngs):
         """Test that input_channels is required for CNN energy function."""
-        from artifex.generative_models.factory.builders.energy_builder import (
-            create_energy_function,
-        )
-
         with pytest.raises((ValueError, TypeError)):
             # input_channels not provided
             create_energy_function(cnn_energy_config, rngs=rngs)
@@ -198,11 +142,6 @@ class TestNetworkTypeDispatch:
 
     def test_mlp_type_creates_mlp(self, rngs):
         """Test network_type='mlp' creates MLPEnergyFunction."""
-        from artifex.generative_models.factory.builders.energy_builder import (
-            create_energy_function,
-        )
-        from artifex.generative_models.models.energy.base import MLPEnergyFunction
-
         config = EnergyNetworkConfig(
             name="test",
             hidden_dims=(32, 64),
@@ -216,11 +155,6 @@ class TestNetworkTypeDispatch:
 
     def test_cnn_type_creates_cnn(self, rngs):
         """Test network_type='cnn' creates CNNEnergyFunction."""
-        from artifex.generative_models.factory.builders.energy_builder import (
-            create_energy_function,
-        )
-        from artifex.generative_models.models.energy.base import CNNEnergyFunction
-
         config = EnergyNetworkConfig(
             name="test",
             hidden_dims=(16, 32),
@@ -253,10 +187,6 @@ class TestActivationFunction:
 
     def test_gelu_activation(self, rngs):
         """Test gelu activation is mapped correctly."""
-        from artifex.generative_models.factory.builders.energy_builder import (
-            create_energy_function,
-        )
-
         config = EnergyNetworkConfig(
             name="test",
             hidden_dims=(32,),
@@ -271,10 +201,6 @@ class TestActivationFunction:
 
     def test_silu_activation(self, rngs):
         """Test silu activation is mapped correctly."""
-        from artifex.generative_models.factory.builders.energy_builder import (
-            create_energy_function,
-        )
-
         config = EnergyNetworkConfig(
             name="test",
             hidden_dims=(32,),
@@ -297,10 +223,6 @@ class TestDropoutRate:
 
     def test_mlp_dropout_rate_from_config(self, rngs):
         """Test that dropout_rate is used from config for MLP."""
-        from artifex.generative_models.factory.builders.energy_builder import (
-            create_energy_function,
-        )
-
         config = EnergyNetworkConfig(
             name="test",
             hidden_dims=(32,),
@@ -315,10 +237,6 @@ class TestDropoutRate:
 
     def test_mlp_zero_dropout_no_layer(self, rngs):
         """Test that zero dropout doesn't create dropout layer."""
-        from artifex.generative_models.factory.builders.energy_builder import (
-            create_energy_function,
-        )
-
         config = EnergyNetworkConfig(
             name="test",
             hidden_dims=(32,),
