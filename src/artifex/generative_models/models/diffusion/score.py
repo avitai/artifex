@@ -8,6 +8,7 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 
+from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import ScoreDiffusionConfig
 from artifex.generative_models.models.diffusion.base import DiffusionModel
 
@@ -71,22 +72,6 @@ class ScoreDiffusionModel(DiffusionModel):
         # Use input_shape from config
         self.input_dim = config.input_shape
 
-    def _expand_sigma(self, sigma: jax.Array, x: jax.Array) -> jax.Array:
-        """Expand sigma to broadcast with x.
-
-        Args:
-            sigma: Noise level with shape (batch,)
-            x: Input tensor with shape (batch, ...)
-
-        Returns:
-            Sigma expanded to shape (batch, 1, 1, ...) to broadcast with x
-        """
-        # Expand sigma to match the number of dimensions in x
-        # From (batch,) to (batch, 1, 1, ...) with len(x.shape)-1 trailing 1s
-        for _ in range(len(x.shape) - 1):
-            sigma = sigma[..., None]
-        return sigma
-
     def score(self, x: jax.Array, t: jax.Array) -> jax.Array:
         """Compute the score function.
 
@@ -101,7 +86,7 @@ class ScoreDiffusionModel(DiffusionModel):
         sigma = self._get_sigma(t)
 
         # Expand sigma for proper broadcasting with input dimensions
-        sigma_expanded = self._expand_sigma(sigma, x)
+        sigma_expanded = expand_dims_to_match(sigma, x.ndim)
 
         # Scale input by sigma
         scaled_x = x / sigma_expanded
@@ -153,7 +138,7 @@ class ScoreDiffusionModel(DiffusionModel):
 
         # Get noise level and expand for broadcasting
         sigma = self._get_sigma(t)
-        sigma_expanded = self._expand_sigma(sigma, x)
+        sigma_expanded = expand_dims_to_match(sigma, x.ndim)
 
         # Add isotropic Gaussian noise matching the reverse SDE prior
         eps = jax.random.normal(rngs.noise(), x.shape, dtype=x.dtype)
@@ -208,8 +193,8 @@ class ScoreDiffusionModel(DiffusionModel):
             d_sigma = (sigma_next - sigma) / dt
 
             # Expand sigma and d_sigma for proper broadcasting
-            sigma_expanded = self._expand_sigma(sigma, x)
-            d_sigma_expanded = self._expand_sigma(d_sigma, x)
+            sigma_expanded = expand_dims_to_match(sigma, x.ndim)
+            d_sigma_expanded = expand_dims_to_match(d_sigma, x.ndim)
 
             # Update using Euler-Maruyama
             drift = -0.5 * d_sigma_expanded * score_val

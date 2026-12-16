@@ -13,6 +13,7 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 
+from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import StableDiffusionConfig
 from artifex.generative_models.models.diffusion.stable_diffusion import StableDiffusionModel
 
@@ -79,13 +80,11 @@ class DDPMScheduler:
         Returns:
             Noisy samples
         """
-        sqrt_alpha_prod = self.sqrt_alphas_cumprod[timesteps]
-        sqrt_one_minus_alpha_prod = self.sqrt_one_minus_alphas_cumprod[timesteps]
-
-        # Reshape for broadcasting
-        while len(sqrt_alpha_prod.shape) < len(original_samples.shape):
-            sqrt_alpha_prod = sqrt_alpha_prod[..., None]
-            sqrt_one_minus_alpha_prod = sqrt_one_minus_alpha_prod[..., None]
+        ndim = original_samples.ndim
+        sqrt_alpha_prod = expand_dims_to_match(self.sqrt_alphas_cumprod[timesteps], ndim)
+        sqrt_one_minus_alpha_prod = expand_dims_to_match(
+            self.sqrt_one_minus_alphas_cumprod[timesteps], ndim
+        )
 
         noisy_samples = sqrt_alpha_prod * original_samples + sqrt_one_minus_alpha_prod * noise
         return noisy_samples

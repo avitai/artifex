@@ -26,6 +26,7 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 
+from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration.base_dataclass import ConfigDocument
 from artifex.generative_models.core.configuration.validation import validate_positive_float
 
@@ -248,7 +249,6 @@ class ConsistencyModel(nnx.Module):
         Returns:
             Denoised prediction matching ``x.shape``.
         """
-        broadcast_shape = (-1,) + (1,) * (x.ndim - 1)
         s = _promote_sigma(sigma)
         if self.config.use_edm_preconditioning:
             c_skip, c_out, c_in, c_noise = consistency_preconditioning(
@@ -256,7 +256,7 @@ class ConsistencyModel(nnx.Module):
                 sigma_min=self.config.sigma_min,
                 sigma_data=self.config.sigma_data,
             )
-            raw = self.backbone(c_in.reshape(broadcast_shape) * x, c_noise, **backbone_kwargs)
+            raw = self.backbone(expand_dims_to_match(c_in, x.ndim) * x, c_noise, **backbone_kwargs)
         else:
             c_skip, c_out = consistency_scalings(
                 s,
@@ -265,7 +265,7 @@ class ConsistencyModel(nnx.Module):
             )
             raw = self.backbone(x, s, **backbone_kwargs)
 
-        return c_skip.reshape(broadcast_shape) * x + c_out.reshape(broadcast_shape) * raw
+        return expand_dims_to_match(c_skip, x.ndim) * x + expand_dims_to_match(c_out, x.ndim) * raw
 
     def per_sample_consistency_loss(  # noqa: PLR0913  # explicit kw-only training inputs + rngs
         self,
@@ -303,11 +303,10 @@ class ConsistencyModel(nnx.Module):
         Returns:
             Per-sample consistency losses of shape ``(B,)``.
         """
-        bshape = (-1,) + (1,) * (x_clean.ndim - 1)
         s_curr = _promote_sigma(sigma_curr)
         s_next = _promote_sigma(sigma_next)
-        x_next = x_clean + s_next.reshape(bshape) * noise
-        x_curr = x_clean + s_curr.reshape(bshape) * noise
+        x_next = x_clean + expand_dims_to_match(s_next, x_clean.ndim) * noise
+        x_curr = x_clean + expand_dims_to_match(s_curr, x_clean.ndim) * noise
 
         teacher = self if target_model is None else target_model
         if rngs is not None:

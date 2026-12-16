@@ -7,10 +7,11 @@ import jax.numpy as jnp
 from flax import nnx
 from substrax.math import safe_divide, safe_sqrt
 
+from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import DDPMConfig
+from artifex.generative_models.core.model_outputs import extract_model_prediction
 from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.diffusion.base import DiffusionModel
-from artifex.generative_models.training.utils import extract_model_prediction
 
 
 class DDPMModel(DiffusionModel):
@@ -203,13 +204,7 @@ class DDPMModel(DiffusionModel):
         t_prev_arr = jnp.asarray(t_prev, dtype=jnp.int32)
         clamped = jnp.maximum(t_prev_arr, 0)
         extracted = self._extract_into_tensor(self.alphas_cumprod, clamped, broadcast_shape)
-        if t_prev_arr.ndim == 0:
-            terminal_mask = jnp.broadcast_to(t_prev_arr < 0, broadcast_shape)
-        else:
-            batch_size = broadcast_shape[0]
-            mask_1d = jnp.broadcast_to(t_prev_arr < 0, (batch_size,))
-            target_shape = (batch_size,) + (1,) * (len(broadcast_shape) - 1)
-            terminal_mask = jnp.broadcast_to(mask_1d.reshape(target_shape), broadcast_shape)
+        terminal_mask = expand_dims_to_match(t_prev_arr < 0, len(broadcast_shape))
         return jnp.where(terminal_mask, jnp.ones(broadcast_shape, dtype=dtype), extracted)
 
     def _ddim_step_from_key(

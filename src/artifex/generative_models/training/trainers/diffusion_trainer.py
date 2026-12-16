@@ -28,11 +28,11 @@ from artifex.generative_models.core.configuration.diffusion_config import (
     VALID_DIFFUSION_PREDICTION_TYPES,
 )
 from artifex.generative_models.core.configuration.validation import validate_positive_float
+from artifex.generative_models.core.model_outputs import extract_model_prediction
 from artifex.generative_models.core.noise_schedule import weight_for_prediction_type
 from artifex.generative_models.core.protocols import NoiseScheduleProtocol
 from artifex.generative_models.training.utils import (
     extract_batch_data,
-    extract_model_prediction,
     require_matching_prediction_type,
     sample_logit_normal,
 )

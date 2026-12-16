@@ -168,6 +168,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `DiffusionTrainingConfig` uses the prediction types of `DiffusionConfig`: `"x0"` in place of
   `"x_start"` and `"v"` in place of `"v_prediction"`. It refuses unknown options, and
   `DiffusionTrainer` refuses a model configured with another prediction type.
+- The helpers that models and trainers share moved from `training.utils` to `core`:
+  `expand_dims_to_match` to `core.broadcasting`, `extract_model_prediction` and
+  `FLOW_PREDICTION_KEYS` to `core.model_outputs`, and `reduce_masked_per_sample_loss` to
+  `core.losses`. `expand_dims_to_match` refuses an array with more axes than the target, and
+  replaces `reshape_for_broadcast` and `ScoreDiffusionModel._expand_sigma`.
 
 ### Changed
 

@@ -13,9 +13,14 @@ import numpy as np
 from flax import nnx
 from substrax.math import floor_at
 
+from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration.flow_config import (
     FlowMatchingConfig,
     VALID_FLOW_MATCHING_SOLVERS,
+)
+from artifex.generative_models.core.model_outputs import (
+    extract_model_prediction,
+    FLOW_PREDICTION_KEYS,
 )
 from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.core.sampling.ode import (
@@ -24,11 +29,6 @@ from artifex.generative_models.core.sampling.ode import (
     midpoint_step,
     ralston3_step,
     rk4_step,
-)
-from artifex.generative_models.training.utils import (
-    extract_model_prediction,
-    FLOW_PREDICTION_KEYS,
-    reshape_for_broadcast,
 )
 
 
@@ -73,7 +73,7 @@ def prediction_to_velocity(
 
     batch_size = x_t.shape[0]
     t_vec = jnp.broadcast_to(jnp.asarray(t, dtype=x_t.dtype), (batch_size,))
-    t_bcast = reshape_for_broadcast(t_vec, batch_size, x_t.ndim)
+    t_bcast = expand_dims_to_match(t_vec, x_t.ndim)
 
     if prediction_type == "x_start":
         denom = floor_at(1.0 - t_bcast, time_eps)

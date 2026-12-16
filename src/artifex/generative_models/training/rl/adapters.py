@@ -11,6 +11,7 @@ import numpy as np
 from flax import nnx
 from substrax.control_flow.errors import error_if
 
+from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.training.rl.flow_rollout import (
     evaluate_flow_velocity,
     flow_sde_step_mean_std,
@@ -445,9 +446,7 @@ class FlowGRPOPolicyAdapter:
             full_means = win_means
             full_stds = win_stds
 
-        active_bcast = (mask > 0.0).reshape(
-            (batch.batch_size, batch.num_steps) + (1,) * (traj_states.ndim - 2)
-        )
+        active_bcast = expand_dims_to_match(mask > 0.0, traj_states.ndim)
         return (
             jnp.where(active_bcast, full_means, zeros_full),
             jnp.where(active_bcast, full_stds, zeros_full),
