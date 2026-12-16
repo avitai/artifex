@@ -779,7 +779,7 @@ def training_step_with_diagnostics(
 
 
 model = ebm.create_simple_ebm(
-    input_dim=2, hidden_dims=(32, 32), dropout_rate=0.0, rngs=nnx.Rngs(params=0)
+    input_dim=2, hidden_dims=(32, 32), rngs=nnx.Rngs(params=0)
 )
 optimizer = nnx.Optimizer(model, optax.adam(1e-4), wrt=nnx.Param)
 batch = {"x": jax.random.uniform(jax.random.key(0), (16, 2), minval=-1.0, maxval=1.0)}

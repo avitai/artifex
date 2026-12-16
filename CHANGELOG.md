@@ -156,6 +156,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it ran 100 steps with fixed settings. The configuration is the model's `mcmc` attribute, which
   replaces `mcmc_steps`, `mcmc_step_size`, `mcmc_noise_scale`, `mcmc_clip_value` and
   `mcmc_temperature`, and `get_config` returns the configuration without copies of its values.
+- `create_mnist_ebm`, `create_cifar_ebm` and `create_simple_ebm` raise `TypeError` for a setting
+  they do not have, where they ignored it. All three take the settings of `EnergyModelSettings`.
+- `create_simple_ebm` has no dropout by default, where it had a rate of 0.1 and `train_step` raised
+  unless the caller passed dropout keys.
 
 ### Changed
 

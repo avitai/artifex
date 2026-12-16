@@ -23,6 +23,7 @@ from artifex.generative_models.models.energy.ebm import (
     DeepCNNEnergyFunction,
     DeepEBM,
     EBM,
+    EnergyModelSettings,
 )
 from artifex.generative_models.models.energy.mcmc import (
     improved_langevin_dynamics,
@@ -43,6 +44,7 @@ __all__ = [
     "EBM",
     "DeepEBM",
     "DeepCNNEnergyFunction",
+    "EnergyModelSettings",
     # Hidden layers
     "EnergyBlock",
     "EnergyBlockOptions",
