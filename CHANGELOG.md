@@ -78,6 +78,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer has a `categories` column, which repeated `labels`.
 - The `geometric` extra needs trimesh 4.6.0, and the `benchmarks` extra no longer installs
   `huggingface-hub` by name.
+- `SpectrogramProcessor`, `WaveformProcessor` and `create_audio_processor` no longer take `rngs`,
+  which nothing read. `from_representation` takes it, and draws the starting phase of the
+  Griffin-Lim estimate from its `sample` stream. The phase starts at zero without it.
 
 ### Fixed
 
@@ -151,6 +154,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mesh file.
 - `ShapeNetDataset` raises when a category has no mesh or a mesh cannot be read. It logged a warning
   and went on without the shapes, and a failed ModelNet40 download became box models.
+- `SpectrogramProcessor` inverts its own transform. The overlap-add skipped the division by the
+  summed squared window, so a Hann window with three quarters overlap returned 1.5 times the
+  amplitude. The mel inverse no longer passes negative magnitudes on.
 
 ### Removed
 

@@ -88,13 +88,13 @@ def cases() -> dict[str, Case]:
             is_rowwise=False,
         ),
         f"{_MODALITIES}.audio.representations.WaveformProcessor": Case(
-            build=lambda r: audio.WaveformProcessor(waveform, rngs=r),
+            build=lambda r: audio.WaveformProcessor(waveform),
             inputs=normal(_SAMPLE_RATE),
             call=_round_trip,
             is_differentiable=False,
         ),
         f"{_MODALITIES}.audio.representations.SpectrogramProcessor": Case(
-            build=lambda r: audio.SpectrogramProcessor(spectrogram, rngs=r),
+            build=lambda r: audio.SpectrogramProcessor(spectrogram),
             inputs=normal(_SAMPLE_RATE),
             call=_round_trip,
             is_differentiable=False,
