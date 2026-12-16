@@ -103,6 +103,7 @@ class EBM(EnergyBasedModel):
         self.mcmc_steps = config.mcmc.n_steps
         self.mcmc_step_size = config.mcmc.step_size
         self.mcmc_noise_scale = config.mcmc.noise_scale
+        self.mcmc_clip_value = config.mcmc.clip_value
         self.mcmc_temperature = config.mcmc.temperature
 
         # Regularization from config
@@ -146,6 +147,7 @@ class EBM(EnergyBasedModel):
             n_mcmc_steps=self.mcmc_steps,
             step_size=self.mcmc_step_size,
             noise_scale=self.mcmc_noise_scale,
+            grad_clip=self.mcmc_clip_value,
             temperature=self.mcmc_temperature,
         )
 
@@ -193,6 +195,7 @@ class EBM(EnergyBasedModel):
                 "mcmc_steps": self.mcmc_steps,
                 "mcmc_step_size": self.mcmc_step_size,
                 "mcmc_noise_scale": self.mcmc_noise_scale,
+                "mcmc_clip_value": self.mcmc_clip_value,
                 "mcmc_temperature": self.mcmc_temperature,
                 "alpha": self.alpha,
             }
@@ -284,6 +287,7 @@ class DeepEBM(EBM):
         self.mcmc_steps = config.mcmc.n_steps
         self.mcmc_step_size = config.mcmc.step_size
         self.mcmc_noise_scale = config.mcmc.noise_scale
+        self.mcmc_clip_value = config.mcmc.clip_value
         self.mcmc_temperature = config.mcmc.temperature
 
         # Regularization from config

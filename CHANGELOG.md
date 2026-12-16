@@ -139,6 +139,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that builds whole models and that the models should not import.
 - `EnergyBasedModel.generate` passes its other keywords to `langevin_dynamics`. It ignored
   `temperature` and `grad_clip`; a keyword the sampler does not take now raises `TypeError`.
+- `MCMCConfig.clip_value` limits the gradient in the training chains of `EBM` and `DeepEBM`, which
+  ignored it and always used 0.03. Its default is now 0.03 instead of 1.0, so a model with the
+  default trains as before, and a model that sets a value now gets that value.
+  `persistent_contrastive_divergence` takes the limit as `grad_clip`.
 
 ### Changed
 
