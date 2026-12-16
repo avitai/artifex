@@ -11,9 +11,6 @@ _MODALITY_REGISTRY: dict[str, type] = {
     "protein": ProteinModality,
 }
 
-# Alias for backward compatibility
-MODALITY_REGISTRY = _MODALITY_REGISTRY
-
 
 def register_modality(name: str, modality_class: type[Modality]) -> None:
     """Register a new modality.

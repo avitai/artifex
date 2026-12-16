@@ -129,6 +129,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   under `config.mask_key`, which the box constraint gains. They take no `mask=` argument.
 - `PotentialGuidanceExtension.modify_score` raises `KeyError` when its context has no `sample`.
   It evaluated the potential at the score instead.
+- `register_protein_modality` and the `MODALITY_REGISTRY` alias are gone. The modality registry
+  already holds the shipped modalities; `register_modality` adds one and `list_modalities` reads
+  them.
 
 ### Changed
 

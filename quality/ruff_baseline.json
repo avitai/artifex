@@ -527,9 +527,6 @@
     "src/artifex/generative_models/modalities/protein/adapters.py": {
       "ARG002": 1
     },
-    "src/artifex/generative_models/modalities/protein/config.py": {
-      "RET505": 1
-    },
     "src/artifex/generative_models/modalities/protein/losses.py": {
       "RET504": 1
     },
