@@ -78,7 +78,7 @@ class MultiBetaVAEBenchmark(Benchmark):
                 "sap_score",
                 "dci_score",
                 "fid_score",
-                "lpips_score",
+                "lpips_distance",
                 "ssim_score",
                 "training_time_per_epoch",
                 "reconstruction_loss",
@@ -87,7 +87,7 @@ class MultiBetaVAEBenchmark(Benchmark):
                 "target_metrics": {
                     "mig_score": 0.3,  # Target: >0.3
                     "fid_score": 50.0,  # Target: <50
-                    "lpips_score": 0.2,  # Target: <0.2
+                    "lpips_distance": 0.2,  # Target: <0.2
                     "ssim_score": 0.8,  # Target: >0.8
                     "training_time_per_epoch": 8.0,  # Target: <8h
                 }
@@ -474,7 +474,7 @@ class MultiBetaVAEBenchmarkSuite(BenchmarkSuite):
             values = metric_values(result)
             mig = values.get("mig_score")
             fid = values.get("fid_score")
-            lpips = values.get("lpips_score")
+            lpips = values.get("lpips_distance")
             ssim = values.get("ssim_score")
             training_time = values.get("training_time_per_epoch")
 

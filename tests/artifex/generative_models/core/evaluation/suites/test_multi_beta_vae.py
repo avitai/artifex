@@ -327,7 +327,7 @@ def test_multi_beta_vae_benchmark(mock_dataset, mock_model, rngs):
     assert "ssim_score" in metrics
 
 
-def test_multi_beta_vae_benchmark_suite(mock_dataset, mock_model, rngs):
+def test_multi_beta_vae_benchmark_suite(mock_dataset, mock_model, rngs, caplog):
     """Test the Multi-β VAE benchmark suite."""
     # Create benchmark suite
     benchmark_suite = MultiBetaVAEBenchmarkSuite(
@@ -345,7 +345,8 @@ def test_multi_beta_vae_benchmark_suite(mock_dataset, mock_model, rngs):
     assert benchmark_suite.dataset is mock_dataset
 
     # Run all benchmarks
-    results = benchmark_suite.run_all(mock_model)
+    with caplog.at_level("INFO"):
+        results = benchmark_suite.run_all(mock_model)
 
     # Check results
     assert len(results) == 1
@@ -361,6 +362,12 @@ def test_multi_beta_vae_benchmark_suite(mock_dataset, mock_model, rngs):
     # Check metrics
     metrics = metric_values(result)
     assert len(metrics) > 0
+
+    # The summary judges every image metric against its target
+    for label in ("MIG Score", "FID Score", "LPIPS Score", "SSIM Score"):
+        assert any(label in line and line.endswith(("PASS", "FAIL")) for line in caplog.messages), (
+            label
+        )
 
 
 def test_the_benchmark_evaluates_the_whole_dataset_by_default(mock_dataset, mock_model, rngs):

@@ -135,6 +135,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The CelebA loader asks for the splits the dataset has (`valid`, where it asked for `validation`)
   and refuses a missing attribute, where it recorded 0 for every image. It took the first rows of
   a split, which is grouped by person, at whatever revision was current.
+- The multi-beta VAE benchmark reads the LPIPS result under its name, `lpips_distance`. Its summary
+  looked for `lpips_score`, so it never judged the target.
 
 ### Removed
 
