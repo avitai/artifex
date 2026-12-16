@@ -18,24 +18,6 @@
       "qualname": "DatasetValidator.validate_data_quality",
       "rank": "C"
     },
-    "src/artifex/benchmarks/datasets/geometric.py:method:ShapeNetDataset._create_synthetic_shape": {
-      "complexity": 11,
-      "endline": 539,
-      "kind": "method",
-      "lineno": 464,
-      "path": "src/artifex/benchmarks/datasets/geometric.py",
-      "qualname": "ShapeNetDataset._create_synthetic_shape",
-      "rank": "C"
-    },
-    "src/artifex/benchmarks/datasets/geometric.py:method:ShapeNetDataset._download_shapenet_core": {
-      "complexity": 13,
-      "endline": 288,
-      "kind": "method",
-      "lineno": 225,
-      "path": "src/artifex/benchmarks/datasets/geometric.py",
-      "qualname": "ShapeNetDataset._download_shapenet_core",
-      "rank": "C"
-    },
     "src/artifex/benchmarks/model_adapters/protein_adapters.py:method:ProteinPointCloudAdapter._convert_protein_output_to_benchmark_format": {
       "complexity": 18,
       "endline": 133,

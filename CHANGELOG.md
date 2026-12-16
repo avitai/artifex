@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PixelCNN `generate` and `inpaint` take `top_k` and `top_p`.
 - `artifex.benchmarks.datasets.celeba_hub.load_celeba` draws a seeded uniform sample of a CelebA
   split at a pinned revision, and downloads only the files of that split.
+- `ShapeNetDataset` with `data_source="modelnet"` downloads the ModelNet40 archive from its
+  publisher, checks its SHA-256 and stores the categories asked for.
 
 ### Breaking
 
@@ -71,6 +73,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `from_columns`. `load_celeba` replaces its download. `MultiBetaVAEBenchmarkSuite` and
   `create_benchmark_suite("multi_beta_vae", ...)` take a `dataset` in place of `dataset_config`,
   and evaluate all of it unless `num_samples` is given.
+- `ShapeNetDataset` takes the `data_source` values `"shapenet"`, `"synthetic"` and `"modelnet"`,
+  and refuses any other value and any unknown synset. The last two need `demo_mode`. The batch no
+  longer has a `categories` column, which repeated `labels`.
+- The `geometric` extra needs trimesh 4.6.0, and the `benchmarks` extra no longer installs
+  `huggingface-hub` by name.
 
 ### Fixed
 
@@ -137,6 +144,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a split, which is grouped by person, at whatever revision was current.
 - The multi-beta VAE benchmark reads the LPIPS result under its name, `lpips_distance`. Its summary
   looked for `lpips_score`, so it never judged the target.
+- `ShapeNetDataset` gives a category the same label in every split. Each split numbered its own
+  categories, so a split that missed one shifted the labels of the others.
+- `ShapeNetDataset` draws its points from the caller's `rngs`, where it used NumPy's global state,
+  and names a shape by its directory, where every shape of the ShapeNet layout was called after its
+  mesh file.
+- `ShapeNetDataset` raises when a category has no mesh or a mesh cannot be read. It logged a warning
+  and went on without the shapes, and a failed ModelNet40 download became box models.
 
 ### Removed
 

@@ -23,7 +23,6 @@
   "tests/artifex/benchmarks/datasets/test_geometric_data_configuration.py::TestShapeNetDatasetWithDataConfig::test_shapenet_rejects_dict_config": 0.002,
   "tests/artifex/benchmarks/datasets/test_geometric_data_configuration.py::TestShapeNetDatasetWithDataConfig::test_shapenet_rejects_evaluation_configuration": 0.002,
   "tests/artifex/benchmarks/datasets/test_geometric_data_configuration.py::TestShapeNetDatasetWithDataConfig::test_shapenet_uses_split_from_config": 0.091,
-  "tests/artifex/benchmarks/datasets/test_geometric_minimal_dataset.py::test_placeholder_model_is_written_inside_the_dataset_directory": 0.002,
   "tests/artifex/benchmarks/datasets/test_protein_data_configuration.py::TestProteinDatasetWithDifferentConfigs::test_large_protein_config": 1.515,
   "tests/artifex/benchmarks/datasets/test_protein_data_configuration.py::TestProteinDatasetWithDifferentConfigs::test_small_protein_config": 1.723,
   "tests/artifex/benchmarks/datasets/test_protein_data_configuration.py::TestSyntheticProteinDatasetWithDataConfig::test_protein_batch_consistency": 1.857,

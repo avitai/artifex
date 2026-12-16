@@ -24,17 +24,6 @@
       "PLR0913": 2,
       "RET504": 3
     },
-    "src/artifex/benchmarks/datasets/geometric.py": {
-      "ANN202": 11,
-      "ANN204": 1,
-      "ANN206": 1,
-      "B009": 1,
-      "PLR0402": 1,
-      "PTH123": 1,
-      "RET505": 1,
-      "TRY301": 3,
-      "TRY400": 1
-    },
     "src/artifex/benchmarks/datasets/protein_dataset.py": {
       "ANN202": 1,
       "ARG002": 1,

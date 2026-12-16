@@ -29,7 +29,7 @@ def rngs():
 
 
 @pytest.fixture
-def sample_config():
+def sample_config(tmp_path):
     """Sample configuration for benchmarks."""
     dataset_config = DataConfig(
         name="test_shapenet",
@@ -68,7 +68,7 @@ def sample_config():
     )
 
     return {
-        "dataset_path": "data/test_shapenet",
+        "dataset_path": str(tmp_path),
         "dataset_config": dataset_config,
         "model_config": model_config,
         "eval_config": eval_config,
@@ -494,7 +494,7 @@ class TestPointCloudGenerationBenchmark:
 class TestGeometricBenchmarkSuite:
     """Tests for geometric benchmark suite."""
 
-    def test_suite_initialization(self, rngs):
+    def test_suite_initialization(self, rngs, tmp_path):
         """Test suite initialization with properly typed configurations."""
         from artifex.generative_models.core.configuration import (
             DataConfig,
@@ -553,7 +553,7 @@ class TestGeometricBenchmarkSuite:
 
         config = {
             "point_cloud_generation": {
-                "dataset_path": "data/test_shapenet",
+                "dataset_path": str(tmp_path),
                 "dataset_config": dataset_config,
                 "model_config": model_config,
                 "eval_config": eval_config,
@@ -566,7 +566,7 @@ class TestGeometricBenchmarkSuite:
         assert hasattr(suite, "benchmarks")
         assert "point_cloud_generation" in suite.benchmarks
 
-    def test_suite_benchmark_execution(self, rngs):
+    def test_suite_benchmark_execution(self, rngs, tmp_path):
         """Test running all benchmarks in suite with properly typed configurations."""
         from artifex.generative_models.core.configuration import (
             DataConfig,
@@ -625,7 +625,7 @@ class TestGeometricBenchmarkSuite:
 
         config = {
             "point_cloud_generation": {
-                "dataset_path": "data/test_shapenet",
+                "dataset_path": str(tmp_path),
                 "dataset_config": dataset_config,
                 "model_config": model_config,
                 "eval_config": eval_config,

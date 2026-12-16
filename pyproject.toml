@@ -113,10 +113,9 @@ analysis = [
 ]
 benchmarks = [
   # Only artifex.benchmarks needs these. The CelebA loader imports datasets, the mesh datasets
-  # trimesh and the benchmark CLI typer. huggingface-hub is imported lazily.
+  # trimesh and the benchmark CLI typer.
   "avitai-artifex[cli,geometric]",
-  "datasets>=2.14.0",
-  "huggingface-hub>=0.25.0"
+  "datasets>=2.14.0"
 ]
 cli = [
   # The `artifex` console script and the benchmark runner are Typer applications.
@@ -213,7 +212,7 @@ docs = [
 ]
 geometric = [
   # ShapeNet-style mesh datasets under artifex.benchmarks.datasets.
-  "trimesh>=3.30.1"
+  "trimesh>=4.6.0"
 ]
 logging = [
   "mlflow>=2",
@@ -652,7 +651,6 @@ max-complexity = 10
 "src/artifex/benchmarks/core/nnx.py" = ["ANN204", "PLR0402"]
 "src/artifex/benchmarks/core/runner.py" = ["ANN204"]
 "src/artifex/benchmarks/datasets/ffhq.py" = ["ANN202", "ANN204", "PLR0402", "PLR0913", "RET504"]
-"src/artifex/benchmarks/datasets/geometric.py" = ["ANN202", "ANN204", "ANN206", "B009", "PLR0402", "PTH123", "RET505", "TRY301", "TRY400"]
 "src/artifex/benchmarks/datasets/protein_dataset.py" = ["ANN202", "ARG002", "RET504"]
 "src/artifex/benchmarks/datasets/synthetic_datasets.py" = ["B007", "RET504"]
 "src/artifex/benchmarks/metrics/audio.py" = ["ANN001", "ANN003", "ANN202", "ANN204", "ARG002", "PLR0913", "RET504"]
