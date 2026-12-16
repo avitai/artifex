@@ -11,7 +11,7 @@ Modules:
  - divergence.py       # KL, JS, Wasserstein, MMD divergences
  - perceptual.py       # Perceptual losses using neural network features
  - geometric.py        # 3D geometry-specific losses (point clouds, meshes, voxels)
- - base.py            # Minimal reduction utilities
+ - reduction.py        # Masked and weighted per-sample reduction
 
 Example usage:
 
@@ -34,7 +34,6 @@ Example usage:
     )
 """
 
-# Base utilities
 # Adversarial losses
 from artifex.generative_models.core.losses.adversarial import (
     hinge_discriminator_loss,
@@ -103,6 +102,9 @@ from artifex.generative_models.core.losses.reconstruction import (
     psnr_loss,
 )
 
+# Reduction
+from artifex.generative_models.core.losses.reduction import reduce_masked_per_sample_loss
+
 # Regularization losses
 from artifex.generative_models.core.losses.regularization import (
     gradient_penalty,
@@ -115,12 +117,13 @@ from artifex.generative_models.core.losses.regularization import (
 
 
 __all__ = [
-    # Base utilities
     # Reconstruction losses
     "mse_loss",
     "mae_loss",
     "huber_loss",
     "psnr_loss",
+    # Reduction
+    "reduce_masked_per_sample_loss",
     # Divergence losses
     "kl_divergence",
     "reverse_kl_divergence",

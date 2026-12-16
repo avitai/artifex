@@ -34,14 +34,15 @@ from flax import nnx
 from substrax.control_flow.errors import error_if
 from substrax.math import safe_divide
 
-from artifex.generative_models.training.utils import (
-    expand_dims_to_match,
-    extract_batch_data,
+from artifex.generative_models.core.broadcasting import expand_dims_to_match
+from artifex.generative_models.core.losses.reduction import reduce_masked_per_sample_loss
+from artifex.generative_models.core.model_outputs import (
     extract_model_prediction,
     FLOW_PREDICTION_KEYS,
-    reduce_masked_per_sample_loss,
+)
+from artifex.generative_models.training.utils import (
+    extract_batch_data,
     require_matching_prediction_type,
-    reshape_for_broadcast,
     sample_logit_normal,
     sample_u_shaped,
 )
@@ -261,8 +262,7 @@ class FlowTrainer:
                 - x_t: Interpolated points, shape (batch, ...)
                 - u_t: Target velocity field, shape (batch, ...)
         """
-        batch_size = t.shape[0]
-        t_expanded = reshape_for_broadcast(t, batch_size, x0.ndim)
+        t_expanded = expand_dims_to_match(t.squeeze(-1), x0.ndim)
         x_t = (1 - t_expanded) * x0 + t_expanded * x1
         u_t = x1 - x0
         return x_t, u_t
@@ -388,7 +388,7 @@ class FlowTrainer:
         loss_mask = batch.get("loss_mask")
         batch_size = x1.shape[0]
         active_samples = _active_sample_mask(loss_mask, x1.shape)
-        active_bcast = reshape_for_broadcast(active_samples, batch_size, x1.ndim)
+        active_bcast = expand_dims_to_match(active_samples, x1.ndim)
         x1_safe = jnp.where(active_bcast, x1, jnp.zeros_like(x1))
 
         time_key, noise_key, ot_key = jax.random.split(key, 3)

@@ -12,6 +12,8 @@ import jax.numpy as jnp
 from calibrax.metrics import reduce_values
 from flax import nnx
 
+from artifex.generative_models.core.broadcasting import expand_dims_to_match
+
 
 def l1_regularization(
     params: jax.Array | list[jax.Array] | dict[str, jax.Array] | nnx.State,
@@ -404,9 +406,7 @@ def gradient_penalty(
         raise ValueError(f"Unknown interpolation_mode: {interpolation_mode}")
 
     # Reshape alpha to match the dimensions of real_samples
-    alpha_reshaped = alpha
-    for _ in range(real_samples.ndim - 1):
-        alpha_reshaped = alpha_reshaped[..., jnp.newaxis]
+    alpha_reshaped = expand_dims_to_match(alpha, real_samples.ndim)
 
     # Create interpolated samples
     interpolated = alpha_reshaped * real_samples + (1 - alpha_reshaped) * fake_samples

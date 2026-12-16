@@ -10,6 +10,7 @@ import jax.numpy as jnp
 import pytest
 from flax import nnx
 
+from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import (
     NoiseScheduleConfig,
     ScoreDiffusionConfig,
@@ -438,7 +439,7 @@ class TestGradientFlow:
         def score_loss_fn(model, x, t, noise):
             # Manually compute loss without RNG calls
             sigma = model._get_sigma(t)
-            sigma_expanded = model._expand_sigma(sigma, x)
+            sigma_expanded = expand_dims_to_match(sigma, x.ndim)
             noisy_x = x + sigma_expanded * noise
             score_pred = model.score(noisy_x, t)
             target_score = -noise / sigma_expanded
