@@ -69,23 +69,16 @@ families that still own a single `loss_fn(...)` surface.
 
 ### Modality adapters
 
-The shared modality adapter contract is a typed creation and adaptation surface.
-It is not a generic helper-trio contract layered above the real adapter owner:
+The factory builds a model from its typed config, and the adapter of the requested
+modality then adapts it:
 
 ```python
 from typing import Any, Protocol, runtime_checkable
-
-from flax import nnx
-
-from artifex.generative_models.core.base import GenerativeModel
 
 
 @runtime_checkable
 class ModelAdapter(Protocol):
     def adapt(self, model: Any, config: Any) -> Any:
-        ...
-
-    def create(self, config: Any, *, rngs: nnx.Rngs, **kwargs: Any) -> GenerativeModel:
         ...
 ```
 

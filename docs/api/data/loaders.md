@@ -73,22 +73,15 @@ Protocol for model adapters that adapt generic models to specific modalities.
 class ModelAdapter(Protocol):
     """Protocol defining interface for model adapters."""
 
-    def create(
-        self,
-        config: Any,
-        *,
-        rngs: nnx.Rngs,
-        **kwargs: Any
-    ) -> GenerativeModel:
-        """Create a model with modality-specific adaptations.
+    def adapt(self, model: Any, config: Any) -> Any:
+        """Adapt an already-built model instance for this modality.
 
         Args:
-            config: Typed model configuration accepted by the factory surface
-            rngs: Random number generator keys
-            **kwargs: Additional keyword arguments for model creation
+            model: The built model instance
+            config: Typed model configuration
 
         Returns:
-            An initialized model instance
+            The adapted model instance
         """
         ...
 ```

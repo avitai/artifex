@@ -140,6 +140,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SE3MolecularFlowsBenchmark` suites, with their tests, documentation pages and example.
   `create_benchmark_suite("protein_ligand")` now raises `ValueError`. artifex keeps
   domain-agnostic generative models; the datasets generated mock complexes and molecules.
+- `ModelAdapter.create` and the image and protein implementations. `create_model` builds the
+  model and the adapter's `adapt` changes it; nothing called `create`.
+- `modalities.timeseries.adapters` and `TimeseriesModality.get_adapter`. With its default settings
+  the `create` of each adapter imported a model or extension module that does not exist, and
+  `adapt` returned the model unchanged. `docs/modalities/base.md` lists the model and training
+  settings that do what they promised.
 
 ## [0.1.22] - 2026-12-14
 

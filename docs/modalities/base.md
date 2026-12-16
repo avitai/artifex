@@ -22,7 +22,18 @@ Typed-config base helpers for the timeseries modality package.
 ### `TimeseriesModality`
 
 - `get_extensions()`
-- `get_adapter()`
 - `preprocess()`
 - `postprocess()`
 - `validate_data()`
+
+## Models for time series
+
+`create_model` builds the model from its config, and no adapter is needed. These settings cover
+what a sequence over time usually asks of a model:
+
+| Need | Setting |
+| --- | --- |
+| Order of the steps | `TransformerNetworkConfig(positional_encoding="sinusoidal")`, or `"learned"` or `"rotary"` |
+| Predictions from earlier steps only | built into `TransformerAutoregressiveModel` and `WaveNet` |
+| Phasing in the KL term of a VAE | `VAETrainingConfig(kl_annealing=...)` |
+| Gradient clipping | the optimizer config of the training config |

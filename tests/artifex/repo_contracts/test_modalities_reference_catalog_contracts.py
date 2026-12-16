@@ -37,32 +37,10 @@ OWNER_PAGES: dict[str, dict[str, object]] = {
         "class_methods": {
             "TimeseriesModality": [
                 "get_extensions",
-                "get_adapter",
                 "preprocess",
                 "postprocess",
                 "validate_data",
             ],
-        },
-        "banned": ["## Functions", "## Module Statistics"],
-    },
-    "adapters.md": {
-        "status": "**Status:** `Supported family-scoped modality owner`",
-        "scope": "**Scope:** `Timeseries helper owner`",
-        "module": "artifex.generative_models.modalities.timeseries.adapters",
-        "source": "src/artifex/generative_models/modalities/timeseries/adapters.py",
-        "top_level": [
-            "TimeseriesAdapterConfig",
-            "TimeseriesTransformerAdapter",
-            "TimeseriesRNNAdapter",
-            "TimeseriesDiffusionAdapter",
-            "TimeseriesVAEAdapter",
-            "get_timeseries_adapter",
-        ],
-        "class_methods": {
-            "TimeseriesTransformerAdapter": ["create"],
-            "TimeseriesRNNAdapter": ["create"],
-            "TimeseriesDiffusionAdapter": ["create"],
-            "TimeseriesVAEAdapter": ["create"],
         },
         "banned": ["## Functions", "## Module Statistics"],
     },
