@@ -24,7 +24,8 @@ from artifex.generative_models.training.trainers import (
     DiffusionTrainer,
     DiffusionTrainingConfig,
 )
-from artifex.generative_models.core.noise_schedules import CosineNoiseSchedule
+from artifex.generative_models.core.configuration import NoiseScheduleConfig
+from artifex.generative_models.core.noise_schedule import create_noise_schedule
 from flax import nnx
 import optax
 import jax
@@ -32,7 +33,7 @@ import jax
 # Create model and optimizer
 model = create_diffusion_model(rngs=nnx.Rngs(0))
 optimizer = nnx.Optimizer(model, optax.adam(1e-4), wrt=nnx.Param)
-noise_schedule = CosineNoiseSchedule(num_timesteps=1000)
+noise_schedule = create_noise_schedule(NoiseScheduleConfig(name="cosine", schedule_type="cosine"))
 
 # Configure diffusion training with SOTA techniques
 config = DiffusionTrainingConfig(
@@ -230,22 +231,32 @@ class NoiseScheduleProtocol(Protocol):
     ) -> jax.Array:
         """Add noise to data at given timesteps."""
         ...
+
+    def predict_v(
+        self,
+        x_start: jax.Array,
+        t: jax.Array,
+        noise: jax.Array,
+    ) -> jax.Array:
+        """Compute the velocity target at given timesteps."""
+        ...
+
+    def snr(self, t: jax.Array) -> jax.Array:
+        """Compute the signal-to-noise ratio at given timesteps."""
+        ...
 ```
 
 Artifex provides several noise schedule implementations:
 
 ```python
-from artifex.generative_models.core.noise_schedules import (
-    LinearNoiseSchedule,
-    CosineNoiseSchedule,
-    SquaredCosineNoiseSchedule,
-)
+from artifex.generative_models.core.configuration import NoiseScheduleConfig
+from artifex.generative_models.core.noise_schedule import create_noise_schedule
 
 # Linear schedule (DDPM default)
-schedule = LinearNoiseSchedule(num_timesteps=1000)
+schedule = create_noise_schedule(NoiseScheduleConfig(name="linear", schedule_type="linear"))
 
 # Cosine schedule (improved for images)
-schedule = CosineNoiseSchedule(num_timesteps=1000)
+schedule = create_noise_schedule(NoiseScheduleConfig(name="cosine", schedule_type="cosine"))
 ```
 
 ## Integration with Base Trainer

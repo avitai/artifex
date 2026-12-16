@@ -16,11 +16,18 @@ References:
 
 from __future__ import annotations
 
+from typing import Literal
+
 import jax
 import jax.numpy as jnp
+import numpy as np
 import optax
 import pytest
 from flax import nnx
+from substrax.testing.accuracy import assert_forward_error
+
+from artifex.generative_models.core.configuration import NoiseScheduleConfig
+from artifex.generative_models.core.noise_schedule import create_noise_schedule, NoiseSchedule
 
 
 # =============================================================================
@@ -45,21 +52,10 @@ class SimpleDiffusionModel(nnx.Module):
         return self.fc2(h)
 
 
-class SimpleNoiseSchedule:
-    """Simple noise schedule for testing."""
-
-    def __init__(self, num_timesteps: int = 1000):
-        self.num_timesteps = num_timesteps
-        # Linear beta schedule
-        betas = jnp.linspace(0.0001, 0.02, num_timesteps)
-        alphas = 1.0 - betas
-        self.alphas_cumprod = jnp.cumprod(alphas)
-
-    def add_noise(self, x: jax.Array, noise: jax.Array, t: jax.Array) -> jax.Array:
-        """Add noise to data at timestep t."""
-        sqrt_alpha = jnp.sqrt(self.alphas_cumprod[t])[:, None]
-        sqrt_one_minus_alpha = jnp.sqrt(1.0 - self.alphas_cumprod[t])[:, None]
-        return sqrt_alpha * x + sqrt_one_minus_alpha * noise
+def _float64_schedule(schedule: NoiseSchedule) -> tuple[np.ndarray, np.ndarray]:
+    """Return ``alphas_cumprod`` and its complement in float64, derived from the betas."""
+    log_alphas_cumprod = np.cumsum(np.log1p(-np.asarray(schedule.betas, dtype=np.float64)))
+    return np.exp(log_alphas_cumprod), -np.expm1(log_alphas_cumprod)
 
 
 @pytest.fixture
@@ -69,9 +65,9 @@ def diffusion_model() -> SimpleDiffusionModel:
 
 
 @pytest.fixture
-def noise_schedule() -> SimpleNoiseSchedule:
-    """Create a simple noise schedule for testing."""
-    return SimpleNoiseSchedule(num_timesteps=1000)
+def noise_schedule() -> NoiseSchedule:
+    """Return the linear schedule of DDPM."""
+    return create_noise_schedule(NoiseScheduleConfig(name="linear", schedule_type="linear"))
 
 
 @pytest.fixture
@@ -178,7 +174,7 @@ class TestTimestepSampling:
     def test_uniform_sampling_range(
         self,
         diffusion_model: SimpleDiffusionModel,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
         rng_key: jax.Array,
     ) -> None:
         """Uniform sampling should return timesteps in valid range."""
@@ -198,7 +194,7 @@ class TestTimestepSampling:
 
     def test_logit_normal_sampling_range(
         self,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
         rng_key: jax.Array,
     ) -> None:
         """Logit-normal sampling should return timesteps in valid range."""
@@ -218,7 +214,7 @@ class TestTimestepSampling:
 
     def test_logit_normal_favors_middle_timesteps(
         self,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
         rng_key: jax.Array,
     ) -> None:
         """Logit-normal should favor middle timesteps over edges."""
@@ -244,7 +240,7 @@ class TestTimestepSampling:
 
     def test_mode_sampling_range(
         self,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
         rng_key: jax.Array,
     ) -> None:
         """Mode sampling should return timesteps in valid range."""
@@ -273,7 +269,7 @@ class TestLossWeighting:
 
     def test_uniform_weighting_returns_ones(
         self,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
     ) -> None:
         """Uniform weighting should return ones for all timesteps."""
         from artifex.generative_models.training.trainers.diffusion_trainer import (
@@ -291,7 +287,7 @@ class TestLossWeighting:
 
     def test_snr_weighting_decreases_with_noise(
         self,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
     ) -> None:
         """SNR weighting should decrease as noise increases (higher timesteps)."""
         from artifex.generative_models.training.trainers.diffusion_trainer import (
@@ -313,7 +309,7 @@ class TestLossWeighting:
 
     def test_min_snr_clamps_high_snr(
         self,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
     ) -> None:
         """Min-SNR weighting should clamp weights at high SNR (low noise)."""
         from artifex.generative_models.training.trainers.diffusion_trainer import (
@@ -333,7 +329,7 @@ class TestLossWeighting:
 
     def test_min_snr_preserves_low_snr(
         self,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
     ) -> None:
         """Min-SNR weighting should preserve weights at low SNR (high noise)."""
         from artifex.generative_models.training.trainers.diffusion_trainer import (
@@ -351,6 +347,38 @@ class TestLossWeighting:
         # Weight should be close to 1.0
         assert weight[0] > 0.5  # Should be reasonably close to 1
 
+    @pytest.mark.parametrize("weighting", ["snr", "min_snr", "edm"])
+    def test_weights_match_float64_at_every_timestep(
+        self,
+        noise_schedule: NoiseSchedule,
+        weighting: Literal["snr", "min_snr", "edm"],
+    ) -> None:
+        """Weights keep float32 accuracy where ``alphas_cumprod`` is close to one.
+
+        Each weight is a quotient and a product of positive schedule values, so its relative
+        condition number is at most two: one for the numerator and one for the denominator.
+        """
+        from artifex.generative_models.training.trainers.diffusion_trainer import (
+            DiffusionTrainer,
+            DiffusionTrainingConfig,
+        )
+
+        trainer = DiffusionTrainer(
+            noise_schedule, DiffusionTrainingConfig(loss_weighting=weighting)
+        )
+        alphas_cumprod, one_minus = _float64_schedule(noise_schedule)
+        snr = alphas_cumprod / one_minus
+        expected = {
+            "snr": snr,
+            "min_snr": np.minimum(snr, trainer.config.snr_gamma) / snr,
+            "edm": 1.0 / (one_minus / alphas_cumprod + 1.0),
+        }[weighting]
+
+        weights = np.asarray(trainer.get_loss_weight(jnp.arange(noise_schedule.num_timesteps)))
+
+        for step, (weight, reference) in enumerate(zip(weights, expected, strict=True)):
+            assert_forward_error(weight, reference, condition=2.0, what=f"{weighting} at {step}")
+
 
 # =============================================================================
 # Prediction Target Tests
@@ -362,7 +390,7 @@ class TestPredictionTargets:
 
     def test_epsilon_target_is_noise(
         self,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
         rng_key: jax.Array,
     ) -> None:
         """Epsilon prediction target should be the added noise."""
@@ -382,35 +410,45 @@ class TestPredictionTargets:
 
         assert jnp.allclose(target, noise)
 
-    def test_v_prediction_target_formula(
+    @pytest.mark.parametrize(("x0_scale", "noise_scale"), [(1.0, 0.0), (0.0, 1.0), (-1.0, 1.0)])
+    def test_v_prediction_target_matches_float64_at_every_timestep(
         self,
-        noise_schedule: SimpleNoiseSchedule,
-        rng_key: jax.Array,
+        noise_schedule: NoiseSchedule,
+        x0_scale: float,
+        noise_scale: float,
     ) -> None:
-        """V-prediction target should be sqrt(alpha)*noise - sqrt(1-alpha)*x0."""
+        """The velocity is ``sqrt(alpha) * noise - sqrt(1 - alpha) * x0`` to float32 accuracy.
+
+        The two terms never have opposite signs here, so the sum does not cancel and its relative
+        condition number is at most two, one for each factor of a term.
+        """
         from artifex.generative_models.training.trainers.diffusion_trainer import (
             DiffusionTrainer,
             DiffusionTrainingConfig,
         )
 
-        config = DiffusionTrainingConfig(prediction_type="v_prediction")
-        trainer = DiffusionTrainer(noise_schedule, config)
+        trainer = DiffusionTrainer(
+            noise_schedule, DiffusionTrainingConfig(prediction_type="v_prediction")
+        )
+        steps = jnp.arange(noise_schedule.num_timesteps)
+        ones = jnp.ones((noise_schedule.num_timesteps, 2, 3))
+        alphas_cumprod, one_minus = _float64_schedule(noise_schedule)
+        expected = np.sqrt(alphas_cumprod) * noise_scale - np.sqrt(one_minus) * x0_scale
 
-        x0 = jnp.ones((2, 16))
-        noise = jax.random.normal(rng_key, x0.shape)
-        t = jnp.array([500, 500])
+        target = np.asarray(trainer.compute_target(x0_scale * ones, noise_scale * ones, steps))
 
-        target = trainer.compute_target(x0, noise, t)
-
-        # Compute expected v-prediction target
-        alpha = noise_schedule.alphas_cumprod[t][:, None]
-        expected = jnp.sqrt(alpha) * noise - jnp.sqrt(1.0 - alpha) * x0
-
-        assert jnp.allclose(target, expected)
+        assert target.shape == ones.shape
+        for step in range(noise_schedule.num_timesteps):
+            assert_forward_error(
+                target[step],
+                np.full((2, 3), expected[step]),
+                condition=2.0,
+                what=f"velocity at {step}",
+            )
 
     def test_x_start_target_is_original(
         self,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
         rng_key: jax.Array,
     ) -> None:
         """X-start prediction target should be the original clean data."""
@@ -442,7 +480,7 @@ class TestDiffusionLossComputation:
     def test_compute_loss_returns_scalar(
         self,
         diffusion_model: SimpleDiffusionModel,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
         sample_batch: dict,
         rng_key: jax.Array,
     ) -> None:
@@ -463,7 +501,7 @@ class TestDiffusionLossComputation:
     def test_compute_loss_returns_metrics(
         self,
         diffusion_model: SimpleDiffusionModel,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
         sample_batch: dict,
         rng_key: jax.Array,
     ) -> None:
@@ -493,7 +531,7 @@ class TestDiffusionTrainStep:
     def test_train_step_updates_model(
         self,
         diffusion_model: SimpleDiffusionModel,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
         sample_batch: dict,
         rng_key: jax.Array,
     ) -> None:
@@ -524,7 +562,7 @@ class TestDiffusionTrainStep:
     def test_train_step_returns_metrics(
         self,
         diffusion_model: SimpleDiffusionModel,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
         sample_batch: dict,
         rng_key: jax.Array,
     ) -> None:
@@ -555,7 +593,7 @@ class TestEMAUpdates:
     def test_ema_initialized_on_first_update(
         self,
         diffusion_model: SimpleDiffusionModel,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
     ) -> None:
         """EMA params should be initialized on first update call."""
         from artifex.generative_models.training.trainers.diffusion_trainer import (
@@ -576,7 +614,7 @@ class TestEMAUpdates:
     def test_ema_respects_update_frequency(
         self,
         diffusion_model: SimpleDiffusionModel,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
     ) -> None:
         """EMA should only update every N steps."""
         from artifex.generative_models.training.trainers.diffusion_trainer import (
@@ -608,7 +646,7 @@ class TestDiffusionDRYIntegration:
     def test_create_loss_fn_signature(
         self,
         diffusion_model: SimpleDiffusionModel,
-        noise_schedule: SimpleNoiseSchedule,
+        noise_schedule: NoiseSchedule,
         sample_batch: dict,
         rng_key: jax.Array,
     ) -> None:

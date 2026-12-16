@@ -4400,7 +4400,6 @@
   "tests/artifex/generative_models/training/test_trainers_diffusion.py::TestLossWeighting::test_snr_weighting_decreases_with_noise": 0.022,
   "tests/artifex/generative_models/training/test_trainers_diffusion.py::TestLossWeighting::test_uniform_weighting_returns_ones": 0.043,
   "tests/artifex/generative_models/training/test_trainers_diffusion.py::TestPredictionTargets::test_epsilon_target_is_noise": 0.159,
-  "tests/artifex/generative_models/training/test_trainers_diffusion.py::TestPredictionTargets::test_v_prediction_target_formula": 0.266,
   "tests/artifex/generative_models/training/test_trainers_diffusion.py::TestPredictionTargets::test_x_start_target_is_original": 0.172,
   "tests/artifex/generative_models/training/test_trainers_diffusion.py::TestTimestepSampling::test_logit_normal_favors_middle_timesteps": 0.387,
   "tests/artifex/generative_models/training/test_trainers_diffusion.py::TestTimestepSampling::test_logit_normal_sampling_range": 0.097,
