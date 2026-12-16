@@ -855,7 +855,7 @@
       "RET504": 3
     },
     "src/artifex/generative_models/models/geometric/base.py": {
-      "ANN003": 2,
+      "ANN003": 1,
       "ANN204": 1
     },
     "src/artifex/generative_models/models/geometric/graph.py": {
@@ -886,13 +886,11 @@
     "src/artifex/generative_models/models/geometric/protein_graph.py": {
       "ANN003": 1,
       "ANN204": 1,
-      "B007": 1,
       "RET504": 3
     },
     "src/artifex/generative_models/models/geometric/protein_point_cloud.py": {
       "ANN204": 1,
       "ARG002": 1,
-      "B007": 1,
       "C901": 1,
       "RET504": 1
     },

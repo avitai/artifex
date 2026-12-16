@@ -14,6 +14,7 @@ from artifex.generative_models.core.configuration import (
 from artifex.generative_models.core.configuration.geometric_config import (
     PointCloudNetworkConfig,
 )
+from artifex.generative_models.extensions.base import Extension
 from artifex.generative_models.modalities.protein.losses import (
     create_protein_structure_loss,
 )
@@ -108,10 +109,8 @@ def test_protein_point_cloud_init(model_config):
     assert model.num_points == expected_points
 
     # Check that constraints were created
-    assert hasattr(model, "backbone_constraint")
-    assert hasattr(model, "dihedral_constraint")
-    assert model.backbone_constraint is not None
-    assert model.dihedral_constraint is not None
+    assert set(model.extensions) == {"backbone", "dihedral"}
+    assert not nnx.find_duplicates(model, only=Extension)
 
 
 def test_protein_point_cloud_config_rejects_non_bundle_extensions():
@@ -287,11 +286,8 @@ def test_loss_function(model_config, protein_data):
     assert "total_loss" in loss_dict
 
     # Check if constraints are included in the loss
-    if model.backbone_constraint:
-        assert "backbone" in loss_dict
-
-    if model.dihedral_constraint:
-        assert "dihedral" in loss_dict
+    assert "backbone" in loss_dict
+    assert "dihedral" in loss_dict
 
 
 def test_structure_loss_accepts_protein_point_cloud_outputs(model_config, protein_data):
@@ -330,7 +326,7 @@ def test_loss_function_does_not_swallow_extension_errors(model_config, protein_d
     def fail_loss_fn(*args, **kwargs):
         raise RuntimeError("extension failure")
 
-    monkeypatch.setattr(model.extension_modules["backbone"], "loss_fn", fail_loss_fn)
+    monkeypatch.setattr(model.extensions["backbone"], "loss_fn", fail_loss_fn)
 
     with pytest.raises(RuntimeError, match="extension failure"):
         model.loss_fn(protein_data, outputs)
@@ -354,7 +350,7 @@ def test_loss_function_passes_protein_shaped_tensors_to_extensions(
         assert model_outputs["atom_positions"].ndim == 4
         return jnp.array(0.0)
 
-    monkeypatch.setattr(model.extension_modules["backbone"], "loss_fn", assert_shape)
+    monkeypatch.setattr(model.extensions["backbone"], "loss_fn", assert_shape)
 
     loss_dict = model.loss_fn(protein_data, outputs)
     assert jnp.isfinite(loss_dict["total_loss"])

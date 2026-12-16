@@ -15,6 +15,7 @@ from artifex.generative_models.core.configuration import (
 from artifex.generative_models.core.configuration.geometric_config import (
     GraphNetworkConfig,
 )
+from artifex.generative_models.extensions.base import Extension
 from artifex.generative_models.models.geometric.protein_graph import ProteinGraphModel
 
 
@@ -102,10 +103,8 @@ def test_protein_graph_model_init(model_config):
     assert model.total_num_atoms == model_config.num_residues * model_config.num_atoms_per_residue
 
     # Check that extensions were created
-    assert hasattr(model, "backbone_constraint")
-    assert hasattr(model, "dihedral_constraint")
-    assert model.backbone_constraint is not None
-    assert model.dihedral_constraint is not None
+    assert set(model.extensions) == {"backbone", "dihedral"}
+    assert not nnx.find_duplicates(model, only=Extension)
 
 
 def test_protein_graph_model_forward(model_config, protein_data):

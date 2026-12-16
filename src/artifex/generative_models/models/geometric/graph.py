@@ -5,6 +5,7 @@ which is useful for generating and processing molecular structures,
 including proteins.
 """
 
+from collections.abc import Mapping
 from typing import Any
 
 import jax
@@ -15,6 +16,7 @@ from artifex.generative_models.core.configuration.geometric_config import (
     GraphConfig,
 )
 from artifex.generative_models.core.layers.egnn import EGNNLayer
+from artifex.generative_models.extensions.base import Extension
 from artifex.generative_models.models.geometric.base import GeometricModel
 
 
@@ -59,7 +61,7 @@ class GraphModel(GeometricModel):
         self,
         config: GraphConfig,
         *,
-        extensions: dict[str, nnx.Module] | None = None,
+        extensions: Mapping[str, Extension] | None = None,
         rngs: nnx.Rngs,
     ):
         """Initialize the graph model.
@@ -163,7 +165,7 @@ class GraphModel(GeometricModel):
             batch_size=batch_size,
         )
 
-        if hasattr(self, "extension_modules") and self.extension_modules:
+        if self.extensions:
             processed_outputs, extension_outputs = self.apply_extensions(x, outputs)
             outputs.update(processed_outputs)
             outputs["extension_outputs"] = extension_outputs

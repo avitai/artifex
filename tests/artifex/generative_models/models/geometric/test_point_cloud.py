@@ -6,9 +6,11 @@ import pytest
 from flax import nnx
 
 from artifex.generative_models.core.configuration import (
+    ExtensionConfig,
     PointCloudConfig,
     PointCloudNetworkConfig,
 )
+from artifex.generative_models.extensions.base import Extension, ModelExtension
 from artifex.generative_models.models.geometric import PointCloudModel
 
 
@@ -132,3 +134,28 @@ class TestPointCloudModel:
         assert jnp.isfinite(losses["total_loss"])
         assert jnp.isfinite(losses["mse_loss"])
         assert jnp.allclose(losses["total_loss"], losses["mse_loss"])
+
+    def test_only_model_extensions_run_in_the_forward_pass(self, point_cloud_config):
+        """The model holds every extension and calls the model extensions."""
+
+        class Called(ModelExtension):
+            def __call__(self, *args, **kwargs):
+                return {"called": jnp.array(True)}
+
+        class Uncalled(Extension):
+            def __call__(self, *args, **kwargs):
+                raise AssertionError("not a model extension")
+
+        model = PointCloudModel(
+            point_cloud_config,
+            extensions={
+                "called": Called(ExtensionConfig(name="called")),
+                "uncalled": Uncalled(ExtensionConfig(name="uncalled")),
+            },
+            rngs=nnx.Rngs(params=0, dropout=1),
+        )
+
+        outputs = model(jnp.ones((2, point_cloud_config.num_points, 3)))
+
+        assert set(model.extensions) == {"called", "uncalled"}
+        assert set(outputs["extension_outputs"]) == {"called"}

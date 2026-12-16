@@ -1,6 +1,7 @@
 """Base class for geometric generative models."""
 
 import dataclasses
+from collections.abc import Mapping
 from typing import Any
 
 import jax
@@ -9,6 +10,11 @@ from flax import nnx
 from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.configuration.geometric_config import (
     GeometricConfig,
+)
+from artifex.generative_models.extensions.base import (
+    ConstraintExtension,
+    Extension,
+    ModelExtension,
 )
 
 
@@ -23,7 +29,7 @@ class GeometricModel(GenerativeModel):
         self,
         config: GeometricConfig,
         *,
-        extensions: dict[str, nnx.Module] | None = None,
+        extensions: Mapping[str, Extension] | None = None,
         rngs: nnx.Rngs,
     ):
         """Initialize the geometric model.
@@ -45,16 +51,7 @@ class GeometricModel(GenerativeModel):
         self.config = config
 
         super().__init__(rngs=rngs)
-        self.extensions = extensions or nnx.Dict({})
-
-        # Initialize extension_modules as nnx.Dict for Flax NNX 0.12.0+ compatibility
-        extension_modules_dict = {}
-
-        # Initialize extensions
-        for name, extension in self.extensions.items():
-            extension_modules_dict[name] = extension
-
-        self.extension_modules = nnx.Dict(extension_modules_dict)
+        self.extensions: nnx.Dict[Extension] = nnx.Dict(extensions or {})
 
     def __call__(
         self,
@@ -93,13 +90,12 @@ class GeometricModel(GenerativeModel):
         """
         raise NotImplementedError("Must be implemented by subclass")
 
-    def apply_extensions(self, inputs: Any, outputs: Any, **kwargs) -> tuple[Any, dict[str, Any]]:
-        """Apply all registered extensions to the outputs.
+    def apply_extensions(self, inputs: Any, outputs: Any) -> tuple[Any, dict[str, Any]]:
+        """Apply the model extensions to the outputs; a pure loss extension adds nothing here.
 
         Args:
             inputs: Original inputs to the model.
             outputs: Outputs from the model.
-            **kwargs: Additional keyword arguments.
 
         Returns:
             Tuple of processed outputs and extension outputs dictionary.
@@ -107,12 +103,13 @@ class GeometricModel(GenerativeModel):
         processed_outputs = outputs
         extension_outputs = {}
 
-        for name, extension in self.extension_modules.items():
-            ext_result = extension(inputs, processed_outputs, **kwargs)
+        for name, extension in self.extensions.items():
+            if not isinstance(extension, ModelExtension):
+                continue
+            ext_result = extension(inputs, processed_outputs)
             extension_outputs[name] = ext_result
 
-            # Update outputs if extension modifies them
-            if hasattr(extension, "project"):
+            if isinstance(extension, ConstraintExtension):
                 processed_outputs = extension.project(processed_outputs)
 
         return processed_outputs, extension_outputs
@@ -132,8 +129,8 @@ class GeometricModel(GenerativeModel):
         """
         extension_losses = {}
 
-        for name, extension in self.extension_modules.items():
-            if hasattr(extension, "loss_fn"):
+        for name, extension in self.extensions.items():
+            if isinstance(extension, ModelExtension):
                 extension_losses[name] = extension.loss_fn(batch, model_outputs, **kwargs)
 
         return extension_losses

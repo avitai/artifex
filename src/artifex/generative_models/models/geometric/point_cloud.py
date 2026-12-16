@@ -1,6 +1,7 @@
 """Point cloud model implementation."""
 
 import logging
+from collections.abc import Mapping
 from typing import Any
 
 import jax
@@ -17,6 +18,7 @@ from artifex.generative_models.core.layers.flash_attention import flash_dot_prod
 from artifex.generative_models.core.layers.transformers import (
     TransformerEncoderBlock,
 )
+from artifex.generative_models.extensions.base import Extension
 from artifex.generative_models.models.geometric.base import GeometricModel
 
 
@@ -32,7 +34,7 @@ class PointCloudModel(GeometricModel):
         self,
         config: PointCloudConfig,
         *,
-        extensions: dict[str, nnx.Module] | None = None,
+        extensions: Mapping[str, Extension] | None = None,
         rngs: nnx.Rngs,
     ):
         """Initialize the point cloud model.
@@ -212,7 +214,7 @@ class PointCloudModel(GeometricModel):
             }
 
         # Apply extensions (constraints) if any
-        if self.extension_modules:
+        if self.extensions:
             processed_coords, extension_outputs = self.apply_extensions(x or {}, model_outputs)
         else:
             processed_coords = model_outputs
@@ -380,11 +382,7 @@ class PointCloudModel(GeometricModel):
                 # Calculate simple MSE loss
                 mse_loss = jnp.mean(jnp.square(predicted - target))
 
-            # Get extension losses if any
-            extension_losses = {}
-            if hasattr(self, "extension_modules") and self.extension_modules:
-                # Check if we have any extension modules
-                extension_losses = self.get_extension_losses(batch, outputs, **kwargs)
+            extension_losses = self.get_extension_losses(batch, outputs, **kwargs)
 
             # Combine losses
             total_loss = mse_loss
