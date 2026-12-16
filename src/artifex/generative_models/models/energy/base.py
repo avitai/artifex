@@ -14,6 +14,8 @@ from flax import nnx
 
 from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.keyword_routing import call_with_accepted_keywords
+from artifex.generative_models.core.sampling.inference import inference_view
+from artifex.generative_models.models.energy.mcmc import langevin_dynamics
 
 
 class EnergyFunction(nnx.Module):
@@ -120,7 +122,7 @@ class EnergyBasedModel(GenerativeModel):
         return -self.energy(x, rngs=rngs)
 
     def score(self, x: jax.Array) -> jax.Array:
-        """Compute the score function ∇_x log p(x) = -∇_x E(x).
+        """Compute the score function ∇_x log p(x) = -∇_x E(x) in inference mode.
 
         Args:
             x: Input data of shape (batch_size, ...)
@@ -128,19 +130,12 @@ class EnergyBasedModel(GenerativeModel):
         Returns:
             Score values with same shape as x
         """
-        # Set eval mode to disable dropout during traced operations
-        # This prevents TraceContextError when nnx.Dropout tries to mutate RNG
-        self.energy_fn.eval()
+        view = inference_view(self)
 
-        def energy_single(x_single):
-            return self.energy(x_single[None])[0]
+        def energy_single(x_single: jax.Array) -> jax.Array:
+            return view.energy(x_single[None])[0]
 
-        result = -nnx.vmap(nnx.grad(energy_single))(x)
-
-        # Restore train mode
-        self.energy_fn.train()
-
-        return result
+        return -nnx.vmap(nnx.grad(energy_single))(x)
 
     def __call__(
         self,
@@ -156,7 +151,7 @@ class EnergyBasedModel(GenerativeModel):
         Args:
             x: Input data of shape (batch_size, ...)
             rngs: Dropout keys for the energy; required to train with dropout. The score runs in
-                ``.eval()``, so it takes none.
+                inference mode, so it takes none.
             **kwargs: Additional keyword arguments
 
         Returns:
@@ -263,7 +258,7 @@ class EnergyBasedModel(GenerativeModel):
         noise_scale: float = 0.005,
         **kwargs,
     ) -> jax.Array:
-        """Generate samples using Langevin dynamics MCMC.
+        """Generate samples using Langevin dynamics MCMC, in inference mode.
 
         Args:
             n_samples: Number of samples to generate
@@ -282,29 +277,20 @@ class EnergyBasedModel(GenerativeModel):
         if shape is None:
             raise ValueError("shape must be provided for sample generation")
 
-        # Extract raw JAX key from internal rngs BEFORE any traced operations
         sample_key = self.rngs.sample()
 
         # Initialize samples from uniform noise
         key, subkey = jax.random.split(sample_key)
         samples = jax.random.uniform(subkey, (n_samples, *shape), minval=-1.0, maxval=1.0)
 
-        # Set energy function to eval mode to disable dropout during MCMC
-        self.energy_fn.eval()
-
-        # Run Langevin dynamics
-        from artifex.generative_models.models.energy.mcmc import langevin_dynamics
-
-        samples = langevin_dynamics(
-            energy_fn=self.energy,
+        return langevin_dynamics(
+            energy_fn=inference_view(self).energy,
             initial_samples=samples,
             n_steps=n_steps,
             step_size=step_size,
             noise_scale=noise_scale,
             rng_key=key,
         )
-
-        return samples
 
 
 class MLPEnergyFunction(EnergyFunction):

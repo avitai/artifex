@@ -17,13 +17,20 @@ from flax import nnx
 from artifex.generative_models.core.configuration.energy_config import (
     DeepEBMConfig,
     EBMConfig,
+    EnergyNetworkConfig,
+    MCMCConfig,
+    SampleBufferConfig,
 )
+from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.energy.base import (
     EnergyBasedModel,
     EnergyFunction,
 )
 from artifex.generative_models.models.energy.builder import create_energy_function
-from artifex.generative_models.models.energy.mcmc import SampleBuffer
+from artifex.generative_models.models.energy.mcmc import (
+    persistent_contrastive_divergence,
+    SampleBuffer,
+)
 
 
 class EBM(EnergyBasedModel):
@@ -117,8 +124,6 @@ class EBM(EnergyBasedModel):
         Returns:
             Dictionary containing loss and metrics
         """
-        from artifex.generative_models.models.energy.mcmc import persistent_contrastive_divergence
-
         # Extract real data
         real_data = self._extract_data_from_batch(batch)
 
@@ -132,13 +137,9 @@ class EBM(EnergyBasedModel):
         real_data = real_data + small_noise
         real_data = jnp.clip(real_data, -1.0, 1.0)
 
-        # Set energy function to eval mode to disable dropout during MCMC
-        # This prevents dropout from trying to mutate its RNG inside nnx.vmap(nnx.grad(...))
-        self.energy_fn.eval()
-
-        # Generate samples using persistent contrastive divergence
+        # The chains run in inference mode; the loss below runs in the model's own mode
         _, fake_data = persistent_contrastive_divergence(
-            energy_fn=self.energy,
+            energy_fn=inference_view(self).energy,
             real_samples=real_data,
             sample_buffer=self.sample_buffer,
             rng_key=sample_key,
@@ -147,9 +148,6 @@ class EBM(EnergyBasedModel):
             noise_scale=self.mcmc_noise_scale,
             temperature=self.mcmc_temperature,
         )
-
-        # Set back to train mode for loss computation (if needed)
-        self.energy_fn.train()
 
         # Compute loss
         loss_dict = self.contrastive_divergence_loss(
@@ -500,12 +498,6 @@ def create_mnist_ebm(*, rngs: nnx.Rngs, **kwargs: Any) -> EBM:
     """
     _reject_removed_energy_kwargs(kwargs, "create_mnist_ebm")
 
-    from artifex.generative_models.core.configuration.energy_config import (
-        EnergyNetworkConfig,
-        MCMCConfig,
-        SampleBufferConfig,
-    )
-
     # Create nested configs with sensible defaults for MNIST
     energy_network = EnergyNetworkConfig(
         name="mnist_energy_network",
@@ -527,10 +519,6 @@ def create_mnist_ebm(*, rngs: nnx.Rngs, **kwargs: Any) -> EBM:
         capacity=kwargs.pop("sample_buffer_capacity", 4096),
         reinit_prob=kwargs.pop("reinit_prob", 0.05),
     )
-
-    # For CNN-based EBM on MNIST, we need to use DeepEBMConfig
-    # since it handles image input shapes
-    from artifex.generative_models.core.configuration.energy_config import DeepEBMConfig
 
     config = DeepEBMConfig(
         name="mnist_ebm",
@@ -557,12 +545,6 @@ def create_cifar_ebm(*, rngs: nnx.Rngs, **kwargs: Any) -> DeepEBM:
     """
     _reject_removed_energy_kwargs(kwargs, "create_cifar_ebm")
 
-    from artifex.generative_models.core.configuration.energy_config import (
-        EnergyNetworkConfig,
-        MCMCConfig,
-        SampleBufferConfig,
-    )
-
     # Create nested configs with sensible defaults for CIFAR
     energy_network = EnergyNetworkConfig(
         name="cifar_energy_network",
@@ -585,8 +567,6 @@ def create_cifar_ebm(*, rngs: nnx.Rngs, **kwargs: Any) -> DeepEBM:
         capacity=kwargs.pop("sample_buffer_capacity", 8192),
         reinit_prob=kwargs.pop("reinit_prob", 0.05),
     )
-
-    from artifex.generative_models.core.configuration.energy_config import DeepEBMConfig
 
     config = DeepEBMConfig(
         name="cifar_ebm",
@@ -612,12 +592,6 @@ def create_simple_ebm(input_dim: int, *, rngs: nnx.Rngs, **kwargs: Any) -> EBM:
         EBM with MLP energy function for tabular data
     """
     _reject_removed_energy_kwargs(kwargs, "create_simple_ebm")
-
-    from artifex.generative_models.core.configuration.energy_config import (
-        EnergyNetworkConfig,
-        MCMCConfig,
-        SampleBufferConfig,
-    )
 
     # Create nested configs with sensible defaults for tabular data
     energy_network = EnergyNetworkConfig(

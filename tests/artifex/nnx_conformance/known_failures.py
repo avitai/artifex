@@ -114,10 +114,6 @@ ENERGY_SHARED_RNGS = (
     " EnergyBasedModel built from the same Rngs stores it again (core/base.py:122), so"
     " energy_fn.rngs is model.rngs, one RngCount at two paths, and tree mode refuses the module"
 )
-ENERGY_MODE = (
-    "R139 EnergyBasedModel.score sets its energy function to .eval() and then to .train()"
-    " (energy/base.py:126, 134), so after one call an .eval() model's dropout is on again; {effect}"
-)
 GRAPH_COUPLED_ROWS = (
     "R270 _normalize_coordinates scales every graph by one deviation taken over the whole batch"
     " (graph.py:35, 43-44), so a graph's output depends on the others: in .eval(),"
@@ -489,20 +485,10 @@ def _autoregressive() -> dict[tuple[str, str], str]:
 
 
 def _energy() -> dict[tuple[str, str], str]:
-    effects = {
-        "eval_deterministic": "two .eval() calls differ",
-        "jit_matches_eager": (
-            "the flipped mode is part of the graph definition, so a second call traces again"
-        ),
-        "rows_independent": "rows mapped one at a time draw different dropout masks",
-    }
     failures: dict[tuple[str, str], str] = {}
     for model in ("base.EnergyBasedModel", "ebm.EBM", "ebm.DeepEBM"):
         for check in ("tree_mode_split", "gradient_matches_finite_differences"):
             failures[(f"{_ENERGY}.{model}", check)] = ENERGY_SHARED_RNGS
-    for model in ("base.EnergyBasedModel", "ebm.EBM"):
-        for check, effect in effects.items():
-            failures[(f"{_ENERGY}.{model}", check)] = ENERGY_MODE.format(effect=effect)
     return failures
 
 
