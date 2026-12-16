@@ -56,6 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   embeddings.
 - `WaveNet.__call__` takes no `training` argument, which it never read. `eval()` and `train()`
   set the mode.
+- `TransformerAutoregressiveModel.__call__` takes the tokens alone by position. It ignored any
+  further positional argument.
 
 ### Fixed
 
@@ -108,6 +110,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that a prediction depends on. It was `kernel_size - 1` too small.
 - `CausalConv1D` applies its `dilation`. It padded for the dilation and convolved without it, so
   the output was too long. The models use it with a dilation of 1.
+- The transformer and WaveNet use the `mask` of a padded batch: no position attends to padding,
+  and WaveNet reads a padded position as an empty one. Both accepted the argument and ignored it.
 
 ### Removed
 

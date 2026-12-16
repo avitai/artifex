@@ -210,29 +210,6 @@ class TestTransformerAutoregressiveModel:
             assert jnp.isfinite(output1_nondet["logits"]).all()
             assert jnp.isfinite(output2_nondet["logits"]).all()
 
-    def test_attention_mask_handling(self, transformer_config, rngs: nnx.Rngs):
-        """Test proper handling of attention masks."""
-        model = TransformerAutoregressiveModel(transformer_config, rngs=rngs)
-        model.eval()
-
-        batch_size = 2
-        seq_len = 16
-        inputs = jax.random.randint(
-            jax.random.key(0), (batch_size, seq_len), 0, transformer_config.vocab_size
-        )
-
-        # Create mask (1 for valid tokens, 0 for padding)
-        mask = jnp.ones((batch_size, seq_len))
-        mask = mask.at[0, 10:].set(0)  # Mask out last 6 tokens for first example
-        mask = mask.at[1, 12:].set(0)  # Mask out last 4 tokens for second example
-
-        # Forward pass with mask
-        outputs = model(inputs)
-
-        # Check output is valid
-        assert jnp.isfinite(outputs["logits"]).all()
-        assert outputs["logits"].shape == (batch_size, seq_len, transformer_config.vocab_size)
-
     def test_model_reproducibility(self, transformer_config, rngs: nnx.Rngs):
         """Test model reproducibility with same random seed."""
         # Create two models with same seed

@@ -114,6 +114,11 @@ class GatedActivationUnit(nnx.Module):
         return tanh_out * sigmoid_out
 
 
+def _without_padding(hidden: jax.Array, mask: jax.Array | None) -> jax.Array:
+    """Zero the hidden states [batch, length, channels] of padded positions."""
+    return hidden if mask is None else hidden * mask[..., None].astype(hidden.dtype)
+
+
 class WaveNet(AutoregressiveModel):
     """WaveNet model for autoregressive sequence generation.
 
@@ -208,19 +213,24 @@ class WaveNet(AutoregressiveModel):
         x: jax.Array,
         *,
         rngs: nnx.Rngs | None = None,
+        mask: jax.Array | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """Forward pass through WaveNet.
 
+        A padded position is a zero in every hidden layer, as the positions before the start
+        of the sequence are, so padding on the left changes no prediction.
+
         Args:
             x: Input sequences [batch, length]
             rngs: Dropout keys, required to train with dropout
+            mask: Boolean padding mask [batch, length], True for a real token
             **kwargs: Additional keyword arguments
 
         Returns:
             dictionary containing logits and intermediate outputs
         """
-        outputs = self.get_intermediate_outputs(x, rngs=rngs)
+        outputs = self.get_intermediate_outputs(x, rngs=rngs, mask=mask)
         return {
             "logits": outputs["logits"],
             "skip_connections": outputs["skip_outputs"],
@@ -290,23 +300,25 @@ class WaveNet(AutoregressiveModel):
         x: jax.Array,
         *,
         rngs: nnx.Rngs | None = None,
+        mask: jax.Array | None = None,
     ) -> dict[str, Any]:
         """Run the model and return the activations of every layer.
 
         Args:
             x: Input sequences [batch, length]
             rngs: Dropout keys, required to train with dropout
+            mask: Boolean padding mask [batch, length], True for a real token
 
         Returns:
             dictionary with intermediate activations
         """
         embedded = self.input_embedding(x)  # [batch, length, residual_channels]
-        residual = self.initial_conv(embedded)
+        residual = self.initial_conv(_without_padding(embedded, mask))
 
         residual_outputs = [residual]
         skip_outputs = []
         for block in self.residual_blocks:
-            residual, skip = block(self.dropout(residual, rngs=rngs))
+            residual, skip = block(_without_padding(self.dropout(residual, rngs=rngs), mask))
             residual_outputs.append(residual)
             skip_outputs.append(skip)
 

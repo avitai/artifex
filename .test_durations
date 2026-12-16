@@ -3006,7 +3006,6 @@
   "tests/artifex/generative_models/models/autoregressive/test_pixel_cnn.py::TestPixelCNNLoss::test_loss_with_dict_batch": 0.084,
   "tests/artifex/generative_models/models/autoregressive/test_pixel_cnn.py::TestPixelCNNLoss::test_loss_with_images_key_in_batch": 0.034,
   "tests/artifex/generative_models/models/autoregressive/test_pixel_cnn.py::TestPixelCNNResidualBlock::test_uses_real_masked_convolutions": 1.078,
-  "tests/artifex/generative_models/models/autoregressive/test_transformer.py::TestTransformerAutoregressiveModel::test_attention_mask_handling": 2.42,
   "tests/artifex/generative_models/models/autoregressive/test_transformer.py::TestTransformerAutoregressiveModel::test_attention_weight_extraction_is_not_supported": 0.09,
   "tests/artifex/generative_models/models/autoregressive/test_transformer.py::TestTransformerAutoregressiveModel::test_compute_loss": 2.73,
   "tests/artifex/generative_models/models/autoregressive/test_transformer.py::TestTransformerAutoregressiveModel::test_deterministic_mode": 1.819,

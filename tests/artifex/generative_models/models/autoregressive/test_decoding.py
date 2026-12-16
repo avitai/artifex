@@ -116,6 +116,18 @@ def test_beam_search_finds_the_most_likely_sequence() -> None:
     assert jnp.all(jnp.diff(beam_scores) <= 0)
 
 
+def test_the_transformer_does_not_attend_to_masked_tokens() -> None:
+    """Changing a masked-out token leaves every other position's prediction as it was."""
+    model = _transformer()
+    tokens = jnp.array([[0, 3, 1, 2]])
+    changed = tokens.at[0, 0].set(4)
+    visible = jnp.array([[False, True, True, True]])
+
+    masked = model(tokens, mask=visible)["logits"][:, 1:]
+    assert jnp.array_equal(masked, model(changed, mask=visible)["logits"][:, 1:])
+    assert not jnp.allclose(masked, model(tokens)["logits"][:, 1:])
+
+
 def test_generation_does_not_drop_units() -> None:
     """A model in training mode is scored in inference mode, and stays in training mode."""
     model = _transformer(dropout_rate=0.5)
@@ -138,3 +150,15 @@ def test_generation_compiles(build: Callable[[], AutoregressiveModel]) -> None:
     key = jax.random.key(1)
     plain = model.generate(n_samples=2, rngs=nnx.Rngs(sample=key))
     assert jnp.array_equal(generate(model, key), plain)
+
+
+def test_the_wavenet_reads_a_masked_start_as_no_history() -> None:
+    """Padding on the left gives the predictions of the sequence without it."""
+    model = _wavenet()
+    tokens = jnp.array([[3, 1, 2]])
+    padded = jnp.concatenate([jnp.full((1, 2), 4), tokens], axis=1)
+    visible = jnp.array([[False, False, True, True, True]])
+
+    with_padding = model(padded, mask=visible)["logits"][:, 2:]
+    assert jnp.array_equal(with_padding, model(tokens)["logits"])
+    assert not jnp.allclose(with_padding, model(padded)["logits"][:, 2:])
