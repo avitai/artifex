@@ -247,4 +247,4 @@ class TestDropoutRate:
 
         energy_fn = create_energy_function(config, input_dim=10, rngs=rngs)
 
-        assert energy_fn.dropout is None
+        assert all(layer.dropout is None for layer in energy_fn.layers)

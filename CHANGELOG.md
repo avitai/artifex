@@ -146,6 +146,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ignored it and always used 0.03. Its default is now 0.03 instead of 1.0, so a model with the
   default trains as before, and a model that sets a value now gets that value.
   `persistent_contrastive_divergence` takes the limit as `grad_clip`.
+- The hidden layers of every energy network are `EnergyBlock`s, built by `dense_block` and
+  `conv_block` from an `EnergyBlockOptions` in `models.energy.blocks`. `EnergyBlock` took channel
+  counts before, and `DeepCNNEnergyFunction` takes `rngs` at call time in place of `deterministic`.
+  `CNNEnergyFunction` names its head `output_layer`.
+- A residual energy network adds its input at every hidden layer, through a projection where the
+  shapes differ. `DeepCNNEnergyFunction` skipped the layers that change the resolution or the
+  number of channels, so a network with `use_residual=True` gains parameters.
+- A convolutional energy network with a `dropout_rate` above 0 needs dropout keys in training,
+  passed as `rngs` to the call or to `train_step`, like the MLP. It ignored the rate before.
 
 ### Changed
 
@@ -265,6 +274,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `persistent_contrastive_divergence` draws the start points and the noise of its chains from
   different keys, and `SampleBuffer.sample_initial` uses one key for each of its draws. They
   shared keys, so the first noise of a chain followed its start point.
+- Energy networks read every setting of `EnergyNetworkConfig`. `batch_norm` and `use_residual` did
+  nothing in the MLP and the CNN, `dropout_rate` did nothing in the CNN, and `DeepEBM` ignored
+  `activation`, `use_bias`, `dropout_rate` and `batch_norm`.
+- `DeepEBM` with an `mlp` network flattens its images. Building one raised an error.
 
 ### Removed
 

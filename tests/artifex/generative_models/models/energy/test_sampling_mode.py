@@ -30,9 +30,9 @@ def test_scoring_and_generating_keep_the_mode(is_evaluating: bool) -> None:
         model.eval()
 
     model.score(jnp.ones((2, 3)))
-    assert model.energy_fn.dropout.deterministic is is_evaluating
+    assert model.energy_fn.layers[0].dropout.deterministic is is_evaluating
     model.generate(2, shape=(3,), n_steps=2)
-    assert model.energy_fn.dropout.deterministic is is_evaluating
+    assert model.energy_fn.layers[0].dropout.deterministic is is_evaluating
 
 
 @pytest.mark.parametrize("is_evaluating", [True, False])
@@ -53,7 +53,7 @@ def test_a_training_step_keeps_the_mode(is_evaluating: bool) -> None:
 
     model.train_step({"data": jnp.ones((2, 3))}, rngs=nnx.Rngs(2))
 
-    assert model.energy_fn.dropout.deterministic is is_evaluating
+    assert model.energy_fn.layers[0].dropout.deterministic is is_evaluating
 
 
 def test_the_score_is_the_gradient_without_dropout() -> None:

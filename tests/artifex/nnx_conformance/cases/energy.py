@@ -42,13 +42,14 @@ def cases() -> dict[str, Case]:
         DeepEBMConfig,
         EBMConfig,
     )
-    from artifex.generative_models.models.energy import base, ebm  # noqa: PLC0415
+    from artifex.generative_models.models.energy import base, blocks, ebm  # noqa: PLC0415
 
     def mlp_energy(r: nnx.Rngs) -> nnx.Module:
         return base.MLPEnergyFunction(
             [8, 6], input_dim=_FEATURES, activation=nnx.silu, dropout_rate=0.5, rngs=r
         )
 
+    block_options = blocks.EnergyBlockOptions(norm="group", dropout_rate=0.5, use_residual=True)
     ebm_config = EBMConfig(
         name="ebm",
         input_dim=_FEATURES,
@@ -78,9 +79,11 @@ def cases() -> dict[str, Case]:
             has_dropout=True,
             rng_streams=("dropout",),
         ),
-        f"{_ENERGY}.ebm.EnergyBlock": Case(
-            build=lambda r: ebm.EnergyBlock(_CHANNELS, 4, rngs=r),
+        f"{_ENERGY}.blocks.EnergyBlock": Case(
+            build=lambda r: blocks.conv_block((_CHANNELS, 4), block_options, stride=2, rngs=r),
             inputs=normal(*_IMAGE),
+            has_dropout=True,
+            rng_streams=("dropout",),
         ),
         f"{_ENERGY}.ebm.DeepCNNEnergyFunction": Case(
             build=lambda r: ebm.DeepCNNEnergyFunction([8, 8], input_channels=_CHANNELS, rngs=r),

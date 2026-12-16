@@ -37,8 +37,7 @@ def create_energy_function(
         Initialized energy function (MLPEnergyFunction or CNNEnergyFunction)
 
     Raises:
-        ValueError: If required parameters are missing for the network type
-        ValueError: If network_type is not supported
+        ValueError: If the network type is not supported, or its input size is missing
     """
     activation = get_activation_function(config.activation)
 
@@ -53,6 +52,8 @@ def create_energy_function(
                 activation=activation,
                 use_bias=config.use_bias,
                 dropout_rate=config.dropout_rate,
+                batch_norm=config.batch_norm,
+                use_residual=config.use_residual,
                 rngs=rngs,
             )
 
@@ -65,6 +66,9 @@ def create_energy_function(
                 input_channels=input_channels,
                 activation=activation,
                 use_bias=config.use_bias,
+                dropout_rate=config.dropout_rate,
+                batch_norm=config.batch_norm,
+                use_residual=config.use_residual,
                 rngs=rngs,
             )
 
