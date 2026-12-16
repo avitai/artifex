@@ -22,10 +22,10 @@ from typing import Any, Literal
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.math import safe_divide
 
 from artifex.generative_models.core.protocols import NoiseScheduleProtocol
 from artifex.generative_models.training.utils import (
-    expand_dims_to_match,
     extract_batch_data,
     extract_model_prediction,
     sample_logit_normal,
@@ -133,7 +133,8 @@ class DiffusionTrainer:
         """Initialize diffusion trainer.
 
         Args:
-            noise_schedule: Noise schedule with alphas_cumprod and add_noise.
+            noise_schedule: Schedule that adds the noise and gives the velocity and the
+                signal-to-noise ratio of a timestep.
             config: Diffusion training configuration.
         """
         self.noise_schedule = noise_schedule
@@ -191,24 +192,18 @@ class DiffusionTrainer:
         if self.config.loss_weighting == "uniform":
             return jnp.ones_like(t, dtype=jnp.float32)
 
-        # Get SNR at timestep: SNR = alpha / (1 - alpha)
-        alpha = self.noise_schedule.alphas_cumprod[t]
-        # Add small epsilon to avoid division by zero
-        snr = alpha / jnp.maximum(1.0 - alpha, 1e-8)
-
         if self.config.loss_weighting == "snr":
-            return snr
+            return self.noise_schedule.snr(t)
 
         if self.config.loss_weighting == "min_snr":
             # min-SNR-gamma weighting: weight = min(SNR, gamma) / SNR
             # This down-weights low-noise timesteps where SNR is high
-            return jnp.minimum(snr, self.config.snr_gamma) / jnp.maximum(snr, 1e-8)
+            snr = self.noise_schedule.snr(t)
+            return safe_divide(jnp.minimum(snr, self.config.snr_gamma), snr, fill_value=1.0)
 
         if self.config.loss_weighting == "edm":
-            # EDM-style weighting: weight = 1 / (sigma^2 + 1)
-            # where sigma = sqrt((1 - alpha) / alpha)
-            sigma = jnp.sqrt(jnp.maximum(1.0 - alpha, 1e-8) / jnp.maximum(alpha, 1e-8))
-            return 1.0 / (sigma**2 + 1.0)
+            # 1 / (sigma^2 + 1) with sigma^2 = (1 - alpha) / alpha is alpha itself
+            return self.noise_schedule.alphas_cumprod[t]
 
         return jnp.ones_like(t, dtype=jnp.float32)
 
@@ -232,11 +227,7 @@ class DiffusionTrainer:
             return noise
 
         if self.config.prediction_type == "v_prediction":
-            # v = sqrt(alpha) * noise - sqrt(1-alpha) * x0
-            alpha = self.noise_schedule.alphas_cumprod[t]
-            # Use shared utility to expand alpha for broadcasting
-            alpha = expand_dims_to_match(alpha, x0.ndim)
-            return jnp.sqrt(alpha) * noise - jnp.sqrt(1.0 - alpha) * x0
+            return self.noise_schedule.predict_v(x0, t, noise)
 
         if self.config.prediction_type == "x_start":
             return x0

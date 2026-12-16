@@ -164,6 +164,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `persistent_contrastive_divergence` and `SampleBuffer.sample_initial` take their random key as the
   required keyword `key`, in place of `rng_key`.
 - `EnergyFunction`, `EnergyBasedModel`, `MLPEnergyFunction` and `CNNEnergyFunction` require `rngs`.
+- `NoiseScheduleProtocol` requires `predict_v` and `snr`; every `NoiseSchedule` has both.
 
 ### Changed
 
@@ -295,6 +296,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hid two errors and skipped the forward pass and generation. Its loss compares two different
   arrays, where one random key made them equal and the loss zero, and each section runs once.
 - The training overview and the models index page ask a VAE for samples with `n_samples`.
+- `DiffusionTrainer` takes the velocity target and the signal-to-noise ratio from the noise
+  schedule, which stores `1 - alphas_cumprod`. Subtracting it from one in float32 cost hundreds of
+  rounding errors at the first timesteps. The diffusion trainer guide builds its schedules with
+  `create_noise_schedule`.
 
 ### Removed
 
