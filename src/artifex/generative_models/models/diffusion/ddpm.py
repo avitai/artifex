@@ -8,6 +8,7 @@ from flax import nnx
 from substrax.math import safe_divide, safe_sqrt
 
 from artifex.generative_models.core.configuration import DDPMConfig
+from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.diffusion.base import DiffusionModel
 from artifex.generative_models.training.utils import extract_model_prediction
 
@@ -266,13 +267,7 @@ class DDPMModel(DiffusionModel):
             [timesteps[1:], jnp.full((1,), -1, dtype=jnp.int32)],
             axis=0,
         )
-        eval_self = nnx.view(
-            self,
-            only=nnx.Module,
-            raise_if_not_found=False,
-            deterministic=True,
-            use_running_average=True,
-        )
+        eval_self = inference_view(self)
         graphdef, params, mut_state = nnx.split(eval_self, nnx.Param, ...)
 
         def scan_step(

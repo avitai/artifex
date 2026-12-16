@@ -17,6 +17,7 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 
+from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.training.rl.adapters import SequencePolicyAdapter
 from artifex.generative_models.training.rl.configs import DPOConfig
 from artifex.generative_models.training.rl.protocols import LogProbScorer
@@ -134,13 +135,7 @@ class DPOTrainer:
         if self.reference_model is None:
             return scorer
 
-        ref_target = nnx.view(
-            self.reference_model,
-            only=nnx.Module,
-            raise_if_not_found=False,
-            deterministic=True,
-            use_running_average=True,
-        )
+        ref_target = inference_view(self.reference_model)
         bind = getattr(scorer, "bind", None)
         if callable(bind):
             return cast(LogProbScorer, bind(ref_target))

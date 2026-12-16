@@ -45,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The registry ships `box_constraint` and `flat_bottom_constraint`.
 - `TextEmbeddingConfig.dropout_rate`, 0 by default. A `padding_idx` outside the vocabulary raises.
 - `CallbackExtension.is_due(step)` says whether a hook that works every `frequency` steps runs.
+- `core.sampling.inference_view(model)` returns a view of a model with dropout off and batch
+  normalisation on its running statistics. The model keeps its own mode.
 
 ### Breaking
 

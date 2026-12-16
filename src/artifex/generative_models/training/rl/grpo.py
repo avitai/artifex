@@ -8,6 +8,7 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 
+from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.training.rl.adapters import (
     SequencePolicyAdapter,
 )
@@ -147,17 +148,7 @@ class GRPOTrainer:
         if adapter is None:
             return None
         source_ref = self.reference_model if reference_model is None else reference_model
-        ref_target = (
-            None
-            if source_ref is None
-            else nnx.view(
-                source_ref,
-                only=nnx.Module,
-                raise_if_not_found=False,
-                deterministic=True,
-                use_running_average=True,
-            )
-        )
+        ref_target = None if source_ref is None else inference_view(source_ref)
         if ref_target is None:
             return adapter
 
