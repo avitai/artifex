@@ -308,8 +308,6 @@ src/artifex/generative_models/extensions/audio_processing/temporal.py
     DOC503: Method `TemporalAnalysis.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError'].
 --------------------
 src/artifex/generative_models/extensions/nlp/embeddings.py
-    DOC501: Function `precompute_rope_freqs` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Function `precompute_rope_freqs` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
     DOC501: Method `TextEmbeddings.__init__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `TextEmbeddings.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError'].
     DOC501: Method `TextEmbeddings.compute_similarity` has raise statements, but the docstring does not have a "Raises" section

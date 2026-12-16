@@ -36,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed tables are `nnx.Variable`s: the tables of `SinusoidalPositionalEncoding`,
   `RotaryPositionalEncoding`, `FourierProcessor` and `DiffusionTransformer`.
   `nnx.state(module, nnx.Param)` does not contain them.
+- `precompute_rope_freqs` and `apply_rope` are in `core.layers.positional`, next to
+  `RotaryPositionalEncoding`, which uses them too. `extensions.nlp.embeddings` had its own copy
+  and no longer defines them.
 
 ### Fixed
 

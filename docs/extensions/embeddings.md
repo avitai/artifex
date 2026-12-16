@@ -6,12 +6,11 @@
 
 **Source:** `src/artifex/generative_models/extensions/nlp/embeddings.py`
 
-Text embedding owners for the NLP extension family.
+Text embedding owners for the NLP extension family. The rotary functions are in
+[`core.layers.positional`](../core/positional.md).
 
 ## Top-Level Module Exports
 
-- `precompute_rope_freqs()`
-- `apply_rope()`
 - `create_sinusoidal_positions()`
 - `TextEmbeddings`
 

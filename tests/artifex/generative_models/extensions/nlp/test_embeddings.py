@@ -9,6 +9,7 @@ import pytest
 from flax import nnx
 
 from artifex.generative_models.core.configuration import ExtensionConfig
+from artifex.generative_models.core.layers.positional import apply_rope, precompute_rope_freqs
 from artifex.generative_models.extensions.nlp.embeddings import TextEmbeddings
 
 
@@ -744,8 +745,6 @@ class TestRoPEUtilityFunctions:
 
     def test_precompute_rope_freqs_shape(self):
         """Test precomputed frequencies have correct shape."""
-        from artifex.generative_models.extensions.nlp.embeddings import precompute_rope_freqs
-
         freqs_sin, freqs_cos = precompute_rope_freqs(dim=64, max_seq_len=100)
 
         assert freqs_sin.shape == (100, 32)  # max_seq_len x dim//2
@@ -753,15 +752,11 @@ class TestRoPEUtilityFunctions:
 
     def test_precompute_rope_freqs_odd_dim_error(self):
         """Test odd dimension raises error."""
-        from artifex.generative_models.extensions.nlp.embeddings import precompute_rope_freqs
-
         with pytest.raises(ValueError, match="dim must be even"):
             precompute_rope_freqs(dim=63, max_seq_len=100)
 
     def test_precompute_rope_freqs_bounded(self):
         """Test frequency values are bounded."""
-        from artifex.generative_models.extensions.nlp.embeddings import precompute_rope_freqs
-
         freqs_sin, freqs_cos = precompute_rope_freqs(dim=64, max_seq_len=100)
 
         assert jnp.all(freqs_sin >= -1.0)
@@ -771,11 +766,6 @@ class TestRoPEUtilityFunctions:
 
     def test_apply_rope_preserves_norm(self):
         """Test RoPE rotation preserves vector norm (approximately)."""
-        from artifex.generative_models.extensions.nlp.embeddings import (
-            apply_rope,
-            precompute_rope_freqs,
-        )
-
         x = jnp.ones((1, 5, 64))
         freqs_sin, freqs_cos = precompute_rope_freqs(dim=64, max_seq_len=5)
 
