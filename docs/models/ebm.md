@@ -31,6 +31,12 @@ class DeepEBM
 class EBM
 ```
 
+### EnergyModelSettings
+
+```python
+class EnergyModelSettings
+```
+
 ## Functions
 
 ### **call**
@@ -89,6 +95,6 @@ def train_step()
 
 ## Module Statistics
 
-- **Classes:** 3
+- **Classes:** 4
 - **Functions:** 9
 - **Imports:** 14

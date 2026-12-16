@@ -731,6 +731,11 @@ model = create_simple_ebm(
 )
 ```
 
+`create_simple_ebm`, `create_mnist_ebm` and `create_cifar_ebm` take the settings of
+`EnergyModelSettings`: `hidden_dims`, `activation`, `use_residual`, `dropout_rate`, `mcmc_steps`,
+`step_size`, `noise_scale`, `sample_buffer_capacity`, `reinit_prob` and `alpha`. Any other name
+raises `TypeError`.
+
 ### 2. Gradually Increase Complexity
 
 ```python

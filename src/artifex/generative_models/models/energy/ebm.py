@@ -10,7 +10,7 @@ Methods Take Configs, NOT Individual Parameters.
 import itertools
 import math
 from collections.abc import Callable
-from typing import Any
+from typing import Any, TypedDict, Unpack
 
 import jax
 import jax.numpy as jnp
@@ -349,152 +349,140 @@ class DeepCNNEnergyFunction(EnergyFunction):
 # =============================================================================
 
 
-def _reject_removed_energy_kwargs(kwargs: dict[str, Any], factory_name: str) -> None:
-    """Reject removed energy factory kwargs that no longer map to real runtime behavior."""
-    if "use_spectral_norm" in kwargs:
+class EnergyModelSettings(TypedDict, total=False):
+    """Settings a ready-made energy model lets its caller replace."""
+
+    hidden_dims: tuple[int, ...]
+    activation: str
+    use_residual: bool
+    dropout_rate: float
+    mcmc_steps: int
+    step_size: float
+    noise_scale: float
+    sample_buffer_capacity: int
+    reinit_prob: float
+    alpha: float
+
+
+_MNIST: EnergyModelSettings = {
+    "hidden_dims": (16, 32, 64),
+    "activation": "silu",
+    "sample_buffer_capacity": 4096,
+    "alpha": 0.01,
+}
+_CIFAR: EnergyModelSettings = {
+    "hidden_dims": (32, 64, 128, 256),
+    "activation": "silu",
+    "use_residual": True,
+    "mcmc_steps": 100,
+    "step_size": 0.005,
+    "noise_scale": 0.001,
+    "sample_buffer_capacity": 8192,
+    "alpha": 0.001,
+}
+_SIMPLE: EnergyModelSettings = {
+    "hidden_dims": (128, 128, 64),
+    "activation": "gelu",
+    "sample_buffer_capacity": 2048,
+}
+
+
+def _config_parts(
+    name: str, network_type: str, defaults: EnergyModelSettings, overrides: EnergyModelSettings
+) -> dict[str, Any]:
+    """Return the configuration of a ready-made model, without the shape of its input.
+
+    Args:
+        name: Name of the model; its factory is ``create_<name>``
+        network_type: Energy network to build, ``"mlp"`` or ``"cnn"``
+        defaults: The model's own settings
+        overrides: The caller's settings, which replace the defaults
+
+    Returns:
+        Keyword arguments of ``EBMConfig`` or ``DeepEBMConfig``
+
+    Raises:
+        TypeError: If an override is not one of ``EnergyModelSettings``
+    """
+    unknown = sorted(overrides.keys() - EnergyModelSettings.__annotations__.keys())
+    if unknown:
         raise TypeError(
-            f"{factory_name}() no longer supports use_spectral_norm because "
-            "DeepEBM does not implement spectral normalization."
+            f"create_{name}() got unknown settings {unknown}; "
+            f"it takes {sorted(EnergyModelSettings.__annotations__)}"
         )
+    settings = {**defaults, **overrides}
+
+    def chosen(**fields: str) -> dict[str, Any]:
+        """Return the fields that have a setting; the others keep the configuration's default."""
+        return {field: settings[key] for field, key in fields.items() if key in settings}
+
+    return {
+        "name": name,
+        "energy_network": EnergyNetworkConfig(
+            name=f"{name}_network",
+            network_type=network_type,
+            **chosen(
+                hidden_dims="hidden_dims",
+                activation="activation",
+                use_residual="use_residual",
+                dropout_rate="dropout_rate",
+            ),
+        ),
+        "mcmc": MCMCConfig(
+            name=f"{name}_mcmc",
+            **chosen(n_steps="mcmc_steps", step_size="step_size", noise_scale="noise_scale"),
+        ),
+        "sample_buffer": SampleBufferConfig(
+            name=f"{name}_buffer",
+            **chosen(capacity="sample_buffer_capacity", reinit_prob="reinit_prob"),
+        ),
+        **chosen(alpha="alpha"),
+    }
 
 
-def create_mnist_ebm(*, rngs: nnx.Rngs, **kwargs: Any) -> EBM:
-    """Create EBM configured for MNIST dataset.
-
-    Args:
-        rngs: Random number generators
-        **kwargs: Override default config values
-
-    Returns:
-        EBM configured for MNIST (28x28x1 images)
-    """
-    _reject_removed_energy_kwargs(kwargs, "create_mnist_ebm")
-
-    # Create nested configs with sensible defaults for MNIST
-    energy_network = EnergyNetworkConfig(
-        name="mnist_energy_network",
-        hidden_dims=kwargs.pop("hidden_dims", (16, 32, 64)),
-        activation=kwargs.pop("activation", "silu"),
-        network_type="cnn",
-        use_bias=True,
-    )
-
-    mcmc = MCMCConfig(
-        name="mnist_mcmc",
-        n_steps=kwargs.pop("mcmc_steps", 60),
-        step_size=kwargs.pop("step_size", 0.01),
-        noise_scale=kwargs.pop("noise_scale", 0.005),
-    )
-
-    sample_buffer = SampleBufferConfig(
-        name="mnist_buffer",
-        capacity=kwargs.pop("sample_buffer_capacity", 4096),
-        reinit_prob=kwargs.pop("reinit_prob", 0.05),
-    )
-
-    config = DeepEBMConfig(
-        name="mnist_ebm",
-        input_shape=(28, 28, 1),  # MNIST dimensions
-        energy_network=energy_network,
-        mcmc=mcmc,
-        sample_buffer=sample_buffer,
-        alpha=kwargs.pop("alpha", 0.01),
-    )
-
-    # Use DeepEBM for image data
-    return DeepEBM(config=config, rngs=rngs)
-
-
-def create_cifar_ebm(*, rngs: nnx.Rngs, **kwargs: Any) -> DeepEBM:
-    """Create Deep EBM configured for CIFAR dataset.
+def create_mnist_ebm(*, rngs: nnx.Rngs, **overrides: Unpack[EnergyModelSettings]) -> DeepEBM:
+    """Create an energy model for MNIST images of shape (28, 28, 1).
 
     Args:
         rngs: Random number generators
-        **kwargs: Override default config values
+        **overrides: Settings to replace, see ``EnergyModelSettings``; any other name raises
+            ``TypeError``
 
     Returns:
-        DeepEBM configured for CIFAR (32x32x3 images)
+        The model
     """
-    _reject_removed_energy_kwargs(kwargs, "create_cifar_ebm")
-
-    # Create nested configs with sensible defaults for CIFAR
-    energy_network = EnergyNetworkConfig(
-        name="cifar_energy_network",
-        hidden_dims=kwargs.pop("hidden_dims", (32, 64, 128, 256)),
-        activation=kwargs.pop("activation", "silu"),
-        network_type="cnn",
-        use_bias=True,
-        use_residual=kwargs.pop("use_residual", True),
-    )
-
-    mcmc = MCMCConfig(
-        name="cifar_mcmc",
-        n_steps=kwargs.pop("mcmc_steps", 100),
-        step_size=kwargs.pop("step_size", 0.005),
-        noise_scale=kwargs.pop("noise_scale", 0.001),
-    )
-
-    sample_buffer = SampleBufferConfig(
-        name="cifar_buffer",
-        capacity=kwargs.pop("sample_buffer_capacity", 8192),
-        reinit_prob=kwargs.pop("reinit_prob", 0.05),
-    )
-
-    config = DeepEBMConfig(
-        name="cifar_ebm",
-        input_shape=(32, 32, 3),  # CIFAR dimensions
-        energy_network=energy_network,
-        mcmc=mcmc,
-        sample_buffer=sample_buffer,
-        alpha=kwargs.pop("alpha", 0.001),  # Lower regularization for deeper models
-    )
-
-    return DeepEBM(config=config, rngs=rngs)
+    parts = _config_parts("mnist_ebm", "cnn", _MNIST, overrides)
+    return DeepEBM(DeepEBMConfig(input_shape=(28, 28, 1), **parts), rngs=rngs)
 
 
-def create_simple_ebm(input_dim: int, *, rngs: nnx.Rngs, **kwargs: Any) -> EBM:
-    """Create simple MLP EBM for tabular data.
+def create_cifar_ebm(*, rngs: nnx.Rngs, **overrides: Unpack[EnergyModelSettings]) -> DeepEBM:
+    """Create an energy model for CIFAR images of shape (32, 32, 3).
 
     Args:
-        input_dim: Dimensionality of input data
         rngs: Random number generators
-        **kwargs: Override default config values
+        **overrides: Settings to replace, see ``EnergyModelSettings``; any other name raises
+            ``TypeError``
 
     Returns:
-        EBM with MLP energy function for tabular data
+        The model
     """
-    _reject_removed_energy_kwargs(kwargs, "create_simple_ebm")
+    parts = _config_parts("cifar_ebm", "cnn", _CIFAR, overrides)
+    return DeepEBM(DeepEBMConfig(input_shape=(32, 32, 3), **parts), rngs=rngs)
 
-    # Create nested configs with sensible defaults for tabular data
-    energy_network = EnergyNetworkConfig(
-        name="simple_energy_network",
-        hidden_dims=kwargs.pop("hidden_dims", (128, 128, 64)),
-        activation=kwargs.pop("activation", "gelu"),
-        network_type="mlp",
-        use_bias=True,
-        dropout_rate=kwargs.pop("dropout_rate", 0.1),
-    )
 
-    mcmc = MCMCConfig(
-        name="simple_mcmc",
-        n_steps=kwargs.pop("mcmc_steps", 60),
-        step_size=kwargs.pop("step_size", 0.01),
-        noise_scale=kwargs.pop("noise_scale", 0.005),
-    )
+def create_simple_ebm(
+    input_dim: int, *, rngs: nnx.Rngs, **overrides: Unpack[EnergyModelSettings]
+) -> EBM:
+    """Create an energy model with a fully connected network for tabular data.
 
-    sample_buffer = SampleBufferConfig(
-        name="simple_buffer",
-        capacity=kwargs.pop("sample_buffer_capacity", 2048),
-        reinit_prob=kwargs.pop("reinit_prob", 0.05),
-    )
+    Args:
+        input_dim: Number of features of a sample
+        rngs: Random number generators
+        **overrides: Settings to replace, see ``EnergyModelSettings``; any other name raises
+            ``TypeError``
 
-    config = EBMConfig(
-        name="simple_ebm",
-        input_dim=input_dim,
-        energy_network=energy_network,
-        mcmc=mcmc,
-        sample_buffer=sample_buffer,
-        alpha=kwargs.pop("alpha", 0.01),
-    )
-
-    return EBM(config=config, rngs=rngs)
+    Returns:
+        The model
+    """
+    parts = _config_parts("simple_ebm", "mlp", _SIMPLE, overrides)
+    return EBM(EBMConfig(input_dim=input_dim, **parts), rngs=rngs)
