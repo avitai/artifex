@@ -11,6 +11,9 @@ import jax.numpy as jnp
 from flax import nnx
 
 
+ROTARY_BASE = 10000
+
+
 class PositionalEncoding(nnx.Module):
     """Base class for positional encodings.
 
@@ -234,6 +237,50 @@ class LearnedPositionalEncoding(PositionalEncoding):
         return x
 
 
+def precompute_rope_freqs(
+    dim: int,
+    max_seq_len: int,
+    base: float = ROTARY_BASE,
+    dtype: jnp.dtype = jnp.float32,
+) -> tuple[jax.Array, jax.Array]:
+    """Compute the rotation angle of each position and feature pair.
+
+    Args:
+        dim: Dimension of the features, an even number.
+        max_seq_len: Number of positions.
+        base: Base for the exponential frequency scaling.
+        dtype: Data type of the angles.
+
+    Returns:
+        Sine and cosine of the angles, each [max_seq_len, dim // 2].
+
+    Raises:
+        ValueError: If ``dim`` is odd.
+    """
+    if dim % 2 != 0:
+        raise ValueError(f"dim must be even for RoPE, got {dim}")
+    inverse_frequencies = 1.0 / (base ** (jnp.arange(0, dim, 2, dtype=dtype) / dim))
+    angles = jnp.outer(jnp.arange(max_seq_len, dtype=dtype), inverse_frequencies)
+    return jnp.sin(angles), jnp.cos(angles)
+
+
+def apply_rope(x: jax.Array, freqs_sin: jax.Array, freqs_cos: jax.Array) -> jax.Array:
+    """Rotate each pair of features (i, i + dim // 2) by the angle of its position.
+
+    Args:
+        x: Features [..., seq_len, dim].
+        freqs_sin: Sine of the angles, [at least seq_len, dim // 2].
+        freqs_cos: Cosine of the angles, [at least seq_len, dim // 2].
+
+    Returns:
+        The rotated features, with the shape of ``x``.
+    """
+    seq_len = x.shape[-2]
+    sin, cos = freqs_sin[:seq_len], freqs_cos[:seq_len]
+    first, second = jnp.split(x, 2, axis=-1)
+    return jnp.concatenate([first * cos - second * sin, first * sin + second * cos], axis=-1)
+
+
 class RotaryPositionalEncoding(PositionalEncoding):
     """Rotary positional encoding (RoPE).
 
@@ -250,7 +297,7 @@ class RotaryPositionalEncoding(PositionalEncoding):
         self,
         dim: int,
         max_len: int,
-        base: int = 10000,
+        base: int = ROTARY_BASE,
         dropout_rate: float = 0.0,
         *,
         rngs: nnx.Rngs,
@@ -273,35 +320,11 @@ class RotaryPositionalEncoding(PositionalEncoding):
 
         self.base = base
 
-        # Compute frequencies (theta_i in the RoPE paper)
-        # inv_freq shape: (dim / 2,)
-        inv_freq = 1.0 / (self.base ** (jnp.arange(0, self.dim, 2) / self.dim))
-
-        # Position indices m: (max_len,)
-        position = jnp.arange(max_len)
-
-        # Outer product to get m * theta_i: (max_len, dim / 2)
-        sinusoid_inp = jnp.einsum("i,j->ij", position, inv_freq)
-
-        # Compute sin and cos values
-        # sin and cos will have shape (max_len, dim / 2)
-        sin_val = jnp.sin(sinusoid_inp)
-        cos_val = jnp.cos(sinusoid_inp)
+        sin_val, cos_val = precompute_rope_freqs(dim, max_len, base)
 
         # An optimizer updates every nnx.Param, so a fixed table is a plain Variable.
         self.sin = nnx.Variable(sin_val)
         self.cos = nnx.Variable(cos_val)
-
-    def _rotate_half(self, x: jax.Array) -> jax.Array:
-        """Rotate the halves of the feature axis, mapping [x1; x2] to [-x2; x1].
-
-        This is the split-half convention: the pairs being rotated are (i, i + dim/2)
-        rather than adjacent even/odd features. It matches the `rotate_half` helper
-        used by the reference RoPE implementations.
-        """
-        x_part1 = x[..., : x.shape[-1] // 2]
-        x_part2 = x[..., x.shape[-1] // 2 :]
-        return jnp.concatenate((-x_part2, x_part1), axis=-1)
 
     def __call__(
         self,
@@ -323,20 +346,7 @@ class RotaryPositionalEncoding(PositionalEncoding):
         if seq_len > self.max_len:
             raise ValueError(f"Sequence length {seq_len} exceeds maximum length {self.max_len}")
 
-        # Get sin and cos values for the current sequence length
-        # Sliced sin/cos shapes: [seq_len, dim/2]
-        sin_pos = self.sin[:seq_len, :]
-        cos_pos = self.cos[:seq_len, :]
-
-        # Duplicate sin/cos across both halves so each feature pairs with its
-        # partner dim/2 positions away, then apply the rotation as
-        # x * cos + rotate_half(x) * sin. This is the same rotation matrix
-        # product as the explicit half-wise form, written the way the reference
-        # RoPE implementations write it.
-        sin_full = jnp.concatenate([sin_pos, sin_pos], axis=-1)
-        cos_full = jnp.concatenate([cos_pos, cos_pos], axis=-1)
-
-        x_rotated = x * cos_full + self._rotate_half(x) * sin_full
+        x_rotated = apply_rope(x, self.sin[...], self.cos[...])
 
         # The dropout layer follows the mode .train() and .eval() set.
         if self.dropout_rate > 0:

@@ -654,11 +654,8 @@ PE(pos, 2i+1) = cos(pos / 10000^(2i/d_model))
 For custom implementations, use the standalone utility functions:
 
 ```python
-from artifex.generative_models.extensions.nlp.embeddings import (
-    precompute_rope_freqs,
-    apply_rope,
-    create_sinusoidal_positions
-)
+from artifex.generative_models.core.layers.positional import apply_rope, precompute_rope_freqs
+from artifex.generative_models.extensions.nlp.embeddings import create_sinusoidal_positions
 
 # Precompute RoPE frequencies
 freqs_sin, freqs_cos = precompute_rope_freqs(

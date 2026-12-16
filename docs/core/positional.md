@@ -1,94 +1,36 @@
 # Positional
 
-**Module:** `generative_models.core.layers.positional`
+**Module:** `artifex.generative_models.core.layers.positional`
 
-**Source:** `generative_models/core/layers/positional.py`
+**Source:** `src/artifex/generative_models/core/layers/positional.py`
 
-## Overview
+Position encodings for sequence models.
 
-Positional encoding implementations for transformers - CORRECTED VERSION.
+## Modules
 
-This module provides various positional encoding implementations that can be
-used with transformer models using Flax NNX.
+Each is called as `encoding(x, rngs=None)` on `x` of shape `(batch, length, dim)` and returns the
+same shape. `rngs` is needed in training mode with a dropout rate above zero.
 
-## Classes
+- `PositionalEncoding`: the base class.
+- `SinusoidalPositionalEncoding`: adds the fixed sines and cosines of Vaswani et al. (2017).
+- `LearnedPositionalEncoding`: adds a trained vector per position.
+- `RotaryPositionalEncoding`: rotates pairs of features by an angle that grows with the position
+  (Su et al., 2021, [arXiv:2104.09864](https://arxiv.org/abs/2104.09864)).
 
-### LearnedPositionalEncoding
-
-```python
-class LearnedPositionalEncoding
-```
-
-### PositionalEncoding
-
-```python
-class PositionalEncoding
-```
-
-### RotaryPositionalEncoding
-
-```python
-class RotaryPositionalEncoding
-```
-
-### SinusoidalPositionalEncoding
-
-```python
-class SinusoidalPositionalEncoding
-```
+The fixed tables are `nnx.Variable`s, so an optimizer over `nnx.Param` leaves them alone.
 
 ## Functions
 
-### **call**
+- `precompute_rope_freqs(dim, max_seq_len, base=10000)`: the rotation angles' sines and cosines,
+  each of shape `(max_seq_len, dim // 2)`. `dim` must be even.
+- `apply_rope(x, freqs_sin, freqs_cos)`: rotates `x` of shape `(..., length, dim)`.
 
 ```python
-def __call__()
+import jax.numpy as jnp
+
+from artifex.generative_models.core.layers.positional import apply_rope, precompute_rope_freqs
+
+freqs_sin, freqs_cos = precompute_rope_freqs(dim=64, max_seq_len=512)
+query = jnp.ones((2, 8, 128, 64))  # (batch, heads, length, dim)
+rotated = apply_rope(query, freqs_sin, freqs_cos)
 ```
-
-### **call**
-
-```python
-def __call__()
-```
-
-### **call**
-
-```python
-def __call__()
-```
-
-### **call**
-
-```python
-def __call__()
-```
-
-### **init**
-
-```python
-def __init__()
-```
-
-### **init**
-
-```python
-def __init__()
-```
-
-### **init**
-
-```python
-def __init__()
-```
-
-### **init**
-
-```python
-def __init__()
-```
-
-## Module Statistics
-
-- **Classes:** 4
-- **Functions:** 8
-- **Imports:** 4

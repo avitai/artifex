@@ -9,7 +9,6 @@ import jax.numpy as jnp
 import pytest
 from flax import nnx
 
-# Assuming the module is in the path, otherwise adjust the import
 from artifex.generative_models.core.layers.positional import (
     LearnedPositionalEncoding,
     PositionalEncoding,
@@ -425,19 +424,6 @@ class TestRotaryPositionalEncoding:
 
         assert jnp.allclose(pe.sin[...], expected_sin, atol=1e-6)
         assert jnp.allclose(pe.cos[...], expected_cos, atol=1e-6)
-
-    def test_rotate_half_helper(self):
-        """Test the _rotate_half helper function."""
-        key = jax.random.key(0)
-        rngs = nnx.Rngs(default=key)
-        pe = RotaryPositionalEncoding(dim=4, max_len=10, rngs=rngs)
-
-        # Test input: [1, 2, 3, 4]
-        x = jnp.array([[[1.0, 2.0, 3.0, 4.0]]])  # batch=1, seq=1, dim=4
-        expected = jnp.array([[[-3.0, -4.0, 1.0, 2.0]]])  # [-x_right, x_left]
-
-        result = pe._rotate_half(x)
-        assert jnp.allclose(result, expected)
 
     def test_forward_simple(self):
         """Test forward pass with a simple input."""

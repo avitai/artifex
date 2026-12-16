@@ -113,8 +113,6 @@ OWNER_PAGES: dict[str, dict[str, object]] = {
         "module": "artifex.generative_models.extensions.nlp.embeddings",
         "source": "src/artifex/generative_models/extensions/nlp/embeddings.py",
         "top_level": [
-            "precompute_rope_freqs",
-            "apply_rope",
             "create_sinusoidal_positions",
             "TextEmbeddings",
         ],

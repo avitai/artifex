@@ -1137,7 +1137,6 @@
   "tests/artifex/generative_models/core/layers/test_positional.py::TestRotaryPositionalEncoding::test_frequency_values": 0.217,
   "tests/artifex/generative_models/core/layers/test_positional.py::TestRotaryPositionalEncoding::test_init": 0.24,
   "tests/artifex/generative_models/core/layers/test_positional.py::TestRotaryPositionalEncoding::test_odd_dim_raises_error": 0.002,
-  "tests/artifex/generative_models/core/layers/test_positional.py::TestRotaryPositionalEncoding::test_rotate_half_helper": 0.254,
   "tests/artifex/generative_models/core/layers/test_positional.py::TestRotaryPositionalEncoding::test_rotation_properties": 0.271,
   "tests/artifex/generative_models/core/layers/test_positional.py::TestRotaryPositionalEncoding::test_sequence_length_validation": 0.101,
   "tests/artifex/generative_models/core/layers/test_positional.py::TestSinusoidalPositionalEncoding::test_dropout_rngs_parameter": 0.509,
