@@ -58,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   set the mode.
 - `TransformerAutoregressiveModel.__call__` takes the tokens alone by position. It ignored any
   further positional argument.
+- `PixelCNNResidualBlock` has no `mask_type`, since only type "B" is a residual block, and
+  `MaskedConv2D` takes `image_channels`.
 
 ### Fixed
 
@@ -112,6 +114,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the output was too long. The models use it with a dilation of 1.
 - The transformer and WaveNet use the `mask` of a padded batch: no position attends to padding,
   and WaveNet reads a padded position as an empty one. Both accepted the argument and ignored it.
+- PixelCNN orders the channels of a pixel, as published: green reads red, and blue reads red and
+  green. Every channel was predicted without the others, though generation fills them one by one.
 
 ### Removed
 
