@@ -44,6 +44,7 @@ Imported config types remain owned by `artifex.generative_models.core.configurat
 ### `AugmentationExtension`
 
 - `augment()`
+- `set_view()`
 
 ### `SamplingExtension`
 

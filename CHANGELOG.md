@@ -104,6 +104,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fields, and the `embedding_dim`, `vocab_size`, `max_position_embeddings`, `dropout_rate` and
   `use_position_embeddings` attributes are gone. The module's mode decides dropout: call `.eval()`
   in place of passing `deterministic=True`. Its output has no `extension_type` entry.
+- `AugmentationExtension` follows the module's mode, so `.eval()` and `nnx.view` turn it off, and
+  takes its random keys per call: `extension(images, rngs=rngs)`. The `key` and `deterministic`
+  arguments of the call and of `augment` are gone. `AdvancedImageAugmentation` raises without
+  `rngs` in training mode, and its flip and cutout methods take `rngs`.
 
 ### Changed
 
@@ -205,6 +209,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Every field of `TextEmbeddingConfig` is read. `TextEmbeddings` looked for its sizes in a config
   field that does not exist, so it always built 50,000 tokens by 512 features. The padding token's
   embedding is zero and is not trained, and an even `context_window` keeps the sequence length.
+- `AdvancedImageAugmentation` applies rotation and colour jitter to the configured share of the
+  images, not to all of them. It rotates about the centre of the pixel grid, and its blur is a
+  Gaussian that keeps a constant image constant up to the border.
 
 ### Removed
 

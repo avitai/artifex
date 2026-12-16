@@ -324,7 +324,7 @@ class TestAugmentationExtension:
         """AugmentationExtension should initialize correctly."""
 
         class TestAugmentExtension(AugmentationExtension):
-            def augment(self, data, *, key=None, deterministic=False):
+            def augment(self, data, *, rngs=None):
                 return data
 
         extension = TestAugmentExtension(augmentation_config, rngs=mock_rngs)
@@ -341,38 +341,51 @@ class TestAugmentationExtension:
         """AugmentationExtension.__call__ should apply augmentation."""
 
         class TestAugmentExtension(AugmentationExtension):
-            def augment(self, data, *, key=None, deterministic=False):
+            def augment(self, data, *, rngs=None):
                 return data * 2.0
 
         extension = TestAugmentExtension(augmentation_config, rngs=mock_rngs)
         data = jnp.ones((4, 32, 32, 3))
-        result = extension(data, deterministic=False)
+        result = extension(data)
         assert jnp.allclose(result, data * 2.0)
 
     def test_augmentation_extension_deterministic(self, mock_rngs, augmentation_config):
-        """Deterministic augmentation should be reproducible."""
+        """The module's mode decides whether data is augmented."""
 
         class TestAugmentExtension(AugmentationExtension):
-            def augment(self, data, *, key=None, deterministic=False):
-                if deterministic:
-                    return data
-                if key is not None:
-                    noise = jax.random.normal(key, data.shape)
-                    return data + noise * 0.1
-                return data
+            def augment(self, data, *, rngs=None):
+                return data + 0.1 * jax.random.normal(rngs.augment(), data.shape)
 
         extension = TestAugmentExtension(augmentation_config, rngs=mock_rngs)
         data = jnp.ones((4, 32, 32, 3))
 
-        # Deterministic should return unchanged
-        result_det = extension(data, deterministic=True)
-        assert jnp.allclose(result_det, data)
+        assert not jnp.array_equal(extension(data, rngs=nnx.Rngs(augment=0)), data)
+        extension.eval()
+        assert jnp.array_equal(extension(data), data)
+        extension.train()
+        assert not jnp.array_equal(extension(data, rngs=nnx.Rngs(augment=0)), data)
+        view = nnx.view(extension, deterministic=True)
+        assert jnp.array_equal(view(data), data)
+
+    def test_the_configuration_sets_the_first_mode(self, mock_rngs):
+        """``deterministic=True`` builds the extension as if ``.eval()`` had been called."""
+
+        class Doubling(AugmentationExtension):
+            def augment(self, data, *, rngs=None):
+                return data * 2.0
+
+        config = AugmentationExtensionConfig(name="still", deterministic=True)
+        extension = Doubling(config, rngs=mock_rngs)
+
+        assert jnp.array_equal(extension(jnp.ones(3)), jnp.ones(3))
+        extension.train()
+        assert jnp.array_equal(extension(jnp.ones(3)), 2.0 * jnp.ones(3))
 
     def test_augmentation_extension_inheritance(self, mock_rngs, augmentation_config):
         """AugmentationExtension should inherit from Extension."""
 
         class TestAugmentExtension(AugmentationExtension):
-            def augment(self, data, *, key=None, deterministic=False):
+            def augment(self, data, *, rngs=None):
                 return data
 
         extension = TestAugmentExtension(augmentation_config, rngs=mock_rngs)
@@ -678,14 +691,14 @@ class TestExtensionJITCompatibility:
         """AugmentationExtension.augment should be JIT-compilable."""
 
         class JittableAugmentation(AugmentationExtension):
-            def augment(self, data, *, key=None, deterministic=False):
+            def augment(self, data, *, rngs=None):
                 return data * 2.0
 
         extension = JittableAugmentation(augmentation_config, rngs=mock_rngs)
 
         @jax.jit
         def augment_data(data):
-            return extension.augment(data, deterministic=True)
+            return extension.augment(data)
 
         data = jnp.ones((4, 32, 32, 3))
         result = augment_data(data)

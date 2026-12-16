@@ -3,7 +3,9 @@
 import flax.nnx as nnx
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
+from substrax.testing.accuracy import assert_forward_error
 
 from artifex.generative_models.core.configuration import (
     ExtensionConfig,
@@ -204,13 +206,37 @@ class TestAdvancedImageAugmentation:
         # Create test images
         images = jnp.ones((2, 32, 32, 3))
 
-        # Test non-deterministic augmentation
-        augmented = augmentation(images, deterministic=False)
+        augmented = augmentation(images, rngs=rngs)
         assert augmented.shape == images.shape
 
-        # Test deterministic mode (no augmentation)
-        augmented_det = augmentation(images, deterministic=True)
-        assert jnp.allclose(augmented_det, images)
+        augmentation.eval()
+        assert jnp.array_equal(augmentation(images), images)
+
+    def test_training_without_a_key_is_refused(self, rngs):
+        """A forgotten key raises instead of repeating one draw."""
+        config = ImageAugmentationConfig(name="no_key")
+        augmentation = AdvancedImageAugmentation(config, rngs=rngs)
+
+        with pytest.raises(TypeError, match="rngs must be an nnx.Rngs"):
+            augmentation(jnp.ones((2, 4, 4, 3)))
+
+    def test_probability_applies_to_every_transform(self, rngs):
+        """Each enabled transform reaches about the configured share of the images."""
+        config = ImageAugmentationConfig(
+            name="share",
+            probability=0.5,
+            random_flip_horizontal=False,
+            color_jitter=True,
+            brightness_range=(0.5, 0.5),
+            contrast_range=(1.0, 1.0),
+        )
+        augmentation = AdvancedImageAugmentation(config, rngs=rngs)
+        images = jnp.ones((400, 2, 2, 3))
+
+        changed = jnp.sum(jnp.any(augmentation(images, rngs=rngs) != images, axis=(1, 2, 3)))
+
+        # Six standard deviations of a Binomial(400, 0.5): sqrt(400 * 0.25) = 10.
+        assert 140 <= changed <= 260
 
     def test_augmentation_methods(self, rngs):
         """Test individual augmentation methods."""
@@ -219,11 +245,11 @@ class TestAdvancedImageAugmentation:
         images = jnp.ones((2, 32, 32, 3))
 
         # Test horizontal flip
-        flipped = augmentation.apply_horizontal_flip(images)
+        flipped = augmentation.apply_horizontal_flip(images, rngs=rngs)
         assert flipped.shape == images.shape
 
         # Test cutout
-        cutout = augmentation.apply_cutout(images, cutout_size=8, num_cutouts=2)
+        cutout = augmentation.apply_cutout(images, cutout_size=8, num_cutouts=2, rngs=rngs)
         assert cutout.shape == images.shape
 
         # Test augmentation sequence creation
@@ -251,12 +277,12 @@ class TestAdvancedImageAugmentation:
         augmentation = AdvancedImageAugmentation(config, rngs=rngs)
         images = jnp.arange(2 * 8 * 8 * 3, dtype=jnp.float32).reshape(2, 8, 8, 3) / 255.0
 
-        augmented = augmentation(images)
+        augmented = augmentation(images, rngs=rngs)
 
-        assert jnp.allclose(augmented, images)
+        assert jnp.array_equal(augmented, images)
 
     def test_augmentation_config_level_deterministic_flag_skips_runtime_changes(self, rngs):
-        """The typed deterministic field should bypass stochastic augmentation."""
+        """The typed deterministic field sets the mode the module starts in."""
         config = ImageAugmentationConfig(
             name="deterministic",
             deterministic=True,
@@ -267,9 +293,9 @@ class TestAdvancedImageAugmentation:
         augmentation = AdvancedImageAugmentation(config, rngs=rngs)
         images = jnp.arange(2 * 8 * 8 * 3, dtype=jnp.float32).reshape(2, 8, 8, 3) / 255.0
 
-        augmented = augmentation(images)
-
-        assert jnp.allclose(augmented, images)
+        assert jnp.array_equal(augmentation(images), images)
+        augmentation.train()
+        assert not jnp.array_equal(augmentation(images, rngs=rngs), images)
 
     def test_vertical_flip_with_probability_one_flips_every_image(self, rngs):
         """Vertical flip should flip along the height axis when probability is certain."""
@@ -277,7 +303,7 @@ class TestAdvancedImageAugmentation:
         augmentation = AdvancedImageAugmentation(config, rngs=rngs)
         images = jnp.arange(2 * 3 * 2 * 1, dtype=jnp.float32).reshape(2, 3, 2, 1)
 
-        flipped = augmentation.apply_vertical_flip(images)
+        flipped = augmentation.apply_vertical_flip(images, rngs=rngs)
 
         assert jnp.allclose(flipped, jnp.flip(images, axis=1))
 
@@ -291,7 +317,7 @@ class TestAdvancedImageAugmentation:
         augmentation = AdvancedImageAugmentation(config, rngs=rngs)
         images = jnp.linspace(0.0, 1.0, 2 * 4 * 4 * 3).reshape(2, 4, 4, 3)
 
-        jittered = augmentation._apply_color_jitter(images)
+        jittered = augmentation._apply_color_jitter(images, rngs=rngs)
 
         assert jnp.allclose(jittered, images)
 
@@ -305,8 +331,8 @@ class TestAdvancedImageAugmentation:
         images = jnp.linspace(0.0, 1.0, 2 * 4 * 4 * 3).reshape(2, 4, 4, 3)
 
         assert augmentation._metadata_float("missing", 0.75) == 0.75
-        assert jnp.allclose(augmentation._apply_saturation(images), images)
-        assert jnp.allclose(augmentation._apply_noise_injection(images), images)
+        assert jnp.allclose(augmentation._apply_saturation(images, rngs=rngs), images)
+        assert jnp.allclose(augmentation._apply_noise_injection(images, rngs=rngs), images)
 
     def test_affine_identity_and_zero_rotation_preserve_images(self, rngs):
         """Identity affine transforms and zero rotation should preserve image values."""
@@ -316,10 +342,29 @@ class TestAdvancedImageAugmentation:
         transform = jnp.eye(3)
 
         transformed = augmentation._apply_affine_transform(image, transform)
-        rotated = augmentation._apply_random_rotations(image[None, ...], max_rotation=0.0)
+        rotated = augmentation._apply_random_rotations(
+            image[None, ...], max_rotation=0.0, rngs=rngs
+        )
 
         assert jnp.allclose(transformed, image)
         assert jnp.allclose(rotated[0], image)
+
+    @pytest.mark.parametrize("size", [4, 5])
+    def test_a_half_turn_maps_the_pixel_grid_onto_itself(self, rngs, size):
+        """Rotation is about the centre of the pixel grid, so no row or column is lost."""
+        augmentation = AdvancedImageAugmentation(
+            ImageAugmentationConfig(name="half_turn"), rngs=rngs
+        )
+        image = jnp.arange(size * size, dtype=jnp.float32).reshape(size, size, 1) / size**2
+
+        turned = augmentation._transform_single_image(
+            image, jnp.array(180.0), jnp.array(0.0), jnp.array(0.0), jnp.array(1.0)
+        )
+
+        # A coordinate error of the image size times the unit roundoff moves a value by as much.
+        assert_forward_error(
+            turned, jnp.flip(image, axis=(0, 1)), condition=size, what="the half turn"
+        )
 
     def test_bilinear_interpolation_supports_grayscale_images(self, rngs):
         """Bilinear interpolation should return grayscale arrays without a channel axis."""
@@ -333,6 +378,36 @@ class TestAdvancedImageAugmentation:
         assert interpolated.shape == (2, 2)
         assert jnp.allclose(interpolated, jnp.array([[0.0, 4.0], [4.0, 8.0]]))
 
+    def test_gaussian_blur_weights_follow_sigma(self, rngs):
+        """The blur of one bright pixel is the normalised Gaussian itself."""
+        augmentation = AdvancedImageAugmentation(
+            ImageAugmentationConfig(name="gaussian"), rngs=rngs
+        )
+        pixel = jnp.zeros((5, 5)).at[2, 2].set(1.0)
+
+        blurred = augmentation._gaussian_blur(pixel, sigma=1.0)
+
+        assert_forward_error(
+            jnp.array([blurred[2, 1], blurred[1, 1]]) / blurred[2, 2],
+            np.exp([-0.5, -1.0]),
+            condition=1.0,
+            what="the blur weights",
+        )
+
+    def test_blur_keeps_a_constant_image(self, rngs):
+        """Weights sum to one everywhere, so the border is not darkened."""
+        augmentation = AdvancedImageAugmentation(
+            ImageAugmentationConfig(name="gaussian"), rngs=rngs
+        )
+        constant = jnp.full((5, 4, 3), 0.25)
+
+        assert_forward_error(
+            augmentation._gaussian_blur(constant),
+            constant,
+            condition=1.0,
+            what="the blurred constant",
+        )
+
     def test_blur_helpers_preserve_shape_for_color_and_grayscale(self, rngs):
         """Blur helpers should support both color batches and grayscale images."""
         config = ImageAugmentationConfig(
@@ -343,7 +418,7 @@ class TestAdvancedImageAugmentation:
         color = jnp.zeros((2, 5, 5, 3), dtype=jnp.float32).at[:, 2, 2, :].set(1.0)
         grayscale = jnp.zeros((5, 5), dtype=jnp.float32).at[2, 2].set(1.0)
 
-        blurred_color = augmentation._apply_blur(color)
+        blurred_color = augmentation._apply_blur(color, rngs=rngs)
         blurred_grayscale = augmentation._gaussian_blur(grayscale)
 
         assert blurred_color.shape == color.shape
@@ -351,14 +426,15 @@ class TestAdvancedImageAugmentation:
         assert jnp.isfinite(blurred_color).all()
         assert jnp.isfinite(blurred_grayscale).all()
 
-    def test_deterministic_augment_is_jittable_and_differentiable(self, rngs):
-        """The pure deterministic augmentation bypass should compile under JAX transforms."""
+    def test_evaluation_is_jittable_and_differentiable(self, rngs):
+        """In evaluation the extension is the identity under JAX transforms."""
         config = ImageAugmentationConfig(name="deterministic_jit")
         augmentation = AdvancedImageAugmentation(config, rngs=rngs)
+        augmentation.eval()
         images = jnp.linspace(0.0, 1.0, 2 * 4 * 4 * 3).reshape(2, 4, 4, 3)
 
         def loss_fn(values):
-            return jnp.sum(augmentation.augment(values, deterministic=True))
+            return jnp.sum(augmentation(values))
 
         compiled_value = jax.jit(loss_fn)(images)
         gradients = jax.grad(loss_fn)(images)
@@ -394,16 +470,16 @@ class TestAdvancedImageAugmentation:
         augmentation = AdvancedImageAugmentation(config, rngs=nnx.Rngs(42))
         images = jnp.linspace(0.0, 1.0, 2 * 4 * 4 * 3).reshape(2, 4, 4, 3)
 
-        def apply_method(module, values):
-            return getattr(module, method_name)(values)
+        def apply_method(module, values, rngs):
+            return getattr(module, method_name)(values, rngs=rngs)
 
         compiled = nnx.jit(apply_method)
         gradients_fn = nnx.grad(
-            lambda module, values: jnp.sum(apply_method(module, values)), argnums=1
+            lambda module, values, rngs: jnp.sum(apply_method(module, values, rngs)), argnums=1
         )
 
-        transformed = compiled(augmentation, images)
-        gradients = gradients_fn(augmentation, images)
+        transformed = compiled(augmentation, images, nnx.Rngs(augment=1))
+        gradients = gradients_fn(augmentation, images, nnx.Rngs(augment=1))
 
         assert transformed.shape == images.shape
         assert jnp.isfinite(transformed).all()
@@ -415,45 +491,36 @@ class TestAdvancedImageAugmentation:
         augmentation = AdvancedImageAugmentation(config, rngs=nnx.Rngs(42))
         images = jnp.ones((2, 4, 4, 1), dtype=jnp.float32)
 
-        def apply_cutout(module, values):
-            return module.apply_cutout(values, cutout_size=2, num_cutouts=1)
+        def apply_cutout(module, values, rngs):
+            return module.apply_cutout(values, cutout_size=2, num_cutouts=1, rngs=rngs)
 
         compiled = nnx.jit(apply_cutout)
         gradients_fn = nnx.grad(
-            lambda module, values: jnp.sum(apply_cutout(module, values)), argnums=1
+            lambda module, values, rngs: jnp.sum(apply_cutout(module, values, rngs)), argnums=1
         )
 
-        transformed = compiled(augmentation, images)
-        gradients = gradients_fn(augmentation, images)
+        transformed = compiled(augmentation, images, nnx.Rngs(augment=1))
+        gradients = gradients_fn(augmentation, images, nnx.Rngs(augment=1))
 
         assert transformed.shape == images.shape
         assert jnp.isfinite(transformed).all()
         assert jnp.isfinite(gradients).all()
 
     @pytest.mark.parametrize(
-        ("method_name", "input_shape"),
+        "input_shape",
         [
-            ("_gaussian_blur", (5, 5)),
-            ("_gaussian_blur", (5, 5, 3)),
-            ("_apply_conv2d", (5, 5)),
+            (5, 5),
+            (5, 5, 3),
         ],
     )
-    def test_pure_blur_helpers_are_jittable_and_differentiable(
-        self, method_name, input_shape, rngs
-    ):
-        """Pure convolution helpers should compile and expose finite image gradients."""
-        config = ImageAugmentationConfig(name=f"{method_name}_pure")
+    def test_gaussian_blur_is_jittable_and_differentiable(self, input_shape, rngs):
+        """The blur should compile and expose finite image gradients."""
+        config = ImageAugmentationConfig(name="pure_blur")
         augmentation = AdvancedImageAugmentation(config, rngs=rngs)
         image = jnp.linspace(0.0, 1.0, int(jnp.prod(jnp.array(input_shape)))).reshape(input_shape)
-        kernel = jnp.ones((3, 3), dtype=jnp.float32) / 9.0
 
-        def apply_helper(values):
-            if method_name == "_apply_conv2d":
-                return augmentation._apply_conv2d(values, kernel)
-            return augmentation._gaussian_blur(values)
-
-        compiled_value = jax.jit(apply_helper)(image)
-        gradients = jax.grad(lambda values: jnp.sum(apply_helper(values)))(image)
+        compiled_value = jax.jit(augmentation._gaussian_blur)(image)
+        gradients = jax.grad(lambda values: jnp.sum(augmentation._gaussian_blur(values)))(image)
 
         assert compiled_value.shape == image.shape
         assert jnp.isfinite(compiled_value).all()

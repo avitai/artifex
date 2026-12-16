@@ -198,8 +198,8 @@ def cases() -> dict[str, Case]:
                 rngs=r,
             ),
             inputs=uniform((6, 6, 3)),
-            call=lambda module, images: module.augment(images),
             is_differentiable=False,
+            rng_streams=("augment",),
         ),
     }
 

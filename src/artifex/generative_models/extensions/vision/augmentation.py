@@ -6,17 +6,25 @@ for training robust generative models.
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from flax import nnx
+from substrax.rng import stream_key
 
 from artifex.generative_models.core.configuration import ImageAugmentationConfig
 from artifex.generative_models.extensions.base import AugmentationExtension
 
 
+_STREAM = "augment"
+
+
 class AdvancedImageAugmentation(AugmentationExtension):
     """Advanced image augmentation for generative models.
 
-    This extension only accepts the canonical typed image augmentation config.
+    Every random method draws from the ``augment`` stream of the ``rngs`` passed to it. Each
+    transform the configuration enables is applied to a share of the images, its ``probability``.
     """
+
+    config: ImageAugmentationConfig
 
     def __init__(
         self,
@@ -37,8 +45,6 @@ class AdvancedImageAugmentation(AugmentationExtension):
             raise TypeError(f"config must be ImageAugmentationConfig, got {type(config).__name__}")
         super().__init__(config, rngs=rngs)
 
-        self.rngs = rngs
-
     def _metadata_float(self, key: str, default: float) -> float:
         """Read optional augmentation metadata with a typed default."""
         metadata = self.config.metadata
@@ -46,37 +52,57 @@ class AdvancedImageAugmentation(AugmentationExtension):
             return default
         return float(metadata.get(key, default))
 
-    def augment(
-        self,
-        images: jax.Array,
-        *,
-        key: jax.Array | None = None,
-        deterministic: bool = False,
-    ) -> jax.Array:
-        """Apply the typed image augmentation pipeline."""
-        if deterministic or self.config.deterministic or self.config.probability == 0.0:
-            return images
+    def augment(self, images: jax.Array, *, rngs: nnx.Rngs | None = None) -> jax.Array:
+        """Apply the transforms the configuration enables.
 
+        Args:
+            images: Images [batch, height, width, channels] with values in [0, 1].
+            rngs: Random keys holding an ``augment`` or a ``default`` stream.
+
+        Returns:
+            Augmented images, of the same shape.
+
+        Raises:
+            TypeError: If ``rngs`` is missing.
+        """
+        if rngs is None:
+            raise TypeError(
+                "rngs must be an nnx.Rngs in training mode, where every transform draws a key; "
+                "call .eval() to pass images through unchanged"
+            )
         augmented = images
         if self.config.random_flip_horizontal:
-            augmented = self.apply_horizontal_flip(augmented)
+            augmented = self.apply_horizontal_flip(augmented, rngs=rngs)
         if self.config.random_flip_vertical:
-            augmented = self.apply_vertical_flip(augmented)
+            augmented = self.apply_vertical_flip(augmented, rngs=rngs)
         if self.config.random_rotation > 0:
-            augmented = self._apply_random_rotations(
-                augmented,
-                max_rotation=self.config.random_rotation,
+            rotated = self._apply_random_rotations(
+                augmented, max_rotation=self.config.random_rotation, rngs=rngs
             )
+            augmented = self._mix(augmented, rotated, self.config.probability, rngs=rngs)
         if self.config.color_jitter:
-            augmented = self._apply_color_jitter(augmented)
-        return jnp.clip(augmented, 0.0, 1.0)
+            jittered = self._apply_color_jitter(augmented, rngs=rngs)
+            augmented = self._mix(augmented, jittered, self.config.probability, rngs=rngs)
+        return augmented
 
-    def _apply_random_rotations(self, images: jax.Array, *, max_rotation: float) -> jax.Array:
+    @staticmethod
+    def _mix(
+        images: jax.Array, transformed: jax.Array, probability: float, *, rngs: nnx.Rngs
+    ) -> jax.Array:
+        """Take each image from ``transformed`` with ``probability``, else from ``images``."""
+        chosen = jax.random.bernoulli(
+            stream_key(rngs, _STREAM), probability, (images.shape[0], *(1,) * (images.ndim - 1))
+        )
+        return jnp.where(chosen, transformed, images)
+
+    def _apply_random_rotations(
+        self, images: jax.Array, *, max_rotation: float, rngs: nnx.Rngs
+    ) -> jax.Array:
         """Apply random in-plane rotations."""
         batch_size, height, width, _ = images.shape
 
         angles = jax.random.uniform(
-            self.rngs.augment(),
+            stream_key(rngs, _STREAM),
             (batch_size,),
             minval=-max_rotation,
             maxval=max_rotation,
@@ -92,8 +118,8 @@ class AdvancedImageAugmentation(AugmentationExtension):
         height, width = image.shape[:2]
 
         # Create transformation matrix
-        # Center coordinates
-        cx, cy = width / 2, height / 2
+        # Centre of the pixel grid, whose coordinates run from 0 to the size minus one
+        cx, cy = (width - 1) / 2, (height - 1) / 2
 
         # Rotation matrix
         cos_a, sin_a = jnp.cos(jnp.radians(angle)), jnp.sin(jnp.radians(angle))
@@ -178,19 +204,19 @@ class AdvancedImageAugmentation(AugmentationExtension):
 
         return interpolated
 
-    def _apply_color_jitter(self, images: jax.Array) -> jax.Array:
+    def _apply_color_jitter(self, images: jax.Array, *, rngs: nnx.Rngs) -> jax.Array:
         """Apply typed brightness and contrast jitter."""
         batch_size = images.shape[0]
 
         brightness_factors = jax.random.uniform(
-            self.rngs.augment(),
+            stream_key(rngs, _STREAM),
             (batch_size, 1, 1, 1),
             minval=self.config.brightness_range[0],
             maxval=self.config.brightness_range[1],
         )
 
         contrast_factors = jax.random.uniform(
-            self.rngs.augment(),
+            stream_key(rngs, _STREAM),
             (batch_size, 1, 1, 1),
             minval=self.config.contrast_range[0],
             maxval=self.config.contrast_range[1],
@@ -208,13 +234,13 @@ class AdvancedImageAugmentation(AugmentationExtension):
 
         return adjusted
 
-    def _apply_saturation(self, images: jax.Array) -> jax.Array:
+    def _apply_saturation(self, images: jax.Array, *, rngs: nnx.Rngs) -> jax.Array:
         """Apply saturation adjustment to color images."""
         batch_size = images.shape[0]
 
         # Generate random saturation factors
         saturation_factors = jax.random.uniform(
-            self.rngs.augment(),
+            stream_key(rngs, _STREAM),
             (batch_size, 1, 1, 1),
             minval=1.0 - self._metadata_float("saturation_range", 0.1),
             maxval=1.0 + self._metadata_float("saturation_range", 0.1),
@@ -230,9 +256,9 @@ class AdvancedImageAugmentation(AugmentationExtension):
 
         return saturated
 
-    def _apply_noise_injection(self, images: jax.Array) -> jax.Array:
+    def _apply_noise_injection(self, images: jax.Array, *, rngs: nnx.Rngs) -> jax.Array:
         """Apply Gaussian noise injection."""
-        noise = jax.random.normal(self.rngs.augment(), images.shape) * self._metadata_float(
+        noise = jax.random.normal(stream_key(rngs, _STREAM), images.shape) * self._metadata_float(
             "noise_level", 0.05
         )
 
@@ -241,83 +267,43 @@ class AdvancedImageAugmentation(AugmentationExtension):
 
         return noisy_images
 
-    def _apply_blur(self, images: jax.Array) -> jax.Array:
+    def _apply_blur(self, images: jax.Array, *, rngs: nnx.Rngs) -> jax.Array:
         """Apply random blur to images."""
-        batch_size = images.shape[0]
-
-        # Random decision for each image whether to apply blur
-        apply_blur = jax.random.uniform(self.rngs.augment(), (batch_size,)) < self._metadata_float(
-            "blur_probability", 0.5
-        )
-
-        # Apply blur to all images, then select based on mask (JIT-compatible)
-        blurred_all = jax.vmap(self._gaussian_blur)(images)
-
-        # Broadcast apply_blur to image dimensions
-        mask = apply_blur.reshape(batch_size, *((1,) * (images.ndim - 1)))
-        return jnp.where(mask, blurred_all, images)
+        blurred = jax.vmap(self._gaussian_blur)(images)
+        return self._mix(images, blurred, self._metadata_float("blur_probability", 0.5), rngs=rngs)
 
     def _gaussian_blur(self, image: jax.Array, sigma: float = 1.0) -> jax.Array:
-        """Apply Gaussian blur to a single image."""
-        kernel_size = 3
-        kernel = jnp.ones((kernel_size, kernel_size)) / (kernel_size**2)
-        pad_h, pad_w = kernel_size // 2, kernel_size // 2
+        """Blur one image [H, W] or [H, W, C] with a 3 by 3 Gaussian, repeating edge pixels."""
+        offsets = np.arange(-1, 2)
+        weights = np.exp(-(offsets**2) / (2.0 * sigma**2))
+        weights = (weights / weights.sum()).astype(np.float32)
 
-        if len(image.shape) == 3:  # Color image (H, W, C)
-            num_channels = image.shape[-1]
-            # Use depthwise convolution: (1, C, H, W) with (C, 1, kH, kW) kernel
-            image_4d = jnp.transpose(image, (2, 0, 1))[None]  # (1, C, H, W)
-            kernel_4d = jnp.tile(kernel[None, None], (num_channels, 1, 1, 1))  # (C, 1, kH, kW)
-            result = jax.lax.conv_general_dilated(
-                image_4d,
-                kernel_4d,
-                window_strides=(1, 1),
-                padding=((pad_h, pad_h), (pad_w, pad_w)),
-                feature_group_count=num_channels,
+        blurred = image
+        for axis in (0, 1):
+            padding = [(1, 1) if dimension == axis else (0, 0) for dimension in range(image.ndim)]
+            padded = jnp.pad(blurred, padding, mode="edge")
+            size = image.shape[axis]
+            before, centre, after = (
+                jax.lax.slice_in_dim(padded, start, start + size, axis=axis) for start in range(3)
             )
-            return jnp.transpose(result[0], (1, 2, 0))  # Back to (H, W, C)
-        # Grayscale
-        return self._apply_conv2d(image, kernel)
+            blurred = weights[0] * before + weights[1] * centre + weights[2] * after
+        return blurred
 
-    def _apply_conv2d(self, image: jax.Array, kernel: jax.Array) -> jax.Array:
-        """Apply 2D convolution using JAX's built-in conv operation."""
-        kh, kw = kernel.shape
-        pad_h, pad_w = kh // 2, kw // 2
+    def apply_horizontal_flip(self, images: jax.Array, *, rngs: nnx.Rngs) -> jax.Array:
+        """Flip each image [N, H, W, ...] left to right with the configured probability."""
+        return self._mix(images, jnp.flip(images, axis=2), self.config.probability, rngs=rngs)
 
-        # Reshape for lax.conv_general_dilated: (batch=1, channels=1, H, W)
-        image_4d = image[None, None, :, :]
-        kernel_4d = kernel[None, None, :, :]
-
-        result = jax.lax.conv_general_dilated(
-            image_4d,
-            kernel_4d,
-            window_strides=(1, 1),
-            padding=((pad_h, pad_h), (pad_w, pad_w)),
-        )
-        return result[0, 0]
-
-    def apply_horizontal_flip(self, images: jax.Array) -> jax.Array:
-        """Apply horizontal flip with given probability."""
-        batch_size = images.shape[0]
-
-        # Random decision for each image
-        flip_mask = jax.random.uniform(self.rngs.augment(), (batch_size,)) < self.config.probability
-
-        # Apply flip to all, then select with mask (JIT-compatible)
-        flipped_all = jnp.flip(images, axis=2)  # Flip along width axis (NHWC)
-        mask = flip_mask.reshape(batch_size, *((1,) * (images.ndim - 1)))
-        return jnp.where(mask, flipped_all, images)
-
-    def apply_vertical_flip(self, images: jax.Array) -> jax.Array:
-        """Apply vertical flip with the configured probability."""
-        batch_size = images.shape[0]
-        flip_mask = jax.random.uniform(self.rngs.augment(), (batch_size,)) < self.config.probability
-        flipped_all = jnp.flip(images, axis=1)
-        mask = flip_mask.reshape(batch_size, *((1,) * (images.ndim - 1)))
-        return jnp.where(mask, flipped_all, images)
+    def apply_vertical_flip(self, images: jax.Array, *, rngs: nnx.Rngs) -> jax.Array:
+        """Flip each image [N, H, W, ...] top to bottom with the configured probability."""
+        return self._mix(images, jnp.flip(images, axis=1), self.config.probability, rngs=rngs)
 
     def apply_cutout(
-        self, images: jax.Array, cutout_size: int = 16, num_cutouts: int = 1
+        self,
+        images: jax.Array,
+        cutout_size: int = 16,
+        num_cutouts: int = 1,
+        *,
+        rngs: nnx.Rngs,
     ) -> jax.Array:
         """Apply cutout augmentation (random rectangular masks)."""
         batch_size, height, width, _channels = images.shape
@@ -325,7 +311,7 @@ class AdvancedImageAugmentation(AugmentationExtension):
         result = images
         for _ in range(num_cutouts):
             # Generate random cutout positions for all images in batch
-            key = self.rngs.augment()
+            key = stream_key(rngs, _STREAM)
             key_y, key_x = jax.random.split(key)
             ys = jax.random.randint(key_y, (batch_size,), 0, height - cutout_size + 1)
             xs = jax.random.randint(key_x, (batch_size,), 0, width - cutout_size + 1)
