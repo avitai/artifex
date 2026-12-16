@@ -58,6 +58,7 @@ _EXPORT_GROUPS: dict[str, tuple[str, ...]] = {
     "artifex.generative_models.core.configuration.extension_config": (
         "ArchitectureExtensionConfig",
         "AudioSpectralConfig",
+        "AudioTemporalConfig",
         "AugmentationExtensionConfig",
         "BoxConstraintConfig",
         "CallbackExtensionConfig",

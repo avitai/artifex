@@ -6,7 +6,10 @@
 
 **Source:** `src/artifex/generative_models/extensions/audio_processing/spectral.py`
 
-Spectral analysis owner for audio-processing extensions.
+Short-time spectra, mel spectra and the features computed from them. `AudioSpectralConfig` sets
+the frame, the window and the mel bands. Every method takes audio of shape `(samples,)` or
+`(batch, samples)`, at least `n_fft` samples long, and compiles. Frames are centred on every
+`hop_length` samples, with zeros past both ends of the signal.
 
 ## Top-Level Module Exports
 

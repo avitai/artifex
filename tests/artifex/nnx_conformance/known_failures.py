@@ -190,8 +190,6 @@ EXTENSION_STRINGS = (
     " string before it reaches the module's other properties"
 )
 _EXTENSION_TYPE_LINES = {
-    "audio_processing.spectral.SpectralAnalysis": "audio_processing/spectral.py:426",
-    "audio_processing.temporal.TemporalAnalysis": "audio_processing/temporal.py:425",
     "nlp.embeddings.TextEmbeddings": "nlp/embeddings.py:602",
     "nlp.tokenization.AdvancedTokenization": "nlp/tokenization.py:372",
     "protein.backbone.BondLengthExtension": "protein/backbone.py:81",
@@ -626,10 +624,6 @@ def _extensions() -> dict[tuple[str, str], str]:
         "gradient_matches_finite_differences",
     }
     measured = {
-        "audio_processing.spectral.SpectralAnalysis": string_checks
-        - {"train_dropout_varies", "gradient_finite", "gradient_matches_finite_differences"},
-        "audio_processing.temporal.TemporalAnalysis": string_checks
-        - {"train_dropout_varies", "gradient_finite", "gradient_matches_finite_differences"},
         "nlp.embeddings.TextEmbeddings": string_checks - {"gradient_matches_finite_differences"},
         "nlp.tokenization.AdvancedTokenization": string_checks
         - {

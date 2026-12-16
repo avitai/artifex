@@ -15,7 +15,6 @@ from substrax.typing import PyTree
 
 from tests.artifex.nnx_conformance.cases.inputs import (
     BATCH,
-    each_row,
     integers,
     normal,
     uniform,
@@ -45,20 +44,12 @@ def _sampling(module: nnx.Module, score: jax.Array, t: jax.Array) -> PyTree:
     )
 
 
-def _analyse(module: nnx.Module, signal: jax.Array) -> PyTree:
-    """Analyse one signal.
-
-    ``__call__`` takes a single signal: its test asserts that a batch returns the "single audio"
-    error dict (tests/artifex/generative_models/extensions/audio_processing/test_temporal.py:
-    537-538), though the docstrings of its compute methods accept a batch (R442).
-    """
-    return module({}, signal)
-
-
 def cases() -> dict[str, Case]:
     """Return the extension cases, by the qualified name of the class each builds."""
 
     from artifex.generative_models.core.configuration.extension_config import (  # noqa: PLC0415
+        AudioSpectralConfig,
+        AudioTemporalConfig,
         BoxConstraintConfig,
         ExtensionConfig,
         FlatBottomConstraintConfig,
@@ -90,6 +81,7 @@ def cases() -> dict[str, Case]:
 
     protein = ProteinExtensionConfig(name="protein")
     plain = ExtensionConfig(name="extension")
+    spectrum = AudioSpectralConfig(name="spectral", n_fft=512, hop_length=128, n_mels=16)
     protein_cases = {
         f"{_EXTENSIONS}.protein.backbone.BondLengthExtension": backbone.BondLengthExtension,
         f"{_EXTENSIONS}.protein.backbone.BondAngleExtension": backbone.BondAngleExtension,
@@ -188,15 +180,20 @@ def cases() -> dict[str, Case]:
             is_rowwise=False,
         ),
         f"{_EXTENSIONS}.audio_processing.spectral.SpectralAnalysis": Case(
-            build=lambda r: spectral.SpectralAnalysis(plain, rngs=r),
+            build=lambda r: spectral.SpectralAnalysis(spectrum, rngs=r),
             inputs=normal(_AUDIO),
             call=lambda module, audio: module({}, audio),
             is_differentiable=False,
         ),
         f"{_EXTENSIONS}.audio_processing.temporal.TemporalAnalysis": Case(
-            build=lambda r: temporal.TemporalAnalysis(plain, rngs=r),
+            build=lambda r: temporal.TemporalAnalysis(
+                AudioTemporalConfig(
+                    name="temporal", sample_rate=4000, frame_length=512, hop_length=128
+                ),
+                rngs=r,
+            ),
             inputs=normal(_AUDIO),
-            call=each_row(_analyse),
+            call=lambda module, audio: module({}, audio),
             is_differentiable=False,
         ),
         f"{_EXTENSIONS}.vision.augmentation.AdvancedImageAugmentation": Case(

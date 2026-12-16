@@ -14,7 +14,11 @@ import dataclasses
 from typing import Literal
 
 from .base_dataclass import BaseConfig
-from .validation import validate_non_negative_float, validate_probability
+from .validation import (
+    validate_non_negative_float,
+    validate_positive_int,
+    validate_probability,
+)
 
 
 # =============================================================================
@@ -460,7 +464,8 @@ class AudioSpectralConfig(ExtensionConfig):
 
     Attributes:
         n_fft: FFT size for spectral analysis.
-        hop_length: Hop length for STFT.
+        hop_length: Hop length for STFT, at most ``n_fft``.
+        window_type: Name of a window ``scipy.signal.get_window`` knows.
         n_mels: Number of mel bands.
         sample_rate: Audio sample rate.
         f_min: Minimum frequency for mel scale.
@@ -468,6 +473,7 @@ class AudioSpectralConfig(ExtensionConfig):
     """
 
     n_fft: int = 2048
+    window_type: str = "hann"
     hop_length: int = 512
     n_mels: int = 128
     sample_rate: int = 22050
@@ -481,6 +487,10 @@ class AudioSpectralConfig(ExtensionConfig):
             raise ValueError(f"n_fft must be at least 1, got {self.n_fft}")
         if self.hop_length < 1:
             raise ValueError(f"hop_length must be at least 1, got {self.hop_length}")
+        if self.hop_length > self.n_fft:
+            raise ValueError(
+                f"hop_length must be at most n_fft={self.n_fft}, got {self.hop_length}"
+            )
         if self.n_mels < 1:
             raise ValueError(f"n_mels must be at least 1, got {self.n_mels}")
         if self.sample_rate < 1:
@@ -490,6 +500,29 @@ class AudioSpectralConfig(ExtensionConfig):
             validate_non_negative_float(self.f_max, "f_max")
             if self.f_max <= self.f_min:
                 raise ValueError("f_max must be greater than f_min")
+
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class AudioTemporalConfig(ExtensionConfig):
+    """Configuration for time-domain audio analysis extensions.
+
+    Attributes:
+        sample_rate: Audio sample rate in hertz.
+        frame_length: Samples in each analysis frame, at least 2.
+        hop_length: Samples between the starts of neighbouring frames.
+    """
+
+    sample_rate: int = 22050
+    frame_length: int = 2048
+    hop_length: int = 512
+
+    def __post_init__(self) -> None:
+        """Validate temporal analysis configuration."""
+        super(AudioTemporalConfig, self).__post_init__()
+        validate_positive_int(self.sample_rate, "sample_rate")
+        validate_positive_int(self.hop_length, "hop_length")
+        if self.frame_length < 2:
+            raise ValueError(f"frame_length must be at least 2, got {self.frame_length}")
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)

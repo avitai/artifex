@@ -392,29 +392,25 @@ print(fixed_length.shape)  # (16000,)
 
 ### JIT-Compatible STFT (Recommended)
 
-For production use, the `SpectralAnalysis` extension provides a fully JIT-compatible STFT implementation using `jax.scipy.signal.stft`:
+The `SpectralAnalysis` extension computes spectra with `jax.scipy.signal.stft`. Its methods take
+audio of shape `(samples,)` or `(batch, samples)` and compile:
 
 ```python
-from artifex.generative_models.extensions.audio_processing.spectral import SpectralAnalysis
-from artifex.generative_models.core.configuration import ExtensionConfig
-from flax import nnx
 import jax.numpy as jnp
+from flax import nnx
+
+from artifex.generative_models.core.configuration import AudioSpectralConfig
+from artifex.generative_models.extensions.audio_processing import SpectralAnalysis
 
 rngs = nnx.Rngs(0)
 
-# Configure spectral analysis
-config = ExtensionConfig(
-    weight=1.0,
-    enabled=True,
-    extensions={
-        "spectral": {
-            "sample_rate": 22050,
-            "n_fft": 2048,
-            "hop_length": 512,
-            "window_type": "hann",  # "hann", "hamming", "blackman"
-            "n_mels": 128
-        }
-    }
+config = AudioSpectralConfig(
+    name="spectral",
+    sample_rate=22050,
+    n_fft=2048,
+    hop_length=512,
+    window_type="hann",  # any window scipy.signal.get_window knows by name
+    n_mels=128,
 )
 
 # Create spectral analysis module
@@ -423,9 +419,9 @@ spectral = SpectralAnalysis(config=config, rngs=rngs)
 # Generate test audio
 audio = jnp.sin(2 * jnp.pi * 440 * jnp.linspace(0, 1, 22050))
 
-# Compute STFT (JIT-compatible, GPU-accelerated)
+# Magnitudes of the short-time Fourier transform
 stft_magnitude = spectral.compute_stft(audio)
-print(f"STFT shape: {stft_magnitude.shape}")
+print(f"STFT shape: {stft_magnitude.shape}")  # (1025, 45): frequency bins, frames
 
 # Compute various spectrograms
 power_spec = spectral.compute_spectrogram(audio)
@@ -889,17 +885,12 @@ mel_source = create_audio_dataset(
 )
 
 # Create SpectralAnalysis for mel-spectrogram computation
-spectral_config = ExtensionConfig(
-    weight=1.0,
-    enabled=True,
-    extensions={
-        "spectral": {
-            "sample_rate": 16000,
-            "n_fft": 1024,
-            "hop_length": 256,
-            "n_mels": 80,
-        }
-    },
+spectral_config = AudioSpectralConfig(
+    name="spectral",
+    sample_rate=16000,
+    n_fft=1024,
+    hop_length=256,
+    n_mels=80,
 )
 spectral = SpectralAnalysis(config=spectral_config, rngs=rngs)
 
@@ -910,8 +901,8 @@ for epoch in range(num_epochs):
     for i in range(mel_audio.shape[0] // batch_size):
         audio_batch = mel_audio[i * batch_size : (i + 1) * batch_size]
 
-        # Compute mel-spectrograms (batch processing via vmap)
-        mel_batch = jax.vmap(spectral.compute_mel_spectrogram)(audio_batch)
+        # Compute mel-spectrograms of the whole batch
+        mel_batch = spectral.compute_mel_spectrogram(audio_batch)
 
         # Apply SpecAugment
         key, subkey = jax.random.split(key)
@@ -1013,7 +1004,7 @@ This guide covered:
 - **Audio datasets** - Synthetic datasets with various audio types
 - **Preprocessing** - Normalization, resampling, duration adjustment
 - **Spectrograms** - JIT-compatible STFT, magnitude, power, and mel-spectrograms
-- **SpectralAnalysis extension** - Production-ready spectral processing with `jax.scipy.signal.stft`
+- **SpectralAnalysis extension** - Batched spectra, mel spectra and spectral features
 - **Augmentation** - Time-domain and frequency-domain techniques
 - **Sample rates** - Working with different sample rates
 - **Complete examples** - Training pipelines and custom datasets

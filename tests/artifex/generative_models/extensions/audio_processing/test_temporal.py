@@ -4,11 +4,14 @@ This module contains complete tests for the TemporalAnalysis extension
 that provides temporal pattern analysis for audio processing.
 """
 
+import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from flax import nnx
+from substrax.testing.accuracy import assert_forward_error
 
-from artifex.generative_models.core.configuration import ExtensionConfig
+from artifex.generative_models.core.configuration import AudioTemporalConfig, ExtensionConfig
 from artifex.generative_models.extensions.audio_processing.temporal import TemporalAnalysis
 
 
@@ -26,13 +29,13 @@ def rngs():
 @pytest.fixture
 def config():
     """Create a basic extension configuration."""
-    return ExtensionConfig(name="test_temporal", weight=1.0, enabled=True)
+    return AudioTemporalConfig(name="test_temporal", weight=1.0, enabled=True)
 
 
 @pytest.fixture
 def disabled_config():
     """Create a disabled extension configuration."""
-    return ExtensionConfig(name="test_temporal", weight=1.0, enabled=False)
+    return AudioTemporalConfig(name="test_temporal", weight=1.0, enabled=False)
 
 
 @pytest.fixture
@@ -89,6 +92,14 @@ def test_audio_rhythmic():
     return audio
 
 
+def _assert_same_function(actual, expected):
+    """Compare two evaluations of one function that differ only in how XLA batched it."""
+    if jnp.issubdtype(expected.dtype, jnp.floating):
+        assert_forward_error(actual, expected, condition=1.0, what="the batched result")
+    else:
+        np.testing.assert_array_equal(actual, expected)
+
+
 # =============================================================================
 # Initialization Tests
 # =============================================================================
@@ -98,7 +109,7 @@ class TestTemporalInitialization:
     """Tests for temporal analysis initialization."""
 
     def test_init_with_default_config(self, config, rngs):
-        """Test initialization with default ExtensionConfig."""
+        """Test initialization with the default configuration."""
         temporal = TemporalAnalysis(config, rngs=rngs)
 
         assert temporal.sample_rate == 22050
@@ -107,8 +118,20 @@ class TestTemporalInitialization:
 
     def test_init_invalid_config_type(self, rngs):
         """Test that invalid config type raises TypeError."""
-        with pytest.raises(TypeError, match="config must be ExtensionConfig"):
+        with pytest.raises(TypeError, match="config must be AudioTemporalConfig"):
             TemporalAnalysis({"weight": 1.0}, rngs=rngs)
+        with pytest.raises(TypeError, match="config must be AudioTemporalConfig"):
+            TemporalAnalysis(ExtensionConfig(name="untyped"), rngs=rngs)
+
+    def test_every_setting_reaches_the_analysis(self, rngs):
+        """Each field of the configuration changes what the module computes."""
+        config = AudioTemporalConfig(
+            name="settings", sample_rate=8000, frame_length=400, hop_length=100
+        )
+        temporal = TemporalAnalysis(config, rngs=rngs)
+
+        assert temporal.compute_energy(jnp.ones(1000)).shape == ((1000 - 400) // 100 + 1,)
+        assert temporal.sample_rate == 8000
 
     def test_init_disabled_config(self, disabled_config, rngs):
         """Test initialization with disabled configuration."""
@@ -139,6 +162,19 @@ class TestZeroCrossingRate:
         # Should be [batch, frames]
         assert zcr.ndim == 2
         assert zcr.shape[0] == 3  # batch size
+
+    def test_zcr_counts_each_sign_change_once_in_every_frame(self, rngs):
+        """Alternating samples cross zero at every step, the last frame included."""
+        config = AudioTemporalConfig(name="zcr", frame_length=8, hop_length=4)
+        temporal = TemporalAnalysis(config, rngs=rngs)
+
+        zcr = temporal.compute_zero_crossing_rate(jnp.tile(jnp.array([1.0, -1.0]), 8))
+        through_zero = temporal.compute_zero_crossing_rate(
+            jnp.array([-1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
+        )
+
+        np.testing.assert_array_equal(zcr, jnp.ones(3))
+        np.testing.assert_array_equal(through_zero, jnp.array([1 / 7]))
 
     def test_zcr_range(self, temporal, test_audio):
         """Test ZCR values are between 0 and 1."""
@@ -307,31 +343,40 @@ class TestOnsetStrength:
 class TestBeatDetection:
     """Tests for beat detection."""
 
-    def test_detect_beats_returns_array(self, temporal, test_audio):
-        """Test beat detection returns array."""
+    def test_detect_beats_marks_frames(self, temporal, test_audio):
+        """Beats are one boolean per frame, so their shape does not depend on the signal."""
         beats = temporal.detect_beats(test_audio)
 
-        assert isinstance(beats, jnp.ndarray)
+        assert beats.dtype == jnp.bool_
+        assert beats.shape == temporal.compute_energy(test_audio).shape
 
-    def test_detect_beats_sample_positions(self, temporal, test_audio):
-        """Test beat positions are valid sample indices."""
-        beats = temporal.detect_beats(test_audio)
+    def test_detect_beats_finds_the_impulses(self, temporal, test_audio_rhythmic):
+        """Each beat lies in a frame that covers one of the impulses, half a second apart."""
+        beats = temporal.detect_beats(test_audio_rhythmic, tempo=jnp.array(120.0))
+        starts = np.flatnonzero(beats) * temporal.hop_length
 
-        if len(beats) > 0:
-            assert jnp.all(beats >= 0)
-            assert jnp.all(beats < len(test_audio))
+        impulses = np.arange(0.5, 4.0, 0.5) * temporal.sample_rate
+        assert len(starts) == len(impulses)
+        assert np.all(starts <= impulses)
+        assert np.all(impulses < starts + temporal.frame_length)
 
     def test_detect_beats_with_tempo(self, temporal, test_audio):
         """Test beat detection with provided tempo."""
         tempo = jnp.array(120.0)
         beats = temporal.detect_beats(test_audio, tempo=tempo)
 
-        assert isinstance(beats, jnp.ndarray)
+        assert beats.dtype == jnp.bool_
 
-    def test_detect_beats_rejects_batch_audio(self, temporal, test_audio_batch):
-        """Batch beat detection should fail explicitly instead of tracing into Python control flow."""
-        with pytest.raises(ValueError, match="single audio"):
-            temporal.detect_beats(test_audio_batch)
+    def test_detect_beats_batch_matches_each_signal(self, temporal, test_audio_batch):
+        """A batch gives each signal the beats it has alone."""
+        together = temporal.detect_beats(test_audio_batch)
+
+        alone = [temporal.detect_beats(audio) for audio in test_audio_batch]
+        jax.tree.map(
+            lambda batched, *rows: _assert_same_function(batched, jnp.stack(rows)),
+            together,
+            *alone,
+        )
 
 
 # =============================================================================
@@ -357,10 +402,16 @@ class TestRhythmFeatures:
         assert isinstance(features["onset_strength"], jnp.ndarray)
         assert isinstance(features["beats"], jnp.ndarray)
 
-    def test_compute_rhythm_features_rejects_batch_audio(self, temporal, test_audio_batch):
-        """Batch rhythm features should reject unsupported ragged beat extraction explicitly."""
-        with pytest.raises(ValueError, match="single audio"):
-            temporal.compute_rhythm_features(test_audio_batch)
+    def test_compute_rhythm_features_batch_matches_each_signal(self, temporal, test_audio_batch):
+        """A batch gives each signal the rhythm features it has alone."""
+        together = temporal.compute_rhythm_features(test_audio_batch)
+
+        alone = [temporal.compute_rhythm_features(audio) for audio in test_audio_batch]
+        jax.tree.map(
+            lambda batched, *rows: _assert_same_function(batched, jnp.stack(rows)),
+            together,
+            *alone,
+        )
 
 
 # =============================================================================
@@ -395,10 +446,16 @@ class TestTemporalFeatures:
         assert features["rms"].ndim == 1
         assert features["onset_strength"].ndim == 1
 
-    def test_compute_temporal_features_rejects_batch_audio(self, temporal, test_audio_batch):
-        """Batch temporal feature extraction should reject unsupported beat aggregation explicitly."""
-        with pytest.raises(ValueError, match="single audio"):
-            temporal.compute_temporal_features(test_audio_batch)
+    def test_compute_temporal_features_batch_matches_each_signal(self, temporal, test_audio_batch):
+        """A batch gives each signal the features it has alone."""
+        together = temporal.compute_temporal_features(test_audio_batch)
+
+        alone = [temporal.compute_temporal_features(audio) for audio in test_audio_batch]
+        jax.tree.map(
+            lambda batched, *rows: _assert_same_function(batched, jnp.stack(rows)),
+            together,
+            *alone,
+        )
 
 
 # =============================================================================
@@ -420,10 +477,27 @@ class TestPulseClarity:
         clarity = temporal.compute_pulse_clarity(test_audio)
         assert float(clarity) >= 0
 
-    def test_pulse_clarity_rejects_batch_audio(self, temporal, test_audio_batch):
-        """Batch pulse clarity should reject unsupported autocorrelation input explicitly."""
-        with pytest.raises(ValueError, match="single audio"):
-            temporal.compute_pulse_clarity(test_audio_batch)
+    def test_pulse_clarity_does_not_depend_on_loudness(self, temporal, test_audio_rhythmic):
+        """A ratio of autocorrelations is the same for a quiet copy of a signal."""
+        # A power of two scales every float exactly, so the ratio is the same number.
+        quiet = temporal.compute_pulse_clarity(test_audio_rhythmic * 2.0**-12)
+
+        _assert_same_function(quiet, temporal.compute_pulse_clarity(test_audio_rhythmic))
+
+    def test_pulse_clarity_of_silence_is_zero(self, temporal):
+        """Silence has no pulse, and no division by zero."""
+        assert temporal.compute_pulse_clarity(jnp.zeros(22050)) == 0.0
+
+    def test_pulse_clarity_batch_matches_each_signal(self, temporal, test_audio_batch):
+        """A batch gives each signal the pulse clarity it has alone."""
+        together = temporal.compute_pulse_clarity(test_audio_batch)
+
+        alone = [temporal.compute_pulse_clarity(audio) for audio in test_audio_batch]
+        jax.tree.map(
+            lambda batched, *rows: _assert_same_function(batched, jnp.stack(rows)),
+            together,
+            *alone,
+        )
 
     def test_pulse_clarity_rhythmic_audio(self, temporal, test_audio_rhythmic):
         """Test pulse clarity is higher for rhythmic audio."""
@@ -468,6 +542,24 @@ class TestEnergySegmentation:
         assert isinstance(segments_low, list)
         assert isinstance(segments_high, list)
 
+    def test_segments_cover_the_loud_part(self, rngs):
+        """Silence, tone, silence gives one segment over the frames that hold the tone."""
+        config = AudioTemporalConfig(name="segments", frame_length=100, hop_length=100)
+        temporal = TemporalAnalysis(config, rngs=rngs)
+        audio = jnp.concatenate([jnp.zeros(300), jnp.ones(200), jnp.zeros(300)])
+
+        assert temporal.segment_by_energy(audio) == [(300, 500)]
+        assert temporal.segment_by_energy(audio[:500]) == [(300, 500)]
+        assert temporal.segment_by_energy(jnp.zeros(800)) == []
+        np.testing.assert_array_equal(
+            temporal.active_frames(audio), jnp.array([0, 0, 0, 1, 1, 0, 0, 0], dtype=bool)
+        )
+
+    def test_segment_by_energy_takes_one_signal(self, temporal, test_audio_batch):
+        """Segment lists differ in length between signals, so a batch is refused."""
+        with pytest.raises(ValueError, match="one signal"):
+            temporal.segment_by_energy(test_audio_batch)
+
     def test_segment_by_energy_valid_indices(self, temporal, test_audio):
         """Test segment indices are within audio bounds."""
         segments = temporal.segment_by_energy(test_audio)
@@ -490,9 +582,7 @@ class TestCallMethod:
         model_outputs = {"audio": test_audio}
         result = temporal({}, model_outputs)
 
-        assert "extension_type" in result
-        assert result["extension_type"] == "temporal_analysis"
-        assert "temporal_features" in result
+        assert set(result) == {"temporal_features"}
 
     def test_call_with_waveform_key(self, temporal, test_audio):
         """Test __call__ with waveform key."""
@@ -517,25 +607,22 @@ class TestCallMethod:
     def test_call_no_audio(self, temporal):
         """Test __call__ when no audio is found."""
         model_outputs = {"some_other_key": "value"}
-        result = temporal({}, model_outputs)
-
-        assert "error" in result
-        assert "No audio data found" in result["error"]
+        with pytest.raises(KeyError, match="audio"):
+            temporal({}, model_outputs)
 
     def test_call_disabled_returns_minimal(self, disabled_temporal, test_audio):
         """Test disabled temporal analysis returns minimal result."""
         model_outputs = {"audio": test_audio}
         result = disabled_temporal({}, model_outputs)
 
-        assert result == {"extension_type": "temporal_analysis"}
+        assert result == {}
 
-    def test_call_batch_audio_returns_explicit_error(self, temporal, test_audio_batch):
-        """Top-level batch temporal analysis should return a contract error, not a tracer failure."""
-        result = temporal({}, {"audio": test_audio_batch})
+    def test_call_compiles_on_a_batch(self, temporal, test_audio_batch):
+        """The whole output is arrays, so a compiled model can return it."""
+        outputs = {"audio": test_audio_batch}
+        compiled = nnx.jit(lambda module, batch: module({}, batch))(temporal, outputs)
 
-        assert result["extension_type"] == "temporal_analysis"
-        assert "error" in result
-        assert "single audio" in result["error"]
+        jax.tree.map(_assert_same_function, compiled, temporal({}, outputs))
 
     def test_call_includes_pulse_clarity(self, temporal, test_audio):
         """Test __call__ includes pulse clarity."""
@@ -545,13 +632,13 @@ class TestCallMethod:
         features = result["temporal_features"]
         assert "pulse_clarity" in features
 
-    def test_call_includes_energy_segments(self, temporal, test_audio):
-        """Test __call__ includes energy segments for single audio."""
+    def test_call_includes_active_frames(self, temporal, test_audio):
+        """Test __call__ marks the frames above the energy threshold."""
         model_outputs = {"audio": test_audio}
         result = temporal({}, model_outputs)
 
         features = result["temporal_features"]
-        assert "energy_segments" in features
+        assert "active_frames" in features
 
     def test_call_features_complete(self, temporal, test_audio):
         """Test __call__ extracts all temporal features."""
@@ -603,3 +690,17 @@ class TestEdgeCases:
         zcr = temporal.compute_zero_crossing_rate(constant_audio)
         # Constant audio should have zero crossing rate of 0
         assert jnp.all(zcr == 0)
+
+
+@pytest.mark.parametrize(
+    "feature",
+    ["compute_energy", "compute_rms", "compute_onset_strength", "compute_pulse_clarity"],
+)
+def test_gradients_are_finite_across_silence(feature, temporal, test_audio_rhythmic):
+    """A signal that falls silent still has a gradient, and the loud part's is not zero."""
+    audio = test_audio_rhythmic.at[test_audio_rhythmic.size // 2 :].set(0.0)
+
+    gradient = jax.grad(lambda signal: jnp.sum(getattr(temporal, feature)(signal)))(audio)
+
+    assert jnp.isfinite(gradient).all()
+    assert jnp.any(gradient != 0)

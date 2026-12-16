@@ -4,11 +4,14 @@ This module contains complete tests for the SpectralAnalysis extension
 that provides spectral analysis utilities for audio processing.
 """
 
+import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from flax import nnx
 
-from artifex.generative_models.core.configuration import ExtensionConfig
+from artifex.generative_models.core.configuration import AudioSpectralConfig, ExtensionConfig
+from artifex.generative_models.core.spectrogram import magnitude_spectrogram
 from artifex.generative_models.extensions.audio_processing.spectral import SpectralAnalysis
 
 
@@ -26,13 +29,13 @@ def rngs():
 @pytest.fixture
 def config():
     """Create a basic extension configuration."""
-    return ExtensionConfig(name="test_spectral", weight=1.0, enabled=True)
+    return AudioSpectralConfig(name="test_spectral", weight=1.0, enabled=True)
 
 
 @pytest.fixture
 def disabled_config():
     """Create a disabled extension configuration."""
-    return ExtensionConfig(name="test_spectral", weight=1.0, enabled=False)
+    return AudioSpectralConfig(name="test_spectral", weight=1.0, enabled=False)
 
 
 @pytest.fixture
@@ -71,7 +74,7 @@ class TestSpectralInitialization:
     """Tests for spectral analysis initialization."""
 
     def test_init_with_default_config(self, config, rngs):
-        """Test initialization with default ExtensionConfig."""
+        """Test initialization with the default configuration."""
         spectral = SpectralAnalysis(config, rngs=rngs)
 
         assert spectral.sample_rate == 22050
@@ -85,15 +88,41 @@ class TestSpectralInitialization:
         assert hasattr(spectral, "mel_filters")
         assert spectral.mel_filters.shape == (128, 1025)  # n_mels x (n_fft//2 + 1)
 
-    def test_init_creates_window(self, spectral):
-        """Test that window function is created."""
-        assert hasattr(spectral, "window")
-        assert spectral.window.shape == (2048,)
-
     def test_init_invalid_config_type(self, rngs):
         """Test that invalid config type raises TypeError."""
-        with pytest.raises(TypeError, match="config must be ExtensionConfig"):
+        with pytest.raises(TypeError, match="config must be AudioSpectralConfig"):
             SpectralAnalysis({"weight": 1.0}, rngs=rngs)
+        with pytest.raises(TypeError, match="config must be AudioSpectralConfig"):
+            SpectralAnalysis(ExtensionConfig(name="untyped"), rngs=rngs)
+
+    def test_every_setting_reaches_the_analysis(self, rngs):
+        """Each field of the configuration changes what the module computes."""
+        spectral = SpectralAnalysis(
+            AudioSpectralConfig(
+                name="settings",
+                sample_rate=16000,
+                n_fft=512,
+                hop_length=128,
+                n_mels=20,
+                window_type="hamming",
+                f_min=300.0,
+                f_max=4000.0,
+            ),
+            rngs=rngs,
+        )
+
+        assert spectral.compute_stft(jnp.ones(1024)).shape == (257, 1024 // 128 + 1)
+        assert spectral.mel_filters.shape == (20, 257)
+        frequencies = np.linspace(0.0, 8000.0, 257)
+        covered = frequencies[np.asarray(spectral.mel_filters).sum(axis=0) > 0]
+        assert covered.min() >= 300.0
+        assert covered.max() <= 4000.0
+
+    def test_an_unknown_window_is_refused(self, rngs):
+        """A misspelled window raises instead of becoming a rectangular one."""
+        config = AudioSpectralConfig(name="window", window_type="hannn")
+        with pytest.raises(ValueError, match="window"):
+            SpectralAnalysis(config, rngs=rngs)
 
     def test_init_disabled_config(self, disabled_config, rngs):
         """Test initialization with disabled configuration."""
@@ -106,30 +135,14 @@ class TestSpectralInitialization:
 # =============================================================================
 
 
-class TestWindowFunctions:
-    """Tests for window function creation."""
+def test_the_transform_uses_the_configured_window(test_audio, rngs):
+    """The window setting reaches the transform."""
+    config = AudioSpectralConfig(name="window", n_fft=512, hop_length=128, window_type="boxcar")
 
-    def test_hann_window(self, config, rngs):
-        """Test Hann window creation."""
-        spectral = SpectralAnalysis(config, rngs=rngs)
-
-        # Hann window should start and end near 0
-        assert jnp.isclose(spectral.window[0], 0.0, atol=1e-6)
-        assert jnp.isclose(spectral.window[-1], 0.0, atol=1e-6)
-        # Maximum should be at center
-        assert jnp.isclose(spectral.window[len(spectral.window) // 2], 1.0, atol=1e-2)
-
-    def test_hann_window_shape(self, spectral):
-        """Test Hann window has correct shape."""
-        assert spectral.window.shape == (spectral.n_fft,)
-
-    def test_hann_window_non_negative(self, spectral):
-        """Test Hann window values are non-negative."""
-        assert jnp.all(spectral.window >= 0)
-
-    def test_hann_window_max_one(self, spectral):
-        """Test Hann window maximum is close to 1."""
-        assert jnp.max(spectral.window) <= 1.0 + 1e-6
+    np.testing.assert_array_equal(
+        SpectralAnalysis(config, rngs=rngs).compute_stft(test_audio),
+        magnitude_spectrogram(test_audio, 512, 128, "boxcar"),
+    )
 
 
 # =============================================================================
@@ -508,9 +521,7 @@ class TestCallMethod:
         model_outputs = {"audio": test_audio}
         result = spectral({}, model_outputs)
 
-        assert "extension_type" in result
-        assert result["extension_type"] == "spectral_analysis"
-        assert "spectral_features" in result
+        assert set(result) == {"spectral_features"}
 
     def test_call_with_waveform_key(self, spectral, test_audio):
         """Test __call__ with waveform key."""
@@ -535,17 +546,31 @@ class TestCallMethod:
     def test_call_no_audio(self, spectral):
         """Test __call__ when no audio is found."""
         model_outputs = {"some_other_key": "value"}
-        result = spectral({}, model_outputs)
+        with pytest.raises(KeyError, match="audio"):
+            spectral({}, model_outputs)
 
-        assert "error" in result
-        assert "No audio data found" in result["error"]
+    def test_call_compiles_and_matches_the_eager_result(self, spectral, test_audio_batch):
+        """The whole output is arrays, so a compiled model can return it."""
+        compiled = nnx.jit(lambda module, audio: module({}, audio))(spectral, test_audio_batch)
+
+        assert all(isinstance(leaf, jax.Array) for leaf in jax.tree.leaves(compiled))
+
+    def test_batch_rolloff_matches_each_signal_alone(self, spectral, test_audio):
+        """A signal's rolloff does not depend on the signals beside it."""
+        time = jnp.arange(test_audio.shape[0]) / 22050
+        batch = jnp.stack([test_audio, jnp.sin(2 * jnp.pi * 4000 * time)])
+
+        together = spectral.compute_spectral_rolloff(batch)
+
+        for row, audio in zip(together, batch, strict=True):
+            np.testing.assert_array_equal(row, spectral.compute_spectral_rolloff(audio))
 
     def test_call_disabled_returns_minimal(self, disabled_spectral, test_audio):
         """Test disabled spectral analysis returns minimal result."""
         model_outputs = {"audio": test_audio}
         result = disabled_spectral({}, model_outputs)
 
-        assert result == {"extension_type": "spectral_analysis"}
+        assert result == {}
 
     def test_call_features_complete(self, spectral, test_audio):
         """Test __call__ extracts all spectral features."""
@@ -560,3 +585,23 @@ class TestCallMethod:
         assert "spectral_centroid" in features
         assert "spectral_bandwidth" in features
         assert "spectral_rolloff" in features
+
+
+@pytest.mark.parametrize(
+    "feature",
+    [
+        "compute_stft",
+        "compute_log_mel_spectrogram",
+        "compute_mfcc",
+        "compute_spectral_centroid",
+        "compute_spectral_bandwidth",
+    ],
+)
+def test_gradients_are_finite_across_silence(feature, spectral, test_audio):
+    """A signal that falls silent still has a gradient, and the loud part's is not zero."""
+    audio = test_audio.at[test_audio.size // 2 :].set(0.0)
+
+    gradient = jax.grad(lambda signal: jnp.sum(getattr(spectral, feature)(signal)))(audio)
+
+    assert jnp.isfinite(gradient).all()
+    assert jnp.any(gradient != 0)
