@@ -528,20 +528,17 @@ visualize_energy_landscape(model)
 For better sampling quality:
 
 ```python
-def annealed_sampling(model, n_samples, sample_shape, n_steps=1000, rng_key=None):
+def annealed_sampling(model, n_samples, sample_shape, n_steps=1000, *, key):
     """Annealed importance sampling for high-quality samples."""
-    if rng_key is None:
-        rng_key = jax.random.key(0)
-
     # Start with high temperature
     temperatures = jnp.linspace(10.0, 1.0, n_steps)
 
     # Initialize samples
-    rng_key, init_key = jax.random.split(rng_key)
+    key, init_key = jax.random.split(key)
     samples = jax.random.normal(init_key, (n_samples, *sample_shape))
 
     for i, temp in enumerate(temperatures):
-        rng_key, step_key = jax.random.split(rng_key)
+        key, step_key = jax.random.split(key)
 
         # Compute energy gradient
         energy_grad = jax.grad(lambda x: jnp.sum(model.energy(x)))(samples)
@@ -559,7 +556,7 @@ def annealed_sampling(model, n_samples, sample_shape, n_steps=1000, rng_key=None
 
 # Use annealed sampling (pass sample shape explicitly)
 high_quality_samples = annealed_sampling(
-    model, n_samples=16, sample_shape=(784,), rng_key=jax.random.key(0)
+    model, n_samples=16, sample_shape=(784,), key=jax.random.key(0)
 )
 ```
 
@@ -672,8 +669,7 @@ def diagnose_ebm(model, batch, sample_shape):
     print(f"Energy gap: {gap:.3f}")
 
     # 2. Check MCMC convergence
-    rng_key = jax.random.key(0)
-    init_samples = jax.random.uniform(rng_key, (16, *sample_shape), minval=-1.0, maxval=1.0)
+    init_samples = jax.random.uniform(jax.random.key(0), (16, *sample_shape), minval=-1.0, maxval=1.0)
     init_energy = model.energy(init_samples).mean()
 
     # Use generate() to run MCMC from random init
@@ -788,14 +784,14 @@ def detailed_training_step(model, batch, step, sample_shape):
 ### 4. Use Proper Preprocessing
 
 ```python
-def preprocess_for_ebm(images):
+def preprocess_for_ebm(images, *, key=None):
     """Proper preprocessing for image EBMs."""
     # Normalize to [-1, 1]
     images = (images - 127.5) / 127.5
 
-    # Add small noise during training
-    if training:
-        noise = jax.random.normal(rng_key, images.shape) * 0.005
+    # Add small noise during training: pass a key
+    if key is not None:
+        noise = jax.random.normal(key, images.shape) * 0.005
         images = images + noise
         images = jnp.clip(images, -1.0, 1.0)
 

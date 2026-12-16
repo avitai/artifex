@@ -160,6 +160,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   they do not have, where they ignored it. All three take the settings of `EnergyModelSettings`.
 - `create_simple_ebm` has no dropout by default, where it had a rate of 0.1 and `train_step` raised
   unless the caller passed dropout keys.
+- `langevin_dynamics`, `langevin_dynamics_with_trajectory`, `improved_langevin_dynamics`,
+  `persistent_contrastive_divergence` and `SampleBuffer.sample_initial` take their random key as the
+  required keyword `key`, in place of `rng_key`.
+- `EnergyFunction`, `EnergyBasedModel`, `MLPEnergyFunction` and `CNNEnergyFunction` require `rngs`.
 
 ### Changed
 
@@ -285,6 +289,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `DeepEBM` with an `mlp` network flattens its images. Building one raised an error.
 - `EBM.generate` and `DeepEBM.generate` use the configured number of steps, step size, noise scale,
   gradient limit and temperature. They applied only to training.
+- The Langevin chains no longer fall back to one fixed random key when none is passed, which gave
+  every such call the same noise.
 
 ### Removed
 

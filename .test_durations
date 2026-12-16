@@ -3356,7 +3356,6 @@
   "tests/artifex/generative_models/models/energy/test_mcmc.py::TestLangevinDynamics::test_langevin_dynamics_basic": 0.121,
   "tests/artifex/generative_models/models/energy/test_mcmc.py::TestLangevinDynamics::test_langevin_dynamics_clipping": 0.288,
   "tests/artifex/generative_models/models/energy/test_mcmc.py::TestLangevinDynamics::test_langevin_dynamics_convergence": 0.214,
-  "tests/artifex/generative_models/models/energy/test_mcmc.py::TestLangevinDynamics::test_langevin_dynamics_default_rng": 0.134,
   "tests/artifex/generative_models/models/energy/test_mcmc.py::TestLangevinDynamics::test_langevin_dynamics_gradient_clipping": 0.217,
   "tests/artifex/generative_models/models/energy/test_mcmc.py::TestLangevinDynamics::test_langevin_dynamics_parameters": 0.785,
   "tests/artifex/generative_models/models/energy/test_mcmc.py::TestLangevinDynamicsWithTrajectory::test_langevin_dynamics_trajectory_consistency": 0.43,

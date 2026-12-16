@@ -35,7 +35,7 @@ class EnergyFunction(nnx.Module):
     def __init__(
         self,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
     ):
         """Initialize the energy function.
 
@@ -43,7 +43,7 @@ class EnergyFunction(nnx.Module):
             rngs: Random number generators
         """
         super().__init__()
-        self.rngs = rngs or nnx.Rngs()
+        self.rngs = rngs
 
     def __call__(self, x: jax.Array) -> jax.Array:
         """Compute the energy of input data.
@@ -74,7 +74,7 @@ class EnergyBasedModel(GenerativeModel):
         energy_fn: EnergyFunction,
         *,
         mcmc: MCMCConfig | None = None,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
         precision: jax.lax.Precision | None = None,
     ):
         """Initialize the energy-based model.
@@ -86,7 +86,7 @@ class EnergyBasedModel(GenerativeModel):
             rngs: Random number generators
             precision: Numerical precision for computations
         """
-        super().__init__(rngs=rngs or nnx.Rngs(), precision=precision)
+        super().__init__(rngs=rngs, precision=precision)
         self.energy_fn = energy_fn
         self.mcmc = MCMCConfig(name="mcmc") if mcmc is None else mcmc
 
@@ -297,7 +297,7 @@ class EnergyBasedModel(GenerativeModel):
         return langevin_dynamics(
             energy_fn=inference_view(self).energy,
             initial_samples=samples,
-            rng_key=key,
+            key=key,
             **{**self._chain_options(), **chain_options},
         )
 
@@ -329,7 +329,7 @@ class MLPEnergyFunction(EnergyFunction):
         dropout_rate: float = 0.0,
         batch_norm: bool = False,
         use_residual: bool = False,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
     ):
         """Initialize MLP energy function.
 
@@ -343,7 +343,6 @@ class MLPEnergyFunction(EnergyFunction):
             use_residual: Whether each hidden layer adds its input to its output
             rngs: Random number generators
         """
-        rngs = rngs or nnx.Rngs()
         super().__init__(rngs=rngs)
 
         self.hidden_dims = hidden_dims
@@ -414,7 +413,7 @@ class CNNEnergyFunction(EnergyFunction):
         dropout_rate: float = 0.0,
         batch_norm: bool = False,
         use_residual: bool = False,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
     ):
         """Initialize CNN energy function.
 
@@ -429,7 +428,6 @@ class CNNEnergyFunction(EnergyFunction):
             use_residual: Whether each hidden layer adds its input to its output
             rngs: Random number generators
         """
-        rngs = rngs or nnx.Rngs()
         super().__init__(rngs=rngs)
 
         self.hidden_dims = hidden_dims

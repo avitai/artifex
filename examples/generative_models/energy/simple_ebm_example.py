@@ -392,7 +392,7 @@ real_processed, fake_samples = persistent_contrastive_divergence(
     energy_fn=custom_model.energy,
     real_samples=real_samples,
     sample_buffer=buffer,
-    rng_key=rngs.sample(),
+    key=rngs.sample(),
     n_mcmc_steps=30,  # Fewer steps needed with persistence
     step_size=0.01,
 )
