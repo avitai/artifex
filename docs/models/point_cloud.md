@@ -16,30 +16,12 @@ Point cloud model implementation.
 class PointCloudModel
 ```
 
-### TransformerBlock
-
-```python
-class TransformerBlock
-```
-
 ## Functions
 
 ### **call**
 
 ```python
 def __call__()
-```
-
-### **call**
-
-```python
-def __call__()
-```
-
-### **init**
-
-```python
-def __init__()
 ```
 
 ### **init**
@@ -74,6 +56,6 @@ def sample()
 
 ## Module Statistics
 
-- **Classes:** 2
-- **Functions:** 8
+- **Classes:** 1
+- **Functions:** 6
 - **Imports:** 7

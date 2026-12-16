@@ -237,6 +237,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the `create` of each adapter imported a model or extension module that does not exist, and
   `adapt` returned the model unchanged. `docs/modalities/base.md` lists the model and training
   settings that do what they promised.
+- `models.geometric.point_cloud.TransformerBlock`, which nothing built. `PointCloudModel` uses
+  `core.layers.transformers.TransformerEncoderBlock`.
 
 ## [0.1.22] - 2026-12-14
 
