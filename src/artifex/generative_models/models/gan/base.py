@@ -377,16 +377,6 @@ class GAN(GenerativeModel):
         # Generate samples through generator network
         return self.generator(z)
 
-    def _extract_real_data(self, batch: dict[str, Any] | jax.Array) -> jax.Array:
-        """Extract real samples from a GAN batch."""
-        if isinstance(batch, dict):
-            real_data = batch.get("x", batch.get("data"))
-            if real_data is None:
-                raise ValueError("Batch must contain 'x' or 'data' key")
-        else:
-            real_data = batch
-        return real_data
-
     def _sample_latents(self, batch_size: int) -> jax.Array:
         """Sample latent vectors using the model-managed RNG stream."""
         sample_rng = self.rngs.sample()
@@ -426,7 +416,7 @@ class GAN(GenerativeModel):
         Returns:
             ``total_loss`` and ``generator_loss`` (the same value) and ``fake_scores_mean``.
         """
-        real_data = self._extract_real_data(batch)
+        real_data = self._extract_data_from_batch(batch, ("x", "data"))
         z = self._sample_latents(real_data.shape[0])
         fake_samples = call_with_accepted_keywords(self.generator, z, rngs=rngs)
         fake_scores = call_with_accepted_keywords(self.discriminator, fake_samples, rngs=rngs)
@@ -454,7 +444,7 @@ class GAN(GenerativeModel):
             ``total_loss`` and ``discriminator_loss`` (the same value), ``real_scores_mean`` and
             ``fake_scores_mean``.
         """
-        real_data = self._extract_real_data(batch)
+        real_data = self._extract_data_from_batch(batch, ("x", "data"))
         z = self._sample_latents(real_data.shape[0])
         fake_samples = jax.lax.stop_gradient(
             call_with_accepted_keywords(self.generator, z, rngs=rngs)

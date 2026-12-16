@@ -367,11 +367,7 @@ class PixelCNN(AutoregressiveModel):
         Returns:
             Dictionary containing canonical loss terms.
         """
-        # Extract images from batch
-        if isinstance(batch, dict):
-            images = batch.get("x", batch.get("images", batch))
-        else:
-            images = batch
+        images = self._extract_data_from_batch(batch, ("x", "images"))
 
         # Get logits in spatial format
         logits_spatial = model_outputs["logits_spatial"]

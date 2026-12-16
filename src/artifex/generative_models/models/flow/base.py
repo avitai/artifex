@@ -324,11 +324,7 @@ class NormalizingFlow(GenerativeModel):
         Returns:
             Dictionary containing canonical loss terms.
         """
-        # Extract data from batch
-        if isinstance(batch, dict):
-            x = batch.get("x", batch.get("data", batch))
-        else:
-            x = batch
+        x = self._extract_data_from_batch(batch, ("x", "data"))
 
         # Compute log probability of the data
         log_prob = self.log_prob(x, rngs=rngs)

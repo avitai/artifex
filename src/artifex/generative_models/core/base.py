@@ -334,26 +334,29 @@ class GenerativeModel(GenerativeModule):
                 return config.copy()
         return {}
 
-    def _extract_data_from_batch(self, batch: PyTree) -> PyTree:
-        """Extract main data from batch (utility method).
+    def _extract_data_from_batch(
+        self, batch: PyTree, keys: tuple[str, ...] = ("x", "data", "input", "image")
+    ) -> PyTree:
+        """Return the data of a batch.
 
         Args:
-            batch: Input batch.
+            batch: The data itself, or a dict that holds it.
+            keys: The keys to look for in a dict, in order.
 
         Returns:
-            Main data tensor.
+            The data under the first key the dict has.
+
+        Raises:
+            ValueError: If the dict has none of the keys.
         """
-        if isinstance(batch, dict):
-            # Try common keys for data
-            for key in ["x", "data", "input", "image"]:
-                if key in batch:
-                    return batch[key]
-            # If no common keys found, raise error with available keys
-            available_keys = list(batch.keys())
-            raise ValueError(f"Could not find data in batch. Available keys: {available_keys}")
-        else:
-            # Assume batch is the data itself
+        if not isinstance(batch, dict):
             return batch
+        for key in keys:
+            if key in batch:
+                return batch[key]
+        raise ValueError(
+            f"Could not find data in batch. Available keys: {list(batch)}. Expected one of {keys}"
+        )
 
     # Removed manual RNG key extraction - let NNX handle RNG state automatically
 

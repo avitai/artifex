@@ -360,44 +360,8 @@ class WaveNet(AutoregressiveModel):
         Returns:
             Dictionary containing canonical loss terms.
         """
-        # Extract sequences from batch
-        if isinstance(batch, dict):
-            sequences = batch.get("x", batch.get("sequences", batch))
-            mask = batch.get("mask", None)
-        else:
-            sequences = batch
-            mask = None
-
-        # Get logits
-        logits = model_outputs["logits"]
-
-        # Compute autoregressive loss using parent method
-        loss = self.compute_loss(logits, sequences, mask)
-
-        # Compute additional metrics
-        batch_size, seq_len, vocab_size = logits.shape
-
-        # Shift for autoregressive prediction
-        shifted_targets = sequences[:, 1:]
-        shifted_logits = logits[:, :-1, :]
-
-        # Compute accuracy
-        predictions = jnp.argmax(shifted_logits, axis=-1)
-        if mask is not None:
-            shifted_mask = mask[:, 1:]
-            correct = (predictions == shifted_targets) * shifted_mask
-            accuracy = jnp.sum(correct) / (jnp.sum(shifted_mask) + 1e-8)
-        else:
-            correct = predictions == shifted_targets
-            accuracy = jnp.mean(correct)
-
-        return {
-            "total_loss": loss,
-            "nll_loss": loss,
-            "accuracy": accuracy,
-            "perplexity": jnp.exp(loss),
-            "receptive_field": self.compute_receptive_field(),
-        }
+        losses = super().loss_fn(batch, model_outputs, rngs=rngs, **kwargs)
+        return {**losses, "receptive_field": self.compute_receptive_field()}
 
     def get_intermediate_outputs(
         self, x: jax.Array, *, rngs: nnx.Rngs | None = None, **kwargs
