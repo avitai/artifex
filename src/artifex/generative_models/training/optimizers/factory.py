@@ -8,16 +8,11 @@ configured rate) as the optimizer's learning rate.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
+import optax
+from flax import nnx
 from substrax.optim import create_transformation, MOMENTUM_TYPES, OptimizerConfig as OptimizerSpec
 
 from artifex.generative_models.core.configuration import OptimizerConfig
-
-
-if TYPE_CHECKING:
-    import optax
-    from flax import nnx
 
 
 def create_optimizer(
