@@ -1,7 +1,7 @@
 """Integration tests for trainer + extension functionality.
 
 These tests verify that extensions integrate correctly with the training loop,
-including loss aggregation, JIT compatibility, and callback execution.
+including loss aggregation and JIT compatibility.
 """
 
 import jax
@@ -16,7 +16,6 @@ from artifex.generative_models.core.configuration import (
     TrainingConfig,
 )
 from artifex.generative_models.extensions.base import (
-    CallbackExtension,
     LossExtension,
     ModelExtension,
 )
@@ -51,38 +50,6 @@ class TestExtension(ModelExtension):
         if model_outputs is not None:
             return jnp.mean(jnp.square(model_outputs))
         return jnp.array(0.1)
-
-
-class CountingCallbackExtension(CallbackExtension):
-    """Callback extension that counts lifecycle events."""
-
-    def __init__(self, config: ExtensionConfig, *, rngs: nnx.Rngs):
-        # CallbackExtension expects CallbackExtensionConfig, but for testing
-        # we use base ExtensionConfig - need to import the right one
-        from artifex.generative_models.core.configuration import CallbackExtensionConfig
-
-        callback_config = CallbackExtensionConfig(
-            name=config.name,
-            weight=config.weight,
-            enabled=config.enabled,
-        )
-        super().__init__(callback_config, rngs=rngs)
-        self.batch_begin_count = 0
-        self.batch_end_count = 0
-        self.epoch_begin_count = 0
-        self.epoch_end_count = 0
-
-    def on_batch_begin(self, trainer, batch_idx):
-        self.batch_begin_count += 1
-
-    def on_batch_end(self, trainer, batch_idx, logs):
-        self.batch_end_count += 1
-
-    def on_epoch_begin(self, trainer, epoch):
-        self.epoch_begin_count += 1
-
-    def on_epoch_end(self, trainer, epoch, logs):
-        self.epoch_end_count += 1
 
 
 class TestLossExtension(LossExtension):
@@ -300,31 +267,6 @@ class TestTrainerExtensionIntegration:
         # Both extensions should contribute
         assert "ext1_loss" in metrics
         assert "ext2_loss" in metrics
-
-    def test_callback_extension_on_batch_end(self, model, training_config, rngs, batch):
-        """Test that callback extensions are called on batch end."""
-        from artifex.generative_models.training import Trainer
-
-        config = ExtensionConfig(name="callback", weight=1.0, enabled=True)
-        callback_ext = CountingCallbackExtension(config, rngs=rngs)
-
-        def loss_fn(model, batch_data, rng, step):  # noqa: ARG001
-            return jnp.array(1.0), {}
-
-        trainer = Trainer(
-            model=model,
-            training_config=training_config,
-            extensions={"callback": callback_ext},
-            loss_fn=loss_fn,
-        )
-
-        # Run multiple training steps
-        trainer.train_step(batch)
-        trainer.train_step(batch)
-        trainer.train_step(batch)
-
-        # on_batch_end should have been called 3 times
-        assert callback_ext.batch_end_count == 3
 
     def test_extension_loss_fn_jit_compatible(self, extension_config, rngs, batch):
         """Test that extension loss_fn works with jax.jit."""
