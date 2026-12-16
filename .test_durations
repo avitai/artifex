@@ -3018,7 +3018,6 @@
   "tests/artifex/generative_models/models/autoregressive/test_transformer.py::TestTransformerAutoregressiveModel::test_generation_with_top_p": 9.245,
   "tests/artifex/generative_models/models/autoregressive/test_transformer.py::TestTransformerAutoregressiveModel::test_model_initialization": 0.073,
   "tests/artifex/generative_models/models/autoregressive/test_transformer.py::TestTransformerAutoregressiveModel::test_model_reproducibility": 1.22,
-  "tests/artifex/generative_models/models/autoregressive/test_transformer.py::TestTransformerAutoregressiveModel::test_positional_encoding_configuration": 0.408,
   "tests/artifex/generative_models/models/autoregressive/test_transformer.py::TestTransformerFactoryFunctions::test_create_gpt_style_model_sizes": 10.114,
   "tests/artifex/generative_models/models/autoregressive/test_transformer.py::TestTransformerFactoryFunctions::test_create_transformer_for_text": 1.514,
   "tests/artifex/generative_models/models/autoregressive/test_transformer.py::TestTransformerFactoryFunctions::test_create_transformer_language_model": 0.809,

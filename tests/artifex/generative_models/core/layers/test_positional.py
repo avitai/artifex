@@ -10,8 +10,11 @@ import pytest
 from flax import nnx
 
 from artifex.generative_models.core.layers.positional import (
+    apply_rope,
     LearnedPositionalEncoding,
     PositionalEncoding,
+    precompute_rope_freqs,
+    rotary_dot_product_attention,
     RotaryPositionalEncoding,
     SinusoidalPositionalEncoding,
 )
@@ -604,3 +607,44 @@ def test_a_fixed_table_is_not_a_parameter(encoding: type[PositionalEncoding]) ->
     module = encoding(dim=8, max_len=4, rngs=nnx.Rngs(0))
 
     assert not jax.tree.leaves(nnx.state(module, nnx.Param))
+
+
+class TestRotaryAttention:
+    """``rotary_dot_product_attention`` against its definition."""
+
+    def test_scores_depend_on_the_distance_between_positions(self) -> None:
+        """One query and one key repeated at every position score the same at each distance."""
+        length, depth = 12, 8
+        query, key = jax.random.normal(jax.random.key(0), (2, depth))
+        angles = precompute_rope_freqs(depth, length)
+        rotated = [apply_rope(jnp.tile(x, (length, 1)), *angles) for x in (query, key)]
+
+        scores = rotated[0] @ rotated[1].T
+
+        # An angle below ``length`` carries a rounding error of at most ``length`` eps times
+        # the two roundings of its frequency and product, and sin, cos, the rotation and the
+        # sum of ``depth`` products add one eps each.
+        norms = jnp.linalg.norm(query) * jnp.linalg.norm(key)
+        bound = 2 * (2 * length + depth + 4) * jnp.finfo(jnp.float32).eps * norms
+        for distance in range(1 - length, length):
+            diagonal = jnp.diagonal(scores, distance)
+            assert jnp.max(jnp.abs(diagonal - diagonal[0])) <= bound
+
+    def test_it_is_the_attention_of_the_rotated_queries_and_keys(self) -> None:
+        """Queries and keys are rotated by position, and the values are not."""
+        query, key, value = jax.random.normal(jax.random.key(1), (3, 2, 5, 3, 4))
+        angles = precompute_rope_freqs(4, 5)
+
+        def attention(query: jax.Array, key: jax.Array, value: jax.Array) -> jax.Array:
+            """Attention [length, depth] without a batch or several projections."""
+            scores = apply_rope(query, *angles) @ apply_rope(key, *angles).T / jnp.sqrt(4)
+            return jax.nn.softmax(scores, axis=-1) @ value
+
+        expected = jax.vmap(jax.vmap(attention, in_axes=1, out_axes=1))(query, key, value)
+
+        # Scores below ``size`` have an absolute error of a few eps times ``size``, which the
+        # softmax turns into a relative error of twice that, next to the sums of 5 and 4 terms.
+        size = jnp.max(jnp.linalg.norm(query, axis=-1)) * jnp.max(jnp.linalg.norm(key, axis=-1))
+        bound = 2 * (2 * size * 8 + 10) * jnp.finfo(jnp.float32).eps * jnp.max(jnp.abs(value))
+        actual = rotary_dot_product_attention(query, key, value)
+        assert jnp.max(jnp.abs(actual - expected)) <= bound

@@ -13,6 +13,7 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 
+from artifex.generative_models.core.layers._utils import get_activation_function
 from artifex.generative_models.core.layers.flash_attention import flash_dot_product_attention
 
 # Import positional encodings
@@ -48,6 +49,7 @@ class FeedForwardNetwork(nnx.Module):
         use_bias: bool = True,
         kernel_init: Callable = nnx.initializers.xavier_uniform(),
         bias_init: Callable = nnx.initializers.zeros,
+        activation: str = "gelu",
         *,
         rngs: nnx.Rngs,
     ):
@@ -61,6 +63,7 @@ class FeedForwardNetwork(nnx.Module):
             use_bias: Whether to use bias in linear projections.
             kernel_init: Kernel initialization function.
             bias_init: Bias initialization function.
+            activation: Name of the activation function.
             rngs: Random number generators.
         """
         super().__init__()
@@ -68,6 +71,7 @@ class FeedForwardNetwork(nnx.Module):
         self.hidden_features = hidden_features or in_features * 4
         self.out_features = out_features or in_features
         self.dropout_rate = dropout_rate
+        self.activation_fn = get_activation_function(activation)
 
         # Initialize layers
         self.fc1 = nnx.Linear(
@@ -112,7 +116,7 @@ class FeedForwardNetwork(nnx.Module):
         """
         # First layer with activation
         x = self.fc1(x)
-        x = nnx.gelu(x)  # Use nnx.gelu instead of nnx.gelu
+        x = self.activation_fn(x)
 
         # Apply dropout after first layer if needed
         if self.dropout is not None:
@@ -217,6 +221,9 @@ class TransformerEncoderBlock(nnx.Module):
         use_bias: bool = True,
         normalize_qk: bool = False,
         broadcast_dropout: bool = True,
+        activation: str = "gelu",
+        layer_norm_epsilon: float = 1e-6,
+        attention_fn: Callable[..., jax.Array] = flash_dot_product_attention,
         *,
         rngs: nnx.Rngs,
     ):
@@ -233,6 +240,9 @@ class TransformerEncoderBlock(nnx.Module):
             use_bias: Whether to use bias in linear projections.
             normalize_qk: Whether to apply QK normalization (improves training stability).
             broadcast_dropout: Whether to use broadcasted dropout along batch dims.
+            activation: Name of the activation function of the feed-forward network.
+            layer_norm_epsilon: Added to the variance in layer normalization.
+            attention_fn: Computes the attention from queries, keys and values.
             rngs: Random number generators.
         """
         super().__init__()
@@ -253,7 +263,7 @@ class TransformerEncoderBlock(nnx.Module):
             use_bias=use_bias,
             decode=False,  # For encoder, decode is always False
             normalize_qk=normalize_qk,
-            attention_fn=flash_dot_product_attention,
+            attention_fn=attention_fn,
             keep_rngs=False,
             # A fresh block trains, as nnx.Dropout does; .eval() and nnx.view switch it.
             deterministic=False,
@@ -269,12 +279,13 @@ class TransformerEncoderBlock(nnx.Module):
             use_bias=use_bias,
             kernel_init=kernel_init,
             bias_init=bias_init,
+            activation=activation,
             rngs=rngs,
         )
 
         # Layer normalization
-        self.norm1 = nnx.LayerNorm(num_features=hidden_dim, rngs=rngs)
-        self.norm2 = nnx.LayerNorm(num_features=hidden_dim, rngs=rngs)
+        self.norm1 = nnx.LayerNorm(hidden_dim, epsilon=layer_norm_epsilon, rngs=rngs)
+        self.norm2 = nnx.LayerNorm(hidden_dim, epsilon=layer_norm_epsilon, rngs=rngs)
 
         # See FeedForwardNetwork: the requested rate alone decides whether dropout exists.
         if dropout_rate > 0:

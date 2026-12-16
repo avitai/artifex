@@ -5,10 +5,13 @@ used with transformer models using Flax NNX.
 """
 
 from collections.abc import Callable
+from typing import Any
 
 import jax
 import jax.numpy as jnp
 from flax import nnx
+
+from artifex.generative_models.core.layers.flash_attention import flash_dot_product_attention
 
 
 ROTARY_BASE = 10000
@@ -279,6 +282,34 @@ def apply_rope(x: jax.Array, freqs_sin: jax.Array, freqs_cos: jax.Array) -> jax.
     sin, cos = freqs_sin[:seq_len], freqs_cos[:seq_len]
     first, second = jnp.split(x, 2, axis=-1)
     return jnp.concatenate([first * cos - second * sin, first * sin + second * cos], axis=-1)
+
+
+def rotary_dot_product_attention(
+    query: jax.Array, key: jax.Array, value: jax.Array, **kwargs: Any
+) -> jax.Array:
+    """Dot-product attention whose weights depend on the distance between two positions.
+
+    Each query and key is rotated by an angle proportional to its position (Su et al. 2021,
+    "RoFormer", https://arxiv.org/abs/2104.09864). It is an ``attention_fn`` for
+    ``nnx.MultiHeadAttention`` over whole sequences.
+
+    Args:
+        query: Queries [batch..., length, heads, depth], with an even depth.
+        key: Keys [batch..., length, heads, depth].
+        value: Values [batch..., length, heads, depth].
+        **kwargs: Further arguments of ``flash_dot_product_attention``.
+
+    Returns:
+        Attention output with the shape of ``query``.
+    """
+    return flash_dot_product_attention(_rotate_heads(query), _rotate_heads(key), value, **kwargs)
+
+
+def _rotate_heads(x: jax.Array) -> jax.Array:
+    """Rotate the features [batch..., length, heads, depth] by position, alike for all heads."""
+    length, _, depth = x.shape[-3:]
+    angles = precompute_rope_freqs(depth, length, dtype=x.dtype)
+    return jnp.swapaxes(apply_rope(jnp.swapaxes(x, -3, -2), *angles), -3, -2)
 
 
 class RotaryPositionalEncoding(PositionalEncoding):
