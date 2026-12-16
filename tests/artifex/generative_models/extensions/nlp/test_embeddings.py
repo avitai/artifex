@@ -5,10 +5,11 @@ that provides text embedding utilities for generative models.
 """
 
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from flax import nnx
 
-from artifex.generative_models.core.configuration import ExtensionConfig
+from artifex.generative_models.core.configuration import ExtensionConfig, TextEmbeddingConfig
 from artifex.generative_models.core.layers.positional import apply_rope, precompute_rope_freqs
 from artifex.generative_models.extensions.nlp.embeddings import TextEmbeddings
 
@@ -27,19 +28,23 @@ def rngs():
 @pytest.fixture
 def config():
     """Create a basic extension configuration."""
-    return ExtensionConfig(name="test_embeddings", weight=1.0, enabled=True)
+    return TextEmbeddingConfig(
+        name="test_embeddings", vocab_size=100, embedding_dim=512, dropout_rate=0.1
+    )
 
 
 @pytest.fixture
 def disabled_config():
     """Create a disabled extension configuration."""
-    return ExtensionConfig(name="test_embeddings", weight=1.0, enabled=False)
+    return TextEmbeddingConfig(name="test_embeddings", vocab_size=100, enabled=False)
 
 
 @pytest.fixture
 def embeddings(config, rngs):
     """Create a text embeddings instance with default configuration."""
-    return TextEmbeddings(config, rngs=rngs)
+    module = TextEmbeddings(config, rngs=rngs)
+    module.eval()
+    return module
 
 
 @pytest.fixture
@@ -57,14 +62,58 @@ class TestEmbeddingsInitialization:
     """Tests for embeddings initialization."""
 
     def test_init_with_default_config(self, config, rngs):
-        """Test initialization with default ExtensionConfig."""
+        """Test initialization with the sizes the configuration names."""
         embeddings = TextEmbeddings(config, rngs=rngs)
 
-        assert embeddings.embedding_dim == 512
-        assert embeddings.vocab_size == 50000
-        assert embeddings.max_position_embeddings == 512
-        assert embeddings.dropout_rate == 0.1
-        assert embeddings.use_position_embeddings is True
+        assert embeddings.token_embedding.embedding.shape == (100, 512)
+        assert embeddings.position_embedding.embedding.shape == (512, 512)
+        assert embeddings.dropout.rate == 0.1
+
+    def test_every_setting_reaches_the_module(self, rngs):
+        """Each field of the configuration changes what the module computes."""
+        config = TextEmbeddingConfig(
+            name="settings",
+            vocab_size=7,
+            embedding_dim=4,
+            max_sequence_length=3,
+            padding_idx=2,
+            use_positional_encoding=False,
+        )
+        embeddings = TextEmbeddings(config, rngs=rngs)
+
+        embedded = embeddings.embed(jnp.array([[1, 2, 6]]))
+
+        assert embeddings.token_embedding.embedding.shape == (7, 4)
+        assert embeddings.position_embedding is None
+        np.testing.assert_array_equal(embedded[0, 1], jnp.zeros(4))
+        np.testing.assert_array_equal(embedded[0, 2], embeddings.token_embedding.embedding[6])
+
+    def test_padding_gets_no_gradient(self, rngs):
+        """The padding row is never trained by the sequences it fills."""
+        config = TextEmbeddingConfig(name="padding", vocab_size=5, embedding_dim=4)
+        embeddings = TextEmbeddings(config, rngs=rngs)
+        tokens = jnp.array([[1, 3, 0, 0]])
+
+        gradient = nnx.grad(lambda module: jnp.sum(module.embed(tokens)))(embeddings)
+
+        rows = gradient["token_embedding"]["embedding"][...]
+        np.testing.assert_array_equal(
+            jnp.any(rows != 0, axis=-1), [False, True, False, True, False]
+        )
+
+    def test_the_mode_decides_dropout(self, config, rngs):
+        """Training draws from the key given to the call; evaluation needs none."""
+        embeddings = TextEmbeddings(config, rngs=rngs)
+        tokens = jnp.array([[1, 2, 3, 4, 5]])
+        kept = embeddings({"tokens": tokens}, {}, rngs=nnx.Rngs(dropout=1))["input_embeddings"]
+
+        with pytest.raises(ValueError, match="rngs"):
+            embeddings({"tokens": tokens}, {})
+        embeddings.eval()
+        evaluated = embeddings({"tokens": tokens}, {})["input_embeddings"]
+
+        assert jnp.any(kept == 0)
+        assert not jnp.any(evaluated == 0)
 
     def test_init_creates_token_embedding(self, embeddings):
         """Test that token embedding layer is created."""
@@ -83,8 +132,10 @@ class TestEmbeddingsInitialization:
 
     def test_init_invalid_config_type(self, rngs):
         """Test that invalid config type raises TypeError."""
-        with pytest.raises(TypeError, match="config must be ExtensionConfig"):
+        with pytest.raises(TypeError, match="config must be TextEmbeddingConfig"):
             TextEmbeddings({"weight": 1.0}, rngs=rngs)
+        with pytest.raises(TypeError, match="config must be TextEmbeddingConfig"):
+            TextEmbeddings(ExtensionConfig(name="untyped"), rngs=rngs)
 
     def test_init_disabled_config(self, disabled_config, rngs):
         """Test initialization with disabled configuration."""
@@ -103,7 +154,7 @@ class TestEmbed:
     def test_embed_basic(self, embeddings):
         """Test basic token embedding."""
         tokens = jnp.array([[1, 2, 3, 4, 5]])
-        result = embeddings.embed(tokens, deterministic=True)
+        result = embeddings.embed(tokens)
 
         assert result.shape == (1, 5, 512)  # batch, seq, embed_dim
 
@@ -111,24 +162,25 @@ class TestEmbed:
         """Test embedding with explicit position IDs."""
         tokens = jnp.array([[1, 2, 3]])
         position_ids = jnp.array([[0, 1, 2]])
-        result = embeddings.embed(tokens, position_ids=position_ids, deterministic=True)
+        result = embeddings.embed(tokens, position_ids=position_ids)
 
         assert result.shape == (1, 3, 512)
 
-    def test_embed_without_position_embeddings(self, config, rngs):
-        """Test embedding when position embeddings are disabled."""
-        # Note: With default config, position embeddings are enabled
-        # This test verifies the embed method works correctly
+    def test_embed_without_position_embeddings(self, rngs):
+        """Without positions the result is the token embeddings alone."""
+        config = TextEmbeddingConfig(
+            name="no_positions", vocab_size=10, embedding_dim=8, use_positional_encoding=False
+        )
         embeddings = TextEmbeddings(config, rngs=rngs)
         tokens = jnp.array([[1, 2, 3]])
-        result = embeddings.embed(tokens, deterministic=True)
 
-        assert result.shape == (1, 3, 512)
+        assert embeddings.position_embedding is None
+        assert jnp.array_equal(embeddings.embed(tokens), embeddings.get_token_embeddings(tokens))
 
     def test_embed_batch(self, embeddings):
         """Test batch embedding."""
         tokens = jnp.array([[1, 2, 3], [4, 5, 6], [7, 8, 9]])
-        result = embeddings.embed(tokens, deterministic=True)
+        result = embeddings.embed(tokens)
 
         assert result.shape == (3, 3, 512)
 
@@ -136,8 +188,8 @@ class TestEmbed:
         """Test embedding in deterministic mode produces consistent results."""
         tokens = jnp.array([[1, 2, 3]])
 
-        result1 = embeddings.embed(tokens, deterministic=True)
-        result2 = embeddings.embed(tokens, deterministic=True)
+        result1 = embeddings.embed(tokens)
+        result2 = embeddings.embed(tokens)
 
         assert jnp.allclose(result1, result2)
 
@@ -271,6 +323,13 @@ class TestContextualEmbeddings:
 
         assert result.shape == (2, 3, 512)
 
+    def test_create_contextual_embeddings_even_window(self, embeddings):
+        """An even window keeps one embedding per token."""
+        tokens = jnp.array([[1, 2, 3, 4, 5]])
+        result = embeddings.create_contextual_embeddings(tokens, context_window=4)
+
+        assert result.shape == (1, 5, 512)
+
     def test_create_contextual_embeddings_small_window(self, embeddings):
         """Test contextual embeddings with small window."""
         tokens = jnp.array([[1, 2, 3, 4, 5]])
@@ -292,14 +351,14 @@ class TestProjectToVocabulary:
         emb = jnp.ones((1, 5, 512))  # batch, seq, embed_dim
         logits = embeddings.project_to_vocabulary(emb)
 
-        assert logits.shape == (1, 5, 50000)  # batch, seq, vocab_size
+        assert logits.shape == (1, 5, 100)  # batch, seq, vocab_size
 
     def test_project_to_vocabulary_single(self, embeddings):
         """Test vocabulary projection for single embedding."""
         emb = jnp.ones((512,))
         logits = embeddings.project_to_vocabulary(emb)
 
-        assert logits.shape == (50000,)
+        assert logits.shape == (100,)
 
 
 # =============================================================================
@@ -525,11 +584,9 @@ class TestCallMethod:
     def test_call_with_token_input(self, embeddings):
         """Test __call__ with token input."""
         inputs = {"tokens": jnp.array([[1, 2, 3, 4, 5]])}
-        result = embeddings(inputs, {}, deterministic=True)
+        result = embeddings(inputs, {})
 
-        assert "extension_type" in result
-        assert result["extension_type"] == "text_embeddings"
-        assert "input_embeddings" in result
+        assert set(result) == {"input_embeddings"}
 
     def test_call_with_position_ids(self, embeddings):
         """Test __call__ with explicit position IDs."""
@@ -537,14 +594,14 @@ class TestCallMethod:
             "tokens": jnp.array([[1, 2, 3]]),
             "position_ids": jnp.array([[0, 1, 2]]),
         }
-        result = embeddings(inputs, {}, deterministic=True)
+        result = embeddings(inputs, {})
 
         assert "input_embeddings" in result
 
     def test_call_extract_sentence_embedding(self, embeddings):
         """Test __call__ with sentence embedding extraction."""
         inputs = {"tokens": jnp.array([[1, 2, 3, 4, 5]])}
-        result = embeddings(inputs, {}, deterministic=True, extract_sentence_embedding=True)
+        result = embeddings(inputs, {}, extract_sentence_embedding=True)
 
         assert "sentence_embeddings" in result
 
@@ -557,7 +614,6 @@ class TestCallMethod:
         result = embeddings(
             inputs,
             {},
-            deterministic=True,
             extract_sentence_embedding=True,
             pooling_method="mean",
         )
@@ -567,7 +623,7 @@ class TestCallMethod:
     def test_call_compute_statistics(self, embeddings):
         """Test __call__ with statistics computation."""
         inputs = {"tokens": jnp.array([[1, 2, 3]])}
-        result = embeddings(inputs, {}, deterministic=True, compute_statistics=True)
+        result = embeddings(inputs, {}, compute_statistics=True)
 
         assert "embedding_statistics" in result
 
@@ -605,7 +661,7 @@ class TestCallMethod:
         inputs = {"tokens": jnp.array([[1, 2, 3]])}
         result = disabled_embeddings(inputs, {})
 
-        assert result == {"extension_type": "text_embeddings"}
+        assert result == {}
 
 
 # =============================================================================
@@ -646,14 +702,14 @@ class TestRoPE:
     def test_embed_with_rope_shape(self, embeddings):
         """Test embed_with_rope produces correct shape."""
         tokens = jnp.array([[1, 2, 3, 4, 5]])
-        result = embeddings.embed_with_rope(tokens, deterministic=True)
+        result = embeddings.embed_with_rope(tokens)
 
         assert result.shape == (1, 5, 512)
 
     def test_embed_with_rope_batch(self, embeddings):
         """Test embed_with_rope with batch input."""
         tokens = jnp.array([[1, 2, 3], [4, 5, 6]])
-        result = embeddings.embed_with_rope(tokens, deterministic=True)
+        result = embeddings.embed_with_rope(tokens)
 
         assert result.shape == (2, 3, 512)
 
@@ -661,8 +717,8 @@ class TestRoPE:
         """Test embed_with_rope is deterministic in deterministic mode."""
         tokens = jnp.array([[1, 2, 3]])
 
-        result1 = embeddings.embed_with_rope(tokens, deterministic=True)
-        result2 = embeddings.embed_with_rope(tokens, deterministic=True)
+        result1 = embeddings.embed_with_rope(tokens)
+        result2 = embeddings.embed_with_rope(tokens)
 
         assert jnp.allclose(result1, result2)
 
@@ -714,14 +770,14 @@ class TestSinusoidalEncoding:
     def test_embed_with_sinusoidal_positions_shape(self, embeddings):
         """Test embed_with_sinusoidal_positions produces correct shape."""
         tokens = jnp.array([[1, 2, 3, 4, 5]])
-        result = embeddings.embed_with_sinusoidal_positions(tokens, deterministic=True)
+        result = embeddings.embed_with_sinusoidal_positions(tokens)
 
         assert result.shape == (1, 5, 512)
 
     def test_embed_with_sinusoidal_positions_batch(self, embeddings):
         """Test embed_with_sinusoidal_positions with batch input."""
         tokens = jnp.array([[1, 2, 3], [4, 5, 6]])
-        result = embeddings.embed_with_sinusoidal_positions(tokens, deterministic=True)
+        result = embeddings.embed_with_sinusoidal_positions(tokens)
 
         assert result.shape == (2, 3, 512)
 
@@ -729,8 +785,8 @@ class TestSinusoidalEncoding:
         """Test sinusoidal embedding is deterministic."""
         tokens = jnp.array([[1, 2, 3]])
 
-        result1 = embeddings.embed_with_sinusoidal_positions(tokens, deterministic=True)
-        result2 = embeddings.embed_with_sinusoidal_positions(tokens, deterministic=True)
+        result1 = embeddings.embed_with_sinusoidal_positions(tokens)
+        result2 = embeddings.embed_with_sinusoidal_positions(tokens)
 
         assert jnp.allclose(result1, result2)
 

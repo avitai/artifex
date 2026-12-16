@@ -15,6 +15,7 @@ from typing import Literal
 
 from .base_dataclass import BaseConfig
 from .validation import (
+    validate_dropout_rate,
     validate_non_negative_float,
     validate_positive_int,
     validate_probability,
@@ -532,9 +533,10 @@ class TextEmbeddingConfig(ExtensionConfig):
     Attributes:
         vocab_size: Size of the vocabulary.
         embedding_dim: Dimension of embeddings.
-        max_sequence_length: Maximum sequence length.
-        padding_idx: Index for padding token.
-        use_positional_encoding: Whether to use positional encoding.
+        max_sequence_length: Number of learned position embeddings.
+        padding_idx: Token whose embedding is zero and is not trained.
+        use_positional_encoding: Whether to add learned position embeddings.
+        dropout_rate: Share of embedding entries dropped in training.
     """
 
     vocab_size: int = 30000
@@ -542,6 +544,7 @@ class TextEmbeddingConfig(ExtensionConfig):
     max_sequence_length: int = 512
     padding_idx: int = 0
     use_positional_encoding: bool = True
+    dropout_rate: float = 0.0
 
     def __post_init__(self) -> None:
         """Validate text embedding configuration."""
@@ -556,6 +559,12 @@ class TextEmbeddingConfig(ExtensionConfig):
             )
         if self.padding_idx < 0:
             raise ValueError(f"padding_idx must be non-negative, got {self.padding_idx}")
+        if self.padding_idx >= self.vocab_size:
+            raise ValueError(
+                f"padding_idx must be smaller than vocab_size={self.vocab_size}, "
+                f"got {self.padding_idx}"
+            )
+        validate_dropout_rate(self.dropout_rate)
 
 
 # =============================================================================

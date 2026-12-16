@@ -581,120 +581,84 @@ Artifex provides multiple positional encoding methods for transformer-based mode
 
 ### Learned Position Embeddings
 
-The default approach using learnable position embeddings:
+`TextEmbeddings` adds one trained vector per position to the token embeddings:
 
 ```python
-from artifex.generative_models.extensions.nlp.embeddings import TextEmbeddings
-from artifex.generative_models.core.configuration import ExtensionConfig
+import jax.numpy as jnp
 from flax import nnx
 
-rngs = nnx.Rngs(0)
+from artifex.generative_models.core.configuration import TextEmbeddingConfig
+from artifex.generative_models.extensions.nlp.embeddings import TextEmbeddings
 
-# Configure embeddings
-config = ExtensionConfig(
-    weight=1.0,
-    enabled=True,
-    extensions={
-        "embeddings": {
-            "embedding_dim": 512,
-            "vocab_size": 50000,
-            "max_position_embeddings": 1024,
-            "dropout_rate": 0.1,
-            "use_position_embeddings": True
-        }
-    }
+config = TextEmbeddingConfig(
+    name="embeddings",
+    vocab_size=50000,
+    embedding_dim=512,
+    max_sequence_length=1024,
+    dropout_rate=0.1,
 )
+embeddings = TextEmbeddings(config, rngs=nnx.Rngs(0))
 
-# Create embedding module
-embeddings = TextEmbeddings(config=config, rngs=rngs)
+tokens = jnp.array([[2, 100, 200, 300, 3]])  # (batch, length)
 
-# Embed tokens with learned positions
-tokens = jnp.array([[2, 100, 200, 300, 3]])  # [batch, seq_len]
-embedded = embeddings.embed(tokens, deterministic=True)
+# Training mode draws dropout from the keys of the call.
+embedded = embeddings.embed(tokens, rngs=nnx.Rngs(dropout=1))
+
+# Evaluation mode needs no keys.
+embeddings.eval()
+embedded = embeddings.embed(tokens)
 print(embedded.shape)  # (1, 5, 512)
 ```
 
 ### Rotary Position Embeddings (RoPE)
 
-RoPE is a widely used positional encoding in modern LLMs such as Llama 2. It encodes position through rotation of embedding vectors:
+RoPE ([Su et al., 2021](https://arxiv.org/abs/2104.09864)) rotates pairs of features by an angle
+that grows with the position, so the product of two rotated vectors depends on the distance
+between them. It has no parameters.
 
 ```python
-# Embed with RoPE (Rotary Position Embeddings)
-embedded_rope = embeddings.embed_with_rope(
-    tokens,
-    deterministic=True,
-    base=10000.0  # RoPE base frequency
-)
+embedded_rope = embeddings.embed_with_rope(tokens, base=10000.0)
 print(embedded_rope.shape)  # (1, 5, 512)
 
-# Apply RoPE to existing embeddings
-raw_embeddings = embeddings.get_token_embeddings(tokens[0])
-rotated = embeddings.apply_rope_embeddings(raw_embeddings[None], base=10000.0)
+# Rotate embeddings you already have
+rotated = embeddings.apply_rope_embeddings(embeddings.get_token_embeddings(tokens))
 ```
 
-**Key benefits of RoPE:**
+Attention layers rotate the queries and keys, not the embeddings. The functions for that are in
+`core.layers.positional`:
 
-- Enables relative position attention patterns
-- Better length generalization
-- No learned parameters for positions
-- Used in Llama 2, PaLM, and other modern LLMs
+```python
+from artifex.generative_models.core.layers.positional import apply_rope, precompute_rope_freqs
+
+freqs_sin, freqs_cos = precompute_rope_freqs(
+    dim=64,  # must be even
+    max_seq_len=512,
+)
+
+query = jnp.ones((2, 8, 128, 64))  # (batch, heads, length, dim)
+key = jnp.ones((2, 8, 128, 64))
+query, key = (apply_rope(x, freqs_sin, freqs_cos) for x in (query, key))
+```
+
+`rotary_dot_product_attention` from the same module does this inside an
+`nnx.MultiHeadAttention`, as its `attention_fn`.
 
 ### Sinusoidal Position Embeddings
 
-Fixed positional encodings from the original Transformer paper "Attention is All You Need":
+The fixed encodings of "Attention Is All You Need":
 
-```python
-# Embed with sinusoidal positions
-embedded_sin = embeddings.embed_with_sinusoidal_positions(
-    tokens,
-    deterministic=True,
-    base=10000.0
-)
-print(embedded_sin.shape)  # (1, 5, 512)
-
-# Get raw sinusoidal encodings
-sin_encodings = embeddings.get_sinusoidal_embeddings(
-    seq_len=100,
-    dim=512,
-    base=10000.0
-)
-print(sin_encodings.shape)  # (100, 512)
-```
-
-**Formula:**
-
-```
+```text
 PE(pos, 2i) = sin(pos / 10000^(2i/d_model))
 PE(pos, 2i+1) = cos(pos / 10000^(2i/d_model))
 ```
 
-### Standalone RoPE Functions
-
-For custom implementations, use the standalone utility functions:
-
 ```python
-from artifex.generative_models.core.layers.positional import apply_rope, precompute_rope_freqs
-from artifex.generative_models.extensions.nlp.embeddings import create_sinusoidal_positions
+embedded_sin = embeddings.embed_with_sinusoidal_positions(tokens)
+print(embedded_sin.shape)  # (1, 5, 512)
 
-# Precompute RoPE frequencies
-freqs_sin, freqs_cos = precompute_rope_freqs(
-    dim=64,          # Must be even
-    max_seq_len=512,
-    base=10000.0
-)
-
-# Apply to query/key tensors in attention
-q = jnp.ones((2, 8, 128, 64))  # [batch, heads, seq, dim]
-k = jnp.ones((2, 8, 128, 64))
-
-q_rotated = apply_rope(q, freqs_sin, freqs_cos)
-k_rotated = apply_rope(k, freqs_sin, freqs_cos)
-
-# Create standalone sinusoidal positions
-positions = create_sinusoidal_positions(
-    max_seq_len=1024,
-    dim=512
-)
+# The table on its own
+positions = embeddings.get_sinusoidal_embeddings(seq_len=100)
+print(positions.shape)  # (100, 512)
 ```
 
 ## Text Augmentation

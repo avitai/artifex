@@ -11,7 +11,7 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 
-from artifex.generative_models.core.configuration import ExtensionConfig
+from artifex.generative_models.core.configuration import TextEmbeddingConfig
 from artifex.generative_models.core.layers.positional import apply_rope, precompute_rope_freqs
 from artifex.generative_models.extensions.base import ModelExtension
 
@@ -59,67 +59,35 @@ def create_sinusoidal_positions(
 class TextEmbeddings(ModelExtension):
     """Text embedding utilities for generation tasks."""
 
-    def __init__(
-        self,
-        config: ExtensionConfig,
-        *,
-        rngs: nnx.Rngs,
-    ):
+    config: TextEmbeddingConfig
+
+    def __init__(self, config: TextEmbeddingConfig, *, rngs: nnx.Rngs) -> None:
         """Initialize text embeddings module.
 
         Args:
-            config: Extension configuration with embedding parameters:
-                - weight: Weight for the extension (default: 1.0)
-                - enabled: Whether the extension is enabled (default: True)
-                - extensions.embeddings.embedding_dim: Dimension of embeddings
-                - extensions.embeddings.vocab_size: Size of vocabulary
-                - extensions.embeddings.max_position_embeddings: Maximum number of positions
-                - extensions.embeddings.dropout_rate: Dropout rate for embeddings
-                - extensions.embeddings.use_position_embeddings: Whether to use positional
-                  embeddings
-            rngs: Random number generator keys
-        """
-        # Handle configuration
-        if not isinstance(config, ExtensionConfig):
-            raise TypeError(f"config must be ExtensionConfig, got {type(config).__name__}")
+            config: Sizes, padding token and dropout of the embeddings.
+            rngs: Random number generators the embedding tables are drawn from.
 
+        Raises:
+            TypeError: If ``config`` is not a ``TextEmbeddingConfig``.
+        """
+        if not isinstance(config, TextEmbeddingConfig):
+            raise TypeError(f"config must be TextEmbeddingConfig, got {type(config).__name__}")
         super().__init__(config, rngs=rngs)
 
-        # Get embedding parameters from extensions field
-        embedding_params = getattr(config, "extensions", {}).get("embeddings", {})
-
-        self.embedding_dim = int(embedding_params.get("embedding_dim", 512))
-        self.vocab_size = int(embedding_params.get("vocab_size", 50000))
-        self.max_position_embeddings = int(embedding_params.get("max_position_embeddings", 512))
-        self.dropout_rate = float(embedding_params.get("dropout_rate", 0.1))
-        self.use_position_embeddings = bool(embedding_params.get("use_position_embeddings", True))
-        self.rngs = rngs
-
-        # Token embeddings
-        self.token_embedding = nnx.Embed(
-            num_embeddings=self.vocab_size, features=self.embedding_dim, rngs=self.rngs
+        self.token_embedding = nnx.Embed(config.vocab_size, config.embedding_dim, rngs=rngs)
+        self.position_embedding = (
+            nnx.Embed(config.max_sequence_length, config.embedding_dim, rngs=rngs)
+            if config.use_positional_encoding
+            else None
         )
-
-        # Position embeddings
-        if self.use_position_embeddings:
-            self.position_embedding = nnx.Embed(
-                num_embeddings=self.max_position_embeddings,
-                features=self.embedding_dim,
-                rngs=self.rngs,
-            )
-
-        # Dropout
-        if self.dropout_rate > 0:
-            self.dropout = nnx.Dropout(rate=self.dropout_rate)
-        else:
-            self.dropout = None
+        self.dropout = nnx.Dropout(config.dropout_rate)
 
     def embed(
         self,
         tokens: jax.Array,
         position_ids: jax.Array | None = None,
         *,
-        deterministic: bool = False,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Embed token sequences.
@@ -127,41 +95,29 @@ class TextEmbeddings(ModelExtension):
         Args:
             tokens: Token sequences [batch_size, seq_length]
             position_ids: Position IDs [batch_size, seq_length]
-            deterministic: Whether to disable dropout
-            rngs: Dropout keys for this call; required to train with dropout.
+            rngs: Dropout keys for this call; required in training mode with dropout.
 
         Returns:
             Embedded sequences [batch_size, seq_length, embedding_dim]
         """
-        # Token embeddings
-        embeddings = self.token_embedding(tokens)
-
-        # Add position embeddings
-        if self.use_position_embeddings:
+        embeddings = self.get_token_embeddings(tokens)
+        if self.position_embedding is not None:
             if position_ids is None:
-                seq_length = tokens.shape[-1]
-                position_ids = jnp.arange(seq_length)[None, :]  # [1, seq_length]
-                position_ids = jnp.broadcast_to(position_ids, tokens.shape)
-
-            position_embeddings = self.position_embedding(position_ids)
-            embeddings = embeddings + position_embeddings
-
-        # Apply dropout
-        if self.dropout is not None:
-            embeddings = self.dropout(embeddings, deterministic=deterministic, rngs=rngs)
-
-        return embeddings
+                position_ids = jnp.arange(tokens.shape[-1])
+            embeddings = embeddings + self.position_embedding(position_ids)
+        return self.dropout(embeddings, rngs=rngs)
 
     def get_token_embeddings(self, token_ids: jax.Array) -> jax.Array:
         """Get embeddings for specific tokens.
 
         Args:
-            token_ids: Token IDs [num_tokens]
+            token_ids: Token IDs [...]
 
         Returns:
-            Token embeddings [num_tokens, embedding_dim]
+            Token embeddings [..., embedding_dim], zero for the padding token
         """
-        return self.token_embedding(token_ids)
+        is_padding = token_ids == self.config.padding_idx
+        return jnp.where(is_padding[..., None], 0.0, self.token_embedding(token_ids))
 
     def compute_similarity(
         self, embeddings_a: jax.Array, embeddings_b: jax.Array, similarity_type: str = "cosine"
@@ -211,12 +167,12 @@ class TextEmbeddings(ModelExtension):
             Contextual embeddings [batch_size, seq_length, embedding_dim]
         """
         # Get base token embeddings
-        token_embeddings = self.token_embedding(tokens)
+        token_embeddings = self.get_token_embeddings(tokens)
 
         # Vectorized sliding window average using 1D convolution
-        # Pad with reflect to handle boundaries like the original loop
+        # The first and last embeddings repeat past the ends, so the length is unchanged
         pad_left = context_window // 2
-        pad_right = context_window // 2
+        pad_right = context_window - 1 - pad_left
         # Pad along sequence dimension
         padded = jnp.pad(token_embeddings, ((0, 0), (pad_left, pad_right), (0, 0)), mode="edge")
 
@@ -394,13 +350,13 @@ class TextEmbeddings(ModelExtension):
 
         Args:
             seq_len: Sequence length.
-            dim: Embedding dimension (default: self.embedding_dim).
+            dim: Embedding dimension (default: self.config.embedding_dim).
             base: Base for the exponential frequency scaling (default: 10000.0).
 
         Returns:
             Positional encodings of shape [seq_len, dim].
         """
-        resolved_dim = self.embedding_dim if dim is None else dim
+        resolved_dim = self.config.embedding_dim if dim is None else dim
 
         return create_sinusoidal_positions(
             max_seq_len=seq_len,
@@ -412,7 +368,6 @@ class TextEmbeddings(ModelExtension):
         self,
         tokens: jax.Array,
         *,
-        deterministic: bool = False,
         base: float = 10000.0,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
@@ -423,38 +378,32 @@ class TextEmbeddings(ModelExtension):
 
         Args:
             tokens: Token sequences [batch_size, seq_length].
-            deterministic: Whether to disable dropout.
             base: Base for the exponential frequency scaling.
-            rngs: Dropout keys for this call; required to train with dropout.
+            rngs: Dropout keys for this call; required in training mode with dropout.
 
         Returns:
             Embedded sequences [batch_size, seq_length, embedding_dim].
         """
         # Get token embeddings
-        embeddings = self.token_embedding(tokens)
+        embeddings = self.get_token_embeddings(tokens)
 
         # Get sinusoidal position embeddings
         seq_length = tokens.shape[-1]
         position_embeddings = self.get_sinusoidal_embeddings(
             seq_len=seq_length,
-            dim=self.embedding_dim,
+            dim=self.config.embedding_dim,
             base=base,
         )
 
         # Add position embeddings (broadcast over batch)
         embeddings = embeddings + position_embeddings
 
-        # Apply dropout
-        if self.dropout is not None:
-            embeddings = self.dropout(embeddings, deterministic=deterministic, rngs=rngs)
-
-        return embeddings
+        return self.dropout(embeddings, rngs=rngs)
 
     def embed_with_rope(
         self,
         tokens: jax.Array,
         *,
-        deterministic: bool = False,
         base: float = 10000.0,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
@@ -466,24 +415,19 @@ class TextEmbeddings(ModelExtension):
 
         Args:
             tokens: Token sequences [batch_size, seq_length].
-            deterministic: Whether to disable dropout.
             base: Base for the exponential frequency scaling.
-            rngs: Dropout keys for this call; required to train with dropout.
+            rngs: Dropout keys for this call; required in training mode with dropout.
 
         Returns:
             Embedded sequences with RoPE applied [batch_size, seq_length, embedding_dim].
         """
         # Get token embeddings
-        embeddings = self.token_embedding(tokens)
+        embeddings = self.get_token_embeddings(tokens)
 
         # Apply rotary position embeddings
         embeddings = self.apply_rope_embeddings(embeddings, base=base)
 
-        # Apply dropout
-        if self.dropout is not None:
-            embeddings = self.dropout(embeddings, deterministic=deterministic, rngs=rngs)
-
-        return embeddings
+        return self.dropout(embeddings, rngs=rngs)
 
     def get_embedding_statistics(self, embeddings: jax.Array) -> dict[str, jax.Array]:
         """Compute statistics of embeddings.
@@ -508,28 +452,25 @@ class TextEmbeddings(ModelExtension):
         Args:
             inputs: Original inputs to the model.
             model_outputs: Outputs from the model.
-            **kwargs: Additional keyword arguments, including ``deterministic`` and ``rngs``,
-                the dropout keys for this call (required to train with dropout).
+            **kwargs: Additional keyword arguments, including ``rngs``, the dropout keys for this
+                call (required in training mode with dropout).
 
         Returns:
             dictionary of extension outputs including embedding features.
         """
         if not self.enabled:
-            return {"extension_type": "text_embeddings"}
+            return {}
 
-        results: dict[str, Any] = {"extension_type": "text_embeddings"}
+        results: dict[str, Any] = {}
 
         # Process input tokens if available
         if isinstance(inputs, dict) and "tokens" in inputs:
             tokens = jnp.asarray(inputs["tokens"])
             position_ids = inputs.get("position_ids")
             position_ids_array = None if position_ids is None else jnp.asarray(position_ids)
-            deterministic = kwargs.get("deterministic", False)
 
             # Embed tokens
-            embeddings = self.embed(
-                tokens, position_ids_array, deterministic=deterministic, rngs=kwargs.get("rngs")
-            )
+            embeddings = self.embed(tokens, position_ids_array, rngs=kwargs.get("rngs"))
             results["input_embeddings"] = embeddings
 
             # Extract sentence embeddings if requested

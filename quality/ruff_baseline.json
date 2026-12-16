@@ -373,7 +373,6 @@
       "RET505": 1
     },
     "src/artifex/generative_models/extensions/nlp/embeddings.py": {
-      "ANN204": 1,
       "C901": 1,
       "RET504": 4
     },

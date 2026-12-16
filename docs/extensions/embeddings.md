@@ -6,7 +6,8 @@
 
 **Source:** `src/artifex/generative_models/extensions/nlp/embeddings.py`
 
-Text embedding owners for the NLP extension family. The rotary functions are in
+Token embeddings with learned, sinusoidal or rotary positions. `TextEmbeddingConfig` sets the
+sizes, the padding token and the dropout rate. The rotary functions are in
 [`core.layers.positional`](../core/positional.md).
 
 ## Top-Level Module Exports
