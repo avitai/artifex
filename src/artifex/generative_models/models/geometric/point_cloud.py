@@ -14,7 +14,6 @@ logger = logging.getLogger(__name__)
 from artifex.generative_models.core.configuration.geometric_config import (
     PointCloudConfig,
 )
-from artifex.generative_models.core.layers.flash_attention import flash_dot_product_attention
 from artifex.generative_models.core.layers.transformers import (
     TransformerEncoderBlock,
 )
@@ -397,93 +396,3 @@ class PointCloudModel(GeometricModel):
             }
 
         return loss_fn
-
-
-class TransformerBlock(nnx.Module):
-    """Transformer block for point cloud modeling."""
-
-    def __init__(
-        self,
-        embed_dim: int,
-        num_heads: int,
-        dropout: float,
-        *,
-        rngs: nnx.Rngs | None = None,
-    ):
-        """Initialize the transformer block.
-
-        Args:
-            embed_dim: Dimension of embeddings.
-            num_heads: Number of attention heads.
-            dropout: Dropout rate.
-            rngs: Random number generator keys.
-        """
-        super().__init__()
-        rngs = rngs or nnx.Rngs()
-
-        # Self-attention
-        self.attention = nnx.MultiHeadAttention(
-            num_heads=num_heads,
-            in_features=embed_dim,
-            qkv_features=embed_dim,
-            out_features=embed_dim,
-            attention_fn=flash_dot_product_attention,
-            keep_rngs=False,
-            # A fresh block trains, as nnx.Dropout does; .eval() and nnx.view switch it.
-            deterministic=False,
-            rngs=rngs,
-        )
-
-        # Feed-forward network components
-        self.ffn_norm = nnx.LayerNorm(num_features=embed_dim, rngs=rngs)
-        self.ffn_linear1 = nnx.Linear(in_features=embed_dim, out_features=embed_dim * 4, rngs=rngs)
-        self.ffn_dropout1 = nnx.Dropout(dropout)
-        self.ffn_linear2 = nnx.Linear(in_features=embed_dim * 4, out_features=embed_dim, rngs=rngs)
-        self.ffn_dropout2 = nnx.Dropout(dropout)
-
-        # Layer normalization
-        self.layer_norm = nnx.LayerNorm(num_features=embed_dim, rngs=rngs)
-
-    def __call__(
-        self,
-        x: jax.Array,
-        *,
-        mask: jax.Array | None = None,
-        rngs: nnx.Rngs | None = None,
-    ) -> jax.Array:
-        """Forward pass through the transformer block.
-
-        Args:
-            x: Input tensor with shape [batch, num_points, embed_dim] or [num_points, embed_dim].
-            mask: Optional attention mask with shape [batch, 1, 1, num_points].
-            rngs: Dropout keys for this call; required to train with dropout.
-
-        Returns:
-            Processed tensor with same shape as input.
-        """
-        # Self-attention
-        attention_output = self.attention(
-            x,
-            x,
-            x,
-            mask=mask,
-            rngs=rngs,
-        )
-
-        # Add & norm
-        x = x + attention_output
-        x = self.layer_norm(x)
-
-        # Feed-forward network
-        ffn_input = self.ffn_norm(x)
-        ffn_output = self.ffn_linear1(ffn_input)
-        ffn_output = nnx.gelu(ffn_output)
-        ffn_output = self.ffn_dropout1(ffn_output, rngs=rngs)
-        ffn_output = self.ffn_linear2(ffn_output)
-        ffn_output = self.ffn_dropout2(ffn_output, rngs=rngs)
-
-        # Add & norm
-        x = x + ffn_output
-        x = self.layer_norm(x)
-
-        return x

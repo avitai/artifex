@@ -214,8 +214,4 @@ EXEMPT: dict[str, str] = {
     f"{_GEOMETRIC}.base.GeometricModel": (
         "base class whose __call__ raises NotImplementedError; each subclass's case runs it"
     ),
-    f"{_GEOMETRIC}.point_cloud.TransformerBlock": (
-        "R519/R424: constructed nowhere in src, and every call raises (its MultiHeadAttention is"
-        " called with no decode argument); the geometric fix branch wires it in or deletes it"
-    ),
 }
