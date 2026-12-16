@@ -222,14 +222,16 @@ class SampleBuffer:
         if sample_shape is None:
             raise ValueError("sample_shape must be provided")
 
-        key1, key2 = jax.random.split(rng_key)
+        count_key, fresh_key, buffer_key, padding_key = jax.random.split(rng_key, 4)
 
         # If buffer is empty, just use random samples
         if len(self.buffer) == 0:
-            return jax.random.uniform(key2, (batch_size, *sample_shape), minval=-1.0, maxval=1.0)
+            return jax.random.uniform(
+                fresh_key, (batch_size, *sample_shape), minval=-1.0, maxval=1.0
+            )
 
         # Determine how many samples to reinitialize
-        n_reinit = int(jax.random.binomial(key1, n=batch_size, p=self.reinit_prob))
+        n_reinit = int(jax.random.binomial(count_key, n=batch_size, p=self.reinit_prob))
         n_from_buffer = batch_size - n_reinit
 
         samples = []
@@ -237,7 +239,7 @@ class SampleBuffer:
         # Add reinitialized samples
         if n_reinit > 0:
             reinit_samples = jax.random.uniform(
-                key2,
+                fresh_key,
                 (n_reinit, *sample_shape),
                 minval=-1.0,
                 maxval=1.0,
@@ -251,14 +253,16 @@ class SampleBuffer:
             n_available = buffer_array.shape[0]
 
             if n_available >= n_from_buffer:
-                indices = jax.random.choice(key2, n_available, (n_from_buffer,), replace=False)
+                indices = jax.random.choice(
+                    buffer_key, n_available, (n_from_buffer,), replace=False
+                )
                 buffer_samples = buffer_array[indices]
             else:
                 # If not enough samples in buffer, use all and pad with random
                 buffer_samples = buffer_array
                 n_additional = n_from_buffer - n_available
                 additional_samples = jax.random.uniform(
-                    key2,
+                    padding_key,
                     (n_additional, *sample_shape),
                     minval=-1.0,
                     maxval=1.0,
@@ -269,7 +273,9 @@ class SampleBuffer:
 
         # Should not be empty at this point, but just in case
         if not samples:
-            return jax.random.uniform(key2, (batch_size, *sample_shape), minval=-1.0, maxval=1.0)
+            return jax.random.uniform(
+                fresh_key, (batch_size, *sample_shape), minval=-1.0, maxval=1.0
+            )
 
         # Concatenate all samples
         return jnp.concatenate(samples, axis=0)
@@ -423,13 +429,14 @@ def persistent_contrastive_divergence(
     Returns:
         Tuple of (real_samples, generated_samples)
     """
+    start_key, chain_key = jax.random.split(rng_key)
     batch_size = real_samples.shape[0]
     sample_shape = real_samples.shape[1:]
 
     # Get initial samples from buffer
     initial_samples = sample_buffer.sample_initial(
         batch_size=batch_size,
-        rng_key=rng_key,
+        rng_key=start_key,
         sample_shape=sample_shape,
     )
 
@@ -440,7 +447,7 @@ def persistent_contrastive_divergence(
         n_steps=n_mcmc_steps,
         step_size=step_size,
         noise_scale=noise_scale,
-        rng_key=rng_key,
+        rng_key=chain_key,
         temperature=temperature,
     )
 

@@ -255,6 +255,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `generate()` left a model in training without dropout. `EBM.train_step` computes its loss in the
   mode of the model.
 - `EnergyBasedModel.generate(rngs=...)` draws from the given keys, which it ignored.
+- `persistent_contrastive_divergence` draws the start points and the noise of its chains from
+  different keys, and `SampleBuffer.sample_initial` uses one key for each of its draws. They
+  shared keys, so the first noise of a chain followed its start point.
 
 ### Removed
 
