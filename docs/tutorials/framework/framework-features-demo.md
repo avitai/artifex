@@ -130,13 +130,14 @@ from artifex.generative_models.factory import create_model
 from flax import nnx
 
 # Setup RNGs
-rngs = nnx.Rngs(params=42, dropout=42)
+rngs = nnx.Rngs(42)
 
 # Create any model from configuration
 model = create_model(config, rngs=rngs)
 
-# Test forward pass
-outputs = model(test_data, rngs=rngs)
+# Test the forward pass, then generate
+outputs = model(test_data)
+samples = model.generate(n_samples=2)
 ```
 
 **Why Use Factories?**
