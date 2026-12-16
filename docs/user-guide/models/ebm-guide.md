@@ -178,6 +178,10 @@ model = EBM(config, rngs=rngs)
 | `EnergyNetworkConfig` | `network_type` | "mlp" | Energy function architecture ("mlp" or "cnn") |
 | `EnergyNetworkConfig` | `hidden_dims` | (128, 128) | Hidden layer dimensions |
 | `EnergyNetworkConfig` | `activation` | "gelu" | Activation function name |
+| `EnergyNetworkConfig` | `use_bias` | `True` | Whether the linear maps have a bias |
+| `EnergyNetworkConfig` | `use_residual` | `False` | Whether each hidden layer adds its input to its output |
+| `EnergyNetworkConfig` | `batch_norm` | `False` | Whether to normalize hidden layers over the batch |
+| `EnergyNetworkConfig` | `dropout_rate` | 0.0 | Dropout rate; above 0, pass keys with `model.train_step(batch, rngs=nnx.Rngs(dropout=seed))` |
 | `MCMCConfig` | `n_steps` | 60 | Number of Langevin dynamics steps |
 | `MCMCConfig` | `step_size` | 0.01 | Step size for gradient descent |
 | `MCMCConfig` | `noise_scale` | 0.005 | Noise scale for exploration |

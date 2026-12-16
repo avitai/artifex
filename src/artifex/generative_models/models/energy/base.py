@@ -5,6 +5,7 @@ using Flax NNX. EBMs learn a data distribution by modeling an energy function
 E(x) where p(x) ∝ exp(-E(x)).
 """
 
+import itertools
 from collections.abc import Callable
 from typing import Any
 
@@ -15,6 +16,11 @@ from flax import nnx
 from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.keyword_routing import call_with_accepted_keywords
 from artifex.generative_models.core.sampling.inference import inference_view
+from artifex.generative_models.models.energy.blocks import (
+    conv_block,
+    dense_block,
+    EnergyBlockOptions,
+)
 from artifex.generative_models.models.energy.mcmc import langevin_dynamics
 
 
@@ -307,6 +313,8 @@ class MLPEnergyFunction(EnergyFunction):
         activation: Callable = nnx.gelu,
         use_bias: bool = True,
         dropout_rate: float = 0.0,
+        batch_norm: bool = False,
+        use_residual: bool = False,
         rngs: nnx.Rngs | None = None,
     ):
         """Initialize MLP energy function.
@@ -317,9 +325,12 @@ class MLPEnergyFunction(EnergyFunction):
             activation: Activation function
             use_bias: Whether to use bias in linear layers
             dropout_rate: Dropout rate (0.0 to disable)
+            batch_norm: Whether to normalize each hidden layer over the batch
+            use_residual: Whether each hidden layer adds its input to its output
             rngs: Random number generators
         """
-        super().__init__(rngs=rngs or nnx.Rngs())
+        rngs = rngs or nnx.Rngs()
+        super().__init__(rngs=rngs)
 
         self.hidden_dims = hidden_dims
         self.input_dim = input_dim
@@ -327,34 +338,18 @@ class MLPEnergyFunction(EnergyFunction):
         self.use_bias = use_bias
         self.dropout_rate = dropout_rate
 
-        # Build layers
-        self.layers = nnx.List([])
-        in_dim = input_dim
-
-        for hidden_dim in hidden_dims:
-            self.layers.append(
-                nnx.Linear(
-                    in_features=in_dim,
-                    out_features=hidden_dim,
-                    use_bias=use_bias,
-                    rngs=rngs or nnx.Rngs(),
-                )
-            )
-            in_dim = hidden_dim
+        options = EnergyBlockOptions(
+            activation=activation,
+            use_bias=use_bias,
+            norm="batch" if batch_norm else "none",
+            dropout_rate=dropout_rate,
+            use_residual=use_residual,
+        )
+        widths = itertools.pairwise([input_dim, *hidden_dims])
+        self.layers = nnx.List([dense_block(width, options, rngs=rngs) for width in widths])
 
         # Output layer (single scalar output)
-        self.output_layer = nnx.Linear(
-            in_features=in_dim,
-            out_features=1,
-            use_bias=use_bias,
-            rngs=rngs or nnx.Rngs(),
-        )
-
-        # Dropout layer
-        if dropout_rate > 0:
-            self.dropout = nnx.Dropout(rate=dropout_rate)
-        else:
-            self.dropout = None
+        self.output_layer = nnx.Linear(hidden_dims[-1], 1, use_bias=use_bias, rngs=rngs)
 
     def __call__(
         self,
@@ -377,14 +372,8 @@ class MLPEnergyFunction(EnergyFunction):
         if x.ndim > 2:
             x = x.reshape(x.shape[0], -1)
 
-        # Forward pass through hidden layers
         for layer in self.layers:
-            x = layer(x)
-            x = self.activation(x)
-
-            # Apply dropout using auto mode from model.train()/eval()
-            if self.dropout is not None:
-                x = self.dropout(x, rngs=rngs)
+            x = layer(x, rngs=rngs)
 
         # Output layer
         x = self.output_layer(x)
@@ -408,6 +397,9 @@ class CNNEnergyFunction(EnergyFunction):
         kernel_size: int = 3,
         activation: Callable = nnx.silu,  # Swish activation
         use_bias: bool = True,
+        dropout_rate: float = 0.0,
+        batch_norm: bool = False,
+        use_residual: bool = False,
         rngs: nnx.Rngs | None = None,
     ):
         """Initialize CNN energy function.
@@ -418,66 +410,63 @@ class CNNEnergyFunction(EnergyFunction):
             kernel_size: Kernel size for convolutions
             activation: Activation function (use smooth functions like silu/swish)
             use_bias: Whether to use bias in conv layers
+            dropout_rate: Dropout rate (0.0 to disable)
+            batch_norm: Whether to normalize each hidden layer over the batch
+            use_residual: Whether each hidden layer adds its input to its output
             rngs: Random number generators
-
         """
-        super().__init__(rngs=rngs or nnx.Rngs())
+        rngs = rngs or nnx.Rngs()
+        super().__init__(rngs=rngs)
 
         self.hidden_dims = hidden_dims
         self.input_channels = input_channels
         self.kernel_size = kernel_size
         self.activation = activation
         self.use_bias = use_bias
+        self.dropout_rate = dropout_rate
 
-        # Build convolutional layers
-        self.conv_layers = nnx.List([])
-        in_channels = input_channels
-
-        for out_channels in hidden_dims:
-            self.conv_layers.append(
-                nnx.Conv(
-                    in_features=in_channels,
-                    out_features=out_channels,
-                    kernel_size=(kernel_size, kernel_size),
-                    strides=(2, 2),  # Downsample
-                    padding="SAME",
-                    use_bias=use_bias,
-                    rngs=rngs or nnx.Rngs(),
-                )
-            )
-            in_channels = out_channels
-
-        # Global average pooling and final linear layer
-        self.final_linear = nnx.Linear(
-            in_features=hidden_dims[-1],
-            out_features=1,
+        options = EnergyBlockOptions(
+            activation=activation,
             use_bias=use_bias,
-            rngs=rngs or nnx.Rngs(),
+            norm="batch" if batch_norm else "none",
+            dropout_rate=dropout_rate,
+            use_residual=use_residual,
         )
+        # Every layer halves the resolution
+        self.layers = nnx.List(
+            [
+                conv_block(channels, options, kernel_size=kernel_size, stride=2, rngs=rngs)
+                for channels in itertools.pairwise([input_channels, *hidden_dims])
+            ]
+        )
+
+        # Linear layer after global average pooling
+        self.output_layer = nnx.Linear(hidden_dims[-1], 1, use_bias=use_bias, rngs=rngs)
 
     def __call__(
         self,
         x: jax.Array,
+        *,
+        rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Forward pass through CNN energy function.
 
         Note: Use model.train() for training mode and model.eval() for evaluation mode.
 
         Args:
-            x: Input images of shape (batch_size, channels, height, width)
+            x: Input images of shape (batch_size, height, width, channels)
+            rngs: Dropout keys for this call; required to train with dropout.
 
         Returns:
             Energy values of shape (batch_size,)
         """
-        # Forward pass through conv layers
-        for conv_layer in self.conv_layers:
-            x = conv_layer(x)
-            x = self.activation(x)
+        for layer in self.layers:
+            x = layer(x, rngs=rngs)
 
         # Global average pooling
         x = jnp.mean(x, axis=(1, 2))  # Average over spatial dimensions
 
         # Final linear layer to get scalar energy
-        x = self.final_linear(x)
+        x = self.output_layer(x)
 
         return x.squeeze(-1)

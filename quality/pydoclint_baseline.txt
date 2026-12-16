@@ -326,9 +326,6 @@ src/artifex/generative_models/extensions/registry.py
     DOC501: Method `ExtensionsRegistry.get_extension_info` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `ExtensionsRegistry.get_extension_info` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------
-src/artifex/generative_models/models/energy/builder.py
-    DOC503: Function `create_energy_function` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: ['ValueError', 'ValueError']. Raised exceptions in the body: ['ValueError'].
---------------------
 src/artifex/generative_models/factory/core.py
     DOC503: Method `ModelFactory.create` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: ['TypeError', 'ValueError']. Raised exceptions in the body: ['ValueError'].
     DOC501: Method `ModelFactory._extract_model_type` has raise statements, but the docstring does not have a "Raises" section
