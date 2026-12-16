@@ -19,9 +19,9 @@ def _one_flat_step(noise_scale: float) -> np.ndarray:
         lambda x: jnp.zeros(x.shape[0]),
         jnp.zeros((1, _SIZE)),
         SampleBuffer(),
-        jax.random.key(0),
         n_mcmc_steps=1,
         noise_scale=noise_scale,
+        key=jax.random.key(0),
     )
     return np.asarray(samples[0])
 
@@ -48,7 +48,7 @@ def test_the_buffer_choice_is_independent_of_the_fresh_samples() -> None:
     short.update_buffer(jnp.zeros((1, 3)))
     full.update_buffer(jnp.zeros((8, 3)))
 
-    padding = short.sample_initial(4, key)[1:]
-    fresh = full.sample_initial(4, key)
+    padding = short.sample_initial(4, key=key)[1:]
+    fresh = full.sample_initial(4, key=key)
 
     assert not np.array_equal(padding, fresh[:3])

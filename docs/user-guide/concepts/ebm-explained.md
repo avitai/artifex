@@ -291,7 +291,7 @@ def persistent_contrastive_divergence(
     buffer_key, chain_key = jax.random.split(rng_key)
 
     # Sample initial points from buffer
-    init_samples = sample_buffer.sample_initial(batch_size, buffer_key, sample_shape)
+    init_samples = sample_buffer.sample_initial(batch_size, sample_shape, key=buffer_key)
 
     # Run MCMC chain
     final_samples = langevin_dynamics(
@@ -648,7 +648,7 @@ sample_shape = (2,)
 init_key, chain_key, next_key = jax.random.split(jax.random.key(0), 3)
 
 # Empty buffer: every chain starts from uniform noise in [-1, 1]
-init_samples = buffer.sample_initial(16, init_key, sample_shape)
+init_samples = buffer.sample_initial(16, sample_shape, key=init_key)
 
 # Run the chains, then store their end-points for the next iteration
 final_samples = langevin_dynamics(energy_fn, init_samples, 10, 0.01, 0.005, chain_key)
@@ -656,7 +656,7 @@ buffer.update_buffer(final_samples)
 
 # Later draws restart each chain from a stored sample, except a fraction
 # reinit_prob (on average) that restarts from fresh noise
-init_samples = buffer.sample_initial(16, next_key, sample_shape)
+init_samples = buffer.sample_initial(16, sample_shape, key=next_key)
 ```
 
 **Reinitialization probability**: Setting $p_{\text{reinit}} = 0.05$ helps escape local minima.
@@ -748,7 +748,7 @@ def training_step_with_diagnostics(
     buffer_key, chain_key = jax.random.split(rng_key)
 
     # Generate samples: short Langevin chains started from the persistent buffer
-    init_samples = buffer.sample_initial(real_data.shape[0], buffer_key, real_data.shape[1:])
+    init_samples = buffer.sample_initial(real_data.shape[0], real_data.shape[1:], key=buffer_key)
     fake_data = langevin_dynamics(
         model.energy, init_samples, n_mcmc_steps, 0.01, 0.005, chain_key
     )

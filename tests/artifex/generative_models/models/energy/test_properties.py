@@ -296,7 +296,7 @@ class TestMCMCProperties:
             n_steps=100,
             step_size=0.05,
             noise_scale=0.1,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
         )
 
         # For quadratic energy E(x) = ||x||^2, equilibrium is standard Gaussian
@@ -327,7 +327,7 @@ class TestMCMCProperties:
             n_steps=50,
             step_size=0.1,
             noise_scale=0.01,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
         )
 
         # Energy should decrease on average
@@ -350,7 +350,7 @@ class TestMCMCProperties:
             initial_samples=samples1,
             n_steps=20,
             step_size=0.05,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
         )
 
         final2 = langevin_dynamics(
@@ -358,7 +358,7 @@ class TestMCMCProperties:
             initial_samples=samples2,
             n_steps=20,
             step_size=0.05,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
         )
 
         # For quadratic energy, translation is NOT preserved
@@ -387,7 +387,7 @@ class TestMCMCProperties:
             step_size=0.1,
             adaptive_step_size=True,
             target_acceptance=0.574,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
         )
 
         # Should converge to lower energy
@@ -433,13 +433,13 @@ class TestSampleBufferProperties:
         # Sample multiple times with same RNG
         samples1 = buffer.sample_initial(
             batch_size=8,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
             sample_shape=(6,),
         )
 
         samples2 = buffer.sample_initial(
             batch_size=8,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
             sample_shape=(6,),
         )
 
@@ -460,7 +460,7 @@ class TestSampleBufferProperties:
         # Sample from buffer
         sampled = buffer.sample_initial(
             batch_size=4,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
             sample_shape=(10,),
         )
 
@@ -484,13 +484,13 @@ class TestSampleBufferProperties:
         # Sample from both
         samples_no_reinit = buffer_no_reinit.sample_initial(
             batch_size=4,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
             sample_shape=(6,),
         )
 
         samples_always_reinit = buffer_always_reinit.sample_initial(
             batch_size=4,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
             sample_shape=(6,),
         )
 
@@ -582,7 +582,7 @@ class TestNumericalStabilityProperties:
             step_size=0.01,  # Small step size
             noise_scale=0.02,
             grad_clip=0.1,  # Gradient clipping for stability
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
         )
 
         # Should remain numerically stable
