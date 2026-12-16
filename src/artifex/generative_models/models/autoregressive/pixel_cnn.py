@@ -12,19 +12,44 @@ from artifex.generative_models.core.configuration import PixelCNNConfig
 from artifex.generative_models.models.autoregressive.base import AutoregressiveModel
 
 
+def _follows_channel_order(
+    in_features: int, out_features: int, image_channels: int, *, include_own: bool
+) -> jax.Array:
+    """Which input features an output feature may read inside one pixel.
+
+    The features of a layer are split into one group per image channel, and a group reads the
+    groups of the earlier channels (van den Oord et al. 2016, section 3.4,
+    https://arxiv.org/abs/1601.06759).
+
+    Args:
+        in_features: Number of input features
+        out_features: Number of output features
+        image_channels: Number of channels of the image
+        include_own: Whether a group also reads its own channel's group
+
+    Returns:
+        Boolean array [in_features, out_features]
+    """
+    in_group = jnp.arange(in_features) * image_channels // in_features
+    out_group = jnp.arange(out_features) * image_channels // out_features
+    last_group = out_group if include_own else out_group - 1
+    return in_group[:, None] <= last_group[None, :]
+
+
 class MaskedConv2D(nnx.Module):
     """Masked 2D convolution for autoregressive image modeling.
 
-    Implements spatial masking to ensure the autoregressive property:
-    each pixel can only depend on previously generated pixels.
+    An output pixel reads the pixels before it in raster order. Inside its own pixel a feature
+    reads those of the earlier image channels, and with mask type "B" of its own channel.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913  # the options of a convolution and those of its mask
         self,
         in_features: int,
         out_features: int,
         kernel_size: tuple[int, int] = (3, 3),
         mask_type: str = "A",
+        image_channels: int = 1,
         *,
         rngs: nnx.Rngs,
     ) -> None:
@@ -35,6 +60,7 @@ class MaskedConv2D(nnx.Module):
             out_features: Number of output channels
             kernel_size: Size of the convolution kernel
             mask_type: Type of mask ("A" for first layer, "B" for subsequent layers)
+            image_channels: Number of image channels that the features are divided between
             rngs: Random number generators
         """
         super().__init__()
@@ -43,21 +69,22 @@ class MaskedConv2D(nnx.Module):
         self.out_features = out_features
         self.kernel_size = kernel_size
         self.mask_type = mask_type
+        self.image_channels = image_channels
 
-        # Create the base convolution
+        # The kernel's element ``size // 2`` is the output's own pixel. "SAME" places an even
+        # kernel one pixel later.
         self.conv = nnx.Conv(
             in_features=in_features,
             out_features=out_features,
             kernel_size=kernel_size,
-            padding="SAME",
+            padding=[(size // 2, (size - 1) // 2) for size in kernel_size],
+            mask=self.mask,
             rngs=rngs,
         )
 
-        # Create the mask
-        self.mask = self._create_mask()
-
-    def _create_mask(self) -> jax.Array:
-        """Create the autoregressive mask for the convolution kernel.
+    @property
+    def mask(self) -> jax.Array:
+        """The mask of the kernel, 1 where a weight is used.
 
         Returns:
             Mask array with same shape as kernel
@@ -75,11 +102,14 @@ class MaskedConv2D(nnx.Module):
         # Mask pixels to the right of center on center row
         mask = mask.at[center_h, center_w + 1 :, :, :].set(0)
 
-        # For mask type A, also mask the center pixel
-        if self.mask_type == "A":
-            mask = mask.at[center_h, center_w, :, :].set(0)
-
-        return mask
+        return mask.at[center_h, center_w].set(
+            _follows_channel_order(
+                self.in_features,
+                self.out_features,
+                self.image_channels,
+                include_own=self.mask_type == "B",
+            )
+        )
 
     def __call__(self, x: jax.Array, **kwargs) -> jax.Array:
         """Apply masked convolution.
@@ -91,51 +121,45 @@ class MaskedConv2D(nnx.Module):
         Returns:
             Output tensor after masked convolution
         """
-        # Apply mask to the kernel weights
-        # Use indexing [...] to access the underlying array (new NNX API)
-        masked_kernel = self.conv.kernel[...] * self.mask
-
-        # Save original kernel and temporarily replace for this forward pass
-        original_kernel = self.conv.kernel[...]
-        self.conv.kernel[...] = masked_kernel
-
-        # Apply convolution
-        output = self.conv(x)
-
-        # Restore original kernel
-        self.conv.kernel[...] = original_kernel
-
-        return output
+        return self.conv(x)
 
 
 class PixelCNNResidualBlock(nnx.Module):
-    """Autoregressive residual block built from real masked convolutions."""
+    """Residual block of two masked convolutions, for features that mask type "A" has passed."""
 
     def __init__(
         self,
         channels: int,
         kernel_size: tuple[int, int] = (3, 3),
-        mask_type: str = "B",
+        image_channels: int = 1,
         *,
         rngs: nnx.Rngs,
     ) -> None:
-        """Initialize the PixelCNN residual block."""
+        """Initialize the PixelCNN residual block.
+
+        Args:
+            channels: Number of input and output channels
+            kernel_size: Size of the convolution kernels
+            image_channels: Number of image channels that the features are divided between
+            rngs: Random number generators
+        """
         super().__init__()
         self.channels = channels
         self.kernel_size = kernel_size
-        self.mask_type = mask_type
         self.conv1 = MaskedConv2D(
             in_features=channels,
             out_features=channels,
             kernel_size=kernel_size,
-            mask_type=mask_type,
+            mask_type="B",
+            image_channels=image_channels,
             rngs=rngs,
         )
         self.conv2 = MaskedConv2D(
             in_features=channels,
             out_features=channels,
             kernel_size=kernel_size,
-            mask_type=mask_type,
+            mask_type="B",
+            image_channels=image_channels,
             rngs=rngs,
         )
 
@@ -150,8 +174,8 @@ class PixelCNNResidualBlock(nnx.Module):
 class PixelCNN(AutoregressiveModel):
     """PixelCNN model for autoregressive image generation.
 
-    Generates images pixel by pixel using masked convolutions to maintain
-    the autoregressive property in 2D spatial coordinates.
+    Generates images value by value, in raster order and channel by channel inside a pixel,
+    using masked convolutions (van den Oord et al. 2016, https://arxiv.org/abs/1601.06759).
     """
 
     def __init__(
@@ -204,6 +228,7 @@ class PixelCNN(AutoregressiveModel):
             out_features=self.hidden_channels,
             kernel_size=(7, 7),
             mask_type="A",
+            image_channels=channels,
             rngs=rngs,
         )
 
@@ -216,6 +241,7 @@ class PixelCNN(AutoregressiveModel):
                     out_features=self.hidden_channels,
                     kernel_size=(3, 3),
                     mask_type="B",
+                    image_channels=channels,
                     rngs=rngs,
                 )
             )
@@ -227,19 +253,24 @@ class PixelCNN(AutoregressiveModel):
                 PixelCNNResidualBlock(
                     channels=self.hidden_channels,
                     kernel_size=(3, 3),
-                    mask_type="B",  # PixelCNN uses mask type B for residual blocks
+                    image_channels=channels,
                     rngs=rngs,
                 )
             )
 
-        # Output layers - one for each channel to predict pixel values
+        # One output layer for each channel, which reads the features of the channels up to it.
+        feature_channel = jnp.arange(self.hidden_channels) * channels // self.hidden_channels
         self.output_convs = nnx.List([])
-        for _ in range(channels):
+        for channel in range(channels):
             self.output_convs.append(
                 nnx.Conv(
                     in_features=self.hidden_channels,
                     out_features=vocab_size,  # 256 possible values per channel
                     kernel_size=(1, 1),
+                    mask=jnp.broadcast_to(
+                        (feature_channel <= channel)[None, None, :, None],
+                        (1, 1, self.hidden_channels, vocab_size),
+                    ),
                     rngs=rngs,
                 )
             )

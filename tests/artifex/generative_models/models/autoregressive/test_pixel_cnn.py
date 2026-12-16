@@ -4,6 +4,8 @@ This module provides complete test coverage for the PixelCNN implementation,
 including MaskedConv2D, PixelCNN model, and related functionality.
 """
 
+from typing import Any
+
 import jax
 import jax.numpy as jnp
 import pytest
@@ -292,7 +294,6 @@ class TestPixelCNNResidualBlock:
         block = PixelCNNResidualBlock(
             channels=16,
             kernel_size=(3, 3),
-            mask_type="B",
             rngs=rngs,
         )
 
@@ -619,6 +620,39 @@ class TestPixelCNNGeneration:
         generated = model.generate(n_samples=n_samples, rngs=rngs)
 
         assert generated.shape[0] == n_samples
+
+
+def _small_pixel_cnn(**options: Any) -> PixelCNN:
+    """A 4 by 3 image model with two channels."""
+    config = PixelCNNConfig(
+        name="small",
+        **{
+            "image_shape": (4, 3, 2),
+            "hidden_channels": 4,
+            "num_layers": 2,
+            "num_residual_blocks": 1,
+            **options,
+        },
+    )
+    return PixelCNN(config, rngs=nnx.Rngs(0))
+
+
+class TestPixelCNNOrder:
+    """Which values a prediction reads."""
+
+    def test_a_prediction_depends_on_the_values_before_it(self) -> None:
+        """Values are ordered by row, column and channel, as ``logits`` is."""
+        model = _small_pixel_cnn(image_shape=(4, 3, 3), hidden_channels=24)
+        # One image for each value, where that value alone differs from zero.
+        images = 255 * jnp.eye(36, dtype=jnp.int32).reshape(36, 4, 3, 3)
+
+        logits = model(images)["logits"]
+        changed = jnp.any(logits != model(jnp.zeros_like(images))["logits"], axis=-1)
+
+        assert not jnp.any(jnp.tril(changed))
+        # The two later channels of a pixel read the earlier ones.
+        red = jnp.arange(0, 36, 3)
+        assert jnp.all(changed[red, red + 1] & changed[red, red + 2] & changed[red + 1, red + 2])
 
 
 class TestPixelCNNInpainting:
