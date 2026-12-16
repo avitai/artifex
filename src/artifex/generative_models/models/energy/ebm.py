@@ -78,11 +78,7 @@ class EBM(EnergyBasedModel):
                 "Use EBMConfig(...) to create the configuration."
             )
 
-        # Store config
-        self.config = config
         assert config.energy_network is not None
-        assert config.sample_buffer is not None
-        assert config.mcmc is not None
 
         # Create energy function from config using factory
         energy_fn = create_energy_function(
@@ -91,26 +87,26 @@ class EBM(EnergyBasedModel):
             rngs=rngs,
         )
 
-        super().__init__(
-            energy_fn=energy_fn,
-            rngs=rngs,
-            precision=precision,
-        )
+        self._initialize(config, energy_fn, rngs=rngs, precision=precision)
 
-        # Initialize sample buffer from config
+    def _initialize(
+        self,
+        config: EBMConfig,
+        energy_fn: EnergyFunction,
+        *,
+        rngs: nnx.Rngs,
+        precision: jax.lax.Precision | None,
+    ) -> None:
+        """Set up the model around its energy function, from the rest of its configuration."""
+        assert config.mcmc is not None
+        assert config.sample_buffer is not None
+
+        EnergyBasedModel.__init__(self, energy_fn, mcmc=config.mcmc, rngs=rngs, precision=precision)
+        self.config = config
         self.sample_buffer = SampleBuffer(
             capacity=config.sample_buffer.capacity,
             reinit_prob=config.sample_buffer.reinit_prob,
         )
-
-        # MCMC hyperparameters from config
-        self.mcmc_steps = config.mcmc.n_steps
-        self.mcmc_step_size = config.mcmc.step_size
-        self.mcmc_noise_scale = config.mcmc.noise_scale
-        self.mcmc_clip_value = config.mcmc.clip_value
-        self.mcmc_temperature = config.mcmc.temperature
-
-        # Regularization from config
         self.alpha = config.alpha
 
     def train_step(
@@ -143,16 +139,14 @@ class EBM(EnergyBasedModel):
         real_data = jnp.clip(real_data, -1.0, 1.0)
 
         # The chains run in inference mode; the loss below runs in the model's own mode
+        chain_options = self._chain_options()
         _, fake_data = persistent_contrastive_divergence(
             energy_fn=inference_view(self).energy,
             real_samples=real_data,
             sample_buffer=self.sample_buffer,
             rng_key=sample_key,
-            n_mcmc_steps=self.mcmc_steps,
-            step_size=self.mcmc_step_size,
-            noise_scale=self.mcmc_noise_scale,
-            grad_clip=self.mcmc_clip_value,
-            temperature=self.mcmc_temperature,
+            n_mcmc_steps=chain_options.pop("n_steps"),
+            **chain_options,
         )
 
         # Compute loss
@@ -188,23 +182,6 @@ class EBM(EnergyBasedModel):
             rng_key=sample_key,
             sample_shape=sample_shape,
         )
-
-    def get_config(self) -> dict[str, Any]:
-        """Get model configuration."""
-        base_config = super().get_config()
-        base_config.update(
-            {
-                "sample_buffer_capacity": self.sample_buffer.capacity,
-                "sample_buffer_reinit_prob": self.sample_buffer.reinit_prob,
-                "mcmc_steps": self.mcmc_steps,
-                "mcmc_step_size": self.mcmc_step_size,
-                "mcmc_noise_scale": self.mcmc_noise_scale,
-                "mcmc_clip_value": self.mcmc_clip_value,
-                "mcmc_temperature": self.mcmc_temperature,
-                "alpha": self.alpha,
-            }
-        )
-        return base_config
 
 
 class DeepEBM(EBM):
@@ -245,12 +222,8 @@ class DeepEBM(EBM):
                 "Use DeepEBMConfig(...) to create the configuration."
             )
 
-        # Store config
-        self.config = config
         assert config.input_shape is not None
         assert config.energy_network is not None
-        assert config.sample_buffer is not None
-        assert config.mcmc is not None
 
         network = config.energy_network
         if network.network_type == "cnn":
@@ -269,29 +242,7 @@ class DeepEBM(EBM):
                 network, input_dim=math.prod(config.input_shape), rngs=rngs
             )
 
-        # Initialize base class (EnergyBasedModel, not EBM to avoid double init)
-        EnergyBasedModel.__init__(
-            self,
-            energy_fn=energy_fn,
-            rngs=rngs,
-            precision=precision,
-        )
-
-        # Initialize sample buffer from config
-        self.sample_buffer = SampleBuffer(
-            capacity=config.sample_buffer.capacity,
-            reinit_prob=config.sample_buffer.reinit_prob,
-        )
-
-        # MCMC hyperparameters from config
-        self.mcmc_steps = config.mcmc.n_steps
-        self.mcmc_step_size = config.mcmc.step_size
-        self.mcmc_noise_scale = config.mcmc.noise_scale
-        self.mcmc_clip_value = config.mcmc.clip_value
-        self.mcmc_temperature = config.mcmc.temperature
-
-        # Regularization from config
-        self.alpha = config.alpha
+        self._initialize(config, energy_fn, rngs=rngs, precision=precision)
 
 
 class DeepCNNEnergyFunction(EnergyFunction):
