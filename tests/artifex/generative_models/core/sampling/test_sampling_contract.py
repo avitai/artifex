@@ -251,15 +251,18 @@ def test_the_target_check_holds_inside_jit_and_vmap(name: str) -> None:
 # --------------------------------------------------------------------------------------
 
 
-def test_the_package_exports_the_run_functions_the_steps_and_the_diagnostic() -> None:
+def test_the_package_exports() -> None:
     assert sorted(sampling.__all__) == [
+        "decode_tokens",
         "effective_sample_size",
         "euler_maruyama_step",
         "hmc_sampling",
+        "inference_function",
         "mala_sampling",
         "mcmc_sampling",
         "milstein_step",
         "nuts_sampling",
+        "sample_token",
         "sde_sampling",
     ]
 

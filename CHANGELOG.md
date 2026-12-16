@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `FinalLayer` in `artifex.generative_models.models.backbones.dit` onto them.
 - Add `simpo_gamma: float = 0.0` (validated non-negative target reward margin for
   `reference_free=True`, Meng et al., NeurIPS 2024) to `DPOConfig` and `DPOTrainer`.
+- `core.sampling.sample_token` draws a token with temperature, top-k and top-p filtering, and
+  `decode_tokens` fills a batch of sequences with it, stopping each at its end token. Both
+  compile and map.
+- `core.sampling.inference_function` returns a pure function that calls a model in inference mode,
+  for use inside `jax.lax` loops.
 
 ### Breaking
 
