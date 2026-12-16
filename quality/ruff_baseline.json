@@ -377,14 +377,6 @@
       "C901": 1,
       "RET504": 4
     },
-    "src/artifex/generative_models/extensions/nlp/tokenization.py": {
-      "ANN202": 1,
-      "ANN204": 1,
-      "C901": 1,
-      "PLR0912": 1,
-      "RET504": 2,
-      "RET505": 3
-    },
     "src/artifex/generative_models/extensions/protein/backbone.py": {
       "ARG002": 6,
       "RET504": 1

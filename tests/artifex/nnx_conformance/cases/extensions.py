@@ -70,7 +70,6 @@ def cases() -> dict[str, Case]:
     )
     from artifex.generative_models.extensions.nlp import (  # noqa: PLC0415
         embeddings,
-        tokenization,
     )
     from artifex.generative_models.extensions.protein import (  # noqa: PLC0415
         backbone,
@@ -170,14 +169,6 @@ def cases() -> dict[str, Case]:
             call=lambda module, tokens, *, rngs: module({"tokens": tokens}, {}, rngs=rngs),
             has_dropout=True,
             rng_streams=("dropout",),
-        ),
-        f"{_EXTENSIONS}.nlp.tokenization.AdvancedTokenization": Case(
-            build=lambda r: tokenization.AdvancedTokenization(plain, rngs=r),
-            inputs=integers(0, 100, 6),
-            call=lambda module, tokens: module({}, {"tokens": tokens}),
-            is_differentiable=False,
-            # Token frequencies are counted over the batch.
-            is_rowwise=False,
         ),
         f"{_EXTENSIONS}.audio_processing.spectral.SpectralAnalysis": Case(
             build=lambda r: spectral.SpectralAnalysis(spectrum, rngs=r),

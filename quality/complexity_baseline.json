@@ -414,15 +414,6 @@
       "qualname": "TextEmbeddings.__call__",
       "rank": "C"
     },
-    "src/artifex/generative_models/extensions/nlp/tokenization.py:method:AdvancedTokenization.__call__": {
-      "complexity": 14,
-      "endline": 423,
-      "kind": "method",
-      "lineno": 358,
-      "path": "src/artifex/generative_models/extensions/nlp/tokenization.py",
-      "qualname": "AdvancedTokenization.__call__",
-      "rank": "C"
-    },
     "src/artifex/generative_models/extensions/protein/constraints.py:function:_extract_protein_coordinates": {
       "complexity": 12,
       "endline": 95,
@@ -443,9 +434,9 @@
     },
     "src/artifex/generative_models/extensions/registry.py:method:ExtensionsRegistry.search_extensions": {
       "complexity": 11,
-      "endline": 441,
+      "endline": 431,
       "kind": "method",
-      "lineno": 396,
+      "lineno": 386,
       "path": "src/artifex/generative_models/extensions/registry.py",
       "qualname": "ExtensionsRegistry.search_extensions",
       "rank": "C"

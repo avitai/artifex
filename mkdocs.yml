@@ -433,7 +433,6 @@ nav:
           - extensions/registry.md
           - extensions/spectral.md
           - extensions/temporal.md
-          - extensions/tokenization.md
           - extensions/utils.md
       - Factory Reference:
           - factory/autoregressive.md

@@ -211,27 +211,6 @@ OWNER_PAGES: dict[str, dict[str, object]] = {
         },
         "banned": ["def __call__()", "## Functions", "## Module Statistics"],
     },
-    "tokenization.md": {
-        "module": "artifex.generative_models.extensions.nlp.tokenization",
-        "source": "src/artifex/generative_models/extensions/nlp/tokenization.py",
-        "top_level": ["AdvancedTokenization"],
-        "class_methods": {
-            "AdvancedTokenization": [
-                "tokenize",
-                "detokenize",
-                "encode_batch",
-                "decode_batch",
-                "create_attention_mask",
-                "add_special_tokens",
-                "compute_token_frequencies",
-                "apply_masking",
-                "create_position_ids",
-                "truncate_sequences",
-                "get_vocabulary_info",
-            ],
-        },
-        "banned": ["def __call__()", "## Functions", "## Module Statistics"],
-    },
 }
 
 

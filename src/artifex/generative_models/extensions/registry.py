@@ -319,16 +319,6 @@ class ExtensionsRegistry:
         try:
             # NLP Extensions
             from .nlp.embeddings import TextEmbeddings
-            from .nlp.tokenization import AdvancedTokenization
-
-            self.register_extension(
-                "advanced_tokenization",
-                AdvancedTokenization,
-                modalities=["text"],
-                capabilities=["tokenization", "preprocessing"],
-                extension_type=ExtensionType.MODALITY,
-                description="Advanced tokenization for text generation tasks",
-            )
 
             self.register_extension(
                 "text_embeddings",
