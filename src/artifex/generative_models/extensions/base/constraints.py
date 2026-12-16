@@ -180,28 +180,124 @@ def _interval_metrics(
     }
 
 
-class FlatBottomConstraintExtension(ConstraintExtension):
-    """Domain-agnostic flat-bottom interval constraint extension.
+class _IntervalConstraint(ConstraintExtension):
+    """Penalty, metrics and projection for an output that should stay in an interval.
 
-    Computes smooth deadband penalties, pure-array validation metrics, and
-    optional box projection onto ``[lower - tolerance, upper + tolerance]``.
-    Stores no RNG state and emits only JAX arrays for full NNX Tree Mode,
-    ``nnx.jit``, ``nnx.vmap``, and ``jax.grad`` compatibility.
+    It holds no random state and returns only arrays, so it runs in Flax's tree mode and under
+    ``nnx.jit``, ``nnx.vmap`` and ``jax.grad``.
     """
+
+    config: BoxConstraintConfig | FlatBottomConstraintConfig
+
+    def _projection_bounds(self) -> tuple[float | None, float | None]:
+        """Return the interval ``project`` clips to."""
+        return self.config.lower, self.config.upper
+
+    def _penalty(self, values: jax.Array) -> jax.Array:
+        """Return the penalty of each entry."""
+        return flat_bottom_penalty(
+            values,
+            lower=self.config.lower,
+            upper=self.config.upper,
+            tolerance=self.config.tolerance,
+            power=self.config.power,
+        )
+
+    def __call__(self, inputs: Any, model_outputs: Any, **kwargs: Any) -> dict[str, jax.Array]:
+        """Evaluate the penalty and the violation metrics.
+
+        Args:
+            inputs: Input mapping, which may hold ``config.mask_key``.
+            model_outputs: Array or mapping containing ``config.value_key``.
+            **kwargs: Unused.
+
+        Returns:
+            Scalar arrays ``loss``, ``max_violation``, ``mean_violation``, ``violation_rate`` and
+            ``is_feasible``.
+        """
+        del kwargs
+        values = _extract_array(model_outputs, self.config.value_key)
+        if not self.is_enabled():
+            zero = jnp.asarray(0.0, dtype=values.dtype)
+            return {
+                "loss": zero,
+                "max_violation": zero,
+                "mean_violation": zero,
+                "violation_rate": zero,
+                "is_feasible": jnp.asarray(1.0, dtype=values.dtype),
+            }
+        excess = flat_bottom_excess(
+            values,
+            lower=self.config.lower,
+            upper=self.config.upper,
+            tolerance=self.config.tolerance,
+        )
+        mask = _extract_mask(inputs, self.config.mask_key)
+        return _interval_metrics(
+            excess, self._penalty(values), weight=self.config.weight, mask=mask
+        )
+
+    def loss_fn(self, batch: dict[str, Any], model_outputs: Any) -> jax.Array:
+        """Average the penalty over the entries the mask keeps, and weight it.
+
+        Args:
+            batch: Batch mapping, which may hold ``config.mask_key``.
+            model_outputs: Array or mapping containing ``config.value_key``.
+
+        Returns:
+            Scalar loss, times the extension's weight.
+        """
+        values = _extract_array(model_outputs, self.config.value_key)
+        if not self.is_enabled():
+            return jnp.asarray(0.0, dtype=values.dtype)
+        penalty = self._penalty(values)
+        mask = _extract_mask(batch, self.config.mask_key)
+        return jnp.asarray(self.config.weight, dtype=penalty.dtype) * _masked_mean(penalty, mask)
+
+    def validate(self, outputs: Any) -> dict[str, jax.Array]:
+        """Return the violation metrics of outputs, every entry included.
+
+        Args:
+            outputs: Array or mapping containing ``config.value_key``.
+
+        Returns:
+            Scalar arrays by metric name.
+        """
+        return self({}, outputs)
+
+    def project(self, outputs: Any) -> Any:
+        """Clip outputs to the interval.
+
+        A mapping needs ``config.value_key``; without one, ``KeyError`` is raised.
+
+        Args:
+            outputs: Array or mapping containing ``config.value_key``.
+
+        Returns:
+            The clipped array, or a copy of the mapping with it. The outputs themselves when the
+            extension or its projection is disabled.
+        """
+        if not self.is_enabled() or not self.config.projection_enabled:
+            return outputs
+        lower, upper = self._projection_bounds()
+        values = _extract_array(outputs, self.config.value_key)
+        projected = box_project(values, lower=lower, upper=upper)
+        if isinstance(outputs, Mapping):
+            return {**outputs, self.config.value_key: projected}
+        return projected
+
+
+class FlatBottomConstraintExtension(_IntervalConstraint):
+    """Keeps an output within ``tolerance`` of an interval, and projects onto that wider one."""
 
     config: FlatBottomConstraintConfig
 
-    def __init__(
-        self,
-        config: FlatBottomConstraintConfig,
-        *,
-        rngs: nnx.Rngs | None = None,
-    ) -> None:
+    def __init__(self, config: FlatBottomConstraintConfig, *, rngs: nnx.Rngs | None = None) -> None:
         """Initialize the flat-bottom constraint extension.
 
         Args:
             config: Flat-bottom constraint configuration.
-            rngs: Optional RNG keys (unused; kept for extension API uniformity).
+            rngs: Unused; every extension's constructor takes it.
 
         Raises:
             TypeError: If ``config`` is not a ``FlatBottomConstraintConfig``.
@@ -212,143 +308,26 @@ class FlatBottomConstraintExtension(ConstraintExtension):
             )
         super().__init__(config, rngs=rngs)
 
-    def _effective_bounds(self) -> tuple[float | None, float | None]:
-        """Return effective lower and upper bounds including deadband tolerance."""
-        lo = None if self.config.lower is None else self.config.lower - self.config.tolerance
-        hi = None if self.config.upper is None else self.config.upper + self.config.tolerance
-        return lo, hi
-
-    def __call__(
-        self,
-        inputs: Any,
-        model_outputs: Any,
-        **kwargs: Any,
-    ) -> dict[str, jax.Array]:
-        """Evaluate flat-bottom constraint loss and violation metrics.
-
-        Args:
-            inputs: Optional input mapping (may contain ``config.mask_key``).
-            model_outputs: Array or mapping containing ``config.value_key``.
-            **kwargs: Optional ``mask`` override array.
-
-        Returns:
-            Dictionary of scalar JAX array metrics.
-        """
-        values = _extract_array(model_outputs, self.config.value_key)
-        if not self.is_enabled():
-            zero = jnp.asarray(0.0, dtype=values.dtype)
-            return {
-                "loss": zero,
-                "max_violation": zero,
-                "mean_violation": zero,
-                "violation_rate": zero,
-                "is_feasible": jnp.asarray(1.0, dtype=values.dtype),
-            }
-        mask = kwargs.get("mask")
-        if mask is None:
-            mask = _extract_mask(inputs, self.config.mask_key)
-        excess = flat_bottom_excess(
-            values,
-            lower=self.config.lower,
-            upper=self.config.upper,
-            tolerance=self.config.tolerance,
+    def _projection_bounds(self) -> tuple[float | None, float | None]:
+        """Return the interval widened by the tolerance."""
+        lower, upper, tolerance = self.config.lower, self.config.upper, self.config.tolerance
+        return (
+            None if lower is None else lower - tolerance,
+            None if upper is None else upper + tolerance,
         )
-        penalty = flat_bottom_penalty(
-            values,
-            lower=self.config.lower,
-            upper=self.config.upper,
-            tolerance=self.config.tolerance,
-            power=self.config.power,
-        )
-        return _interval_metrics(excess, penalty, weight=self.config.weight, mask=mask)
-
-    def loss_fn(
-        self,
-        batch: dict[str, Any],
-        model_outputs: Any,
-        **kwargs: Any,
-    ) -> jax.Array:
-        """Compute the weighted flat-bottom constraint loss.
-
-        Args:
-            batch: Batch mapping (may carry ``config.mask_key``).
-            model_outputs: Array or mapping containing ``config.value_key``.
-            **kwargs: Optional ``mask`` override array.
-
-        Returns:
-            Scalar JAX array loss.
-        """
-        values = _extract_array(model_outputs, self.config.value_key)
-        if not self.is_enabled():
-            return jnp.asarray(0.0, dtype=values.dtype)
-        mask = kwargs.get("mask")
-        if mask is None:
-            mask = _extract_mask(batch, self.config.mask_key)
-        penalty = flat_bottom_penalty(
-            values,
-            lower=self.config.lower,
-            upper=self.config.upper,
-            tolerance=self.config.tolerance,
-            power=self.config.power,
-        )
-        return jnp.asarray(self.config.weight, dtype=penalty.dtype) * _masked_mean(penalty, mask)
-
-    def validate(self, outputs: Any) -> dict[str, jax.Array]:
-        """Validate outputs against the configured flat-bottom interval.
-
-        Args:
-            outputs: Array or mapping containing ``config.value_key``.
-
-        Returns:
-            Dictionary of scalar JAX array validation metrics.
-        """
-        return self({}, outputs)
-
-    def project(self, outputs: Any) -> Any:
-        """Project outputs onto the feasible flat-bottom interval.
-
-        Args:
-            outputs: Array or mapping containing ``config.value_key``.
-
-        Returns:
-            Projected array or updated mapping copy when projection is enabled.
-
-        Raises:
-            KeyError: If ``outputs`` is a mapping and ``config.value_key`` is ``None``.
-        """
-        if not self.is_enabled() or not self.config.projection_enabled:
-            return outputs
-        lo, hi = self._effective_bounds()
-        if isinstance(outputs, Mapping):
-            key = self.config.value_key
-            if key is None:
-                raise KeyError("value_key must be set when projecting mapping outputs")
-            updated = dict(outputs)
-            updated[key] = box_project(jnp.asarray(outputs[key]), lower=lo, upper=hi)
-            return updated
-        return box_project(jnp.asarray(outputs), lower=lo, upper=hi)
 
 
-class BoxConstraintExtension(ConstraintExtension):
-    """Domain-agnostic box-bound constraint extension.
-
-    Enforces ``[lower, upper]`` box constraints via smooth penalty loss,
-    pure-array validation metrics, and hard elementwise projection.
-    """
+class BoxConstraintExtension(_IntervalConstraint):
+    """Keeps an output in ``[lower, upper]``, and projects onto exactly that."""
 
     config: BoxConstraintConfig
 
-    def __init__(
-        self,
-        config: BoxConstraintConfig,
-        *,
-        rngs: nnx.Rngs | None = None,
-    ) -> None:
+    def __init__(self, config: BoxConstraintConfig, *, rngs: nnx.Rngs | None = None) -> None:
         """Initialize the box constraint extension.
 
         Args:
             config: Box constraint configuration.
-            rngs: Optional RNG keys (unused; kept for extension API uniformity).
+            rngs: Unused; every extension's constructor takes it.
 
         Raises:
             TypeError: If ``config`` is not a ``BoxConstraintConfig``.
@@ -356,118 +335,6 @@ class BoxConstraintExtension(ConstraintExtension):
         if not isinstance(config, BoxConstraintConfig):
             raise TypeError(f"config must be BoxConstraintConfig, got {type(config).__name__}")
         super().__init__(config, rngs=rngs)
-
-    def __call__(
-        self,
-        inputs: Any,
-        model_outputs: Any,
-        **kwargs: Any,
-    ) -> dict[str, jax.Array]:
-        """Evaluate box constraint loss and violation metrics.
-
-        Args:
-            inputs: Unused input payload.
-            model_outputs: Array or mapping containing ``config.value_key``.
-            **kwargs: Optional ``mask`` array.
-
-        Returns:
-            Dictionary of scalar JAX array metrics.
-        """
-        del inputs
-        values = _extract_array(model_outputs, self.config.value_key)
-        if not self.is_enabled():
-            zero = jnp.asarray(0.0, dtype=values.dtype)
-            return {
-                "loss": zero,
-                "max_violation": zero,
-                "mean_violation": zero,
-                "violation_rate": zero,
-                "is_feasible": jnp.asarray(1.0, dtype=values.dtype),
-            }
-        mask = kwargs.get("mask")
-        excess = flat_bottom_excess(
-            values,
-            lower=self.config.lower,
-            upper=self.config.upper,
-            tolerance=self.config.tolerance,
-        )
-        penalty = flat_bottom_penalty(
-            values,
-            lower=self.config.lower,
-            upper=self.config.upper,
-            tolerance=self.config.tolerance,
-            power=self.config.power,
-        )
-        return _interval_metrics(excess, penalty, weight=self.config.weight, mask=mask)
-
-    def loss_fn(
-        self,
-        batch: dict[str, Any],
-        model_outputs: Any,
-        **kwargs: Any,
-    ) -> jax.Array:
-        """Compute weighted box constraint violation loss.
-
-        Args:
-            batch: Unused batch mapping.
-            model_outputs: Array or mapping containing ``config.value_key``.
-            **kwargs: Optional ``mask`` array.
-
-        Returns:
-            Scalar JAX array loss.
-        """
-        del batch
-        values = _extract_array(model_outputs, self.config.value_key)
-        if not self.is_enabled():
-            return jnp.asarray(0.0, dtype=values.dtype)
-        penalty = flat_bottom_penalty(
-            values,
-            lower=self.config.lower,
-            upper=self.config.upper,
-            tolerance=self.config.tolerance,
-            power=self.config.power,
-        )
-        return jnp.asarray(self.config.weight, dtype=penalty.dtype) * _masked_mean(
-            penalty, kwargs.get("mask")
-        )
-
-    def validate(self, outputs: Any) -> dict[str, jax.Array]:
-        """Validate outputs against ``[lower, upper]`` bounds.
-
-        Args:
-            outputs: Array or mapping containing ``config.value_key``.
-
-        Returns:
-            Dictionary of scalar JAX array validation metrics.
-        """
-        return self({}, outputs)
-
-    def project(self, outputs: Any) -> Any:
-        """Project outputs onto ``[lower, upper]``.
-
-        Args:
-            outputs: Array or mapping containing ``config.value_key``.
-
-        Returns:
-            Projected array or updated mapping copy when projection is enabled.
-
-        Raises:
-            KeyError: If ``outputs`` is a mapping and ``config.value_key`` is ``None``.
-        """
-        if not self.is_enabled() or not self.config.projection_enabled:
-            return outputs
-        if isinstance(outputs, Mapping):
-            key = self.config.value_key
-            if key is None:
-                raise KeyError("value_key must be set when projecting mapping outputs")
-            updated = dict(outputs)
-            updated[key] = box_project(
-                jnp.asarray(outputs[key]),
-                lower=self.config.lower,
-                upper=self.config.upper,
-            )
-            return updated
-        return box_project(jnp.asarray(outputs), lower=self.config.lower, upper=self.config.upper)
 
 
 class PotentialGuidanceExtension(SamplingExtension):
@@ -544,17 +411,21 @@ class PotentialGuidanceExtension(SamplingExtension):
         Args:
             score: Unconditional or conditional score prediction.
             timestep: Current sampling timestep.
-            context: Sampling context; reads ``sample`` (defaulting to ``score``)
-                and optional ``guidance_weight`` (defaulting to ``1.0``).
+            context: Sampling context; reads ``sample``, the point the potential is
+                evaluated at, and optional ``guidance_weight`` (defaulting to ``1.0``).
 
         Returns:
             Guided score array with the same shape as ``score``.
+
+        Raises:
+            KeyError: If the extension is enabled and ``context`` has no ``sample``.
         """
         del timestep
         if not self.is_enabled():
             return score
-        sample = jnp.asarray(context.get("sample", score))
-        grad = self.potential_grad(sample, context)
+        if "sample" not in context:
+            raise KeyError("modify_score needs context['sample'], the point to evaluate at")
+        grad = self.potential_grad(jnp.asarray(context["sample"]), context)
         step_weight = jnp.asarray(context.get("guidance_weight", 1.0), dtype=score.dtype)
         scale = jnp.asarray(self.config.guidance_scale, dtype=score.dtype) * step_weight
         return score + scale * grad
