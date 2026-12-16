@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TransformerEncoderBlock` takes the `activation`, `layer_norm_epsilon` and `attention_fn`, and
   `core.layers.positional.rotary_dot_product_attention` is an `attention_fn` with rotary
   positions.
+- PixelCNN `generate` and `inpaint` take `top_k` and `top_p`.
 
 ### Breaking
 
@@ -60,6 +61,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   further positional argument.
 - `PixelCNNResidualBlock` has no `mask_type`, since only type "B" is a residual block, and
   `MaskedConv2D` takes `image_channels`.
+- PixelCNN `generate` and `inpaint` return integer images, as the model reads them, and draw with
+  one key per value, so a seed gives other images than before. `sample_with_conditioning` raises
+  `NotImplementedError` and names `inpaint`; a token prefix has no meaning for an image. The
+  forward pass takes no `training` argument, which it never read.
 
 ### Fixed
 
@@ -116,6 +121,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and WaveNet reads a padded position as an empty one. Both accepted the argument and ignored it.
 - PixelCNN orders the channels of a pixel, as published: green reads red, and blue reads red and
   green. Every channel was predicted without the others, though generation fills them one by one.
+- PixelCNN `generate` and `inpaint` run the model in inference mode and compile one loop, so they
+  can be called inside `nnx.jit` and `nnx.vmap`, with a traced `inpaint` mask.
 
 ### Removed
 

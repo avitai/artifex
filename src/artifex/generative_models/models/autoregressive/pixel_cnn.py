@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 import jax
@@ -9,6 +11,8 @@ import jax.numpy as jnp
 from flax import nnx
 
 from artifex.generative_models.core.configuration import PixelCNNConfig
+from artifex.generative_models.core.sampling.inference import inference_function
+from artifex.generative_models.core.sampling.tokens import sample_token
 from artifex.generative_models.models.autoregressive.base import AutoregressiveModel
 
 
@@ -276,14 +280,13 @@ class PixelCNN(AutoregressiveModel):
             )
 
     def __call__(
-        self, x: jax.Array, *, rngs: nnx.Rngs | None = None, training: bool = False, **kwargs: Any
+        self, x: jax.Array, *, rngs: nnx.Rngs | None = None, **kwargs: Any
     ) -> dict[str, Any]:
         """Forward pass through PixelCNN.
 
         Args:
             x: Input images [batch, height, width, channels] with integer values [0, 255]
             rngs: Random number generators
-            training: Whether in training mode
             **kwargs: Additional keyword arguments
 
         Returns:
@@ -331,53 +334,70 @@ class PixelCNN(AutoregressiveModel):
         *,
         rngs: nnx.Rngs | None = None,
         temperature: float = 1.0,
+        top_k: int | None = None,
+        top_p: float | None = None,
         **kwargs: Any,
     ) -> jax.Array:
-        """Generate images pixel by pixel.
+        """Generate images value by value, with the model in inference mode.
 
         Args:
             n_samples: Number of images to generate
             rngs: Random number generators
             temperature: Sampling temperature
-            **kwargs: Additional keyword arguments
+            top_k: Number of most likely values to keep
+            top_p: Probability the kept values reach
+            **kwargs: Additional keyword arguments of the forward pass
 
         Returns:
-            Generated images [n_samples, height, width, channels]
+            Integer images [n_samples, height, width, channels]
         """
-        if rngs is None:
-            rngs = self._rngs
+        height, width, _ = self.image_shape
+        return self._draw_pixels(
+            jnp.zeros((n_samples, *self.image_shape), dtype=jnp.int32),
+            jnp.ones((height, width), dtype=jnp.bool_),
+            partial(sample_token, temperature=temperature, top_k=top_k, top_p=top_p),
+            rngs,
+            **kwargs,
+        )
 
-        height, width, channels = self.image_shape
+    def _draw_pixels(
+        self,
+        images: jax.Array,
+        is_missing: jax.Array,
+        draw_values: Callable[[jax.Array, jax.Array], jax.Array],
+        rngs: nnx.Rngs | None,
+        **kwargs: Any,
+    ) -> jax.Array:
+        """Draw the missing pixels in raster order, channel by channel.
 
-        # Initialize images with zeros
-        images = jnp.zeros((n_samples, height, width, channels))
+        Each value is drawn given every value before it, so it takes one forward pass.
 
-        # Get sampling key
-        sample_key = self._get_rng_key(rngs, "sample")
+        Args:
+            images: Integer images [batch, height, width, channels]
+            is_missing: Boolean mask [height, width] of the pixels to draw
+            draw_values: Draws a value from each row of logits with a key
+            rngs: Random number generators (the model's own if None)
+            **kwargs: Additional keyword arguments of the forward pass
 
-        # Generate pixel by pixel in raster scan order
-        for h in range(height):
-            for w in range(width):
-                for c in range(channels):
-                    # Get predictions for current state
-                    outputs = self(images, rngs=rngs, training=False, **kwargs)
-                    logits_spatial = outputs["logits_spatial"]
+        Returns:
+            The completed images.
+        """
+        key = self._get_rng_key(self._rngs if rngs is None else rngs, "sample")
+        call = inference_function(self)
+        batch_size, height, width, channels = images.shape
 
-                    # Extract logits for current pixel and channel
-                    current_logits = logits_spatial[:, h, w, c, :]  # [n_samples, vocab_size]
+        def draw(values: jax.Array, position: jax.Array) -> jax.Array:
+            logits = call(values.reshape(images.shape), **kwargs)["logits"][:, position]
+            drawn = draw_values(logits, jax.random.fold_in(key, position))
+            return values.at[:, position].set(drawn.astype(values.dtype))
 
-                    # Apply temperature
-                    if temperature != 1.0:
-                        current_logits = current_logits / temperature
+        def visit(values: jax.Array, position: jax.Array) -> tuple[jax.Array, None]:
+            missing = is_missing.reshape(-1)[position // channels]
+            return jax.lax.cond(missing, draw, lambda kept, _: kept, values, position), None
 
-                    # Sample pixel value
-                    sample_key, subkey = jax.random.split(sample_key)
-                    pixel_values = jax.random.categorical(subkey, current_logits, axis=-1)
-
-                    # Update images
-                    images = images.at[:, h, w, c].set(pixel_values)
-
-        return images
+        values = images.reshape(batch_size, -1)
+        positions = jnp.arange(height * width * channels)
+        return jax.lax.scan(visit, values, positions)[0].reshape(images.shape)
 
     def loss_fn(
         self,
@@ -444,7 +464,7 @@ class PixelCNN(AutoregressiveModel):
             Log probabilities [batch]
         """
         # Get model outputs
-        outputs = self(x, rngs=rngs, training=False, **kwargs)
+        outputs = self(x, rngs=rngs, **kwargs)
         logits_spatial = outputs["logits_spatial"]
 
         # Vectorized log probability over all pixels
@@ -460,7 +480,22 @@ class PixelCNN(AutoregressiveModel):
 
         return image_log_probs
 
-    def inpaint(
+    def sample_with_conditioning(self, *args: Any, **kwargs: Any) -> jax.Array:
+        """Refuse a token prefix: an image is conditioned on pixels.
+
+        Args:
+            *args: Ignored.
+            **kwargs: Ignored.
+
+        Returns:
+            Never returns.
+
+        Raises:
+            NotImplementedError: Always.
+        """
+        raise NotImplementedError("use inpaint(...) to condition an image on known pixels.")
+
+    def inpaint(  # noqa: PLR0913  # the options of sample_token, by the same names
         self,
         conditioning: jax.Array,
         mask: jax.Array,
@@ -468,9 +503,14 @@ class PixelCNN(AutoregressiveModel):
         *,
         rngs: nnx.Rngs | None = None,
         temperature: float = 1.0,
+        top_k: int | None = None,
+        top_p: float | None = None,
         **kwargs: Any,
     ) -> jax.Array:
-        """Generate images with spatial conditioning (inpainting).
+        """Draw the missing pixels of an image, with the model in inference mode.
+
+        Each pixel is drawn given the pixels before it in raster order, kept or drawn. Kept
+        pixels that come later do not influence it.
 
         Args:
             conditioning: Conditioning image [height, width, channels]
@@ -478,46 +518,17 @@ class PixelCNN(AutoregressiveModel):
             n_samples: Number of samples to generate
             rngs: Random number generators
             temperature: Sampling temperature
-            **kwargs: Additional keyword arguments
+            top_k: Number of most likely values to keep
+            top_p: Probability the kept values reach
+            **kwargs: Additional keyword arguments of the forward pass
 
         Returns:
-            Generated images [n_samples, height, width, channels]
+            Integer images [n_samples, height, width, channels]
         """
-        if rngs is None:
-            rngs = self._rngs
-
-        height, width, channels = self.image_shape
-
-        # Expand conditioning for multiple samples
-        images = jnp.tile(conditioning[None], (n_samples, 1, 1, 1))
-
-        # Get sampling key
-        sample_key = self._get_rng_key(rngs, "sample")
-
-        # Generate only unmasked pixels
-        for h in range(height):
-            for w in range(width):
-                # Skip if this pixel should be kept from conditioning
-                if mask[h, w] == 1:
-                    continue
-
-                for c in range(channels):
-                    # Get predictions for current state
-                    outputs = self(images, rngs=rngs, training=False, **kwargs)
-                    logits_spatial = outputs["logits_spatial"]
-
-                    # Extract logits for current pixel and channel
-                    current_logits = logits_spatial[:, h, w, c, :]
-
-                    # Apply temperature
-                    if temperature != 1.0:
-                        current_logits = current_logits / temperature
-
-                    # Sample pixel value
-                    sample_key, subkey = jax.random.split(sample_key)
-                    pixel_values = jax.random.categorical(subkey, current_logits, axis=-1)
-
-                    # Update images
-                    images = images.at[:, h, w, c].set(pixel_values)
-
-        return images
+        return self._draw_pixels(
+            jnp.tile(conditioning[None].astype(jnp.int32), (n_samples, 1, 1, 1)),
+            mask == 0,
+            partial(sample_token, temperature=temperature, top_k=top_k, top_p=top_p),
+            rngs,
+            **kwargs,
+        )
