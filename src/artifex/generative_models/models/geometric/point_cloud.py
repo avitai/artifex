@@ -98,9 +98,11 @@ class PointCloudModel(GeometricModel):
         Returns:
             dictionary with model outputs.
         """
-        # If x is a direct array, convert it to a dict with "positions" key
-        if isinstance(x, jax.Array) and not isinstance(x, dict):
+        # The flattened arrays below go into a dict of the model's own, not the caller's
+        if isinstance(x, jax.Array):
             x = {"positions": x}
+        elif x is not None:
+            x = dict(x)
 
         # Get batch size
         batch_size = 1

@@ -614,21 +614,12 @@
     },
     "src/artifex/generative_models/models/geometric/point_cloud.py:method:PointCloudModel.__call__": {
       "complexity": 35,
-      "endline": 243,
+      "endline": 244,
       "kind": "method",
-      "lineno": 87,
+      "lineno": 86,
       "path": "src/artifex/generative_models/models/geometric/point_cloud.py",
       "qualname": "PointCloudModel.__call__",
       "rank": "E"
-    },
-    "src/artifex/generative_models/models/geometric/protein_point_cloud.py:method:ProteinPointCloudModel.__call__": {
-      "complexity": 12,
-      "endline": 134,
-      "kind": "method",
-      "lineno": 56,
-      "path": "src/artifex/generative_models/models/geometric/protein_point_cloud.py",
-      "qualname": "ProteinPointCloudModel.__call__",
-      "rank": "C"
     },
     "src/artifex/generative_models/models/vae/encoders.py:function:create_encoder": {
       "complexity": 11,
