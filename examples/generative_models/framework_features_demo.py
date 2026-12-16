@@ -198,35 +198,24 @@ def demonstrate_factory_pattern(model_config):
     echo("2. FACTORY PATTERN")
     echo("=" * 60)
 
-    # Set up RNGs
-    key = jax.random.key(42)
-    rngs = nnx.Rngs(params=key, dropout=key)
+    rngs = nnx.Rngs(42)
 
-    model = None  # Initialize model variable
-    try:
-        # Create model using factory
-        echo("\nCreating model using factory...")
-        model = create_model(model_config, rngs=rngs)
-        echo(f"✓ Model created: {type(model).__name__}")
+    # Create model using factory
+    echo("\nCreating model using factory...")
+    model = create_model(model_config, rngs=rngs)
+    echo(f"✓ Model created: {type(model).__name__}")
 
-        # Test the model
-        batch_size = 4
-        test_input = jax.random.normal(key, (batch_size, *model_config.encoder.input_shape))
+    # VAE forward pass
+    batch_size = 4
+    test_input = jax.random.normal(rngs.data(), (batch_size, *model_config.encoder.input_shape))
+    outputs = model(test_input)
+    echo("✓ Forward pass successful")
+    echo(f"  Output keys: {list(outputs.keys())}")
 
-        # VAE forward pass
-        outputs = model(test_input, rngs=rngs)
-        echo("✓ Forward pass successful")
-        echo(f"  Output keys: {list(outputs.keys())}")
-
-        # Generate samples
-        if hasattr(model, "generate"):
-            samples = model.generate(num_samples=2, rngs=rngs)
-            echo("✓ Generation successful")
-            echo(f"  Generated shape: {samples.shape}")
-
-    except (AttributeError, RuntimeError, TypeError, ValueError) as e:
-        echo(f"Note: Factory creation encountered: {e}")
-        echo("This is expected for some model types in the example")
+    # Generate samples
+    samples = model.generate(n_samples=2)
+    echo("✓ Generation successful")
+    echo(f"  Generated shape: {samples.shape}")
 
     return model
 
@@ -263,9 +252,9 @@ def demonstrate_loss_system():
     echo("=" * 60)
 
     # Create dummy data
-    key = jax.random.key(42)
-    predictions = jax.random.normal(key, (8, 32))
-    targets = jax.random.normal(key, (8, 32))
+    prediction_key, target_key = jax.random.split(jax.random.key(42))
+    predictions = jax.random.normal(prediction_key, (8, 32))
+    targets = jax.random.normal(target_key, (8, 32))
 
     # Single loss
     echo("\nSingle loss function:")
@@ -329,7 +318,7 @@ def demonstrate_sampling_methods():
         # Simple Gaussian
         return -0.5 * jnp.sum(x**2)
 
-    key = jax.random.key(42)
+    mcmc_key, sde_key = jax.random.split(jax.random.key(42))
     init_state = jnp.zeros(5)
 
     # MCMC sampling
@@ -337,7 +326,7 @@ def demonstrate_sampling_methods():
     mcmc_samples = mcmc_sampling(
         log_density_fn=log_prob_fn,
         init_state=init_state,
-        key=key,
+        key=mcmc_key,
         n_samples=100,
         n_burnin=50,
         step_size=0.1,
@@ -360,7 +349,7 @@ def demonstrate_sampling_methods():
         diffusion_fn=diffusion_fn,
         init_state=init_state,
         t_span=(0.0, 1.0),
-        key=key,
+        key=sde_key,
         n_steps=100,
     )
     echo(f"  Final sample: {sde_samples}")
@@ -457,44 +446,3 @@ demonstrate_modality_system()
 - Add new modality support
 - Build custom model architectures using the framework
 """
-
-
-# %%
-def main():
-    """Run all demonstrations."""
-    echo()
-    echo("🚀 " * 20)
-    echo("ARTIFEX FRAMEWORK FEATURES DEMONSTRATION")
-    echo("🚀 " * 20)
-    echo()
-
-    echo("This example demonstrates proper usage of Artifex framework features:")
-    echo("- Unified configuration system")
-    echo("- Factory pattern for model creation")
-    echo("- Explicit loss composition")
-    echo("- Sampling methods")
-    echo("- Modality system")
-
-    # Run demonstrations
-    model_config = demonstrate_configuration_system()
-    demonstrate_factory_pattern(model_config)
-    demonstrate_loss_system()
-    demonstrate_sampling_methods()
-    demonstrate_modality_system()
-
-    echo()
-
-    echo("=" * 60)
-    echo("✅ Framework features demonstration completed!")
-    echo("=" * 60)
-
-    echo("\nKey takeaways:")
-    echo("1. Use family-specific typed configs for model definitions")
-    echo("2. Use the factory system (create_model) instead of direct instantiation")
-    echo("3. Keep multi-term objectives explicit and JAX-native")
-    echo("4. Use provided sampling methods for generation")
-    echo("5. Apply modality adapters for domain-specific features")
-
-
-if __name__ == "__main__":
-    main()
