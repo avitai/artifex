@@ -11,14 +11,21 @@ from flax import nnx
 from artifex.generative_models.core.configuration import TransformerConfig
 from artifex.generative_models.core.layers import (
     create_causal_mask,
+    LearnedPositionalEncoding,
     SinusoidalPositionalEncoding,
     TransformerEncoderBlock,
 )
+from artifex.generative_models.core.layers.flash_attention import flash_dot_product_attention
+from artifex.generative_models.core.layers.positional import rotary_dot_product_attention
 from artifex.generative_models.core.sampling.inference import inference_function
 from artifex.generative_models.models.autoregressive.base import AutoregressiveModel
 
 
-# Positional encoding is now imported from core.layers
+# The encodings added to the embeddings. A rotary encoding acts inside the attention.
+_ADDED_ENCODINGS = {
+    "sinusoidal": SinusoidalPositionalEncoding,
+    "learned": LearnedPositionalEncoding,
+}
 
 
 class TransformerAutoregressiveModel(AutoregressiveModel):
@@ -32,7 +39,7 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         self,
         config: TransformerConfig,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
     ):
         """Initialize transformer autoregressive model.
 
@@ -45,9 +52,6 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         """
         if not isinstance(config, TransformerConfig):
             raise TypeError(f"config must be TransformerConfig, got {type(config).__name__}")
-
-        if rngs is None:
-            rngs = nnx.Rngs(params=jax.random.key(0), dropout=jax.random.key(1))
 
         super().__init__(
             vocab_size=config.vocab_size,
@@ -65,7 +69,6 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         self.num_heads = network.num_heads
         self.mlp_dim = int(network.embed_dim * network.mlp_ratio)
         self.dropout_rate = config.dropout_rate
-        self.use_positional_encoding = network.positional_encoding != "none"
 
         # Token embedding
         self.token_embedding = nnx.Embed(
@@ -74,14 +77,11 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
             rngs=rngs,
         )
 
-        # Positional encoding
-        if self.use_positional_encoding:
-            self.pos_encoding = SinusoidalPositionalEncoding(
-                dim=self.embed_dim,
-                max_len=config.sequence_length,
-                dropout_rate=0.0,  # No dropout in positional encoding
-                rngs=rngs,
-            )
+        encoding = _ADDED_ENCODINGS.get(network.positional_encoding)
+        self.pos_encoding = encoding and encoding(
+            dim=self.embed_dim, max_len=config.sequence_length, rngs=rngs
+        )
+        is_rotary = network.positional_encoding == "rotary"
 
         # Dropout
         if self.dropout_rate > 0:
@@ -95,17 +95,25 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
                 num_heads=self.num_heads,
                 mlp_ratio=network.mlp_ratio,
                 dropout_rate=self.dropout_rate,
+                attention_dropout_rate=network.attention_dropout_rate,
+                use_bias=network.use_bias,
+                activation=network.activation,
+                layer_norm_epsilon=network.layer_norm_eps,
+                attention_fn=(
+                    rotary_dot_product_attention if is_rotary else flash_dot_product_attention
+                ),
                 rngs=rngs,
             )
             self.transformer_layers.append(layer)
 
         # Layer normalization before output
-        self.layer_norm = nnx.LayerNorm(self.embed_dim, rngs=rngs)
+        self.layer_norm = nnx.LayerNorm(self.embed_dim, epsilon=network.layer_norm_eps, rngs=rngs)
 
         # Output projection to vocabulary
         self.output_projection = nnx.Linear(
             in_features=self.embed_dim,
             out_features=config.vocab_size,
+            use_bias=network.use_bias,
             rngs=rngs,
         )
 
@@ -130,7 +138,7 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         embeddings = self.token_embedding(x)
 
         # Add positional encoding
-        if self.use_positional_encoding:
+        if self.pos_encoding is not None:
             embeddings = self.pos_encoding(embeddings, rngs=rngs)
 
         # Apply dropout

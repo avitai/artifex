@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compile and map.
 - `core.sampling.inference_function` returns a pure function that calls a model in inference mode,
   for use inside `jax.lax` loops.
+- `TransformerEncoderBlock` takes the `activation`, `layer_norm_epsilon` and `attention_fn`, and
+  `core.layers.positional.rotary_dot_product_attention` is an `attention_fn` with rotary
+  positions.
 
 ### Breaking
 
@@ -48,6 +51,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prompt, and the first drawn token is the next one. `beam_search` takes no `rngs`.
   `generate` refuses a `temperature` that is not positive, a `top_k` below 1 and a `top_p` outside
   (0, 1].
+- `TransformerAutoregressiveModel` requires `rngs`, like the other models, and has no
+  `use_positional_encoding` attribute; `pos_encoding` is `None` when nothing is added to the
+  embeddings.
 
 ### Fixed
 
@@ -91,6 +97,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `beam_search` starts from one beam, so it no longer returns copies of one sequence.
 - Autoregressive decoding runs the model with dropout off and compiles one loop. It recompiled
   the transformer at every length.
+- `TransformerAutoregressiveModel` reads `positional_encoding`, `attention_dropout_rate`,
+  `use_bias`, `activation` and `layer_norm_eps` from its network config. It used the sinusoidal
+  encoding for `"learned"` and `"rotary"`, and the defaults of the other four.
 
 ### Removed
 

@@ -1,5 +1,7 @@
 """Tests for transformer autoregressive models."""
 
+from typing import Any
+
 import jax
 import jax.numpy as jnp
 import pytest
@@ -86,38 +88,6 @@ class TestTransformerAutoregressiveModel:
 
         # Check output is finite
         assert jnp.isfinite(outputs["logits"]).all()
-
-    def test_positional_encoding_configuration(self, network_config, rngs: nnx.Rngs):
-        """Test positional encoding can be enabled/disabled."""
-        # With positional encoding (default: sinusoidal)
-        config_with_pos = TransformerConfig(
-            name="test_with_pos",
-            vocab_size=1000,
-            sequence_length=128,
-            network=network_config,
-            num_layers=2,
-        )
-        model_with_pos = TransformerAutoregressiveModel(config_with_pos, rngs=rngs)
-        assert hasattr(model_with_pos, "pos_encoding")
-
-        # Without positional encoding
-        network_no_pos = TransformerNetworkConfig(
-            name="no_pos_network",
-            hidden_dims=(256, 512),
-            activation="gelu",
-            embed_dim=256,
-            num_heads=4,
-            positional_encoding="none",
-        )
-        config_without_pos = TransformerConfig(
-            name="test_no_pos",
-            vocab_size=1000,
-            sequence_length=128,
-            network=network_no_pos,
-            num_layers=2,
-        )
-        model_without_pos = TransformerAutoregressiveModel(config_without_pos, rngs=rngs)
-        assert not hasattr(model_without_pos, "pos_encoding")
 
     def test_generation_basic(self, transformer_config, rngs: nnx.Rngs):
         """Test basic text generation."""
@@ -509,3 +479,71 @@ class TestTransformerIntegration:
 
         # Check gradients exist for parameters
         assert grads is not None
+
+
+def _small_transformer(**options: Any) -> TransformerAutoregressiveModel:
+    """A transformer over 7 tokens whose network takes ``options``."""
+    network = TransformerNetworkConfig(
+        **{
+            "name": "network",
+            "hidden_dims": (8,),
+            "activation": "gelu",
+            "embed_dim": 8,
+            "num_heads": 2,
+            **options,
+        }
+    )
+    config = TransformerConfig(
+        name="small", vocab_size=7, sequence_length=6, network=network, num_layers=2
+    )
+    return TransformerAutoregressiveModel(config, rngs=nnx.Rngs(0))
+
+
+class TestNetworkConfigIsRead:
+    """Each field of the network config changes the model."""
+
+    TOKENS = jnp.array([[1, 2, 3, 4, 5, 6]])
+
+    @pytest.mark.parametrize(
+        "option",
+        [
+            {"activation": "relu"},
+            {"layer_norm_eps": 0.1},
+            {"positional_encoding": "learned"},
+            {"positional_encoding": "rotary"},
+            {"positional_encoding": "none"},
+        ],
+        ids=str,
+    )
+    def test_an_option_changes_the_prediction(self, option: dict[str, Any]) -> None:
+        default, changed = _small_transformer(), _small_transformer(**option)
+
+        assert jnp.any(default(self.TOKENS)["logits"] != changed(self.TOKENS)["logits"])
+
+    def test_use_bias(self) -> None:
+        """Only the layer normalizations keep a bias."""
+        state = nnx.to_flat_state(nnx.state(_small_transformer(use_bias=False), nnx.Param))
+
+        biased = {path[-2] for path, _ in state if path[-1] == "bias"}
+        assert biased == {"layer_norm", "norm1", "norm2"}
+
+    def test_attention_dropout_rate(self) -> None:
+        """The attention drops while training, and not in inference."""
+        model = _small_transformer(attention_dropout_rate=0.5)
+        first, second = (model(self.TOKENS, rngs=nnx.Rngs(dropout=i))["logits"] for i in (0, 1))
+        model.eval()
+
+        assert jnp.any(first != second)
+        assert jnp.array_equal(
+            model(self.TOKENS)["logits"], model(self.TOKENS, rngs=nnx.Rngs(0))["logits"]
+        )
+
+    @pytest.mark.parametrize("encoding", ["sinusoidal", "learned", "rotary", "none"])
+    def test_a_prediction_depends_on_the_tokens_before_it(self, encoding: str) -> None:
+        model = _small_transformer(positional_encoding=encoding)
+        changes = jnp.eye(6, dtype=jnp.int32)
+
+        logits, reference = (model(x)["logits"] for x in (changes, jnp.zeros_like(changes)))
+
+        changed = jnp.any(logits != reference, axis=-1)
+        assert jnp.array_equal(changed, jnp.triu(jnp.ones((6, 6), jnp.bool_)))

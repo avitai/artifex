@@ -24,6 +24,8 @@ The fixed tables are `nnx.Variable`s, so an optimizer over `nnx.Param` leaves th
 - `precompute_rope_freqs(dim, max_seq_len, base=10000)`: the rotation angles' sines and cosines,
   each of shape `(max_seq_len, dim // 2)`. `dim` must be even.
 - `apply_rope(x, freqs_sin, freqs_cos)`: rotates `x` of shape `(..., length, dim)`.
+- `rotary_dot_product_attention(query, key, value, ...)`: attention that rotates the queries and
+  keys first. Pass it as `attention_fn` to `nnx.MultiHeadAttention`.
 
 ```python
 import jax.numpy as jnp
