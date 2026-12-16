@@ -232,19 +232,19 @@ class MockMultiBetaVAE(nnx.Module):
             "low": {
                 "mig_score": 0.15,
                 "fid_score": 80.0,
-                "lpips_score": 0.3,
+                "lpips_distance": 0.3,
                 "ssim_score": 0.7,
             },
             "medium": {
                 "mig_score": 0.25,
                 "fid_score": 55.0,
-                "lpips_score": 0.22,
+                "lpips_distance": 0.22,
                 "ssim_score": 0.78,
             },
             "high": {
                 "mig_score": 0.35,
                 "fid_score": 40.0,
-                "lpips_score": 0.15,
+                "lpips_distance": 0.15,
                 "ssim_score": 0.85,
             },
         }
@@ -602,7 +602,7 @@ def run_benchmark_demo():
     metrics_to_compare = [
         "mig_score",
         "fid_score",
-        "lpips_score",
+        "lpips_distance",
         "ssim_score",
         "training_time_per_epoch",
     ]
@@ -621,7 +621,7 @@ def run_benchmark_demo():
     print("\nModel Performance Comparison:")
     print("-" * 100)
     header = f"{'Model':<15} | {'MIG Score':>10} | {'FID Score':>10} | "
-    header += "{'LPIPS Score':>12} | {'SSIM Score':>10} | {'Training Time':>13}"
+    header += f"{'LPIPS Score':>12} | {'SSIM Score':>10} | {'Training Time':>13}"
     print(header)
     print("-" * 100)
 
@@ -629,7 +629,7 @@ def run_benchmark_demo():
         row = f"{model:<15} | "
         row += f"{comparison['mig_score'][i]:>10.3f} | "
         row += f"{comparison['fid_score'][i]:>10.3f} | "
-        row += f"{comparison['lpips_score'][i]:>12.3f} | "
+        row += f"{comparison['lpips_distance'][i]:>12.3f} | "
         row += f"{comparison['ssim_score'][i]:>10.3f} | "
         row += f"{comparison['training_time_per_epoch'][i]:>13.2f}h"
         print(row)
@@ -647,7 +647,7 @@ def run_benchmark_demo():
     if (
         high_quality_results["mig_score"] > 0.3
         and high_quality_results["fid_score"] < 50
-        and high_quality_results["lpips_score"] < 0.2
+        and high_quality_results["lpips_distance"] < 0.2
         and high_quality_results["ssim_score"] > 0.8
     ):
         print("✅ The high-quality model meets all target metrics!")
