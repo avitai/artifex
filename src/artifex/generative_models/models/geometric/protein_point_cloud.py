@@ -53,6 +53,51 @@ class ProteinPointCloudModel(PointCloudModel):
         # Initialize base PointCloudModel with extensions
         super().__init__(config, extensions=extensions, rngs=rngs)
 
+    def _prepare_protein_inputs(
+        self,
+        x: jax.Array | dict[str, jax.Array] | None,
+    ) -> jax.Array | dict[str, jax.Array] | None:
+        """Encode amino-acid types and broadcast them onto atom-level features."""
+        if not (isinstance(x, dict) and "aatype" in x):
+            return x
+
+        prepared = dict(x)
+        aatype = prepared["aatype"]
+        batch_size, seq_length = aatype.shape
+        aa_embeddings = self._encode_aatype(aatype)
+
+        if "atom_positions" in prepared:
+            atom_positions = prepared["atom_positions"]
+            if len(atom_positions.shape) == 4:
+                batch_size, num_residues, num_atoms, coords_dim = atom_positions.shape
+                prepared["positions"] = atom_positions.reshape(
+                    batch_size, num_residues * num_atoms, coords_dim
+                )
+
+            if aa_embeddings.ndim == 3:
+                aa_embeddings = (
+                    aa_embeddings[:, :, None, :]
+                    .repeat(self.num_atoms, axis=2)
+                    .reshape(batch_size, seq_length * self.num_atoms, self.embed_dim)
+                )
+
+            prepared["features"] = aa_embeddings
+
+        return prepared
+
+    def _resolve_atom_shape(
+        self,
+        positions: jax.Array,
+        input_atom_shape: tuple[int, int, int, int] | None,
+    ) -> tuple[int, int, int, int] | None:
+        """Return the 4D protein coordinate shape when coordinates match residue layout."""
+        if input_atom_shape is not None or positions.ndim != 3:
+            return input_atom_shape
+        batch_size, num_points, coord_dim = positions.shape
+        if num_points == self.num_residues * self.num_atoms:
+            return (batch_size, self.num_residues, self.num_atoms, coord_dim)
+        return None
+
     def __call__(
         self,
         x: jax.Array | dict[str, jax.Array] | None = None,
@@ -68,64 +113,19 @@ class ProteinPointCloudModel(PointCloudModel):
         Returns:
             Dictionary of outputs.
         """
-        # Process amino acid types if provided
-        if isinstance(x, dict) and "aatype" in x:
-            x = dict(x)
-            aatype = x["aatype"]
-            batch_size, seq_length = aatype.shape
+        prepared_x = self._prepare_protein_inputs(x)
+        outputs = super().__call__(prepared_x, rngs=rngs)
 
-            # Encode amino acid types
-            aa_embeddings = self._encode_aatype(aatype)  # [batch, residues, embed_dim]
-
-            # If atom positions are provided in protein format [batch, residues, atoms, 3]
-            if "atom_positions" in x:
-                atom_positions = x["atom_positions"]  # [batch, residues, atoms, 3]
-
-                # Check if we need to reshape to [batch, residues*atoms, 3]
-                if len(atom_positions.shape) == 4:
-                    batch_size, num_residues, num_atoms, coords_dim = atom_positions.shape
-                    # Reshape to [batch, residues*atoms, 3]
-                    atom_positions = atom_positions.reshape(
-                        batch_size, num_residues * num_atoms, coords_dim
-                    )
-                    x["positions"] = atom_positions
-
-                # Broadcast aa_embeddings to match atom positions
-                if len(aa_embeddings.shape) == 3:  # [batch, residues, embed_dim]
-                    # Add atom dimension
-                    aa_embeddings = aa_embeddings[:, :, None, :]  # [batch, residues, 1, embed_dim]
-                    # Repeat along atom dimension
-                    aa_embeddings = aa_embeddings.repeat(
-                        self.num_atoms, axis=2
-                    )  # [batch, residues, atoms, embed_dim]
-                    # Reshape to flatten residues and atoms dimensions
-                    aa_embeddings = aa_embeddings.reshape(
-                        batch_size, seq_length * self.num_atoms, self.embed_dim
-                    )  # [batch, residues*atoms, embed_dim]
-
-                x["features"] = aa_embeddings
-
-        # Call parent class
-        outputs = super().__call__(x, rngs=rngs)
-
-        # Reshape positions to protein-specific format [batch, residues, atoms, 3]
         if "positions" in outputs:
             positions = outputs["positions"]
-            # Check if reshaping is needed
-            if len(positions.shape) == 3:  # [batch, num_points, 3]
-                batch_size = positions.shape[0]
-                num_points = positions.shape[1]
-
-                # Make sure we can reshape
-                if num_points == self.num_residues * self.num_atoms:
-                    # Reshape to [batch, residues, atoms, 3]
-                    positions = positions.reshape(batch_size, self.num_residues, self.num_atoms, 3)
-                    outputs["positions"] = positions
+            atom_shape = self._resolve_atom_shape(positions, None)
+            if atom_shape is not None:
+                positions = positions.reshape(atom_shape)
+                outputs["positions"] = positions
 
             if len(positions.shape) == 4:
                 outputs["atom_positions"] = positions
 
-        # Return outputs
         return outputs
 
     def sample(self, n_samples: int = 1, *, rngs: nnx.Rngs | None = None) -> jax.Array:
