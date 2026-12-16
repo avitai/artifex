@@ -41,7 +41,7 @@ class TestLangevinDynamics:
             n_steps=10,
             step_size=0.01,
             noise_scale=0.005,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
         )
 
         # Check output shape
@@ -62,7 +62,7 @@ class TestLangevinDynamics:
             n_steps=50,
             step_size=0.1,
             noise_scale=0.01,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
         )
 
         # Check that final samples have lower energy on average
@@ -83,7 +83,7 @@ class TestLangevinDynamics:
                 initial_samples=initial_samples,
                 n_steps=5,
                 step_size=step_size,
-                rng_key=energy_rng_key,
+                key=energy_rng_key,
             )
             assert jnp.all(jnp.isfinite(samples))
 
@@ -94,7 +94,7 @@ class TestLangevinDynamics:
                 initial_samples=initial_samples,
                 n_steps=5,
                 noise_scale=noise_scale,
-                rng_key=energy_rng_key,
+                key=energy_rng_key,
             )
             assert jnp.all(jnp.isfinite(samples))
 
@@ -113,7 +113,7 @@ class TestLangevinDynamics:
             n_steps=10,
             step_size=0.1,
             noise_scale=0.1,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
             clip_range=clip_range,
         )
 
@@ -138,26 +138,10 @@ class TestLangevinDynamics:
             n_steps=10,
             step_size=0.01,
             grad_clip=0.03,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
         )
 
         # Should still produce finite results despite large gradients
-        assert jnp.all(jnp.isfinite(final_samples))
-
-    @jax_required
-    def test_langevin_dynamics_default_rng(self, energy_test_mlp_data):
-        """Test Langevin dynamics with default RNG."""
-        initial_samples = energy_test_mlp_data
-
-        # Should work with rng_key=None (uses default)
-        final_samples = langevin_dynamics(
-            energy_fn=self.simple_energy_fn,
-            initial_samples=initial_samples,
-            n_steps=5,
-            rng_key=None,
-        )
-
-        assert final_samples.shape == initial_samples.shape
         assert jnp.all(jnp.isfinite(final_samples))
 
 
@@ -179,7 +163,7 @@ class TestLangevinDynamicsWithTrajectory:
             initial_samples=initial_samples,
             n_steps=n_steps,
             step_size=0.01,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
         )
 
         # Check final samples
@@ -203,7 +187,7 @@ class TestLangevinDynamicsWithTrajectory:
             initial_samples=initial_samples,
             n_steps=n_steps,
             save_every=save_every,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
         )
 
         # Check trajectory length (initial + every save_every steps)
@@ -223,7 +207,7 @@ class TestLangevinDynamicsWithTrajectory:
             n_steps=n_steps,
             step_size=0.01,
             noise_scale=0.005,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
         )
 
         # Run Langevin with trajectory (same seed)
@@ -233,7 +217,7 @@ class TestLangevinDynamicsWithTrajectory:
             n_steps=n_steps,
             step_size=0.01,
             noise_scale=0.005,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
         )
 
         # Final results should be very close (within numerical precision)
@@ -308,7 +292,7 @@ class TestSampleBuffer:
 
         samples = buffer.sample_initial(
             batch_size=batch_size,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
             sample_shape=sample_shape,
         )
 
@@ -332,7 +316,7 @@ class TestSampleBuffer:
 
         samples = buffer.sample_initial(
             batch_size=batch_size,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
             sample_shape=sample_shape,
         )
 
@@ -356,7 +340,7 @@ class TestSampleBuffer:
 
         samples = buffer.sample_initial(
             batch_size=batch_size,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
             sample_shape=sample_shape,
         )
 
@@ -373,7 +357,7 @@ class TestSampleBuffer:
         with pytest.raises(ValueError, match="sample_shape must be provided"):
             buffer.sample_initial(
                 batch_size=4,
-                rng_key=energy_rng_key,
+                key=energy_rng_key,
                 sample_shape=None,
             )
 
@@ -385,7 +369,7 @@ class TestSampleBuffer:
 
         samples = buffer.sample_initial(
             batch_size=4,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
         )
 
         expected_shape = (4, *sample_shape)
@@ -409,7 +393,7 @@ class TestImprovedLangevinDynamics:
             initial_samples=initial_samples,
             n_steps=10,
             step_size=0.01,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
         )
 
         # Check output
@@ -431,7 +415,7 @@ class TestImprovedLangevinDynamics:
             step_size=0.01,
             adaptive_step_size=True,
             target_acceptance=0.574,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
         )
 
         # Test with adaptive step size disabled
@@ -441,7 +425,7 @@ class TestImprovedLangevinDynamics:
             n_steps=20,
             step_size=0.01,
             adaptive_step_size=False,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
         )
 
         # Both should produce valid results
@@ -461,7 +445,7 @@ class TestImprovedLangevinDynamics:
             n_steps=50,
             step_size=0.1,
             adaptive_step_size=True,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
         )
 
         # Check convergence to lower energy
@@ -491,7 +475,7 @@ class TestPersistentContrastiveDivergence:
             energy_fn=self.simple_energy_fn,
             real_samples=energy_test_mlp_data,
             sample_buffer=sample_buffer,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
             n_mcmc_steps=10,
         )
 
@@ -521,7 +505,7 @@ class TestPersistentContrastiveDivergence:
                 energy_fn=self.simple_energy_fn,
                 real_samples=energy_test_mlp_data,
                 sample_buffer=sample_buffer,
-                rng_key=energy_rng_key,
+                key=energy_rng_key,
                 **params,
             )
 
@@ -543,7 +527,7 @@ class TestPersistentContrastiveDivergence:
             energy_fn=self.simple_energy_fn,
             real_samples=energy_test_mlp_data,
             sample_buffer=sample_buffer,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
             n_mcmc_steps=10,
         )
 
@@ -565,7 +549,7 @@ class TestPersistentContrastiveDivergence:
             energy_fn=self.simple_energy_fn,
             real_samples=high_energy_samples,
             sample_buffer=sample_buffer,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
             n_mcmc_steps=30,
             step_size=0.1,
         )
@@ -603,7 +587,7 @@ class TestMCMCIntegration:
             n_steps=n_steps,
             step_size=step_size,
             noise_scale=noise_scale,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
         )
 
         # Improved Langevin dynamics (without adaptation)
@@ -614,7 +598,7 @@ class TestMCMCIntegration:
             step_size=step_size,
             noise_scale=noise_scale,
             adaptive_step_size=False,
-            rng_key=energy_rng_key,
+            key=energy_rng_key,
         )
 
         # Both should produce finite results
@@ -649,7 +633,7 @@ class TestMCMCIntegration:
                 energy_fn=self.quadratic_energy_fn,
                 real_samples=real_samples,
                 sample_buffer=sample_buffer,
-                rng_key=jax.random.fold_in(energy_rng_key, iteration),
+                key=jax.random.fold_in(energy_rng_key, iteration),
                 n_mcmc_steps=15,
             )
 
@@ -687,7 +671,7 @@ class TestMCMCIntegration:
                 n_steps=10,
                 step_size=0.001,  # Small step size for stability
                 grad_clip=0.1,  # Strong gradient clipping
-                rng_key=energy_rng_key,
+                key=energy_rng_key,
             )
 
             # Test improved Langevin dynamics
@@ -697,7 +681,7 @@ class TestMCMCIntegration:
                 n_steps=10,
                 step_size=0.001,
                 adaptive_step_size=True,
-                rng_key=energy_rng_key,
+                key=energy_rng_key,
             )
 
             # Both should remain numerically stable

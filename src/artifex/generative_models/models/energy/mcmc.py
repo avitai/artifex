@@ -9,6 +9,7 @@ from collections.abc import Callable
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import require_key
 
 
 def langevin_dynamics(
@@ -17,10 +18,11 @@ def langevin_dynamics(
     n_steps: int,
     step_size: float = 0.01,
     noise_scale: float = 0.005,
-    rng_key: jax.Array | None = None,
     clip_range: tuple[float, float] = (-1.0, 1.0),
     grad_clip: float = 0.03,
     temperature: float = 1.0,
+    *,
+    key: jax.Array,
 ) -> jax.Array:
     """Sample from energy-based model using Langevin dynamics.
 
@@ -39,16 +41,15 @@ def langevin_dynamics(
         n_steps: Number of MCMC steps
         step_size: Step size α for gradient updates
         noise_scale: Standard deviation of noise added at each step
-        rng_key: Random key for noise generation
         clip_range: Range to clip samples to (min, max)
         grad_clip: Maximum magnitude for gradients (for stability)
         temperature: Temperature for Boltzmann distribution (higher = more exploration)
+        key: The run's key: one JAX key
 
     Returns:
         Final samples after n_steps of Langevin dynamics
     """
-    if rng_key is None:
-        rng_key = jax.random.PRNGKey(0)
+    key = require_key(key)
 
     # Define energy function for a single sample (used with vmap+grad)
     def energy_single(x_single: jax.Array) -> jax.Array:
@@ -82,7 +83,7 @@ def langevin_dynamics(
 
         return (samples, rng), None
 
-    (samples, _), _ = jax.lax.scan(langevin_body, (initial_samples, rng_key), None, length=n_steps)
+    (samples, _), _ = jax.lax.scan(langevin_body, (initial_samples, key), None, length=n_steps)
 
     return samples
 
@@ -93,11 +94,12 @@ def langevin_dynamics_with_trajectory(
     n_steps: int,
     step_size: float = 0.01,
     noise_scale: float = 0.005,
-    rng_key: jax.Array | None = None,
     clip_range: tuple[float, float] = (-1.0, 1.0),
     grad_clip: float = 0.03,
     save_every: int = 1,
     temperature: float = 1.0,
+    *,
+    key: jax.Array,
 ) -> tuple[jax.Array, jax.Array]:
     """Langevin dynamics with trajectory recording.
 
@@ -110,18 +112,17 @@ def langevin_dynamics_with_trajectory(
         n_steps: Number of MCMC steps
         step_size: Step size for gradient updates
         noise_scale: Standard deviation of noise
-        rng_key: Random key for noise generation
         clip_range: Range to clip samples to
         grad_clip: Maximum magnitude for gradients
         save_every: Save trajectory every N steps
         temperature: Temperature for Boltzmann distribution (higher = more exploration)
+        key: The run's key: one JAX key
 
     Returns:
         Tuple of (final_samples, trajectory) where trajectory has shape
         (n_trajectory_points, batch_size, ...)
     """
-    if rng_key is None:
-        rng_key = jax.random.PRNGKey(0)
+    key = require_key(key)
 
     # Define energy function for a single sample (used with vmap+grad)
     def energy_single(x_single: jax.Array) -> jax.Array:
@@ -152,7 +153,7 @@ def langevin_dynamics_with_trajectory(
         return (samples, rng), samples
 
     (final_samples, _), all_samples = jax.lax.scan(
-        langevin_body, (initial_samples, rng_key), None, length=n_steps
+        langevin_body, (initial_samples, key), None, length=n_steps
     )
 
     # Build trajectory: select every save_every-th step
@@ -204,15 +205,16 @@ class SampleBuffer:
     def sample_initial(
         self,
         batch_size: int,
-        rng_key: jax.Array,
         sample_shape: tuple[int, ...] | None = None,
+        *,
+        key: jax.Array,
     ) -> jax.Array:
         """Sample initial points for MCMC.
 
         Args:
             batch_size: Number of samples to generate
-            rng_key: Random key
             sample_shape: Shape of individual samples
+            key: The draw's key: one JAX key
 
         Returns:
             Initial samples of shape (batch_size, *sample_shape)
@@ -222,7 +224,7 @@ class SampleBuffer:
         if sample_shape is None:
             raise ValueError("sample_shape must be provided")
 
-        count_key, fresh_key, buffer_key, padding_key = jax.random.split(rng_key, 4)
+        count_key, fresh_key, buffer_key, padding_key = jax.random.split(require_key(key), 4)
 
         # If buffer is empty, just use random samples
         if len(self.buffer) == 0:
@@ -313,11 +315,12 @@ def improved_langevin_dynamics(
     n_steps: int,
     step_size: float = 0.01,
     noise_scale: float = 0.005,
-    rng_key: jax.Array | None = None,
     clip_range: tuple[float, float] = (-1.0, 1.0),
     grad_clip: float = 0.03,
     adaptive_step_size: bool = True,
     target_acceptance: float = 0.574,  # Optimal for Langevin
+    *,
+    key: jax.Array,
 ) -> jax.Array:
     """Improved Langevin dynamics with adaptive step size.
 
@@ -327,17 +330,16 @@ def improved_langevin_dynamics(
         n_steps: Number of MCMC steps
         step_size: Initial step size
         noise_scale: Noise standard deviation
-        rng_key: Random key
         clip_range: Clipping range
         grad_clip: Gradient clipping
         adaptive_step_size: Whether to adapt step size
         target_acceptance: Target acceptance rate for adaptation
+        key: The run's key: one JAX key
 
     Returns:
         Final samples after MCMC
     """
-    if rng_key is None:
-        rng_key = jax.random.PRNGKey(0)
+    key = require_key(key)
 
     adaptation_window = min(50, max(1, n_steps // 10))
 
@@ -347,7 +349,7 @@ def improved_langevin_dynamics(
 
     grad_fn = nnx.vmap(nnx.grad(energy_single))
 
-    # carry: (samples, rng_key, current_step_size, n_accepted, step_counter)
+    # carry: (samples, key, current_step_size, n_accepted, step_counter)
     def langevin_body(
         carry: tuple[jax.Array, jax.Array, jax.Array, jax.Array, jax.Array],
         _: None,
@@ -394,7 +396,7 @@ def improved_langevin_dynamics(
 
     init_carry = (
         initial_samples,
-        rng_key,
+        key,
         jnp.array(step_size),
         jnp.array(0.0),
         jnp.array(0),
@@ -408,12 +410,13 @@ def persistent_contrastive_divergence(
     energy_fn: Callable[[jax.Array], jax.Array],
     real_samples: jax.Array,
     sample_buffer: SampleBuffer,
-    rng_key: jax.Array,
     n_mcmc_steps: int = 60,
     step_size: float = 0.01,
     noise_scale: float = 0.005,
     grad_clip: float = 0.03,
     temperature: float = 1.0,
+    *,
+    key: jax.Array,
 ) -> tuple[jax.Array, jax.Array]:
     """Persistent Contrastive Divergence with sample buffer.
 
@@ -421,24 +424,24 @@ def persistent_contrastive_divergence(
         energy_fn: Energy function
         real_samples: Real data samples
         sample_buffer: Buffer for storing generated samples
-        rng_key: Random key
         n_mcmc_steps: Number of MCMC steps
         step_size: Step size for Langevin dynamics
         noise_scale: Noise scale for Langevin dynamics
         grad_clip: Largest magnitude of each gradient entry in a Langevin step
         temperature: Temperature for Boltzmann distribution (higher = more exploration)
+        key: The run's key: one JAX key
 
     Returns:
         Tuple of (real_samples, generated_samples)
     """
-    start_key, chain_key = jax.random.split(rng_key)
+    start_key, chain_key = jax.random.split(require_key(key))
     batch_size = real_samples.shape[0]
     sample_shape = real_samples.shape[1:]
 
     # Get initial samples from buffer
     initial_samples = sample_buffer.sample_initial(
         batch_size=batch_size,
-        rng_key=start_key,
+        key=start_key,
         sample_shape=sample_shape,
     )
 
@@ -449,7 +452,7 @@ def persistent_contrastive_divergence(
         n_steps=n_mcmc_steps,
         step_size=step_size,
         noise_scale=noise_scale,
-        rng_key=chain_key,
+        key=chain_key,
         grad_clip=grad_clip,
         temperature=temperature,
     )

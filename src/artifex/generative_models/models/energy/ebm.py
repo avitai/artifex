@@ -144,7 +144,7 @@ class EBM(EnergyBasedModel):
             energy_fn=inference_view(self).energy,
             real_samples=real_data,
             sample_buffer=self.sample_buffer,
-            rng_key=sample_key,
+            key=sample_key,
             n_mcmc_steps=chain_options.pop("n_steps"),
             **chain_options,
         )
@@ -179,7 +179,7 @@ class EBM(EnergyBasedModel):
 
         return self.sample_buffer.sample_initial(
             batch_size=n_samples,
-            rng_key=sample_key,
+            key=sample_key,
             sample_shape=sample_shape,
         )
 
