@@ -143,6 +143,7 @@ def layer_cases() -> dict[str, Case]:
             ),
             inputs=normal(6, 16),
             has_dropout=True,
+            is_differentiable=False,
             rng_streams=("dropout",),
         ),
         f"{_LAYERS}.positional.LearnedPositionalEncoding": Case(
@@ -159,6 +160,7 @@ def layer_cases() -> dict[str, Case]:
             ),
             inputs=normal(6, 16),
             has_dropout=True,
+            is_differentiable=False,
             rng_streams=("dropout",),
         ),
         f"{_LAYERS}.residual.Conv1DResidualBlock": Case(

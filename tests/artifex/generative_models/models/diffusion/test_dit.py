@@ -29,6 +29,14 @@ def rngs():
 class TestDiTComponents:
     """Test individual DiT components."""
 
+    def test_the_position_table_is_not_a_parameter(self, rngs: nnx.Rngs) -> None:
+        """An optimizer over the parameters leaves the fixed position embedding alone."""
+        model = DiffusionTransformer(
+            img_size=8, patch_size=4, hidden_size=16, depth=1, num_heads=2, rngs=rngs
+        )
+
+        assert "pos_embed" not in nnx.state(model, nnx.Param)
+
     def test_positional_embeddings(self):
         """Test 2D sincos positional embeddings."""
         # Test square grid

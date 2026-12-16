@@ -91,8 +91,6 @@ class TestSinusoidalPositionalEncoding:
         assert pe.dim == 64
         assert pe.max_len == 100
         assert pe.dropout_rate == 0.0
-        assert isinstance(pe.pe, nnx.Param)
-        assert not pe.pe.trainable
         assert pe.pe[...].shape == (100, 64)
         assert pe.dropout is None
 
@@ -253,7 +251,6 @@ class TestLearnedPositionalEncoding:
         assert pe_no_dropout.max_len == 100
         assert pe_no_dropout.dropout_rate == 0.0
         assert isinstance(pe_no_dropout.pe, nnx.Param)
-        assert pe_no_dropout.pe.trainable  # Should be trainable
         assert pe_no_dropout.pe[...].shape == (100, 64)
         assert pe_no_dropout.dropout is None
 
@@ -292,7 +289,7 @@ class TestLearnedPositionalEncoding:
         key = jax.random.key(0)
         rngs = nnx.Rngs(params=key)
         pe = LearnedPositionalEncoding(dim=64, max_len=10, rngs=rngs)
-        assert pe.pe.trainable
+        assert isinstance(pe.pe, nnx.Param)
 
     def test_forward(self):
         """Test forward pass."""
@@ -379,10 +376,6 @@ class TestRotaryPositionalEncoding:
         assert pe_no_dropout.max_len == 100
         assert pe_no_dropout.dropout_rate == 0.0
         assert pe_no_dropout.base == 10000
-        assert isinstance(pe_no_dropout.sin, nnx.Param)
-        assert isinstance(pe_no_dropout.cos, nnx.Param)
-        assert not pe_no_dropout.sin.trainable
-        assert not pe_no_dropout.cos.trainable
         assert pe_no_dropout.sin[...].shape == (100, 32)  # dim/2 = 64/2 = 32
         assert pe_no_dropout.cos[...].shape == (100, 32)
         assert pe_no_dropout.dropout is None
@@ -617,3 +610,11 @@ class TestIntegration:
         assert not jnp.allclose(y_sin, y_learned)
         assert not jnp.allclose(y_sin, y_rotary)
         assert not jnp.allclose(y_learned, y_rotary)
+
+
+@pytest.mark.parametrize("encoding", [SinusoidalPositionalEncoding, RotaryPositionalEncoding])
+def test_a_fixed_table_is_not_a_parameter(encoding: type[PositionalEncoding]) -> None:
+    """An optimizer over the parameters has nothing to update."""
+    module = encoding(dim=8, max_len=4, rngs=nnx.Rngs(0))
+
+    assert not jax.tree.leaves(nnx.state(module, nnx.Param))
