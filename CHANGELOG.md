@@ -125,6 +125,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   callback list, `Trainer(callbacks=CallbackList([extension]))`, which calls all eight hooks and
   honours `should_stop`. `Trainer(extensions=...)` called four of them and now refuses one.
   `CallbackExtensionConfig` has no `on_train` and `on_eval`, which nothing read.
+- `BoxConstraintExtension` and `FlatBottomConstraintExtension` read their mask from the batch,
+  under `config.mask_key`, which the box constraint gains. They take no `mask=` argument.
+- `PotentialGuidanceExtension.modify_score` raises `KeyError` when its context has no `sample`.
+  It evaluated the potential at the score instead.
 
 ### Changed
 
