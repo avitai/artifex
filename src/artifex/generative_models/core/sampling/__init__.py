@@ -10,7 +10,10 @@ from artifex.generative_models.core.sampling.blackjax_samplers import (
     nuts_sampling,
 )
 from artifex.generative_models.core.sampling.diagnostics import effective_sample_size
-from artifex.generative_models.core.sampling.inference import run_in_inference_mode
+from artifex.generative_models.core.sampling.inference import (
+    inference_view,
+    run_in_inference_mode,
+)
 from artifex.generative_models.core.sampling.mcmc import mcmc_sampling
 from artifex.generative_models.core.sampling.sde import (
     euler_maruyama_step,
@@ -27,6 +30,7 @@ __all__ = [
     "mala_sampling",
     "nuts_sampling",
     # Inference mode
+    "inference_view",
     "run_in_inference_mode",
     # MCMC
     "mcmc_sampling",

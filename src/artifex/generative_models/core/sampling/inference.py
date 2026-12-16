@@ -1,4 +1,4 @@
-"""Run a compiled sampling loop over a model in inference mode."""
+"""Put a model in inference mode and run a compiled sampling loop over it."""
 
 from collections.abc import Callable, Hashable
 from functools import partial
@@ -6,6 +6,27 @@ from typing import Any
 
 import jax
 from flax import nnx
+
+
+def inference_view[ModelT: nnx.Module](model: ModelT) -> ModelT:
+    """Return a view of ``model`` in inference mode, sharing its arrays.
+
+    Dropout is off and batch normalisation uses its running statistics. ``model`` keeps its own
+    mode. A model with no such layer is returned as an equal view.
+
+    Args:
+        model: The model.
+
+    Returns:
+        The view.
+    """
+    return nnx.view(
+        model,
+        only=nnx.Module,
+        raise_if_not_found=False,
+        deterministic=True,
+        use_running_average=True,
+    )
 
 
 def run_in_inference_mode(
@@ -31,14 +52,7 @@ def run_in_inference_mode(
     Returns:
         The result of ``loop``.
     """
-    view = nnx.view(
-        model,
-        only=nnx.Module,
-        raise_if_not_found=False,
-        deterministic=True,
-        use_running_average=True,
-    )
-    graphdef, state = nnx.split(view)
+    graphdef, state = nnx.split(inference_view(model))
     return _run(loop, tuple(sorted(options.items())), graphdef, state, args)
 
 
