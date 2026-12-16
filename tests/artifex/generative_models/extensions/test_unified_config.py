@@ -12,6 +12,7 @@ from artifex.generative_models.core.configuration import (
 )
 from artifex.generative_models.extensions.base import (
     ConstraintExtension,
+    Extension,
     ModelExtension,
 )
 from artifex.generative_models.extensions.registry import (
@@ -508,10 +509,9 @@ class TestExtensionsRegistry:
     def test_register_extension(self, registry):
         """Test registering extensions."""
 
-        class TestExtension(nnx.Module):
+        class TestExtension(Extension):
             def __init__(self, config: ExtensionConfig, *, rngs: nnx.Rngs):
-                super().__init__()
-                self.config = config
+                super().__init__(config, rngs=rngs)
 
         registry.register_extension(
             "test_ext",
@@ -531,13 +531,13 @@ class TestExtensionsRegistry:
         """Test registry query methods."""
 
         # Register test extensions
-        class ExtA(nnx.Module):
+        class ExtA(Extension):
             def __init__(self, config: ExtensionConfig, *, rngs: nnx.Rngs):
-                super().__init__()
+                super().__init__(config, rngs=rngs)
 
-        class ExtB(nnx.Module):
+        class ExtB(Extension):
             def __init__(self, config: ExtensionConfig, *, rngs: nnx.Rngs):
-                super().__init__()
+                super().__init__(config, rngs=rngs)
 
         registry.register_extension(
             "ext_a",
@@ -573,13 +573,9 @@ class TestExtensionsRegistry:
     def test_create_extension_with_typed_config(self, registry, rngs):
         """Test creating extensions with typed configuration."""
 
-        class TestExtension(nnx.Module):
+        class TestExtension(Extension):
             def __init__(self, config: ExtensionConfig, *, rngs: nnx.Rngs):
-                super().__init__()
-                if not isinstance(config, ExtensionConfig):
-                    raise TypeError(f"config must be ExtensionConfig, got {type(config).__name__}")
-                self.config = config
-                self.rngs = rngs
+                super().__init__(config, rngs=rngs)
 
         registry.register_extension(
             "typed_ext",
@@ -605,17 +601,15 @@ class TestExtensionsRegistry:
     def test_extension_pipeline(self, registry, rngs):
         """Test creating extension pipeline with typed configs."""
 
-        class ExtA(nnx.Module):
+        class ExtA(Extension):
             def __init__(self, config: ExtensionConfig, *, rngs: nnx.Rngs):
-                super().__init__()
+                super().__init__(config, rngs=rngs)
                 self.name = "A"
-                self.config = config
 
-        class ExtB(nnx.Module):
+        class ExtB(Extension):
             def __init__(self, config: ExtensionConfig, *, rngs: nnx.Rngs):
-                super().__init__()
+                super().__init__(config, rngs=rngs)
                 self.name = "B"
-                self.config = config
 
         registry.register_extension("ext_a", ExtA, ["test"], ["test"])
         registry.register_extension("ext_b", ExtB, ["test"], ["test"])
@@ -634,10 +628,15 @@ class TestExtensionsRegistry:
         assert pipeline[1].name == "B"
         assert pipeline[1].config.weight == 0.8
 
+    def test_a_class_that_is_not_an_extension_is_refused(self, registry):
+        """The registry only builds extensions."""
+        with pytest.raises(ValueError, match="must inherit from Extension"):
+            registry.register_extension("linear", nnx.Linear, ["test"], ["test"])
+
     def test_registry_validation(self, registry):
         """Test extension compatibility validation."""
 
-        class TestExt(nnx.Module):
+        class TestExt(Extension):
             pass
 
         registry.register_extension(

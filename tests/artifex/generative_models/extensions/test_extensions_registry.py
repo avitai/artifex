@@ -1,9 +1,19 @@
 """Tests for the extensions registry system."""
 
+import jax.numpy as jnp
 import pytest
 from flax import nnx
 
-from artifex.generative_models.extensions.base import ModelExtension
+from artifex.generative_models.core.configuration import (
+    BoxConstraintConfig,
+    PotentialGuidanceConfig,
+)
+from artifex.generative_models.extensions.base import (
+    BoxConstraintExtension,
+    Extension,
+    ModelExtension,
+    PotentialGuidanceExtension,
+)
 from artifex.generative_models.extensions.registry import (
     ExtensionsRegistry,
     ExtensionType,
@@ -46,6 +56,8 @@ class TestExtensionsRegistry:
             "protein_backbone_constraint",
             "protein_dihedral_constraint",
             "protein_mixin",
+            "box_constraint",
+            "flat_bottom_constraint",
             "image_augmentation",
             "spectral_analysis",
             "temporal_analysis",
@@ -56,21 +68,69 @@ class TestExtensionsRegistry:
         assert expected_extension_names <= set(all_extensions)
         assert expected_modalities <= set(registry.get_available_modalities())
 
+    @pytest.mark.parametrize("modality", ["protein", "geometric", "image", "audio", "text"])
+    def test_interval_constraints_serve_every_modality(self, registry, modality):
+        """A bound on an output says nothing about what the output means."""
+        names = registry.get_extensions_for_modality(modality)
+
+        assert {"box_constraint", "flat_bottom_constraint"} <= set(names)
+
     def test_get_extensions_by_capability(self, registry):
         """Test getting extensions by capability."""
         # Test augmentation capability
         augmentation_extensions = registry.get_extensions_by_capability("augmentation")
         assert isinstance(augmentation_extensions, list)
 
-    def test_create_extension(self, registry, rngs):
-        """Test creating extension instances."""
-        extensions = registry.list_all_extensions()
+    def test_every_shipped_extension_builds_with_its_default_config(self, registry, rngs):
+        """Each registered extension builds from its name alone, with its own config type."""
+        for name in registry.list_all_extensions():
+            extension = registry.create_extension(name, rngs=rngs)
 
-        if extensions:
-            # Try to create the first available extension
-            ext_name = list(extensions.keys())[0]
-            extension = registry.create_extension(ext_name, rngs=rngs)
-            assert isinstance(extension, nnx.Module)
+            assert isinstance(extension, Extension)
+            assert extension.config.name == name
+
+    def test_default_config_type_comes_from_the_registration(self, registry):
+        """An extension registered with its config class needs no config to build."""
+        registry.register_extension(
+            "unit_box",
+            BoxConstraintExtension,
+            modalities=["image"],
+            capabilities=["constraints"],
+            extension_type=ExtensionType.CONSTRAINT,
+            config_class=BoxConstraintConfig,
+        )
+
+        extension = registry.create_extension("unit_box")
+
+        assert extension.config == BoxConstraintConfig(name="unit_box")
+
+    def test_constructor_arguments_reach_the_extension(self, registry):
+        """Arguments beyond the config, such as a potential function, pass through."""
+
+        def potential(x, context):
+            del context
+            return -0.5 * jnp.sum(x**2)
+
+        registry.register_extension(
+            "guidance",
+            PotentialGuidanceExtension,
+            modalities=["image"],
+            capabilities=["guidance"],
+            extension_type=ExtensionType.SAMPLING,
+            config_class=PotentialGuidanceConfig,
+        )
+
+        extension = registry.create_extension("guidance", potential_fn=potential)
+
+        gradient = extension.potential_grad(jnp.array([1.0, -2.0]), {})
+        assert jnp.array_equal(gradient, jnp.array([-1.0, 2.0]))
+
+    def test_config_class_must_be_an_extension_config(self, registry):
+        """A registration with an unrelated config class is refused."""
+        with pytest.raises(TypeError, match="config_class"):
+            registry.register_extension(
+                "bad", BoxConstraintExtension, ["image"], ["constraints"], config_class=dict
+            )
 
     def test_extension_info(self, registry):
         """Test getting extension information."""
@@ -166,27 +226,18 @@ class TestExtensionType:
         """Create a fresh registry for testing."""
         return ExtensionsRegistry()
 
-    def test_extension_type_enum_values(self):
-        """Test that ExtensionType enum has expected values."""
-        assert hasattr(ExtensionType, "MODEL")
-        assert hasattr(ExtensionType, "CONSTRAINT")
-        assert hasattr(ExtensionType, "AUGMENTATION")
-        assert hasattr(ExtensionType, "SAMPLING")
-        assert hasattr(ExtensionType, "LOSS")
-        assert hasattr(ExtensionType, "EVALUATION")
-        assert hasattr(ExtensionType, "CALLBACK")
-        assert hasattr(ExtensionType, "MODALITY")
-
-    def test_extension_type_enum_string_values(self):
-        """Test ExtensionType enum string representations."""
-        assert ExtensionType.MODEL.value == "model"
-        assert ExtensionType.CONSTRAINT.value == "constraint"
-        assert ExtensionType.AUGMENTATION.value == "augmentation"
-        assert ExtensionType.SAMPLING.value == "sampling"
-        assert ExtensionType.LOSS.value == "loss"
-        assert ExtensionType.EVALUATION.value == "evaluation"
-        assert ExtensionType.CALLBACK.value == "callback"
-        assert ExtensionType.MODALITY.value == "modality"
+    def test_extension_types(self):
+        """The registry knows eight kinds of extension."""
+        assert [kind.value for kind in ExtensionType] == [
+            "model",
+            "constraint",
+            "augmentation",
+            "sampling",
+            "loss",
+            "evaluation",
+            "callback",
+            "modality",
+        ]
 
     def test_register_extension_with_type(self, registry, rngs):
         """Test registering an extension with explicit type."""
@@ -322,7 +373,7 @@ class TestExtensionType:
         registry.register_extension(
             name="list_test_ext",
             extension_class=TestExt,
-            extension_type=ExtensionType.EVALUATION,
+            extension_type=ExtensionType.LOSS,
             modalities=["test"],
             capabilities=["test"],
         )
@@ -330,4 +381,4 @@ class TestExtensionType:
         all_exts = registry.list_all_extensions()
         assert "list_test_ext" in all_exts
         assert "extension_type" in all_exts["list_test_ext"]
-        assert all_exts["list_test_ext"]["extension_type"] == "evaluation"
+        assert all_exts["list_test_ext"]["extension_type"] == "loss"

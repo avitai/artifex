@@ -11,12 +11,33 @@ from typing import Any
 from flax import nnx
 
 from artifex.generative_models.core.configuration import (
+    AudioSpectralConfig,
+    AudioTemporalConfig,
+    BoxConstraintConfig,
     ExtensionConfig,
+    FlatBottomConstraintConfig,
     ImageAugmentationConfig,
     ProteinDihedralConfig,
     ProteinExtensionConfig,
     ProteinMixinConfig,
+    TextEmbeddingConfig,
 )
+from artifex.generative_models.extensions.audio_processing.spectral import SpectralAnalysis
+from artifex.generative_models.extensions.audio_processing.temporal import TemporalAnalysis
+from artifex.generative_models.extensions.base import (
+    BoxConstraintExtension,
+    Extension,
+    FlatBottomConstraintExtension,
+)
+from artifex.generative_models.extensions.nlp.embeddings import TextEmbeddings
+from artifex.generative_models.extensions.protein import (
+    BondAngleExtension,
+    BondLengthExtension,
+    ProteinBackboneConstraint,
+    ProteinDihedralConstraint,
+    ProteinMixinExtension,
+)
+from artifex.generative_models.extensions.vision.augmentation import AdvancedImageAugmentation
 
 
 class ExtensionType(enum.Enum):
@@ -46,35 +67,44 @@ class ExtensionType(enum.Enum):
 class ExtensionsRegistry:
     """Central registry for modality-specific extensions."""
 
-    def __init__(self):
-        """Initialize the extensions registry."""
-        self._extensions = {}
+    def __init__(self) -> None:
+        """Initialize the registry with the extensions artifex ships."""
+        self._extensions: dict[str, dict[str, Any]] = {}
         self._register_core_extensions()
 
     def register_extension(
         self,
         name: str,
-        extension_class: type[nnx.Module],
+        extension_class: type[Extension],
         modalities: list[str],
         capabilities: list[str],
         extension_type: ExtensionType | None = None,
         description: str = "",
-    ):
+        config_class: type[ExtensionConfig] = ExtensionConfig,
+    ) -> None:
         """Register an extension for specific modalities.
 
         Args:
             name: Unique name for the extension
-            extension_class: The extension class (must inherit from nnx.Module)
+            extension_class: The extension class (must inherit from Extension)
             modalities: List of modalities this extension supports
             capabilities: List of capabilities this extension provides
             extension_type: Type of extension (MODEL, CONSTRAINT, etc.)
             description: Optional description of the extension
+            config_class: Config type ``create_extension`` builds when it is given no config
+
+        Raises:
+            ValueError: If ``extension_class`` is not an ``Extension``
+            TypeError: If ``config_class`` is not an ``ExtensionConfig``
         """
-        if not issubclass(extension_class, nnx.Module):
-            raise ValueError(f"Extension class {extension_class} must inherit from nnx.Module")
+        if not issubclass(extension_class, Extension):
+            raise ValueError(f"Extension class {extension_class} must inherit from Extension")
+        if not issubclass(config_class, ExtensionConfig):
+            raise TypeError(f"config_class must be an ExtensionConfig, got {config_class}")
 
         self._extensions[name] = {
             "class": extension_class,
+            "config_class": config_class,
             "modalities": modalities,
             "capabilities": capabilities,
             "extension_type": extension_type,
@@ -127,13 +157,17 @@ class ExtensionsRegistry:
         config: ExtensionConfig | None = None,
         *,
         rngs: nnx.Rngs | None = None,
-    ) -> nnx.Module:
-        """Create extension instance.
+        **constructor_arguments: Any,
+    ) -> Extension:
+        """Create an extension by its registered name.
 
         Args:
             name: Name of the extension to create
-            config: Extension configuration (must be ExtensionConfig)
+            config: Extension configuration; the registered config type with its defaults
+                when omitted
             rngs: Random number generator keys
+            **constructor_arguments: Further keyword arguments of the extension's
+                constructor, such as ``potential_fn`` of ``PotentialGuidanceExtension``
 
         Returns:
             Instantiated extension module
@@ -145,32 +179,13 @@ class ExtensionsRegistry:
         if name not in self._extensions:
             raise ValueError(f"Extension '{name}' not registered")
 
-        extension_class = self._extensions[name]["class"]
-
-        # Handle configuration
+        registration = self._extensions[name]
         if config is None:
-            config = self._create_default_config(name)
+            config = registration["config_class"](name=name)
         elif not isinstance(config, ExtensionConfig):
             raise TypeError(f"config must be ExtensionConfig, got {type(config).__name__}")
 
-        # Create extension with typed config
-        return extension_class(config, rngs=rngs)
-
-    def _create_default_config(self, name: str) -> ExtensionConfig:
-        """Create the default typed config for a registered extension."""
-        if name in {
-            "protein_bond_length",
-            "protein_bond_angle",
-            "protein_backbone_constraint",
-        }:
-            return ProteinExtensionConfig(name=name)
-        if name == "protein_dihedral_constraint":
-            return ProteinDihedralConfig(name=name)
-        if name == "protein_mixin":
-            return ProteinMixinConfig(name=name)
-        if name == "image_augmentation":
-            return ImageAugmentationConfig(name=name)
-        return ExtensionConfig(name=name)
+        return registration["class"](config, rngs=rngs, **constructor_arguments)
 
     def list_all_extensions(self) -> dict[str, dict[str, Any]]:
         """List all registered extensions with their metadata.
@@ -211,129 +226,117 @@ class ExtensionsRegistry:
             "registered_at": info["registered_at"].isoformat(),
         }
 
-    def _register_core_extensions(self):
-        """Register the core extensions provided by the framework."""
-        try:
-            # Protein Extensions
-            from .protein import (
-                BondAngleExtension,
-                BondLengthExtension,
-                ProteinBackboneConstraint,
-                ProteinDihedralConstraint,
-                ProteinMixinExtension,
-            )
+    def _register_core_extensions(self) -> None:
+        """Register the extensions artifex ships."""
+        self.register_extension(
+            "protein_bond_length",
+            BondLengthExtension,
+            modalities=["protein", "geometric"],
+            capabilities=["constraints", "protein_geometry", "bond_length"],
+            extension_type=ExtensionType.CONSTRAINT,
+            description="Bond-length monitoring for protein backbone geometry",
+            config_class=ProteinExtensionConfig,
+        )
 
-            self.register_extension(
-                "protein_bond_length",
-                BondLengthExtension,
-                modalities=["protein", "geometric"],
-                capabilities=["constraints", "protein_geometry", "bond_length"],
-                extension_type=ExtensionType.CONSTRAINT,
-                description="Bond-length monitoring for protein backbone geometry",
-            )
+        self.register_extension(
+            "protein_bond_angle",
+            BondAngleExtension,
+            modalities=["protein", "geometric"],
+            capabilities=["constraints", "protein_geometry", "bond_angle"],
+            extension_type=ExtensionType.CONSTRAINT,
+            description="Bond-angle monitoring for protein backbone geometry",
+            config_class=ProteinExtensionConfig,
+        )
 
-            self.register_extension(
-                "protein_bond_angle",
-                BondAngleExtension,
-                modalities=["protein", "geometric"],
-                capabilities=["constraints", "protein_geometry", "bond_angle"],
-                extension_type=ExtensionType.CONSTRAINT,
-                description="Bond-angle monitoring for protein backbone geometry",
-            )
+        self.register_extension(
+            "protein_backbone_constraint",
+            ProteinBackboneConstraint,
+            modalities=["protein", "geometric"],
+            capabilities=["constraints", "protein_geometry", "backbone"],
+            extension_type=ExtensionType.CONSTRAINT,
+            description="Backbone geometry constraint for protein structure generation",
+            config_class=ProteinExtensionConfig,
+        )
 
-            self.register_extension(
-                "protein_backbone_constraint",
-                ProteinBackboneConstraint,
-                modalities=["protein", "geometric"],
-                capabilities=["constraints", "protein_geometry", "backbone"],
-                extension_type=ExtensionType.CONSTRAINT,
-                description="Backbone geometry constraint for protein structure generation",
-            )
+        self.register_extension(
+            "protein_dihedral_constraint",
+            ProteinDihedralConstraint,
+            modalities=["protein", "geometric"],
+            capabilities=["constraints", "protein_geometry", "dihedral"],
+            extension_type=ExtensionType.CONSTRAINT,
+            description="Dihedral-angle constraint for protein structure generation",
+            config_class=ProteinDihedralConfig,
+        )
 
-            self.register_extension(
-                "protein_dihedral_constraint",
-                ProteinDihedralConstraint,
-                modalities=["protein", "geometric"],
-                capabilities=["constraints", "protein_geometry", "dihedral"],
-                extension_type=ExtensionType.CONSTRAINT,
-                description="Dihedral-angle constraint for protein structure generation",
-            )
+        self.register_extension(
+            "protein_mixin",
+            ProteinMixinExtension,
+            modalities=["protein", "geometric"],
+            capabilities=["feature_extraction", "protein_sequence", "protein_features"],
+            extension_type=ExtensionType.MODEL,
+            description="Amino-acid feature integration for protein-aware models",
+            config_class=ProteinMixinConfig,
+        )
 
-            self.register_extension(
-                "protein_mixin",
-                ProteinMixinExtension,
-                modalities=["protein", "geometric"],
-                capabilities=["feature_extraction", "protein_sequence", "protein_features"],
-                extension_type=ExtensionType.MODEL,
-                description="Amino-acid feature integration for protein-aware models",
-            )
+        self.register_extension(
+            "box_constraint",
+            BoxConstraintExtension,
+            modalities=["protein", "geometric", "image", "audio", "text"],
+            capabilities=["constraints", "bounds"],
+            extension_type=ExtensionType.CONSTRAINT,
+            description="Penalty and projection that keep an output inside bounds",
+            config_class=BoxConstraintConfig,
+        )
 
-        except ImportError:
-            # Protein extensions not available
-            pass
+        self.register_extension(
+            "flat_bottom_constraint",
+            FlatBottomConstraintExtension,
+            modalities=["protein", "geometric", "image", "audio", "text"],
+            capabilities=["constraints", "bounds"],
+            extension_type=ExtensionType.CONSTRAINT,
+            description="Bounds that are free of penalty within a tolerance",
+            config_class=FlatBottomConstraintConfig,
+        )
 
-        try:
-            # Vision Extensions
-            from .vision.augmentation import AdvancedImageAugmentation
+        self.register_extension(
+            "image_augmentation",
+            AdvancedImageAugmentation,
+            modalities=["image"],
+            capabilities=["augmentation", "preprocessing"],
+            extension_type=ExtensionType.AUGMENTATION,
+            description="Advanced image augmentation for robust training",
+            config_class=ImageAugmentationConfig,
+        )
 
-            self.register_extension(
-                "image_augmentation",
-                AdvancedImageAugmentation,
-                modalities=["image"],
-                capabilities=["augmentation", "preprocessing"],
-                extension_type=ExtensionType.AUGMENTATION,
-                description="Advanced image augmentation for robust training",
-            )
+        self.register_extension(
+            "spectral_analysis",
+            SpectralAnalysis,
+            modalities=["audio"],
+            capabilities=["spectral_analysis", "feature_extraction"],
+            extension_type=ExtensionType.MODEL,
+            description="Spectral analysis and feature extraction for audio",
+            config_class=AudioSpectralConfig,
+        )
 
-        except ImportError:
-            # Vision extensions not available
-            pass
+        self.register_extension(
+            "temporal_analysis",
+            TemporalAnalysis,
+            modalities=["audio"],
+            capabilities=["temporal_analysis", "rhythm_detection"],
+            extension_type=ExtensionType.MODEL,
+            description="Temporal pattern analysis for audio generation",
+            config_class=AudioTemporalConfig,
+        )
 
-        try:
-            # Audio Processing Extensions
-            from .audio_processing.spectral import SpectralAnalysis
-            from .audio_processing.temporal import TemporalAnalysis
-
-            self.register_extension(
-                "spectral_analysis",
-                SpectralAnalysis,
-                modalities=["audio"],
-                capabilities=["spectral_analysis", "feature_extraction"],
-                extension_type=ExtensionType.MODEL,
-                description="Spectral analysis and feature extraction for audio",
-            )
-
-            self.register_extension(
-                "temporal_analysis",
-                TemporalAnalysis,
-                modalities=["audio"],
-                capabilities=["temporal_analysis", "rhythm_detection"],
-                extension_type=ExtensionType.MODEL,
-                description="Temporal pattern analysis for audio generation",
-            )
-
-        except ImportError:
-            # Audio extensions not available
-            pass
-
-        try:
-            # NLP Extensions
-            from .nlp.embeddings import TextEmbeddings
-
-            self.register_extension(
-                "text_embeddings",
-                TextEmbeddings,
-                modalities=["text"],
-                capabilities=["embeddings", "representation_learning"],
-                extension_type=ExtensionType.MODEL,
-                description="Text embedding utilities for generation tasks",
-            )
-
-        except ImportError:
-            # NLP extensions not available
-            pass
-
-        # Note: Physics, BlackJAX, and Performance extensions would be registered here
+        self.register_extension(
+            "text_embeddings",
+            TextEmbeddings,
+            modalities=["text"],
+            capabilities=["embeddings", "representation_learning"],
+            extension_type=ExtensionType.MODEL,
+            description="Text embedding utilities for generation tasks",
+            config_class=TextEmbeddingConfig,
+        )
 
     def validate_extension_compatibility(
         self, extension_names: list[str], modality: str
@@ -363,7 +366,7 @@ class ExtensionsRegistry:
         extension_configs: list[tuple[str, ExtensionConfig | None]],
         *,
         rngs: nnx.Rngs | None = None,
-    ) -> list[nnx.Module]:
+    ) -> list[Extension]:
         """Create a pipeline of extensions from configuration.
 
         Args:

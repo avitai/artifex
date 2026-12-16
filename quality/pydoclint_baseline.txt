@@ -330,8 +330,6 @@ src/artifex/generative_models/extensions/protein/mixin.py
     DOC503: Method `ProteinMixinExtension.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError'].
 --------------------
 src/artifex/generative_models/extensions/registry.py
-    DOC501: Method `ExtensionsRegistry.register_extension` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `ExtensionsRegistry.register_extension` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
     DOC501: Method `ExtensionsRegistry.get_extension_info` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `ExtensionsRegistry.get_extension_info` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------
