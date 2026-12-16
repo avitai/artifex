@@ -8,8 +8,8 @@ The test suite is organized as follows:
 
 ### Core Components
 
-- **Registry Tests** (`test_registry.py`): Tests for the modality registry system that allows registering and retrieving modalities by name.
-- **Registry Initialization Tests** (`test_registry_init.py`): Tests that verify modalities are properly registered during package initialization.
+- **Registry Tests** (`test_modality_registry.py`): Tests for the modality registry system that allows registering and retrieving modalities by name.
+- **Default Registry Tests** (`test_registry_init.py`): Tests that a fresh process finds the shipped modalities without a registration call.
 
 ### Protein Modality
 

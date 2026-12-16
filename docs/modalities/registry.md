@@ -14,7 +14,6 @@ Current registry-backed modalities: `image` and `protein`.
 
 ## Top-Level Module Exports
 
-- `MODALITY_REGISTRY`
 - `register_modality()`
 - `get_modality()`
 - `list_modalities()`
