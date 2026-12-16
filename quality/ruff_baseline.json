@@ -401,7 +401,6 @@
     },
     "src/artifex/generative_models/extensions/vision/augmentation.py": {
       "ANN204": 1,
-      "ARG002": 2,
       "RET504": 6
     },
     "src/artifex/generative_models/factory/builders/autoregressive.py": {

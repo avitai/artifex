@@ -132,8 +132,9 @@ class AugmentationExtensionConfig(ExtensionConfig):
     Augmentation extensions provide data transformation for training.
 
     Attributes:
-        probability: Probability of applying augmentation (default: 1.0).
-        deterministic: Whether to use deterministic augmentation (default: False).
+        probability: Share of the samples each transform is applied to (default: 1.0).
+        deterministic: Whether the extension starts in evaluation mode, returning its input
+            unchanged until ``.train()`` is called (default: False).
     """
 
     probability: float = 1.0

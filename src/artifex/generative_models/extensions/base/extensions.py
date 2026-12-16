@@ -223,9 +223,14 @@ class ConstraintExtension(ModelExtension):
 class AugmentationExtension(Extension):
     """Extension for data augmentation.
 
-    AugmentationExtensions transform data during training to improve
-    model robustness and generalization.
+    AugmentationExtensions transform data during training to improve model robustness and
+    generalization. The module's mode decides: in evaluation the data passes through unchanged.
+
+    Attributes:
+        deterministic: Whether the module is in evaluation mode.
     """
+
+    config: AugmentationExtensionConfig
 
     def __init__(
         self, config: AugmentationExtensionConfig, *, rngs: nnx.Rngs | None = None
@@ -237,33 +242,38 @@ class AugmentationExtension(Extension):
             rngs: Optional random number generator keys.
         """
         super().__init__(config, rngs=rngs)
+        # .train(), .eval() and nnx.view set this attribute afterwards.
+        self.deterministic = config.deterministic
 
-    def __call__(
-        self, data: jax.Array, *, deterministic: bool = False, key: jax.Array | None = None
-    ) -> jax.Array:
-        """Apply augmentation to data.
+    def set_view(self, deterministic: bool | None = None) -> None:
+        """Set the mode of the copy ``nnx.view`` makes.
+
+        Args:
+            deterministic: Whether the view leaves data unchanged; None keeps the mode.
+        """
+        if deterministic is not None:
+            self.deterministic = deterministic
+
+    def __call__(self, data: jax.Array, *, rngs: nnx.Rngs | None = None) -> jax.Array:
+        """Augment data in training mode; return it unchanged in evaluation or when disabled.
 
         Args:
             data: Input data to augment.
-            deterministic: If True, apply deterministic augmentation.
-            key: Optional random key for stochastic augmentation.
+            rngs: Random keys for this call; required in training mode by a random augmentation.
 
         Returns:
             Augmented data.
         """
-        if deterministic or not self.is_enabled():
+        if self.deterministic or not self.is_enabled():
             return data
-        return self.augment(data, key=key, deterministic=deterministic)
+        return self.augment(data, rngs=rngs)
 
-    def augment(
-        self, data: jax.Array, *, key: jax.Array | None = None, deterministic: bool = False
-    ) -> jax.Array:
-        """Apply augmentation transformation.
+    def augment(self, data: jax.Array, *, rngs: nnx.Rngs | None = None) -> jax.Array:
+        """Apply the augmentation, whatever the mode.
 
         Args:
             data: Input data to augment.
-            key: Random key for stochastic augmentation.
-            deterministic: If True, apply deterministic augmentation.
+            rngs: Random keys for this call.
 
         Returns:
             Augmented data.

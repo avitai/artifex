@@ -27,7 +27,7 @@ OWNER_PAGES: dict[str, dict[str, object]] = {
             "Extension": ["is_enabled"],
             "ModelExtension": ["loss_fn"],
             "ConstraintExtension": ["validate", "project"],
-            "AugmentationExtension": ["augment"],
+            "AugmentationExtension": ["augment", "set_view"],
             "SamplingExtension": ["modify_score", "filter_samples"],
             "LossExtension": ["compute_loss", "get_weight_at_step"],
             "EvaluationExtension": ["compute_metrics"],

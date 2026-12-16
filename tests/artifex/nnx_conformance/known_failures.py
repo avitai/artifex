@@ -196,11 +196,6 @@ _EXTENSION_TYPE_LINES = {
     "protein.constraints.ProteinDihedralConstraint": "protein/constraints.py:870",
     "protein.mixin.ProteinMixinExtension": "protein/mixin.py:70",
 }
-AUGMENTATION_EVAL = (
-    "R540 AdvancedImageAugmentation.augment decides by its deterministic=False flag, not the"
-    " module's mode (vision/augmentation.py:54-57), so .eval() still augments, drawing from the"
-    " Rngs it stores (line 40); {effect}"
-)
 HOST_VALUES = (
     "{row} {name} returns host values ({what}, {where}), not arrays, so it cannot run under"
     " nnx.jit, nnx.vmap or jax.grad"
@@ -640,16 +635,6 @@ def _extensions() -> dict[tuple[str, str], str]:
     embeddings = f"{_EXTENSIONS}.nlp.embeddings.TextEmbeddings"
     failures[(embeddings, "gradient_matches_finite_differences")] = EMBED_LOOKUP.format(
         embed="its token_embedding and position_embedding (nlp/embeddings.py:78-80)"
-    )
-    augmentation = f"{_EXTENSIONS}.vision.augmentation.AdvancedImageAugmentation"
-    failures[(augmentation, "eval_deterministic")] = AUGMENTATION_EVAL.format(
-        effect="two .eval() calls differ"
-    )
-    failures[(augmentation, "rows_independent")] = AUGMENTATION_EVAL.format(
-        effect="rows mapped one at a time draw other angles and factors"
-    )
-    failures[(augmentation, "view_matches_modes")] = AUGMENTATION_EVAL.format(
-        effect="a view and .eval() draw different augmentations"
     )
     return failures
 
