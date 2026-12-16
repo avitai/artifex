@@ -611,7 +611,8 @@ For complex distributions, deeper architectures with residual blocks and explici
 
 ```python
 # Deeper stack: GroupNorm after every convolution keeps activations well-scaled during
-# MCMC, and a block whose input and output shapes match adds a residual connection
+# MCMC. Every block adds its input to its output, through a 1x1 convolution where the
+# resolution or the number of channels changes
 deep_energy_fn = ebm.DeepCNNEnergyFunction(
     [16, 32, 32, 32], input_channels=3, use_residual=True, rngs=nnx.Rngs(params=0)
 )

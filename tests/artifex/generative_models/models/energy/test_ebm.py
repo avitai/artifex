@@ -22,7 +22,6 @@ from artifex.generative_models.models.energy.ebm import (
     DeepCNNEnergyFunction,
     DeepEBM,
     EBM,
-    EnergyBlock,
 )
 from artifex.generative_models.models.energy.mcmc import SampleBuffer
 from tests.artifex.generative_models.models.energy.conftest import jax_required
@@ -474,112 +473,6 @@ class TestDeepCNNEnergyFunction:
 
         energies = deep_cnn_no_res(test_images)
         assert jnp.all(jnp.isfinite(energies))
-
-
-class TestEnergyBlock:
-    """Test the Energy Block implementation."""
-
-    @jax_required
-    def test_energy_block_initialization(self, energy_rngs: nnx.Rngs):
-        """Test Energy Block initialization."""
-        block = EnergyBlock(
-            in_channels=16,
-            out_channels=32,
-            rngs=energy_rngs,
-        )
-
-        # Check basic attributes
-        assert block.in_channels == 16
-        assert block.out_channels == 32
-        assert block.kernel_size == 3
-        assert block.stride == 1
-        assert block.use_residual is False
-
-    @jax_required
-    def test_energy_block_forward_pass(self, energy_rngs: nnx.Rngs):
-        """Test Energy Block forward pass."""
-        block = EnergyBlock(
-            in_channels=8,
-            out_channels=16,
-            rngs=energy_rngs,
-        )
-
-        # Create test data
-        key = jax.random.key(42)
-        test_input = jax.random.normal(key, (4, 16, 16, 8))
-
-        # Forward pass
-        output = block(test_input)
-
-        # Check output shape
-        expected_shape = (4, 16, 16, 16)  # Same H, W, different C
-        assert output.shape == expected_shape
-        assert jnp.all(jnp.isfinite(output))
-
-    @jax_required
-    def test_energy_block_with_residual(self, energy_rngs: nnx.Rngs):
-        """Test Energy Block with residual connections."""
-        # For residual connections, in_channels == out_channels
-        block = EnergyBlock(
-            in_channels=16,
-            out_channels=16,
-            use_residual=True,
-            rngs=energy_rngs,
-        )
-
-        # Create test data
-        key = jax.random.key(42)
-        test_input = jax.random.normal(key, (4, 8, 8, 16))
-
-        # Forward pass
-        output = block(test_input)
-
-        # Check output shape (should be same as input)
-        assert output.shape == test_input.shape
-        assert jnp.all(jnp.isfinite(output))
-
-    @jax_required
-    def test_energy_block_stride(self, energy_rngs: nnx.Rngs):
-        """Test Energy Block with different strides."""
-        block = EnergyBlock(
-            in_channels=8,
-            out_channels=16,
-            stride=2,
-            rngs=energy_rngs,
-        )
-
-        # Create test data
-        key = jax.random.key(42)
-        test_input = jax.random.normal(key, (4, 16, 16, 8))
-
-        # Forward pass
-        output = block(test_input)
-
-        # Check output shape (should be downsampled by stride)
-        expected_shape = (4, 8, 8, 16)  # H, W halved due to stride=2
-        assert output.shape == expected_shape
-        assert jnp.all(jnp.isfinite(output))
-
-    @jax_required
-    def test_energy_block_different_activations(self, energy_rngs: nnx.Rngs):
-        """Test Energy Block with different activations."""
-        activations = [nnx.silu, nnx.gelu, nnx.relu]
-
-        # Create test data
-        key = jax.random.key(42)
-        test_input = jax.random.normal(key, (2, 8, 8, 4))
-
-        for activation in activations:
-            block = EnergyBlock(
-                in_channels=4,
-                out_channels=8,
-                activation=activation,
-                rngs=energy_rngs,
-            )
-
-            output = block(test_input)
-            assert jnp.all(jnp.isfinite(output))
-            assert output.shape == (2, 8, 8, 8)
 
 
 class TestFactoryFunctions:

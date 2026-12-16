@@ -732,14 +732,13 @@
       "RET504": 5
     },
     "src/artifex/generative_models/models/energy/base.py": {
-      "ANN003": 3,
+      "ANN003": 2,
       "ANN204": 4,
-      "ARG002": 4,
+      "ARG002": 3,
       "PLR0913": 2
     },
     "src/artifex/generative_models/models/energy/ebm.py": {
-      "ARG002": 1,
-      "PLR0913": 2,
+      "PLR0913": 1,
       "RET504": 1
     },
     "src/artifex/generative_models/models/energy/mcmc.py": {

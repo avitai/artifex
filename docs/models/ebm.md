@@ -31,30 +31,12 @@ class DeepEBM
 class EBM
 ```
 
-### EnergyBlock
-
-```python
-class EnergyBlock
-```
-
 ## Functions
 
 ### **call**
 
 ```python
 def __call__()
-```
-
-### **call**
-
-```python
-def __call__()
-```
-
-### **init**
-
-```python
-def __init__()
 ```
 
 ### **init**
@@ -113,6 +95,6 @@ def train_step()
 
 ## Module Statistics
 
-- **Classes:** 4
-- **Functions:** 12
-- **Imports:** 8
+- **Classes:** 3
+- **Functions:** 10
+- **Imports:** 14
