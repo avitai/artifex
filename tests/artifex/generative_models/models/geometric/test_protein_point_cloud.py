@@ -354,3 +354,15 @@ def test_loss_function_passes_protein_shaped_tensors_to_extensions(
 
     loss_dict = model.loss_fn(protein_data, outputs)
     assert jnp.isfinite(loss_dict["total_loss"])
+
+
+def test_the_forward_pass_leaves_its_input_alone(model_config, protein_data):
+    """The flattened positions, mask and features stay inside the model."""
+    model = ProteinPointCloudModel(model_config, rngs=nnx.Rngs(params=0, dropout=1))
+    model.eval()
+    batch = dict(protein_data)
+
+    model(batch)
+
+    assert batch.keys() == protein_data.keys()
+    assert all(batch[name] is protein_data[name] for name in batch)

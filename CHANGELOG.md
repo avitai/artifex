@@ -217,6 +217,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `AdvancedImageAugmentation` applies rotation and colour jitter to the configured share of the
   images, not to all of them. It rotates about the centre of the pixel grid, and its blur is a
   Gaussian that keeps a constant image constant up to the border.
+- `PointCloudModel` and `ProteinPointCloudModel` leave the mapping they are called with unchanged.
+  They added `positions`, `mask` and `features` to it.
 
 ### Removed
 

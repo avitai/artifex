@@ -890,7 +890,6 @@
     "src/artifex/generative_models/models/geometric/protein_point_cloud.py": {
       "ANN204": 1,
       "ARG002": 1,
-      "C901": 1,
       "RET504": 1
     },
     "src/artifex/generative_models/models/geometric/voxel.py": {

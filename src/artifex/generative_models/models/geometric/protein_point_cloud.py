@@ -70,6 +70,7 @@ class ProteinPointCloudModel(PointCloudModel):
         """
         # Process amino acid types if provided
         if isinstance(x, dict) and "aatype" in x:
+            x = dict(x)
             aatype = x["aatype"]
             batch_size, seq_length = aatype.shape
 
@@ -101,12 +102,6 @@ class ProteinPointCloudModel(PointCloudModel):
                     aa_embeddings = aa_embeddings.reshape(
                         batch_size, seq_length * self.num_atoms, self.embed_dim
                     )  # [batch, residues*atoms, embed_dim]
-
-                # Add to input dict
-                if x is None:
-                    x = {}
-                elif not isinstance(x, dict):
-                    x = {"positions": x}
 
                 x["features"] = aa_embeddings
 
