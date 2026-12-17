@@ -433,7 +433,7 @@ typeCheckingMode = "standard"
 # Configuration with smart parallel execution and coverage
 # Note: -n auto removed to prevent GPU conflicts. Removed --maxfail=1 to run all tests
 # Canonical coverage values live in [tool.artifex.repo_standards.coverage].
-addopts = "--strict-markers --strict-config --verbose --tb=short --color=yes --durations=10 --disable-warnings --cov=src/artifex --cov-report=term-missing --cov-report=html --cov-fail-under=80 --timeout=300 --json-report --json-report-file=temp/test-results.json --json-report-indent=2"
+addopts = "--ignore=tests/examples --strict-markers --strict-config --verbose --tb=short --color=yes --durations=10 --disable-warnings --cov=src/artifex --cov-report=term-missing --cov-report=html --cov-fail-under=80 --timeout=300 --json-report --json-report-file=temp/test-results.json --json-report-indent=2"
 cache_dir = ".pytest_cache"
 # Additional settings
 console_output_style = "progress"
@@ -814,9 +814,8 @@ max-complexity = 10
 convention = "google"
 
 [tool.substrax.examples]
-# Bazel's "short" test timeout. The one example that runs, advanced_training_example, took 3.5 and
-# 3.7 s on one CPU as its notebook, kernel start included (its page, 2026-11-24), under the 30 s
-# floor of "moderate". A rebuilt example needing more gets its own budgets entry.
+# Bazel's "short" test timeout. Each example that runs records its duration on its page, kernel
+# start included. A rebuilt example needing more than this gets its own budgets entry.
 budget_seconds = 60
 # Where a generated page links its example's script and notebook.
 source_url = "https://github.com/avitai/artifex/blob/main"
