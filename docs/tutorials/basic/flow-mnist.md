@@ -20,8 +20,8 @@ This tutorial demonstrates how to train a RealNVP normalizing flow model using A
 ## Quick Start
 
 ```bash
-# Install Artifex if needed
-pip install avitai-artifex
+# Install Artifex and the dataset reader if needed
+pip install avitai-artifex 'datarax[tfds]'
 
 # Run the Python script
 python examples/generative_models/image/flow/flow_mnist.py
@@ -201,9 +201,14 @@ train_source = from_tfds(
 # Create an iterable training pipeline for the streaming source.
 # Consume it with `for batch in train_pipeline`, not direct `Pipeline.step()`.
 train_pipeline = Pipeline(
-    source=train_source, stages=[], batch_size=BATCH_SIZE, rngs=data_rngs, shuffle=True
+    source=train_source,
+    stages=[],
+    batch_size=BATCH_SIZE,
+    rngs=data_rngs,
+    shuffle=True,
+    drop_last=True,  # every batch has the same shape, so the training step compiles once
 )
-n_batches = len(train_source) // BATCH_SIZE
+n_batches = len(train_pipeline)
 print(f"Train: {len(train_source)} samples, {n_batches} batches per epoch")
 
 def preprocess_for_flow(batch, key):
@@ -278,7 +283,7 @@ Use learning rate warmup with cosine decay for stable training:
 
 ```python
 # Calculate total training steps for learning rate schedule
-total_steps = NUM_EPOCHS * (60000 // BATCH_SIZE)
+total_steps = NUM_EPOCHS * n_batches
 print(f"Total training steps: {total_steps}")
 
 # Learning rate schedule: warmup + cosine decay
@@ -352,6 +357,7 @@ print(f"Training for {NUM_EPOCHS} epochs...")
 
 for epoch in range(NUM_EPOCHS):
     epoch_losses = []
+    train_pipeline.reset()  # Start the next pass: new order, all batches
 
     for batch in tqdm(train_pipeline, total=n_batches, desc=f"Epoch {epoch+1}/{NUM_EPOCHS}"):
         train_key, dequant_key = jax.random.split(train_key)
