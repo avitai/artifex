@@ -5,7 +5,7 @@ advanced techniques (2024-2025):
 - Prediction types (epsilon, v-prediction, x-prediction)
 - Timestep sampling strategies (uniform, logit-normal, mode)
 - Loss weighting (uniform, SNR, min-SNR, EDM)
-- EMA model updates
+- Averaged parameters
 
 References:
     - DDPM: https://arxiv.org/abs/2006.11239
@@ -29,6 +29,7 @@ from substrax.testing.accuracy import assert_forward_error
 
 from artifex.generative_models.core.configuration import NoiseScheduleConfig
 from artifex.generative_models.core.noise_schedule import create_noise_schedule, NoiseSchedule
+from artifex.generative_models.training.trainers.diffusion_trainer import DiffusionTrainer
 
 
 # =============================================================================
@@ -111,8 +112,6 @@ class TestDiffusionTrainingConfig:
         assert config.timestep_sampling == "uniform"
         assert config.loss_weighting == "uniform"
         assert config.snr_gamma == 5.0
-        assert config.ema_decay == 0.9999
-        assert config.ema_update_every == 10
 
     def test_config_custom_values(self) -> None:
         """DiffusionTrainingConfig should accept custom values."""
@@ -125,13 +124,11 @@ class TestDiffusionTrainingConfig:
             timestep_sampling="logit_normal",
             loss_weighting="min_snr",
             snr_gamma=3.0,
-            ema_decay=0.999,
         )
         assert config.prediction_type == "v"
         assert config.timestep_sampling == "logit_normal"
         assert config.loss_weighting == "min_snr"
         assert config.snr_gamma == 3.0
-        assert config.ema_decay == 0.999
 
     def test_config_all_prediction_types(self) -> None:
         """DiffusionTrainingConfig should support all prediction types."""
@@ -639,52 +636,37 @@ class TestDiffusionTrainStep:
 # =============================================================================
 
 
-class TestEMAUpdates:
-    """Tests for EMA model updates."""
+class TestAveragedParameters:
+    """``nnx.EMA`` averages the parameters that the trainer updates."""
 
-    def test_ema_initialized_on_first_update(
+    def test_average_starts_at_the_initial_parameters_in_a_compiled_step(
         self,
         diffusion_model: SimpleDiffusionModel,
         noise_schedule: NoiseSchedule,
+        sample_batch: dict[str, jax.Array],
+        rng_key: jax.Array,
     ) -> None:
-        """EMA params should be initialized on first update call."""
-        from artifex.generative_models.training.trainers.diffusion_trainer import (
-            DiffusionTrainer,
-            DiffusionTrainingConfig,
-        )
+        """One step with decay 1/2 leaves the mean of the parameters before and after it."""
+        trainer = DiffusionTrainer(noise_schedule)
+        optimizer = nnx.Optimizer(diffusion_model, optax.adam(1e-2), wrt=nnx.Param)
+        average = nnx.EMA(diffusion_model, decay=0.5, only=nnx.Param)
+        before = jax.tree.map(jnp.copy, nnx.state(diffusion_model, nnx.Param))
 
-        config = DiffusionTrainingConfig(ema_update_every=1)
-        trainer = DiffusionTrainer(noise_schedule, config)
+        @nnx.jit
+        def step(
+            model: nnx.Module, optimizer: nnx.Optimizer, average: nnx.EMA, key: jax.Array
+        ) -> None:
+            trainer.train_step(model, optimizer, sample_batch, key)
+            average.update(model)
 
-        assert trainer._ema_params is None
+        step(diffusion_model, optimizer, average, rng_key)
 
-        # EMA now takes model as argument
-        trainer.update_ema(diffusion_model)
-
-        assert trainer._ema_params is not None
-
-    def test_ema_respects_update_frequency(
-        self,
-        diffusion_model: SimpleDiffusionModel,
-        noise_schedule: NoiseSchedule,
-    ) -> None:
-        """EMA should only update every N steps."""
-        from artifex.generative_models.training.trainers.diffusion_trainer import (
-            DiffusionTrainer,
-            DiffusionTrainingConfig,
-        )
-
-        config = DiffusionTrainingConfig(ema_update_every=5)
-        trainer = DiffusionTrainer(noise_schedule, config)
-
-        # First 4 calls shouldn't initialize EMA
-        for _ in range(4):
-            trainer.update_ema(diffusion_model)
-        assert trainer._ema_params is None
-
-        # 5th call should initialize
-        trainer.update_ema(diffusion_model)
-        assert trainer._ema_params is not None
+        after = nnx.state(diffusion_model, nnx.Param)
+        averaged = nnx.state(average.apply_to(diffusion_model), nnx.Param)
+        # Halving is exact, so both sides round once: the mean matches bit for bit.
+        expected = jax.tree.map(lambda old, new: 0.5 * old + 0.5 * new, before, after)
+        jax.tree.map(np.testing.assert_array_equal, averaged, expected)
+        assert not np.array_equal(before["fc2"]["kernel"][...], after["fc2"]["kernel"][...])
 
 
 # =============================================================================

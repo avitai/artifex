@@ -4,7 +4,6 @@ Provides specialized training utilities for diffusion models including:
 - Multiple prediction types (epsilon, v-prediction, x-prediction)
 - Timestep sampling strategies (uniform, logit-normal, mode)
 - Loss weighting schemes (uniform, SNR, min-SNR, EDM)
-- EMA model updates
 
 References:
     - DDPM: https://arxiv.org/abs/2006.11239
@@ -73,8 +72,6 @@ class DiffusionTrainingConfig:
         sigma_data: Standard deviation of the data in EDM weighting; 0.5 in Karras et al.
         logit_normal_loc: Location parameter for logit-normal sampling.
         logit_normal_scale: Scale parameter for logit-normal sampling.
-        ema_decay: EMA decay rate for model weights.
-        ema_update_every: Update EMA every N training steps.
     """
 
     prediction_type: DiffusionPredictionType = "epsilon"
@@ -84,8 +81,6 @@ class DiffusionTrainingConfig:
     sigma_data: float = 0.5
     logit_normal_loc: float = -0.5
     logit_normal_scale: float = 1.0
-    ema_decay: float = 0.9999
-    ema_update_every: int = 10
 
     def __post_init__(self) -> None:
         """Refuse options outside their vocabulary and scales that are not positive."""
@@ -107,7 +102,8 @@ class DiffusionTrainer:
         - Multiple prediction types (epsilon, v, x0)
         - Non-uniform timestep sampling (logit-normal, mode-seeking)
         - Loss weighting (SNR, min-SNR, EDM)
-        - EMA model updates (call update_ema separately, outside JIT)
+
+    ``nnx.EMA`` averages the parameters. Update it in the same compiled step.
 
     Example (non-JIT):
         ```python
@@ -132,26 +128,29 @@ class DiffusionTrainer:
         for batch in data:
             rng, step_rng = jax.random.split(rng)
             loss, metrics = trainer.train_step(model, optimizer, batch, step_rng)
-            trainer.update_ema(model)  # EMA updates outside train_step
         ```
 
-    Example (JIT-compiled):
+    Example (JIT-compiled, with averaged parameters):
         ```python
         trainer = DiffusionTrainer(noise_schedule, config)
-        jit_step = nnx.jit(trainer.train_step)
+        average = nnx.EMA(model, decay=0.999, only=nnx.Param)
+
+        @nnx.jit
+        def step(model, optimizer, average, batch, key):
+            loss, metrics = trainer.train_step(model, optimizer, batch, key)
+            average.update(model)
+            return loss, metrics
 
         for batch in data:
             rng, step_rng = jax.random.split(rng)
-            loss, metrics = jit_step(model, optimizer, batch, step_rng)
-            trainer.update_ema(model)  # Outside JIT
+            loss, metrics = step(model, optimizer, average, batch, step_rng)
+        averaged_model = average.apply_to(model)
         ```
     """
 
     __slots__ = (
         "noise_schedule",
         "config",
-        "_ema_params",
-        "_step_count",
     )
 
     def __init__(
@@ -168,8 +167,6 @@ class DiffusionTrainer:
         """
         self.noise_schedule = noise_schedule
         self.config = config or DiffusionTrainingConfig()
-        self._ema_params: Any = None
-        self._step_count = 0
 
     def sample_timesteps(
         self,
@@ -322,8 +319,6 @@ class DiffusionTrainer:
             jit_step = nnx.jit(trainer.train_step)
             loss, metrics = jit_step(model, optimizer, batch, key)
 
-        Note: Call update_ema() separately after train_step for EMA updates.
-
         Args:
             model: Diffusion model to train.
             optimizer: NNX optimizer for parameter updates.
@@ -341,46 +336,6 @@ class DiffusionTrainer:
         optimizer.update(model, grads)
 
         return loss, metrics
-
-    def update_ema(self, model: nnx.Module) -> None:
-        """Update EMA parameters.
-
-        Call this method separately after train_step, outside of JIT.
-
-        Args:
-            model: The model whose parameters to use for EMA update.
-        """
-        self._step_count += 1
-        if self._step_count % self.config.ema_update_every != 0:
-            return
-
-        if self._ema_params is None:
-            self._ema_params = nnx.state(model)
-            return
-
-        model_state = nnx.state(model)
-        decay = self.config.ema_decay
-
-        def ema_update(ema: Any, new: Any) -> Any:
-            """Apply EMA update only to numeric arrays, pass through others."""
-            if hasattr(ema, "dtype") and jnp.issubdtype(ema.dtype, jnp.floating):
-                return decay * ema + (1 - decay) * new
-            return new
-
-        self._ema_params = jax.tree.map(ema_update, self._ema_params, model_state)
-
-    def get_ema_params(self, model: nnx.Module) -> Any:
-        """Get EMA parameters for inference.
-
-        Args:
-            model: The model to get fallback state from if EMA not initialized.
-
-        Returns:
-            EMA parameters, or current model state if EMA not initialized.
-        """
-        if self._ema_params is None:
-            return nnx.state(model)
-        return self._ema_params
 
     def create_loss_fn(
         self,
