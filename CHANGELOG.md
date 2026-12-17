@@ -316,6 +316,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `DiffusionTrainer` converts its `"snr"`, `"min_snr"` and `"edm"` weights to the prediction type;
   every type got the same weight before. `"edm"` is the weight of Karras et al. (2022) with a
   `sigma_data` setting. `"snr"` is one for a noise prediction, as in Hang et al. (2023).
+- `AudioModalityConfig` and `ImageModalityConfig` refuse sizes that are not positive. Zero mel
+  channels gave an empty spectrogram, and a zero hop length failed inside the transform.
 
 ### Removed
 

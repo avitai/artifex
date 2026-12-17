@@ -104,6 +104,13 @@ class TestImageModalityConfig:
         with pytest.raises(dataclasses.FrozenInstanceError):
             config.height = 64
 
+    @pytest.mark.parametrize("field", ["height", "width", "channels"])
+    @pytest.mark.parametrize("value", [0, -1])
+    def test_sizes_must_be_positive(self, field, value):
+        """A size of zero or less would produce empty images."""
+        with pytest.raises(ValueError, match=f"{field} must be positive"):
+            ImageModalityConfig(**{field: value})
+
 
 class TestImageModality:
     """Test ImageModality class."""
