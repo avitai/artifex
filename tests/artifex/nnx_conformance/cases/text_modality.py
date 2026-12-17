@@ -73,9 +73,7 @@ def cases() -> dict[str, Case]:
             call=lambda module, embeddings: module.apply_position_encoding(embeddings),
         ),
         f"{_TEXT}.representations.SequenceAugmentationProcessor": Case(
-            build=lambda r: representations.SequenceAugmentationProcessor(
-                config, dropout_rate=0.5, rngs=r
-            ),
+            build=lambda _: representations.SequenceAugmentationProcessor(config, dropout_rate=0.5),
             inputs=_tokens,
             call=lambda module, tokens, *, rngs: module.apply_token_dropout(tokens, rngs=rngs),
             is_differentiable=False,

@@ -257,7 +257,6 @@ _VIEW_RNGS_PATHS = {
     "modalities.image.representations.ImageProcessor": "rngs",
     "modalities.image.representations.MultiScaleProcessor": "rngs",
     "modalities.multi_modal.representations.ModalityDropout": "rngs",
-    "modalities.text.representations.SequenceAugmentationProcessor": "rngs",
     "modalities.text.representations.TextProcessor": "rngs",
     "modalities.timeseries.representations.TimeseriesProcessor": "rngs",
     "models.audio.wavenet.WaveNetAudioModel": "rngs",
@@ -650,16 +649,6 @@ def _modalities() -> dict[tuple[str, str], str]:
         "; only that table's finite differences fail to converge (FD-AD -2.5e-2 at step 1e-5,"
         " -7.9e-1 at 1e-7)"
     )
-    augmentation = f"{_MODALITIES}.text.representations.SequenceAugmentationProcessor"
-    token_dropout = (
-        "R378 apply_token_dropout takes deterministic=False by default"
-        " (text/representations.py:496, 507), so .eval() still drops tokens{effect}"
-    )
-    failures[(augmentation, "eval_deterministic")] = token_dropout.format(effect="")
-    failures[(augmentation, "rows_independent")] = token_dropout.format(
-        effect=", and rows mapped one at a time draw other masks"
-    )
-
     audio = f"{_MODALITIES}.audio.representations"
     failures[(f"{audio}.WaveformProcessor", "rows_independent")] = (
         "R370 WaveformProcessor normalises by the largest magnitude in the whole batch"
