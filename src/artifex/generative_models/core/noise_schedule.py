@@ -13,6 +13,7 @@ Classes:
 
 Functions:
     create_noise_schedule: Factory function to create schedule from config
+    weight_for_prediction_type: Convert a loss weight on the clean data to another target
 """
 
 import abc
@@ -22,7 +23,9 @@ import numpy as np
 from flax import nnx
 from substrax.math import safe_divide
 
+from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import NoiseScheduleConfig
+from artifex.generative_models.core.configuration.diffusion_config import DiffusionPredictionType
 
 
 def derive_schedule_quantities(
@@ -126,9 +129,36 @@ def extract_timesteps_into_tensor(
             "or divide the batch size evenly"
         )
 
-    res = arr[timesteps]
-    target_shape = (batch_size,) + (1,) * (len(broadcast_shape) - 1)
-    return jnp.broadcast_to(res.reshape(target_shape), broadcast_shape)
+    values = expand_dims_to_match(arr[timesteps], len(broadcast_shape))
+    return jnp.broadcast_to(values, broadcast_shape)
+
+
+def weight_for_prediction_type(
+    clean_data_weight: jnp.ndarray,
+    snr: jnp.ndarray,
+    prediction_type: DiffusionPredictionType,
+) -> jnp.ndarray:
+    """Convert a weight on the clean-data squared error to the error of another target.
+
+    Published weights, Min-SNR and EDM among them, are defined on the error of the predicted clean
+    data. The squared error of the noise is ``snr`` times that error and the squared error of the
+    velocity is ``snr + 1`` times it, so the same objective needs the weight divided by that factor
+    (Hang et al., 2023, "Efficient Diffusion Training via Min-SNR Weighting Strategy", section 4.2).
+
+    Args:
+        clean_data_weight: Weight of the clean-data squared error at each timestep.
+        snr: Signal-to-noise ratio at the same timesteps.
+        prediction_type: What the model predicts.
+
+    Returns:
+        Weight of the squared error of the predicted target. It is one for a noise prediction at a
+        ratio of zero, where the noise says nothing about the clean data.
+    """
+    if prediction_type == "epsilon":
+        return safe_divide(clean_data_weight, snr, fill_value=1.0)
+    if prediction_type == "v":
+        return clean_data_weight / (snr + 1.0)
+    return clean_data_weight
 
 
 class NoiseSchedule(nnx.Module, abc.ABC):

@@ -24,7 +24,8 @@ from artifex.generative_models.training.trainers import (
     DiffusionTrainer,
     DiffusionTrainingConfig,
 )
-from artifex.generative_models.core.noise_schedules import CosineNoiseSchedule
+from artifex.generative_models.core.configuration import NoiseScheduleConfig
+from artifex.generative_models.core.noise_schedule import create_noise_schedule
 from flax import nnx
 import optax
 import jax
@@ -32,11 +33,11 @@ import jax
 # Create model and optimizer
 model = create_diffusion_model(rngs=nnx.Rngs(0))
 optimizer = nnx.Optimizer(model, optax.adam(1e-4), wrt=nnx.Param)
-noise_schedule = CosineNoiseSchedule(num_timesteps=1000)
+noise_schedule = create_noise_schedule(NoiseScheduleConfig(name="cosine", schedule_type="cosine"))
 
 # Configure diffusion training with SOTA techniques
 config = DiffusionTrainingConfig(
-    prediction_type="v_prediction",
+    prediction_type="v",
     timestep_sampling="logit_normal",
     loss_weighting="min_snr",
     snr_gamma=5.0,
@@ -66,10 +67,11 @@ for step, batch in enumerate(train_loader):
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `prediction_type` | `str` | `"epsilon"` | Model prediction: `"epsilon"`, `"v_prediction"`, `"x_start"` |
+| `prediction_type` | `str` | `"epsilon"` | Model prediction: `"epsilon"`, `"x0"`, `"v"`; the model's `config.prediction_type`, where it has one, must agree |
 | `timestep_sampling` | `str` | `"uniform"` | Timestep distribution: `"uniform"`, `"logit_normal"`, `"mode"` |
 | `loss_weighting` | `str` | `"uniform"` | Loss weighting: `"uniform"`, `"snr"`, `"min_snr"`, `"edm"` |
-| `snr_gamma` | `float` | `5.0` | Gamma for min-SNR weighting |
+| `snr_gamma` | `float` | `5.0` | Largest signal-to-noise ratio that min-SNR weighting keeps |
+| `sigma_data` | `float` | `0.5` | Standard deviation of the data in EDM weighting |
 | `logit_normal_loc` | `float` | `-0.5` | Logit-normal location parameter |
 | `logit_normal_scale` | `float` | `1.0` | Logit-normal scale parameter |
 | `ema_decay` | `float` | `0.9999` | EMA decay rate |
@@ -88,22 +90,22 @@ config = DiffusionTrainingConfig(prediction_type="epsilon")
 
 ### V-Prediction
 
-Model predicts v = sqrt(alpha) *noise - sqrt(1-alpha)* x_0:
+Model predicts `v = sqrt(alpha) * noise - sqrt(1 - alpha) * x_0`:
 
 ```python
-config = DiffusionTrainingConfig(prediction_type="v_prediction")
+config = DiffusionTrainingConfig(prediction_type="v")
 # Provides more consistent gradients across timesteps
-# Used in Stable Diffusion 3 and Imagen Video
+# Used in Imagen Video
 ```
 
 V-prediction often leads to faster convergence and better sample quality.
 
-### X-Start Prediction
+### Clean-Data Prediction
 
 Model directly predicts the clean data:
 
 ```python
-config = DiffusionTrainingConfig(prediction_type="x_start")
+config = DiffusionTrainingConfig(prediction_type="x0")
 # Target: original clean data x_0
 ```
 
@@ -142,9 +144,21 @@ config = DiffusionTrainingConfig(timestep_sampling="mode")
 
 ## Loss Weighting Schemes
 
+Every scheme except `"uniform"` is a weight on the squared error of the clean data `x_0`, as the
+papers define it. The trainer converts it to what the model predicts, so the objective is the same
+for the three prediction types ([Hang et al. (2023)](https://arxiv.org/abs/2303.09556), section 4.2):
+
+| `prediction_type` | Weight on the squared error of the prediction |
+|-------------------|-----------------------------------------------|
+| `"x0"` | `w` |
+| `"epsilon"` | `w / SNR` |
+| `"v"` | `w / (SNR + 1)` |
+
+Here `SNR = alpha / (1 - alpha)`, with `alpha` the cumulative product at the timestep.
+
 ### Uniform Weighting
 
-No weighting - all timesteps contribute equally:
+Weight one on the error of whatever the model predicts:
 
 ```python
 config = DiffusionTrainingConfig(loss_weighting="uniform")
@@ -152,11 +166,11 @@ config = DiffusionTrainingConfig(loss_weighting="uniform")
 
 ### SNR Weighting
 
-Weight by signal-to-noise ratio:
+Weight by signal-to-noise ratio, which for a noise prediction is the uniform weight:
 
 ```python
 config = DiffusionTrainingConfig(loss_weighting="snr")
-# weight = alpha / (1 - alpha)
+# w = SNR
 ```
 
 ### Min-SNR-Gamma Weighting
@@ -168,7 +182,7 @@ config = DiffusionTrainingConfig(
     loss_weighting="min_snr",
     snr_gamma=5.0,
 )
-# weight = min(SNR, gamma) / SNR
+# w = min(SNR, gamma)
 # Down-weights low-noise timesteps where SNR is high
 ```
 
@@ -176,11 +190,11 @@ Min-SNR-gamma is the recommended weighting scheme for most use cases.
 
 ### EDM Weighting
 
-EDM-style weighting based on sigma:
+The weight of [Karras et al. (2022)](https://arxiv.org/abs/2206.00364), table 1:
 
 ```python
-config = DiffusionTrainingConfig(loss_weighting="edm")
-# weight = 1 / (sigma^2 + 1)
+config = DiffusionTrainingConfig(loss_weighting="edm", sigma_data=0.5)
+# w = (sigma^2 + sigma_data^2) / (sigma * sigma_data)^2, with sigma^2 = 1 / SNR
 ```
 
 ## EMA (Exponential Moving Average)
@@ -230,22 +244,32 @@ class NoiseScheduleProtocol(Protocol):
     ) -> jax.Array:
         """Add noise to data at given timesteps."""
         ...
+
+    def predict_v(
+        self,
+        x_start: jax.Array,
+        t: jax.Array,
+        noise: jax.Array,
+    ) -> jax.Array:
+        """Compute the velocity target at given timesteps."""
+        ...
+
+    def snr(self, t: jax.Array) -> jax.Array:
+        """Compute the signal-to-noise ratio at given timesteps."""
+        ...
 ```
 
 Artifex provides several noise schedule implementations:
 
 ```python
-from artifex.generative_models.core.noise_schedules import (
-    LinearNoiseSchedule,
-    CosineNoiseSchedule,
-    SquaredCosineNoiseSchedule,
-)
+from artifex.generative_models.core.configuration import NoiseScheduleConfig
+from artifex.generative_models.core.noise_schedule import create_noise_schedule
 
 # Linear schedule (DDPM default)
-schedule = LinearNoiseSchedule(num_timesteps=1000)
+schedule = create_noise_schedule(NoiseScheduleConfig(name="linear", schedule_type="linear"))
 
 # Cosine schedule (improved for images)
-schedule = CosineNoiseSchedule(num_timesteps=1000)
+schedule = create_noise_schedule(NoiseScheduleConfig(name="cosine", schedule_type="cosine"))
 ```
 
 ## Integration with Base Trainer
@@ -266,7 +290,7 @@ from artifex.generative_models.training.callbacks import (
 
 # Create diffusion trainer
 diff_config = DiffusionTrainingConfig(
-    prediction_type="v_prediction",
+    prediction_type="v",
     loss_weighting="min_snr",
 )
 diff_trainer = DiffusionTrainer(noise_schedule, diff_config)
@@ -328,7 +352,7 @@ class DiffusionModel(nnx.Module):
 
 ```python
 config = DiffusionTrainingConfig(
-    prediction_type="v_prediction",
+    prediction_type="v",
     timestep_sampling="logit_normal",
     loss_weighting="min_snr",
     snr_gamma=5.0,

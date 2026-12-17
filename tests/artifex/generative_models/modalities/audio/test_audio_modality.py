@@ -10,10 +10,9 @@ from datarax.core.index_words import to_words
 from flax import nnx
 from substrax.testing.accuracy import assert_forward_error
 
+from artifex.generative_models.core.configuration import AudioModalityConfig, AudioRepresentation
 from artifex.generative_models.modalities.audio import (
     AudioModality,
-    AudioModalityConfig,
-    AudioRepresentation,
     compute_audio_metrics,
     create_audio_dataset,
     create_audio_modality,
@@ -83,6 +82,15 @@ class TestAudioModalityConfig:
         with pytest.raises(dataclasses.FrozenInstanceError):
             config.sample_rate = 44100
 
+    @pytest.mark.parametrize(
+        "field", ["sample_rate", "n_mel_channels", "hop_length", "n_fft", "duration"]
+    )
+    @pytest.mark.parametrize("value", [0, -1])
+    def test_sizes_must_be_positive(self, field, value):
+        """A size of zero or less would produce empty audio or fail inside the transform."""
+        with pytest.raises(ValueError, match=f"{field} must be positive"):
+            AudioModalityConfig(**{field: value})
+
 
 class TestAudioModality:
     """Test audio modality base class."""
@@ -151,6 +159,32 @@ class TestAudioModality:
         generated = modality.generate(n_samples=1, duration=0.5, rngs=rngs)
 
         assert generated.shape == (1, 8000)  # 0.5 seconds at 16kHz
+
+    @pytest.mark.parametrize(
+        ("representation", "expected_shape"),
+        [
+            (AudioRepresentation.RAW_WAVEFORM, (8000,)),
+            (AudioRepresentation.MEL_SPECTROGRAM, (80, 8000 // 256)),
+            (AudioRepresentation.STFT, (1024 // 2 + 1, 8000 // 256)),
+        ],
+    )
+    def test_generate_uses_the_duration_in_every_representation(
+        self, representation, expected_shape, rngs
+    ):
+        """The requested duration sets the length of waveforms and spectrograms."""
+        config = AudioModalityConfig(representation=representation, duration=1.0)
+        modality = AudioModality(config=config, rngs=rngs)
+
+        generated = modality.generate(n_samples=2, duration=0.5, rngs=rngs)
+
+        assert generated.shape == (2, *expected_shape)
+
+    def test_generate_refuses_a_duration_of_zero(self, audio_config, rngs):
+        """A duration of zero is an error, not a request for the configured duration."""
+        modality = AudioModality(config=audio_config, rngs=rngs)
+
+        with pytest.raises(ValueError, match="duration must be positive"):
+            modality.generate(duration=0.0, rngs=rngs)
 
     def test_loss_fn(self, audio_config, rngs):
         """Test loss function computation."""

@@ -6,10 +6,7 @@ import pytest
 from flax import nnx
 
 import artifex.generative_models.models.audio as audio_models
-from artifex.generative_models.modalities.audio import (
-    AudioModalityConfig,
-    AudioRepresentation,
-)
+from artifex.generative_models.core.configuration import AudioModalityConfig, AudioRepresentation
 from artifex.generative_models.models.audio import (
     AudioDiffusionModel,
     AudioModelConfig,
@@ -120,6 +117,32 @@ class TestBaseAudioModel:
         assert jnp.isfinite(generated).all()
         assert jnp.abs(generated).max() <= 1.0  # Should be clipped
 
+    @pytest.mark.parametrize(
+        ("representation", "expected_shape"),
+        [
+            (AudioRepresentation.RAW_WAVEFORM, (8000,)),
+            (AudioRepresentation.MEL_SPECTROGRAM, (80, 8000 // 256)),
+            (AudioRepresentation.STFT, (1024 // 2 + 1, 8000 // 256)),
+        ],
+    )
+    def test_generate_uses_the_duration(self, representation, expected_shape, rngs):
+        """The requested duration sets the length of the samples."""
+        config = AudioModelConfig(
+            modality_config=AudioModalityConfig(representation=representation, duration=1.0)
+        )
+        model = BaseAudioModel(config, rngs=rngs)
+
+        generated = model.generate(n_samples=2, duration=0.5, rngs=rngs)
+
+        assert generated.shape == (2, *expected_shape)
+
+    def test_generate_refuses_a_duration_of_zero(self, audio_model_config, rngs):
+        """A duration of zero is an error, not a request for the configured duration."""
+        model = BaseAudioModel(audio_model_config, rngs=rngs)
+
+        with pytest.raises(ValueError, match="duration must be positive"):
+            model.generate(duration=0.0, rngs=rngs)
+
     def test_loss_fn_returns_total_loss_dict(self, audio_model_config, rngs):
         """Base audio model loss must follow the canonical loss contract."""
         model = BaseAudioModel(audio_model_config, rngs=rngs)
@@ -193,6 +216,16 @@ class TestWaveNetAudioModel:
         assert model.wavenet_config == config
         assert len(model.residual_blocks) == 4
         assert len(config.dilation_rates) == 4
+
+    def test_generate_refuses_a_duration_of_zero(self, audio_modality_config, rngs):
+        """A duration of zero is an error, not a request for the configured duration."""
+        config = WaveNetConfig(
+            modality_config=audio_modality_config, n_dilated_blocks=2, quantization_levels=16
+        )
+        model = WaveNetAudioModel(config, rngs=rngs)
+
+        with pytest.raises(ValueError, match="duration must be positive"):
+            model.generate(duration=0.0, rngs=rngs)
 
     def test_mu_law_encoding(self, audio_modality_config, rngs):
         """Test mu-law encoding/decoding."""

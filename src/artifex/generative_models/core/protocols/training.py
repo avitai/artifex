@@ -22,14 +22,9 @@ class NoiseScheduleProtocol(Protocol):
         alphas_cumprod: Cumulative product of alpha values at each timestep.
             Shape (num_timesteps,).
 
-    Example:
-        >>> class MyNoiseSchedule:
-        ...     num_timesteps: int = 1000
-        ...     alphas_cumprod: jax.Array = ...
-        ...
-        ...     def add_noise(self, x, noise, t):
-        ...         alpha = self.alphas_cumprod[t]
-        ...         return jnp.sqrt(alpha) * x + jnp.sqrt(1 - alpha) * noise
+    ``NoiseSchedule`` in ``artifex.generative_models.core.noise_schedule`` implements it. A schedule
+    stores ``1 - alphas_cumprod`` rather than subtracting it from one, which loses most float32
+    digits at the first timesteps, so the velocity and the ratio come from the schedule.
     """
 
     num_timesteps: int
@@ -50,5 +45,34 @@ class NoiseScheduleProtocol(Protocol):
 
         Returns:
             Noisy data at timestep t.
+        """
+        ...
+
+    def predict_v(
+        self,
+        x_start: jax.Array,
+        t: jax.Array,
+        noise: jax.Array,
+    ) -> jax.Array:
+        """Compute the velocity target at given timesteps.
+
+        Args:
+            x_start: Clean data, shape (batch, ...).
+            t: Integer timesteps, shape (batch,).
+            noise: Noise samples, same shape as x_start.
+
+        Returns:
+            ``sqrt(alphas_cumprod) * noise - sqrt(1 - alphas_cumprod) * x_start``.
+        """
+        ...
+
+    def snr(self, t: jax.Array) -> jax.Array:
+        """Compute the signal-to-noise ratio at given timesteps.
+
+        Args:
+            t: Integer timesteps, shape (batch,).
+
+        Returns:
+            ``alphas_cumprod / (1 - alphas_cumprod)`` at timestep t.
         """
         ...

@@ -6,9 +6,9 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
-from substrax.math import safe_divide
 
 from artifex.generative_models.core.base import GenerativeModel
+from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import DiffusionConfig
 from artifex.generative_models.core.configuration.diffusion_config import (
     VALID_DIFFUSION_LOSS_TYPES,
@@ -19,17 +19,16 @@ from artifex.generative_models.core.losses.reconstruction import (
     mae_loss,
     mse_loss,
 )
+from artifex.generative_models.core.losses.reduction import reduce_masked_per_sample_loss
+from artifex.generative_models.core.model_outputs import extract_model_prediction
 from artifex.generative_models.core.noise_schedule import (
     create_noise_schedule,
     extract_timesteps_into_tensor,
     NoiseSchedule,
+    weight_for_prediction_type,
 )
 from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.backbones.builder import create_backbone
-from artifex.generative_models.training.utils import (
-    extract_model_prediction,
-    reduce_masked_per_sample_loss,
-)
 
 
 # Callables behind the loss names the configuration layer accepts. The
@@ -147,7 +146,7 @@ class DiffusionModel(GenerativeModel):
                 f"Valid options are: {sorted(DIFFUSION_LOSSES)}"
             )
 
-        self.prediction_type: str = config.prediction_type
+        self.prediction_type = config.prediction_type
         if self.prediction_type not in VALID_DIFFUSION_PREDICTION_TYPES:
             raise ValueError(
                 f"Unsupported diffusion prediction_type '{self.prediction_type}'. "
@@ -403,8 +402,7 @@ class DiffusionModel(GenerativeModel):
         noise = jax.random.normal(self.rngs.sample(), x_t.shape)
 
         # Don't add noise for the last step (t=0)
-        nonzero_mask = (t != 0).reshape((-1,) + (1,) * (len(x_t.shape) - 1))
-        nonzero_mask = jnp.broadcast_to(nonzero_mask, x_t.shape)
+        nonzero_mask = expand_dims_to_match(t != 0, x_t.ndim)
 
         # Compute x_{t-1} = mean + sigma * z where z is random noise
         pred_prev_sample = out["mean"] + nonzero_mask * jnp.exp(0.5 * out["log_variance"]) * noise
@@ -469,8 +467,7 @@ class DiffusionModel(GenerativeModel):
                 clip_denoised=clip_denoised,
             )
             noise = jax.random.normal(step_key, curr_img.shape, dtype=curr_img.dtype)
-            nonzero_mask = (timesteps != 0).reshape((-1,) + (1,) * (len(curr_img.shape) - 1))
-            nonzero_mask = jnp.broadcast_to(nonzero_mask, curr_img.shape)
+            nonzero_mask = expand_dims_to_match(timesteps != 0, curr_img.ndim)
             next_img = out["mean"] + nonzero_mask * jnp.exp(0.5 * out["log_variance"]) * noise
             _, _, next_mut = nnx.split(step_model, nnx.Param, ...)
 
@@ -498,12 +495,9 @@ class DiffusionModel(GenerativeModel):
         if self.snr_gamma is None:
             return jnp.ones((t.shape[0],), dtype=dtype)
         snr_t = self.noise_schedule.snr(t)
-        clipped_snr = jnp.minimum(snr_t, self.snr_gamma)
-        if self.prediction_type == "epsilon":
-            return safe_divide(clipped_snr, snr_t, fill_value=1.0)
-        if self.prediction_type == "x0":
-            return clipped_snr
-        return safe_divide(clipped_snr, snr_t + 1.0)
+        return weight_for_prediction_type(
+            jnp.minimum(snr_t, self.snr_gamma), snr_t, self.prediction_type
+        )
 
     def _reduce_diffusion_loss(
         self,

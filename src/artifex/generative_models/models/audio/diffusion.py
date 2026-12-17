@@ -11,13 +11,13 @@ import jax.numpy as jnp
 from flax import nnx
 
 from artifex.generative_models.core.configuration import (
+    AudioModalityConfig,
     DiffusionConfig,
     NoiseScheduleConfig,
 )
 from artifex.generative_models.core.configuration.backbone_config import (
     UNet1DBackboneConfig,
 )
-from artifex.generative_models.modalities.audio.base import AudioModalityConfig
 from artifex.generative_models.models.diffusion.base import DiffusionModel
 
 
@@ -187,11 +187,7 @@ class AudioDiffusionModel(DiffusionModel):
             Generated audio waveforms of shape (n_samples, sequence_length)
         """
         # Determine audio shape
-        if duration is None:
-            duration = self.modality_config.duration
-
-        sequence_length = int(duration * self.sample_rate)
-        shape = (sequence_length,)  # 1D audio
+        shape = (self.modality_config.time_steps(duration),)  # 1D audio
 
         # Generate using parent class
         audio = super().generate(n_samples, shape=shape, clip_denoised=clip_denoised)

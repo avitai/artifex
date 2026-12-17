@@ -7,7 +7,7 @@ import jax.numpy as jnp
 from flax import nnx
 
 from artifex.generative_models.core.base import GenerativeModel
-from artifex.generative_models.modalities.audio.base import (
+from artifex.generative_models.core.configuration.modality_config import (
     AudioModalityConfig,
     AudioRepresentation,
 )
@@ -59,7 +59,7 @@ class BaseAudioModel(GenerativeModel):
 
         # Calculate audio dimensions
         self.sample_rate = self.modality_config.sample_rate
-        self.n_time_steps = int(self.modality_config.sample_rate * self.modality_config.duration)
+        self.n_time_steps = self.modality_config.time_steps()
 
         # Set output dimension based on representation
         if self.modality_config.representation == AudioRepresentation.RAW_WAVEFORM:
@@ -69,23 +69,19 @@ class BaseAudioModel(GenerativeModel):
         else:  # STFT
             self.output_dim = self.modality_config.n_fft // 2 + 1
 
-    def get_output_shape(self, batch_size: int = 1) -> tuple[int, ...]:
+    def get_output_shape(
+        self, batch_size: int = 1, duration: float | None = None
+    ) -> tuple[int, ...]:
         """Get output shape for generated audio.
 
         Args:
             batch_size: Batch size
+            duration: Duration in seconds (uses the modality config's if None)
 
         Returns:
             Output shape tuple
         """
-        if self.modality_config.representation == AudioRepresentation.RAW_WAVEFORM:
-            return (batch_size, self.n_time_steps)
-        elif self.modality_config.representation == AudioRepresentation.MEL_SPECTROGRAM:
-            n_frames = self.n_time_steps // self.modality_config.hop_length
-            return (batch_size, self.modality_config.n_mel_channels, n_frames)
-        else:  # STFT
-            n_frames = self.n_time_steps // self.modality_config.hop_length
-            return (batch_size, self.modality_config.n_fft // 2 + 1, n_frames)
+        return (batch_size, *self.modality_config.sample_shape(duration))
 
     def preprocess_audio(self, audio: jax.Array) -> jax.Array:
         """Preprocess audio for model input.
@@ -158,7 +154,7 @@ class BaseAudioModel(GenerativeModel):
 
         Args:
             n_samples: Number of samples to generate
-            duration: Duration override
+            duration: Duration in seconds (uses the modality config's if None)
             rngs: Random number generators
             **kwargs: Additional generation parameters
 
@@ -166,8 +162,7 @@ class BaseAudioModel(GenerativeModel):
             Generated audio samples
         """
         # Default implementation - subclasses should override
-        duration = duration or self.modality_config.duration
-        output_shape = self.get_output_shape(n_samples)
+        output_shape = self.get_output_shape(n_samples, duration)
 
         key = (rngs or self.rngs).sample()
 

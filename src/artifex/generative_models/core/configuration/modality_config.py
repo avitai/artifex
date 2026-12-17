@@ -5,9 +5,14 @@ settings.
 """
 
 import dataclasses
+from enum import Enum
 from typing import Any
 
 from artifex.generative_models.core.configuration.base_dataclass import BaseConfig, ConfigDocument
+from artifex.generative_models.core.configuration.validation import (
+    validate_positive_float,
+    validate_positive_int,
+)
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -71,3 +76,76 @@ class ModalityConfig(BaseConfig):
         # Validate modality_name (required field with dummy default)
         if not self.modality_name or not self.modality_name.strip():
             raise ValueError("modality_name cannot be empty")
+
+
+class AudioRepresentation(Enum):
+    """Audio representation formats supported by the modality."""
+
+    RAW_WAVEFORM = "raw_waveform"
+    MEL_SPECTROGRAM = "mel_spectrogram"
+    STFT = "stft"
+
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class AudioModalityConfig(ConfigDocument):
+    """Configuration for audio modality processing.
+
+    Args:
+        representation: Audio representation format to use
+        sample_rate: Audio sample rate in Hz
+        n_mel_channels: Number of mel-spectrogram channels (for MEL_SPECTROGRAM)
+        hop_length: Hop length for STFT/mel-spectrogram
+        n_fft: FFT size for spectral representations
+        duration: Default audio duration in seconds
+        normalize: Whether to normalize audio values
+    """
+
+    representation: AudioRepresentation = AudioRepresentation.RAW_WAVEFORM
+    sample_rate: int = 16000
+    n_mel_channels: int = 80
+    hop_length: int = 256
+    n_fft: int = 1024
+    duration: float = 2.0
+    normalize: bool = True
+
+    def __post_init__(self) -> None:
+        """Check that the sizes and the duration are positive."""
+        super(AudioModalityConfig, self).__post_init__()
+        validate_positive_int(self.sample_rate, "sample_rate")
+        validate_positive_int(self.n_mel_channels, "n_mel_channels")
+        validate_positive_int(self.hop_length, "hop_length")
+        validate_positive_int(self.n_fft, "n_fft")
+        validate_positive_float(self.duration, "duration")
+
+    def time_steps(self, duration: float | None = None) -> int:
+        """Return the number of waveform samples in a clip.
+
+        Args:
+            duration: Length of the clip in seconds, which must be positive. ``None`` uses the
+                configured duration.
+
+        Returns:
+            Number of samples at the configured sample rate
+        """
+        if duration is None:
+            duration = self.duration
+        validate_positive_float(duration, "duration")
+        return int(self.sample_rate * duration)
+
+    def sample_shape(self, duration: float | None = None) -> tuple[int, ...]:
+        """Return the shape of one clip in the configured representation.
+
+        Args:
+            duration: Length of the clip in seconds, which must be positive. ``None`` uses the
+                configured duration.
+
+        Returns:
+            ``(time_steps,)`` for a waveform, ``(channels, frames)`` for a spectrogram
+        """
+        time_steps = self.time_steps(duration)
+        if self.representation == AudioRepresentation.RAW_WAVEFORM:
+            return (time_steps,)
+        frames = time_steps // self.hop_length
+        if self.representation == AudioRepresentation.MEL_SPECTROGRAM:
+            return (self.n_mel_channels, frames)
+        return (self.n_fft // 2 + 1, frames)

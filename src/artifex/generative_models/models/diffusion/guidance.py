@@ -10,9 +10,10 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 
+from artifex.generative_models.core.broadcasting import expand_dims_to_match
+from artifex.generative_models.core.model_outputs import extract_model_prediction
 from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.diffusion.base import DiffusionModel
-from artifex.generative_models.training.utils import extract_model_prediction
 
 
 class ClassifierFreeGuidance:
@@ -311,8 +312,7 @@ class GuidedDiffusionModel(DiffusionModel):
                 clip_denoised=clip_denoised,
             )
             noise = jax.random.normal(step_key, img.shape)
-            nonzero_mask = (timesteps != 0).reshape((-1,) + (1,) * (len(img.shape) - 1))
-            nonzero_mask = jnp.broadcast_to(nonzero_mask, img.shape)
+            nonzero_mask = expand_dims_to_match(timesteps != 0, img.ndim)
             img = out["mean"] + nonzero_mask * jnp.exp(0.5 * out["log_variance"]) * noise
 
         return img

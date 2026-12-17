@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `CallbackExtension.is_due(step)` says whether a hook that works every `frequency` steps runs.
 - `core.sampling.inference_view(model)` returns a view of a model with dropout off and batch
   normalisation on its running statistics. The model keeps its own mode.
+- `AudioModalityConfig.time_steps` and `AudioModalityConfig.sample_shape` give the length and the
+  shape of a clip of a given duration.
 
 ### Breaking
 
@@ -164,6 +166,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `persistent_contrastive_divergence` and `SampleBuffer.sample_initial` take their random key as the
   required keyword `key`, in place of `rng_key`.
 - `EnergyFunction`, `EnergyBasedModel`, `MLPEnergyFunction` and `CNNEnergyFunction` require `rngs`.
+- `NoiseScheduleProtocol` requires `predict_v` and `snr`; every `NoiseSchedule` has both.
+- `DiffusionTrainingConfig` uses the prediction types of `DiffusionConfig`: `"x0"` in place of
+  `"x_start"` and `"v"` in place of `"v_prediction"`. It refuses unknown options, and
+  `DiffusionTrainer` refuses a model configured with another prediction type.
+- The helpers that models and trainers share moved from `training.utils` to `core`:
+  `expand_dims_to_match` to `core.broadcasting`, `extract_model_prediction` and
+  `FLOW_PREDICTION_KEYS` to `core.model_outputs`, and `reduce_masked_per_sample_loss` to
+  `core.losses`. `expand_dims_to_match` refuses an array with more axes than the target, and
+  replaces `reshape_for_broadcast` and `ScoreDiffusionModel._expand_sigma`.
+- `extract_model_prediction` raises `KeyError` for an output dictionary with none of the requested
+  keys. It returned the dictionary's first value, whatever that was.
+- `AudioModalityConfig` and `AudioRepresentation` are in `core.configuration`.
+  `modalities.audio` no longer exports them.
 
 ### Changed
 
@@ -295,6 +310,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hid two errors and skipped the forward pass and generation. Its loss compares two different
   arrays, where one random key made them equal and the loss zero, and each section runs once.
 - The training overview and the models index page ask a VAE for samples with `n_samples`.
+- `DiffusionTrainer` takes the velocity target and the signal-to-noise ratio from the noise
+  schedule, which stores `1 - alphas_cumprod`. Subtracting it from one in float32 cost hundreds of
+  rounding errors at the first timesteps. The diffusion trainer guide builds its schedules with
+  `create_noise_schedule`.
+- `DiffusionTrainer` converts its `"snr"`, `"min_snr"` and `"edm"` weights to the prediction type;
+  every type got the same weight before. `"edm"` is the weight of Karras et al. (2022) with a
+  `sigma_data` setting. `"snr"` is one for a noise prediction, as in Hang et al. (2023).
+- `AudioModalityConfig` and `ImageModalityConfig` refuse sizes that are not positive. Zero mel
+  channels gave an empty spectrogram, and a zero hop length failed inside the transform.
+- `ImageModalityConfig.resize_method` is used. `MultiScaleProcessor` always interpolated linearly,
+  and skipped pixels when it shrank an image; it now averages them. An unknown method is refused.
+- `MultiScaleProcessor.combine_scales` pads a scale that is an odd number of pixels smaller than the
+  largest one. It failed on the mismatched shapes.
+- `generate(duration=...)` sets the length of the clips in `BaseAudioModel`, and in `AudioModality`
+  for spectrograms. Both used the configured duration. A duration that is not positive raises
+  `ValueError`, where 0 used to mean the configured duration.
+- `TextProcessor.truncate_sequences` and `pad_sequences` accept `max_length=0`, and
+  `EnergyTrainer.run_mcmc_chain` and `generate_samples` accept `num_steps=0`. Zero used to mean the
+  configured value; only `None` does now.
 
 ### Removed
 
