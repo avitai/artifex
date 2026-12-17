@@ -562,6 +562,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   second sigmoid to the scores of `GAN` and `DCGAN`, their hinge, Wasserstein and least-squares
   losses worked on a score bounded to [0, 1], and `CycleGAN` with the vanilla loss took the
   logarithm of a logit.
+- **Label smoothing lowers the target of real samples.** `vanilla_discriminator_loss` scaled the
+  score instead, so the discriminator was still pushed towards certainty. `GANTrainingConfig`
+  refuses `label_smoothing` for the losses that have no labels, where it had no effect, an unknown
+  `loss_type`, and negative weights. It is frozen now.
 
 ### Removed
 

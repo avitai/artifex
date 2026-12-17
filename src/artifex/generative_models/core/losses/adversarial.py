@@ -6,6 +6,7 @@ Networks (GANs) and other adversarial training approaches.
 
 import jax
 import jax.numpy as jnp
+import optax
 from calibrax.metrics import reduce_values
 
 
@@ -51,13 +52,14 @@ def vanilla_discriminator_loss(
     ``loss = -log(sigmoid(D(x))) - log(1 - sigmoid(D(G(z))))``, with ``D`` the raw score of the
     discriminator.
 
-    With label smoothing, the real target is scaled:
-    loss = softplus(-D(x) * (1 - smoothing)) + softplus(D(G(z)))
+    Label smoothing lowers the target of the real samples from 1 to ``1 - label_smoothing``, so
+    the loss of a real sample is least where the discriminator gives it that probability. The
+    target of the generated samples stays 0.
 
     Args:
         real_logits: Discriminator scores of real samples, before any sigmoid.
         fake_logits: Discriminator scores of generated samples, before any sigmoid.
-        label_smoothing: Smooth real labels to (1 - smoothing). Default 0.0.
+        label_smoothing: How far the target of the real samples is below 1.
         reduction: Reduction method ('none', 'mean', 'sum').
         weights: Optional weights for each sample.
 
@@ -71,9 +73,11 @@ def vanilla_discriminator_loss(
 
     References:
         - Goodfellow et al. (2014): https://arxiv.org/abs/1406.2661
-        - Label smoothing: https://arxiv.org/abs/1606.03498
+        - One-sided label smoothing, Salimans et al. (2016), section 3.4:
+          https://arxiv.org/abs/1606.03498
     """
-    real_loss = jax.nn.softplus(-real_logits * (1.0 - label_smoothing))
+    real_targets = jnp.full_like(real_logits, 1.0 - label_smoothing)
+    real_loss = optax.sigmoid_binary_cross_entropy(real_logits, real_targets)
     fake_loss = jax.nn.softplus(fake_logits)
 
     loss = real_loss + fake_loss
