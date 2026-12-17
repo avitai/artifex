@@ -12,6 +12,7 @@ from calibrax.metrics.functional.text import perplexity
 from flax import nnx
 
 from artifex.generative_models.core.configuration import ModalityConfig
+from artifex.generative_models.modalities.text.base import resolve_text_params
 
 
 @dataclass
@@ -50,7 +51,7 @@ class TextEvaluationSuite(nnx.Module):
         self.rngs = rngs
 
         # Extract text parameters for easier access
-        self.text_params = config.metadata.get("text_params", {})
+        self.text_params = resolve_text_params(config)
 
     def compute_bleu_score(
         self,
@@ -140,7 +141,7 @@ class TextEvaluationSuite(nnx.Module):
             sequence of padding only
         """
         token_log_probs = jnp.take_along_axis(log_probs, tokens[..., None], axis=-1)[..., 0]
-        scored = tokens != self.text_params.get("pad_token_id", 0)
+        scored = tokens != self.text_params["pad_token_id"]
         return jax.vmap(lambda row, mask: perplexity(row, mask=mask))(token_log_probs, scored)
 
     def compute_distinct_ngrams(
@@ -224,10 +225,10 @@ class TextEvaluationSuite(nnx.Module):
         """
         # Flatten and get unique tokens
         flat_tokens = tokens.flatten()
-        valid_tokens = flat_tokens[flat_tokens != self.text_params.get("pad_token_id", 0)]
+        valid_tokens = flat_tokens[flat_tokens != self.text_params["pad_token_id"]]
         unique_tokens = jnp.unique(valid_tokens)
 
-        coverage = len(unique_tokens) / self.text_params.get("vocab_size", 1000)
+        coverage = len(unique_tokens) / self.text_params["vocab_size"]
         return float(coverage)
 
     def _remove_padding(self, tokens: jax.Array) -> jax.Array:
@@ -242,13 +243,13 @@ class TextEvaluationSuite(nnx.Module):
         # Handle scalar tokens (0-dimensional arrays)
         if tokens.ndim == 0:
             # If it's a scalar and it's a padding token, return empty array
-            if tokens == self.text_params.get("pad_token_id", 0):
+            if tokens == self.text_params["pad_token_id"]:
                 return jnp.array([], dtype=tokens.dtype)
             else:
                 return jnp.array([tokens])
 
         # Find first padding token
-        pad_mask = tokens == self.text_params.get("pad_token_id", 0)
+        pad_mask = tokens == self.text_params["pad_token_id"]
         if not jnp.any(pad_mask):
             return tokens
 
@@ -415,7 +416,10 @@ def compute_semantic_similarity(
     reference_tokens: jax.Array,
     config: ModalityConfig,
 ) -> jax.Array:
-    """Compute semantic similarity between sequences.
+    """Compute the token overlap (Jaccard index) of each pair of sequences.
+
+    The score is the number of distinct tokens the two sequences share over the number of
+    distinct tokens in either, without padding. Two empty sequences score 1.
 
     Args:
         generated_tokens: Generated sequences
@@ -423,10 +427,9 @@ def compute_semantic_similarity(
         config: Text modality configuration
 
     Returns:
-        Semantic similarity scores
+        One score in [0, 1] for each pair
     """
-    # Placeholder for semantic similarity computation
-    # In a real implementation, this would use embeddings
+    pad_token_id = resolve_text_params(config)["pad_token_id"]
     batch_size = generated_tokens.shape[0]
     similarities = []
 
@@ -434,9 +437,8 @@ def compute_semantic_similarity(
         gen_seq = generated_tokens[i]
         ref_seq = reference_tokens[i]
 
-        # Simple token overlap similarity
-        gen_tokens = set(gen_seq[gen_seq != config.pad_token_id].tolist())
-        ref_tokens = set(ref_seq[ref_seq != config.pad_token_id].tolist())
+        gen_tokens = set(gen_seq[gen_seq != pad_token_id].tolist())
+        ref_tokens = set(ref_seq[ref_seq != pad_token_id].tolist())
 
         if len(gen_tokens) == 0 and len(ref_tokens) == 0:
             similarity = 1.0
@@ -468,8 +470,8 @@ def compute_diversity_metrics(
     batch_size = tokens_batch.shape[0]
 
     # Extract text parameters from metadata
-    text_params = config.metadata.get("text_params", {})
-    pad_token_id = text_params.get("pad_token_id", 0)
+    text_params = resolve_text_params(config)
+    pad_token_id = text_params["pad_token_id"]
 
     # Collect all sequences without padding
     all_sequences = []
@@ -486,7 +488,7 @@ def compute_diversity_metrics(
     all_tokens: set[int] = set()
     for seq in all_sequences:
         all_tokens.update(seq)
-    vocab_diversity = len(all_tokens) / config.vocab_size
+    vocab_diversity = len(all_tokens) / text_params["vocab_size"]
 
     # Compute average sequence length
     avg_length = sum(len(seq) for seq in all_sequences) / batch_size

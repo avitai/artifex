@@ -46,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   normalisation on its running statistics. The model keeps its own mode.
 - `AudioModalityConfig.time_steps` and `AudioModalityConfig.sample_shape` give the length and the
   shape of a clip of a given duration.
+- `modalities.text.base.resolve_text_params(config)` returns every text setting of a
+  `ModalityConfig`, with the default for each one left out, as a typed `TextParams`.
 
 ### Breaking
 
@@ -329,6 +331,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TextProcessor.truncate_sequences` and `pad_sequences` accept `max_length=0`, and
   `EnergyTrainer.run_mcmc_chain` and `generate_samples` accept `num_steps=0`. Zero used to mean the
   configured value; only `None` does now.
+- `compute_semantic_similarity` and `compute_diversity_metrics` work with a text `ModalityConfig`.
+  They read the padding token and vocabulary size from attributes the config does not have.
+- `TextEvaluationSuite` measures vocabulary coverage against the default vocabulary of 10,000 tokens
+  when the config gives none, as the other text modules do. It used 1,000.
 
 ### Removed
 
