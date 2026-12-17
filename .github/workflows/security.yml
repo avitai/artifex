@@ -35,7 +35,7 @@ jobs:
       # live in [tool.substrax.audit-lock.ignore] in pyproject.toml; the action also fails on
       # an ignore no advisory matches any more.
       - name: Audit the locked dependencies
-        uses: avitai/substrax/.github/actions/audit-lock@66ea9c185db08074b91e1da55a5c34748ec19a67
+        uses: avitai/substrax/.github/actions/audit-lock@7e4073fad0d00b5db71aae2d39a81c83f8e80727
 
       # The scans run whatever the audit found, so a red job names every scan that failed.
       - name: Run security scans
