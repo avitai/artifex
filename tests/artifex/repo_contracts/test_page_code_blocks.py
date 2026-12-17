@@ -22,6 +22,8 @@ PAGES = (
     DOCS / "guides" / "extensions.md",
     DOCS / "guides" / "custom-extensions.md",
     DOCS / "training" / "energy_trainer.md",
+    DOCS / "training" / "factory.md",
+    DOCS / "training" / "index.md",
     DOCS / "tutorials" / "energy" / "simple-ebm.md",
     DOCS / "user-guide" / "models" / "ebm-guide.md",
     DOCS / "user-guide" / "training" / "overview.md",

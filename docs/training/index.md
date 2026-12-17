@@ -6,73 +6,70 @@
 
 ## Shared Trainer
 
-Use `Trainer` when you want an explicit objective boundary and callback-aware training loop:
+`Trainer` compiles a training step for a model and a loss function, runs it over the data and calls the callbacks. It builds the optimizer and the learning-rate schedule from the `TrainingConfig`:
 
 ```python
+import jax
+from flax import nnx
+
 from artifex.generative_models.core.configuration import (
     OptimizerConfig,
     SchedulerConfig,
     TrainingConfig,
 )
-from artifex.generative_models.training import Trainer, create_optimizer, create_scheduler
+from artifex.generative_models.training import Trainer
 from artifex.generative_models.training.callbacks import (
     CallbackList,
-    ProgressBarCallback,
-    ProgressBarConfig,
+    EarlyStoppingCallback,
+    EarlyStoppingConfig,
 )
 
-optimizer_config = OptimizerConfig(
-    name="adamw",
-    optimizer_type="adamw",
-    learning_rate=1e-3,
-    weight_decay=0.01,
-)
-scheduler_config = SchedulerConfig(
-    name="cosine",
-    scheduler_type="cosine",
-    warmup_steps=1_000,
-    cycle_length=100_000,
-    min_lr_ratio=0.1,
-)
+
+class Autoencoder(nnx.Module):
+    """Compress eight features to two and restore them."""
+
+    def __init__(self, *, rngs: nnx.Rngs):
+        self.encoder = nnx.Linear(8, 2, rngs=rngs)
+        self.decoder = nnx.Linear(2, 8, rngs=rngs)
+
+    def __call__(self, x):
+        return self.decoder(nnx.tanh(self.encoder(x)))
+
+
+def reconstruction_loss(model, batch, rng, step):
+    """Return the mean squared error and the metrics of a batch."""
+    loss = ((model(batch["data"]) - batch["data"]) ** 2).mean()
+    return loss, {"reconstruction_loss": loss}
+
+
 training_config = TrainingConfig(
-    name="baseline-training",
-    optimizer=optimizer_config,
-    scheduler=scheduler_config,
+    name="autoencoder",
+    optimizer=OptimizerConfig(
+        name="adamw", optimizer_type="adamw", learning_rate=1e-2, weight_decay=0.01
+    ),
+    scheduler=SchedulerConfig(
+        name="cosine", scheduler_type="cosine", warmup_steps=10, min_lr_ratio=0.1
+    ),
     batch_size=64,
-    num_epochs=20,
+    num_epochs=5,
 )
-
-schedule = create_scheduler(
-    SchedulerConfig(
-        name="cosine",
-        scheduler_type="cosine",
-        warmup_steps=1_000,
-        cycle_length=100_000,
-        min_lr_ratio=0.1,
-    ),
-    base_lr=optimizer_config.learning_rate,
-)
-optimizer = create_optimizer(
-    model,
-    OptimizerConfig(
-        name="adamw",
-        optimizer_type="adamw",
-        learning_rate=1e-3,
-        weight_decay=0.01,
-    ),
-    schedule=schedule,
-)
-
 trainer = Trainer(
-    model=model,
-    training_config=training_config,
-    optimizer=optimizer,
-    loss_fn=loss_fn,
-    callbacks=CallbackList([
-        ProgressBarCallback(ProgressBarConfig(show_metrics=True)),
-    ]),
+    Autoencoder(rngs=nnx.Rngs(0)),
+    training_config,
+    loss_fn=reconstruction_loss,
+    callbacks=CallbackList(
+        [EarlyStoppingCallback(EarlyStoppingConfig(monitor="loss", patience=3))]
+    ),
 )
+
+data = {"data": jax.random.normal(jax.random.key(1), (1024, 8))}
+before = trainer.evaluate(data, batch_size=64)["loss"]
+trainer.train(data, num_epochs=training_config.num_epochs, batch_size=training_config.batch_size)
+after = trainer.evaluate(data, batch_size=64)["loss"]
+print(f"Loss {before:.2f} before, {after:.2f} after {trainer.step} steps")
 ```
+
+The [training overview](../user-guide/training/overview.md) explains what a run does, and the [training guide](../user-guide/training/training-guide.md) changes each part of one. To pass an optimizer of your own, see [Training Factories](factory.md).
 
 ## Family Trainers
 
