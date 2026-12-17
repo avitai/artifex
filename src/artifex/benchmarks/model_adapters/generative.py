@@ -78,7 +78,8 @@ class NNXGenerativeModelAdapter(NNXBenchmarkAdapter):
     def sample(self, *, batch_size: int = 1, rngs: nnx.Rngs) -> jax.Array:
         """Generate samples from the model.
 
-        Resolves the sampling method in order: model.sample, model.generate.
+        Resolves the sampling method in order: model.sample, model.generate. The count goes
+        by position: the model families name it ``n_samples``.
 
         Args:
             batch_size: Number of samples to generate.
@@ -91,9 +92,9 @@ class NNXGenerativeModelAdapter(NNXBenchmarkAdapter):
             ValueError: If model has no sample or generate method.
         """
         if isinstance(self.model, SamplerProtocol):
-            result = self.model.sample(batch_size=batch_size, rngs=rngs)
+            result = self.model.sample(batch_size, rngs=rngs)
         elif isinstance(self.model, GeneratorProtocol):
-            result = self.model.generate(batch_size=batch_size, rngs=rngs)
+            result = self.model.generate(batch_size, rngs=rngs)
         else:
             model_type = type(self.model).__name__
             raise ValueError(f"NNX model {model_type} has no sample or generate method")
