@@ -24,6 +24,7 @@ PAGES = (
     DOCS / "guides" / "custom-extensions.md",
     DOCS / "training" / "checkpoint.md",
     DOCS / "training" / "energy_trainer.md",
+    DOCS / "training" / "diffusion_trainer.md",
     DOCS / "training" / "factory.md",
     DOCS / "training" / "index.md",
     DOCS / "training" / "logging.md",
