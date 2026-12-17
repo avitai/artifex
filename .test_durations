@@ -2682,7 +2682,6 @@
   "tests/artifex/generative_models/modalities/test_text_modality.py::TestTextModalityIntegration::test_configuration_flexibility": 0.003,
   "tests/artifex/generative_models/modalities/test_text_modality.py::TestTextModalityIntegration::test_end_to_end_workflow": 0.493,
   "tests/artifex/generative_models/modalities/test_text_modality.py::TestTextModalityIntegration::test_modality_with_processors": 0.102,
-  "tests/artifex/generative_models/modalities/test_text_modality.py::TestTextProcessors::test_augmentation_processor": 0.221,
   "tests/artifex/generative_models/modalities/test_text_modality.py::TestTextProcessors::test_causal_mask": 0.052,
   "tests/artifex/generative_models/modalities/test_text_modality.py::TestTextProcessors::test_position_encoding_processor": 0.58,
   "tests/artifex/generative_models/modalities/test_text_modality.py::TestTextProcessors::test_processor_factory": 0.204,

@@ -9,6 +9,7 @@ from typing import TypeAlias
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import DROPOUT_STREAM, SAMPLE_STREAM, stream_key
 
 from artifex.generative_models.core.configuration import ModalityConfig
 from artifex.generative_models.modalities.text.base import resolve_text_params
@@ -448,26 +449,25 @@ class PositionEncodingProcessor(nnx.Module):
 
 
 class SequenceAugmentationProcessor(nnx.Module):
-    """Sequence augmentation processor for text data."""
+    """Random changes to a batch of token sequences, for training.
 
-    def __init__(
-        self,
-        config: ModalityConfig,
-        dropout_rate: float = 0.1,
-        *,
-        rngs: nnx.Rngs,
-    ):
+    Every method draws from the keys of its call. The padding, start and end tokens never change.
+    ``eval()`` turns the changes off.
+    """
+
+    def __init__(self, config: ModalityConfig, dropout_rate: float = 0.1) -> None:
         """Initialize sequence augmentation processor.
 
         Args:
             config: Text modality configuration (ModalityConfig)
             dropout_rate: Token dropout rate
-            rngs: Random number generators
         """
         super().__init__()
         self.config = config
         self.dropout_rate = dropout_rate
-        self.rngs = rngs
+        # The mode, as nnx.Dropout keeps it: a fresh module trains; .train(), .eval() and
+        # nnx.view set it.
+        self.deterministic = False
 
         # Extract text-specific parameters from config metadata
         text_params = resolve_text_params(self.config)
@@ -477,149 +477,100 @@ class SequenceAugmentationProcessor(nnx.Module):
         self.bos_token_id = text_params["bos_token_id"]
         self.eos_token_id = text_params["eos_token_id"]
 
-        if dropout_rate > 0:
-            self.dropout = nnx.Dropout(rate=dropout_rate)
-        else:
-            self.dropout = None  # type: ignore[assignment]
+    def set_view(self, deterministic: bool | None = None) -> None:
+        """Set the mode for ``nnx.view``.
 
-    def apply_token_dropout(
-        self,
-        sequences: jax.Array,
-        *,
-        deterministic: bool = False,
-        rngs: nnx.Rngs | None = None,
-    ) -> jax.Array:
-        """Apply token dropout to sequences.
+        Args:
+            deterministic: If True, sequences pass through unchanged; ``None`` keeps the mode.
+        """
+        if deterministic is not None:
+            self.deterministic = deterministic
+
+    def _is_special(self, sequences: jax.Array) -> jax.Array:
+        """Return where the padding, start and end tokens are."""
+        special = jnp.array([self.pad_token_id, self.bos_token_id, self.eos_token_id])
+        return jnp.isin(sequences, special)
+
+    def apply_token_dropout(self, sequences: jax.Array, *, rngs: nnx.Rngs) -> jax.Array:
+        """Replace words with the unknown token.
 
         Args:
             sequences: Token sequences
-            deterministic: Whether to apply dropout
-            rngs: Dropout keys for this call; ``None`` draws from the processor's own
-                ``nnx.Rngs``.
+            rngs: Keys for this call, from its ``dropout`` stream
 
         Returns:
-            Sequences with token dropout applied
+            Sequences with each word replaced with probability ``dropout_rate``
         """
-        if self.dropout is None or deterministic:
+        if self.deterministic or self.dropout_rate <= 0:
             return sequences
 
-        # Create mask for non-special tokens
-        special_tokens = {
-            self.pad_token_id,
-            self.bos_token_id,
-            self.eos_token_id,
-        }
-
-        mask = jnp.ones_like(sequences, dtype=bool)
-        for token_id in special_tokens:
-            mask = mask & (sequences != token_id)
-
-        # Apply dropout only to non-special tokens
-        stream = rngs if rngs is not None else self.rngs
-        if "dropout" in stream:
-            key = stream.dropout()
-        else:
-            key = jax.random.key(0)
-
-        dropout_mask = jax.random.bernoulli(key, 1 - self.dropout_rate, sequences.shape)
-        dropout_mask = dropout_mask | ~mask
-
-        # Replace dropped tokens with UNK
-        return jnp.asarray(jnp.where(dropout_mask, sequences, self.unk_token_id))
+        is_dropped = jax.random.bernoulli(
+            stream_key(rngs, DROPOUT_STREAM), self.dropout_rate, sequences.shape
+        )
+        is_dropped &= ~self._is_special(sequences)
+        return jnp.where(is_dropped, self.unk_token_id, sequences)
 
     def apply_random_substitution(
-        self,
-        sequences: jax.Array,
-        substitution_rate: float = 0.15,
-        *,
-        deterministic: bool = False,
+        self, sequences: jax.Array, substitution_rate: float = 0.15, *, rngs: nnx.Rngs
     ) -> jax.Array:
-        """Apply random token substitution.
+        """Replace words with words drawn uniformly from the vocabulary.
 
         Args:
             sequences: Token sequences
-            substitution_rate: Rate of token substitution
-            deterministic: Whether to apply substitution
+            substitution_rate: Probability of replacing each word
+            rngs: Keys for this call, from its ``sample`` stream
 
         Returns:
-            Sequences with random substitutions
+            Sequences with random substitutions, none of them a special or unknown token
         """
-        if deterministic or substitution_rate <= 0:
+        if self.deterministic or substitution_rate <= 0:
             return sequences
 
-        key = self.rngs.sample()
+        place_key, word_key = jax.random.split(stream_key(rngs, SAMPLE_STREAM))
+        is_replaced = jax.random.bernoulli(place_key, substitution_rate, sequences.shape)
+        is_replaced &= ~self._is_special(sequences)
 
-        # Create substitution mask
-        subst_mask = jax.random.bernoulli(key, substitution_rate, sequences.shape)
-
-        # Don't substitute special tokens
-        special_tokens = {
-            self.pad_token_id,
-            self.bos_token_id,
-            self.eos_token_id,
-        }
-
-        for token_id in special_tokens:
-            subst_mask = subst_mask & (sequences != token_id)
-
-        # Generate random tokens
-        random_tokens = jax.random.randint(
-            jax.random.split(key)[0],
-            sequences.shape,
-            4,  # Start after special tokens
-            self.vocab_size,
+        # Draw the rank of a word among the words, then step over each reserved id below it.
+        reserved = sorted(
+            {self.pad_token_id, self.unk_token_id, self.bos_token_id, self.eos_token_id}
         )
+        words = jax.random.randint(
+            word_key, sequences.shape, 0, self.vocab_size - len(reserved), sequences.dtype
+        )
+        for token_id in reserved:
+            words += words >= token_id
 
-        return jnp.where(subst_mask, random_tokens, sequences)
+        return jnp.where(is_replaced, words, sequences)
 
     def apply_sequence_shuffle(
-        self,
-        sequences: jax.Array,
-        window_size: int = 3,
-        *,
-        deterministic: bool = False,
+        self, sequences: jax.Array, window_size: int = 3, *, rngs: nnx.Rngs
     ) -> jax.Array:
-        """Apply local sequence shuffling within windows.
+        """Shuffle the words of each sequence within windows of consecutive words.
 
         Args:
-            sequences: Token sequences
-            window_size: Size of shuffle windows
-            deterministic: Whether to apply shuffling
+            sequences: Token sequences (batch, length)
+            window_size: Number of words in a window; the last window holds what is left
+            rngs: Keys for this call, from its ``sample`` stream
 
         Returns:
-            Sequences with local shuffling
+            Sequences with each window in a random order of its own. Special tokens, and
+            everything after the first end token, stay in place
         """
-        if deterministic or window_size <= 1:
+        if self.deterministic or window_size <= 1:
             return sequences
 
-        batch_size, seq_len = sequences.shape
-        shuffled = sequences.copy()
+        is_ended = jnp.cumsum(sequences == self.eos_token_id, axis=-1) > 0
+        is_fixed = self._is_special(sequences) | is_ended
+        window = (jnp.cumsum(~is_fixed, axis=-1) - 1) // window_size
+        noise = jax.random.uniform(stream_key(rngs, SAMPLE_STREAM), sequences.shape)
 
-        key = self.rngs.sample()
-
-        for i in range(batch_size):
-            seq = shuffled[i]
-
-            # Find valid positions (exclude special tokens at start/end)
-            start_pos = 1  # Skip BOS
-            end_pos = seq_len - 1  # Skip EOS/padding
-
-            # Find actual end position
-            for j in range(seq_len):
-                if seq[j] == self.eos_token_id:
-                    end_pos = j
-                    break
-
-            # Apply windowed shuffling
-            for pos in range(start_pos, end_pos - window_size + 1, window_size):
-                window_end = min(pos + window_size, end_pos)
-                window = seq[pos:window_end]
-
-                # Shuffle within window
-                perm = jax.random.permutation(jax.random.split(key, batch_size)[i], len(window))
-                shuffled = shuffled.at[i, pos:window_end].set(window[perm])
-
-        return shuffled
+        # Both orders list the words first: one as they stand, one shuffled in each window.
+        places = jnp.argsort(is_fixed, axis=-1)
+        order = jnp.lexsort(
+            (jnp.where(is_fixed, 0.0, noise), jnp.where(is_fixed, 0, window), is_fixed), axis=-1
+        )
+        shuffled = jnp.take_along_axis(sequences, order, axis=-1)
+        return jnp.put_along_axis(sequences, places, shuffled, axis=-1, inplace=False)
 
 
 TextProcessorVariant: TypeAlias = (
@@ -663,10 +614,6 @@ def create_text_processor(
         )
     elif processor_type == "augmentation":
         dropout_rate = kwargs.get("dropout_rate", 0.1)
-        return SequenceAugmentationProcessor(
-            config=config,
-            dropout_rate=dropout_rate,
-            rngs=rngs,
-        )
+        return SequenceAugmentationProcessor(config=config, dropout_rate=dropout_rate)
     else:
         raise ValueError(f"Unknown processor type: {processor_type}")
