@@ -387,7 +387,7 @@ print(f"   Conditioned on classes: {y}")  # noqa: T201
 print("   Guidance is applied during sample generation")  # noqa: T201
 
 print("\n2. Testing sample generation...")  # noqa: T201
-samples = model.generate(
+samples = model.sample(
     n_samples=4,
     rngs=rngs,
     num_steps=10,
@@ -545,7 +545,7 @@ Now that you understand DiT, try these modifications:
 
 1. **Adjust guidance scale:**
    ```python
-   samples = model.generate(
+   samples = model.sample(
        ...,
        cfg_scale=7.0,  # Higher for stronger conditioning
    )

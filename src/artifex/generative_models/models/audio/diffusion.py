@@ -165,25 +165,25 @@ class AudioDiffusionModel(DiffusionModel):
         # Parent's __call__ handles backbone invocation
         return super().__call__(x, timesteps, conditioning=conditioning, **kwargs)
 
-    def generate(
+    def sample(  # type: ignore[override]  # duration sets the shape of one sample
         self,
         n_samples: int = 1,
         duration: float | None = None,
+        *,
+        rngs: nnx.Rngs | None = None,
     ) -> jnp.ndarray:
-        """Generate audio samples.
+        """Draw audio waveforms with the ancestral sampler.
 
         Args:
-            n_samples: Number of samples to generate
+            n_samples: Number of waveforms to draw
             duration: Duration in seconds (uses modality config default if None)
+            rngs: Optional RNG streams overriding the model-owned RNGs
 
         Returns:
-            Generated audio waveforms of shape (n_samples, sequence_length)
+            Audio waveforms of shape (n_samples, sequence_length)
         """
-        # Determine audio shape
-        shape = (self.modality_config.time_steps(duration),)  # 1D audio
-
-        # Generate using parent class
-        audio = super().generate(n_samples, shape=shape)
+        shape = (self.modality_config.time_steps(duration),)
+        audio = super().sample(n_samples, rngs=rngs, shape=shape)
 
         return self.postprocess_audio(audio)
 

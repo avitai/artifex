@@ -508,7 +508,7 @@ n_samples = 8
 # DDPM sampling: full 1000 steps
 # This is the original DDPM algorithm
 samples_ddpm = model.sample(
-    n_samples_or_shape=n_samples,
+    n_samples=n_samples,
     scheduler="ddpm",  # Use DDPM scheduler
 )
 
@@ -541,7 +541,7 @@ print()
 
 # DDIM sampling: only 50 steps instead of 1000!
 samples_ddim = model.sample(
-    n_samples_or_shape=n_samples,
+    n_samples=n_samples,
     scheduler="ddim",  # Use DDIM scheduler
     steps=50,  # Only 50 steps!
 )

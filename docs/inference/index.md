@@ -25,7 +25,7 @@ replace model-specific generation APIs.
 
 - VAE: `VAE.sample(...)` and `VAE.reconstruct(...)`
 - GAN: `GAN.generate(...)`
-- DDPM: `DDPMModel.generate(...)`
+- DDPM: `DDPMModel.sample(...)`
 - Normalizing flows: `NormalizingFlow.sample(...)` and
   `NormalizingFlow.log_prob(...)`
 
