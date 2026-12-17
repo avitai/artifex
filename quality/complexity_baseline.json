@@ -461,27 +461,27 @@
     },
     "src/artifex/generative_models/modalities/multi_modal/evaluation.py:function:compute_multi_modal_metrics": {
       "complexity": 12,
-      "endline": 499,
+      "endline": 500,
       "kind": "function",
-      "lineno": 444,
+      "lineno": 445,
       "path": "src/artifex/generative_models/modalities/multi_modal/evaluation.py",
       "qualname": "compute_multi_modal_metrics",
       "rank": "C"
     },
     "src/artifex/generative_models/modalities/multi_modal/evaluation.py:method:MultiModalEvaluationSuite._compute_pairwise_alignment": {
       "complexity": 16,
-      "endline": 386,
+      "endline": 387,
       "kind": "method",
-      "lineno": 309,
+      "lineno": 310,
       "path": "src/artifex/generative_models/modalities/multi_modal/evaluation.py",
       "qualname": "MultiModalEvaluationSuite._compute_pairwise_alignment",
       "rank": "C"
     },
     "src/artifex/generative_models/modalities/multi_modal/evaluation.py:method:MultiModalEvaluationSuite._compute_quality_metrics": {
       "complexity": 14,
-      "endline": 246,
+      "endline": 247,
       "kind": "method",
-      "lineno": 197,
+      "lineno": 198,
       "path": "src/artifex/generative_models/modalities/multi_modal/evaluation.py",
       "qualname": "MultiModalEvaluationSuite._compute_quality_metrics",
       "rank": "C"
@@ -612,15 +612,6 @@
       "qualname": "MeshModel.__call__",
       "rank": "C"
     },
-    "src/artifex/generative_models/models/geometric/point_cloud.py:method:PointCloudModel.__call__": {
-      "complexity": 35,
-      "endline": 244,
-      "kind": "method",
-      "lineno": 86,
-      "path": "src/artifex/generative_models/models/geometric/point_cloud.py",
-      "qualname": "PointCloudModel.__call__",
-      "rank": "E"
-    },
     "src/artifex/generative_models/models/vae/encoders.py:function:create_encoder": {
       "complexity": 11,
       "endline": 343,
@@ -649,10 +640,10 @@
       "rank": "D"
     },
     "src/artifex/generative_models/training/trainer.py:method:Trainer.train": {
-      "complexity": 20,
-      "endline": 593,
+      "complexity": 16,
+      "endline": 578,
       "kind": "method",
-      "lineno": 480,
+      "lineno": 473,
       "path": "src/artifex/generative_models/training/trainer.py",
       "qualname": "Trainer.train",
       "rank": "C"
