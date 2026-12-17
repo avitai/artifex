@@ -14,6 +14,7 @@ from artifex.generative_models.core.configuration import (
     SchedulerConfig,
     TrainingConfig,
 )
+from artifex.generative_models.core.configuration.scheduler_config import SCHEDULER_TYPES
 from artifex.generative_models.training.schedulers import create_scheduler
 from artifex.generative_models.training.trainer import Trainer
 
@@ -281,47 +282,30 @@ class TestTrainerSchedulerIntegration:
 
         assert trainer is not None
 
-    def test_trainer_training_works_with_all_schedulers(self, simple_model, base_training_config):
-        """Training steps should work with various schedulers."""
-        scheduler_types = [
-            ("constant", {}),
-            ("linear", {"total_steps": 100, "warmup_steps": 10}),
-            ("cosine", {"cycle_length": 100}),
-            ("polynomial", {"total_steps": 100}),
-            ("one_cycle", {"total_steps": 100}),
-        ]
-
-        for scheduler_type, extra_params in scheduler_types:
-            # Create fresh model for each test
-            model = SimpleModel(rngs=nnx.Rngs(42))
-
-            scheduler_config = SchedulerConfig(
-                name=f"test_{scheduler_type}",
+    @pytest.mark.parametrize("scheduler_type", SCHEDULER_TYPES)
+    def test_a_compiled_step_runs_with_every_schedule(self, base_training_config, scheduler_type):
+        """The compiled step reads the learning rate of each type from a traced step count."""
+        model = SimpleModel(rngs=nnx.Rngs(42))
+        training_config = TrainingConfig(
+            name="test",
+            optimizer=base_training_config.optimizer,
+            scheduler=SchedulerConfig(
+                name=scheduler_type,
                 scheduler_type=scheduler_type,
                 min_lr_ratio=0.1,
-                **extra_params,
-            )
-            training_config = TrainingConfig(
-                name="test",
-                optimizer=base_training_config.optimizer,
-                scheduler=scheduler_config,
-                batch_size=4,
-                num_epochs=2,
-            )
+                total_steps=100,
+                cycle_length=100,
+                milestones=(30, 60),
+            ),
+            batch_size=4,
+            num_epochs=2,
+        )
+        trainer = Trainer(model=model, training_config=training_config, loss_fn=simple_loss_fn)
+        batch = {"x": jax.random.normal(jax.random.PRNGKey(0), (4, 4))}
 
-            trainer = Trainer(
-                model=model,
-                training_config=training_config,
-                loss_fn=simple_loss_fn,
-            )
+        metrics = trainer.train_step(batch)
 
-            # Create batch
-            batch = {"x": jax.random.normal(jax.random.PRNGKey(0), (4, 4))}
-
-            # Should be able to execute train_step without error
-            metrics = trainer.train_step(batch)
-            assert "loss" in metrics
-            assert jnp.isfinite(metrics["loss"])
+        assert jnp.isfinite(metrics["loss"])
 
 
 class TestTrainerSchedulerCorrectness:

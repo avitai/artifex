@@ -21,6 +21,7 @@ from artifex.generative_models.core.configuration import (
     SchedulerConfig,
     TrainingConfig,
 )
+from artifex.generative_models.core.configuration.scheduler_config import SCHEDULE_HORIZON_FIELDS
 from artifex.generative_models.extensions.base import (
     CallbackExtension,
     Extension,
@@ -46,14 +47,6 @@ _PRODUCER = Producer(name="artifex", version=version("avitai-artifex"))
 
 # The entry of the ``extensions`` checkpoint item that holds the objective's own state.
 _OBJECTIVE_ENTRY = "objective"
-
-# The schedule field the run supplies when the configuration leaves it unset.
-_HORIZON_FIELDS = {
-    "linear": "total_steps",
-    "polynomial": "total_steps",
-    "one_cycle": "total_steps",
-    "cosine": "cycle_length",
-}
 
 
 class _EpochContext(NamedTuple):
@@ -251,7 +244,7 @@ class Trainer:
         scheduler = self.training_config.scheduler
         if scheduler is None:
             return None
-        field = _HORIZON_FIELDS.get(scheduler.scheduler_type)
+        field = SCHEDULE_HORIZON_FIELDS.get(scheduler.scheduler_type)
         if field is None or getattr(scheduler, field) is not None:
             return None
         return field
@@ -326,7 +319,7 @@ class Trainer:
         Raises:
             ValueError: If the schedule needs a horizon that is neither configured nor given.
         """
-        field = _HORIZON_FIELDS.get(scheduler_config.scheduler_type)
+        field = SCHEDULE_HORIZON_FIELDS.get(scheduler_config.scheduler_type)
         if field is not None and getattr(scheduler_config, field) is None:
             if horizon is None:
                 raise ValueError(self._horizon_message(field))
