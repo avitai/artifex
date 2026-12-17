@@ -1,16 +1,9 @@
 # Extensions API
 
-## Overview
+- [Base classes](../extensions/extensions.md): what each kind of extension implements
+- [Constraints and guidance](../extensions/base_constraints.md)
+- [Registry](../extensions/registry.md)
+- [Configurations](../configs/extensions.md)
+- [Protein extensions](extensions/protein.md)
 
-API reference for the extensions system.
-
-## Available Extensions
-
-- Protein modeling extensions
-- Geometric extensions
-- Custom domain extensions
-
-## Related Documentation
-
-- [Extensions Guide](../guides/extensions.md)
-- [Protein Extensions](../guides/protein-extensions.md)
+The [extensions guide](../guides/extensions.md) says which one a job needs.
