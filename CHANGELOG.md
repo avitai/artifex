@@ -245,6 +245,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`core.configuration`, `artifex.configs` and `factory` import their exports.** A type
   checker now sees the real types instead of `Any`. The exported names are unchanged, and the
   two configuration packages still load no JAX.
+- The model factory imports its builders and the model classes when it is imported. They used
+  to load on the first call.
 
 ### Fixed
 

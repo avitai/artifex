@@ -17,6 +17,10 @@ from artifex.generative_models.core.configuration.vae_config import (
     VAEConfig,
     VQVAEConfig,
 )
+from artifex.generative_models.models.vae.base import VAE
+from artifex.generative_models.models.vae.beta_vae import BetaVAE
+from artifex.generative_models.models.vae.conditional import ConditionalVAE
+from artifex.generative_models.models.vae.vq_vae import VQVAE
 
 
 # Type alias for all supported VAE configs
@@ -93,12 +97,6 @@ class VAEBuilder:
         Raises:
             TypeError: If config type is not supported
         """
-        # Import here to avoid circular imports
-        from artifex.generative_models.models.vae.base import VAE
-        from artifex.generative_models.models.vae.beta_vae import BetaVAE
-        from artifex.generative_models.models.vae.conditional import ConditionalVAE
-        from artifex.generative_models.models.vae.vq_vae import VQVAE
-
         # Map config types to model classes
         # Order matters - check more specific types first (subclasses before base classes)
         if isinstance(config, VQVAEConfig):

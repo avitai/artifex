@@ -19,6 +19,12 @@ from artifex.generative_models.core.configuration.flow_config import (
     NeuralSplineConfig,
     RealNVPConfig,
 )
+from artifex.generative_models.models.flow.base import NormalizingFlow
+from artifex.generative_models.models.flow.glow import Glow
+from artifex.generative_models.models.flow.iaf import IAF
+from artifex.generative_models.models.flow.maf import MAF
+from artifex.generative_models.models.flow.neural_spline import NeuralSplineFlow
+from artifex.generative_models.models.flow.real_nvp import RealNVP
 
 
 # Type alias for all supported flow configs
@@ -99,14 +105,6 @@ class FlowBuilder:
         Raises:
             TypeError: If config type is not supported
         """
-        # Import here to avoid circular imports
-        from artifex.generative_models.models.flow.base import NormalizingFlow
-        from artifex.generative_models.models.flow.glow import Glow
-        from artifex.generative_models.models.flow.iaf import IAF
-        from artifex.generative_models.models.flow.maf import MAF
-        from artifex.generative_models.models.flow.neural_spline import NeuralSplineFlow
-        from artifex.generative_models.models.flow.real_nvp import RealNVP
-
         # Map config types to model classes
         # Order matters - check more specific types first (subclasses before base classes)
         if isinstance(config, RealNVPConfig):

@@ -15,6 +15,7 @@ from artifex.generative_models.core.configuration.energy_config import (
     DeepEBMConfig,
     EBMConfig,
 )
+from artifex.generative_models.models.energy.ebm import DeepEBM, EBM
 
 
 # Type alias for all supported EBM configs
@@ -90,9 +91,6 @@ class EBMBuilder:
         Raises:
             TypeError: If config type is not supported
         """
-        # Import here to avoid circular imports
-        from artifex.generative_models.models.energy.ebm import DeepEBM, EBM
-
         # Map config types to model classes
         # Order matters - check more specific types first (DeepEBMConfig before EBMConfig)
         if isinstance(config, DeepEBMConfig):
