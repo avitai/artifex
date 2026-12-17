@@ -377,6 +377,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `DistributedConfig`, `HyperparamSearchConfig` and `AudioModalityConfig`. `to_yaml` refuses a value
   that YAML cannot hold and leaves an existing file as it was.
 - `ConfigVersionRegistry` stores configs that hold an enum or a path, such as `DataConfig`.
+- **The diffusion and flow MNIST examples train for every epoch.** They trained for one
+  epoch, because a finished `Pipeline` serves nothing until `reset()`. The documentation
+  now also names the `datarax[tfds]` extra that the MNIST examples need.
 
 ### Removed
 
