@@ -542,7 +542,7 @@ class StyleGANMetrics(MetricBase):
         *,
         rngs: nnx.Rngs,
     ) -> dict[str, float]:
-        """Compute all StyleGAN metrics (delegates to compute).
+        """Compute all StyleGAN metrics (checks the inputs, then computes).
 
         Args:
             generator: StyleGAN3 generator
@@ -555,7 +555,7 @@ class StyleGANMetrics(MetricBase):
         Returns:
             Dictionary of all computed metrics
         """
-        return self.compute(
+        return self(
             real_images,
             generated_images,
             generator=generator,

@@ -7,6 +7,8 @@ runtime layers that choose to use configs.
 
 from __future__ import annotations
 
+from typing import Any
+
 import flax.nnx as nnx
 
 
@@ -55,12 +57,22 @@ class MetricBase(nnx.Module):
         return self._higher_is_better
 
     def compute(self, *args, **kwargs) -> dict[str, float]:
-        """Compute metric values."""
+        """Compute metric values from inputs that ``validate_inputs`` accepts."""
         raise NotImplementedError("Subclasses must implement compute().")
 
     def validate_inputs(self, *args, **kwargs) -> None:
         """Validate input compatibility for the metric."""
 
-    def __call__(self, *args, **kwargs) -> dict[str, float]:
-        """Alias for compute to keep metric usage uniform."""
-        return self.compute(*args, **kwargs)
+    def __call__(self, real_data: Any, generated_data: Any, **kwargs: Any) -> dict[str, float]:
+        """Check the inputs, then compute the metric.
+
+        Args:
+            real_data: The reference data.
+            generated_data: The data to score.
+            **kwargs: Further arguments of ``compute``.
+
+        Returns:
+            The metric values by name.
+        """
+        self.validate_inputs(real_data, generated_data)
+        return self.compute(real_data, generated_data, **kwargs)
