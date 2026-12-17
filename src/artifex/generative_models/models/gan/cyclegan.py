@@ -23,6 +23,7 @@ from artifex.generative_models.core.configuration.network_configs import (
 from artifex.generative_models.core.layers.residual import Conv2DResidualBlock
 from artifex.generative_models.core.losses import adversarial
 from artifex.generative_models.core.losses.reconstruction import mae_loss
+from artifex.generative_models.core.sampling.inference import inference_view
 
 
 class CycleGANGenerator(nnx.Module):
@@ -352,6 +353,8 @@ class CycleGAN(GenerativeModel):
 
     Implements the complete CycleGAN architecture with two generators
     and two discriminators for bidirectional domain translation.
+
+    ``generate`` runs the generators in inference mode, whatever the mode of the model.
     """
 
     def __init__(
@@ -450,9 +453,9 @@ class CycleGAN(GenerativeModel):
 
         # Translate images
         if domain == "a_to_b":
-            return self.generator_a_to_b(input_images)
+            return inference_view(self.generator_a_to_b)(input_images)
         elif domain == "b_to_a":
-            return self.generator_b_to_a(input_images)
+            return inference_view(self.generator_b_to_a)(input_images)
         else:
             raise ValueError(f"Unknown domain: {domain}. Use 'a_to_b' or 'b_to_a'.")
 

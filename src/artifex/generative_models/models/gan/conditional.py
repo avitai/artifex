@@ -16,6 +16,7 @@ from artifex.generative_models.core.configuration.network_configs import (
     ConditionalGeneratorConfig,
 )
 from artifex.generative_models.core.layers import get_activation_function
+from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.gan.base import Discriminator, Generator
 
 
@@ -405,6 +406,8 @@ class ConditionalGAN(nnx.Module):
     Uses composition pattern: conditional parameters (num_classes, embedding_dim)
     are embedded in the nested ConditionalGeneratorConfig and ConditionalDiscriminatorConfig
     via ConditionalParams.
+
+    ``generate`` runs the generator in inference mode, whatever the mode of the model.
     """
 
     def __init__(
@@ -489,7 +492,7 @@ class ConditionalGAN(nnx.Module):
             labels = jax.nn.one_hot(labels, self.num_classes)
 
         # Generate samples
-        return self.generator(z, labels)
+        return inference_view(self.generator)(z, labels)
 
     def discriminator_loss(
         self,

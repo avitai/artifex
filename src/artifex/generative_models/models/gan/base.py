@@ -15,6 +15,7 @@ from artifex.generative_models.core.configuration.network_configs import (
 from artifex.generative_models.core.keyword_routing import call_with_accepted_keywords
 from artifex.generative_models.core.layers import get_activation_function
 from artifex.generative_models.core.losses import adversarial
+from artifex.generative_models.core.sampling.inference import inference_view
 
 
 class Generator(nnx.Module):
@@ -243,6 +244,8 @@ class GAN(GenerativeModel):
 
     Base GAN using fully-connected Generator and Discriminator.
     For convolutional GANs, use DCGAN or other specialized subclasses.
+
+    ``generate`` runs the generator in inference mode, whatever the mode of the model.
     """
 
     def __init__(
@@ -375,7 +378,7 @@ class GAN(GenerativeModel):
         z = jax.random.normal(sample_rng, (num_samples, self.latent_dim))
 
         # Generate samples through generator network
-        return self.generator(z)
+        return inference_view(self.generator)(z)
 
     def _sample_latents(self, batch_size: int) -> jax.Array:
         """Sample latent vectors using the model-managed RNG stream."""
