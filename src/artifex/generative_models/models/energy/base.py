@@ -5,6 +5,7 @@ using Flax NNX. EBMs learn a data distribution by modeling an energy function
 E(x) where p(x) ∝ exp(-E(x)).
 """
 
+import itertools
 from collections.abc import Callable
 from typing import Any
 
@@ -13,7 +14,15 @@ import jax.numpy as jnp
 from flax import nnx
 
 from artifex.generative_models.core.base import GenerativeModel
+from artifex.generative_models.core.configuration.energy_config import MCMCConfig
 from artifex.generative_models.core.keyword_routing import call_with_accepted_keywords
+from artifex.generative_models.core.sampling.inference import inference_view
+from artifex.generative_models.models.energy.blocks import (
+    conv_block,
+    dense_block,
+    EnergyBlockOptions,
+)
+from artifex.generative_models.models.energy.mcmc import langevin_dynamics
 
 
 class EnergyFunction(nnx.Module):
@@ -26,7 +35,7 @@ class EnergyFunction(nnx.Module):
     def __init__(
         self,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
     ):
         """Initialize the energy function.
 
@@ -34,7 +43,7 @@ class EnergyFunction(nnx.Module):
             rngs: Random number generators
         """
         super().__init__()
-        self.rngs = rngs or nnx.Rngs()
+        self.rngs = rngs
 
     def __call__(self, x: jax.Array) -> jax.Array:
         """Compute the energy of input data.
@@ -64,18 +73,22 @@ class EnergyBasedModel(GenerativeModel):
         self,
         energy_fn: EnergyFunction,
         *,
-        rngs: nnx.Rngs | None = None,
+        mcmc: MCMCConfig | None = None,
+        rngs: nnx.Rngs,
         precision: jax.lax.Precision | None = None,
     ):
         """Initialize the energy-based model.
 
         Args:
             energy_fn: Energy function E(x)
+            mcmc: Settings of the model's Langevin chains; the defaults of ``MCMCConfig`` when
+                omitted
             rngs: Random number generators
             precision: Numerical precision for computations
         """
-        super().__init__(rngs=rngs or nnx.Rngs(), precision=precision)
+        super().__init__(rngs=rngs, precision=precision)
         self.energy_fn = energy_fn
+        self.mcmc = MCMCConfig(name="mcmc") if mcmc is None else mcmc
 
     def energy(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> jax.Array:
         """Compute energy E(x) for input data.
@@ -120,7 +133,7 @@ class EnergyBasedModel(GenerativeModel):
         return -self.energy(x, rngs=rngs)
 
     def score(self, x: jax.Array) -> jax.Array:
-        """Compute the score function ∇_x log p(x) = -∇_x E(x).
+        """Compute the score function ∇_x log p(x) = -∇_x E(x) in inference mode.
 
         Args:
             x: Input data of shape (batch_size, ...)
@@ -128,19 +141,12 @@ class EnergyBasedModel(GenerativeModel):
         Returns:
             Score values with same shape as x
         """
-        # Set eval mode to disable dropout during traced operations
-        # This prevents TraceContextError when nnx.Dropout tries to mutate RNG
-        self.energy_fn.eval()
+        view = inference_view(self)
 
-        def energy_single(x_single):
-            return self.energy(x_single[None])[0]
+        def energy_single(x_single: jax.Array) -> jax.Array:
+            return view.energy(x_single[None])[0]
 
-        result = -nnx.vmap(nnx.grad(energy_single))(x)
-
-        # Restore train mode
-        self.energy_fn.train()
-
-        return result
+        return -nnx.vmap(nnx.grad(energy_single))(x)
 
     def __call__(
         self,
@@ -156,7 +162,7 @@ class EnergyBasedModel(GenerativeModel):
         Args:
             x: Input data of shape (batch_size, ...)
             rngs: Dropout keys for the energy; required to train with dropout. The score runs in
-                ``.eval()``, so it takes none.
+                inference mode, so it takes none.
             **kwargs: Additional keyword arguments
 
         Returns:
@@ -258,20 +264,20 @@ class EnergyBasedModel(GenerativeModel):
         n_samples: int = 1,
         *,
         shape: tuple[int, ...] | None = None,
-        n_steps: int = 100,
-        step_size: float = 0.01,
-        noise_scale: float = 0.005,
-        **kwargs,
+        rngs: nnx.Rngs | None = None,
+        **chain_options: Any,
     ) -> jax.Array:
-        """Generate samples using Langevin dynamics MCMC.
+        """Generate samples using Langevin dynamics MCMC, in inference mode.
+
+        The chain runs with the model's ``mcmc`` settings, except those the call passes.
 
         Args:
             n_samples: Number of samples to generate
             shape: Shape of each sample (excluding batch dimension)
-            n_steps: Number of MCMC steps
-            step_size: Step size for Langevin dynamics
-            noise_scale: Standard deviation of noise added at each step
-            **kwargs: Additional arguments
+            rngs: Keys for the samples, read from the ``sample`` stream; the model's own when
+                omitted.
+            **chain_options: Options of ``langevin_dynamics`` for this call, such as ``n_steps``,
+                ``step_size``, ``noise_scale``, ``temperature`` and ``grad_clip``.
 
         Returns:
             Generated samples of shape (n_samples, *shape)
@@ -282,29 +288,28 @@ class EnergyBasedModel(GenerativeModel):
         if shape is None:
             raise ValueError("shape must be provided for sample generation")
 
-        # Extract raw JAX key from internal rngs BEFORE any traced operations
-        sample_key = self.rngs.sample()
+        sample_key = (self.rngs if rngs is None else rngs).sample()
 
         # Initialize samples from uniform noise
         key, subkey = jax.random.split(sample_key)
         samples = jax.random.uniform(subkey, (n_samples, *shape), minval=-1.0, maxval=1.0)
 
-        # Set energy function to eval mode to disable dropout during MCMC
-        self.energy_fn.eval()
-
-        # Run Langevin dynamics
-        from artifex.generative_models.models.energy.mcmc import langevin_dynamics
-
-        samples = langevin_dynamics(
-            energy_fn=self.energy,
+        return langevin_dynamics(
+            energy_fn=inference_view(self).energy,
             initial_samples=samples,
-            n_steps=n_steps,
-            step_size=step_size,
-            noise_scale=noise_scale,
-            rng_key=key,
+            key=key,
+            **{**self._chain_options(), **chain_options},
         )
 
-        return samples
+    def _chain_options(self) -> dict[str, Any]:
+        """Return the model's ``mcmc`` settings as options of ``langevin_dynamics``."""
+        return {
+            "n_steps": self.mcmc.n_steps,
+            "step_size": self.mcmc.step_size,
+            "noise_scale": self.mcmc.noise_scale,
+            "grad_clip": self.mcmc.clip_value,
+            "temperature": self.mcmc.temperature,
+        }
 
 
 class MLPEnergyFunction(EnergyFunction):
@@ -322,7 +327,9 @@ class MLPEnergyFunction(EnergyFunction):
         activation: Callable = nnx.gelu,
         use_bias: bool = True,
         dropout_rate: float = 0.0,
-        rngs: nnx.Rngs | None = None,
+        batch_norm: bool = False,
+        use_residual: bool = False,
+        rngs: nnx.Rngs,
     ):
         """Initialize MLP energy function.
 
@@ -332,9 +339,11 @@ class MLPEnergyFunction(EnergyFunction):
             activation: Activation function
             use_bias: Whether to use bias in linear layers
             dropout_rate: Dropout rate (0.0 to disable)
+            batch_norm: Whether to normalize each hidden layer over the batch
+            use_residual: Whether each hidden layer adds its input to its output
             rngs: Random number generators
         """
-        super().__init__(rngs=rngs or nnx.Rngs())
+        super().__init__(rngs=rngs)
 
         self.hidden_dims = hidden_dims
         self.input_dim = input_dim
@@ -342,34 +351,18 @@ class MLPEnergyFunction(EnergyFunction):
         self.use_bias = use_bias
         self.dropout_rate = dropout_rate
 
-        # Build layers
-        self.layers = nnx.List([])
-        in_dim = input_dim
-
-        for hidden_dim in hidden_dims:
-            self.layers.append(
-                nnx.Linear(
-                    in_features=in_dim,
-                    out_features=hidden_dim,
-                    use_bias=use_bias,
-                    rngs=rngs or nnx.Rngs(),
-                )
-            )
-            in_dim = hidden_dim
+        options = EnergyBlockOptions(
+            activation=activation,
+            use_bias=use_bias,
+            norm="batch" if batch_norm else "none",
+            dropout_rate=dropout_rate,
+            use_residual=use_residual,
+        )
+        widths = itertools.pairwise([input_dim, *hidden_dims])
+        self.layers = nnx.List([dense_block(width, options, rngs=rngs) for width in widths])
 
         # Output layer (single scalar output)
-        self.output_layer = nnx.Linear(
-            in_features=in_dim,
-            out_features=1,
-            use_bias=use_bias,
-            rngs=rngs or nnx.Rngs(),
-        )
-
-        # Dropout layer
-        if dropout_rate > 0:
-            self.dropout = nnx.Dropout(rate=dropout_rate)
-        else:
-            self.dropout = None
+        self.output_layer = nnx.Linear(hidden_dims[-1], 1, use_bias=use_bias, rngs=rngs)
 
     def __call__(
         self,
@@ -392,14 +385,8 @@ class MLPEnergyFunction(EnergyFunction):
         if x.ndim > 2:
             x = x.reshape(x.shape[0], -1)
 
-        # Forward pass through hidden layers
         for layer in self.layers:
-            x = layer(x)
-            x = self.activation(x)
-
-            # Apply dropout using auto mode from model.train()/eval()
-            if self.dropout is not None:
-                x = self.dropout(x, rngs=rngs)
+            x = layer(x, rngs=rngs)
 
         # Output layer
         x = self.output_layer(x)
@@ -423,7 +410,10 @@ class CNNEnergyFunction(EnergyFunction):
         kernel_size: int = 3,
         activation: Callable = nnx.silu,  # Swish activation
         use_bias: bool = True,
-        rngs: nnx.Rngs | None = None,
+        dropout_rate: float = 0.0,
+        batch_norm: bool = False,
+        use_residual: bool = False,
+        rngs: nnx.Rngs,
     ):
         """Initialize CNN energy function.
 
@@ -433,66 +423,62 @@ class CNNEnergyFunction(EnergyFunction):
             kernel_size: Kernel size for convolutions
             activation: Activation function (use smooth functions like silu/swish)
             use_bias: Whether to use bias in conv layers
+            dropout_rate: Dropout rate (0.0 to disable)
+            batch_norm: Whether to normalize each hidden layer over the batch
+            use_residual: Whether each hidden layer adds its input to its output
             rngs: Random number generators
-
         """
-        super().__init__(rngs=rngs or nnx.Rngs())
+        super().__init__(rngs=rngs)
 
         self.hidden_dims = hidden_dims
         self.input_channels = input_channels
         self.kernel_size = kernel_size
         self.activation = activation
         self.use_bias = use_bias
+        self.dropout_rate = dropout_rate
 
-        # Build convolutional layers
-        self.conv_layers = nnx.List([])
-        in_channels = input_channels
-
-        for out_channels in hidden_dims:
-            self.conv_layers.append(
-                nnx.Conv(
-                    in_features=in_channels,
-                    out_features=out_channels,
-                    kernel_size=(kernel_size, kernel_size),
-                    strides=(2, 2),  # Downsample
-                    padding="SAME",
-                    use_bias=use_bias,
-                    rngs=rngs or nnx.Rngs(),
-                )
-            )
-            in_channels = out_channels
-
-        # Global average pooling and final linear layer
-        self.final_linear = nnx.Linear(
-            in_features=hidden_dims[-1],
-            out_features=1,
+        options = EnergyBlockOptions(
+            activation=activation,
             use_bias=use_bias,
-            rngs=rngs or nnx.Rngs(),
+            norm="batch" if batch_norm else "none",
+            dropout_rate=dropout_rate,
+            use_residual=use_residual,
         )
+        # Every layer halves the resolution
+        self.layers = nnx.List(
+            [
+                conv_block(channels, options, kernel_size=kernel_size, stride=2, rngs=rngs)
+                for channels in itertools.pairwise([input_channels, *hidden_dims])
+            ]
+        )
+
+        # Linear layer after global average pooling
+        self.output_layer = nnx.Linear(hidden_dims[-1], 1, use_bias=use_bias, rngs=rngs)
 
     def __call__(
         self,
         x: jax.Array,
+        *,
+        rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Forward pass through CNN energy function.
 
         Note: Use model.train() for training mode and model.eval() for evaluation mode.
 
         Args:
-            x: Input images of shape (batch_size, channels, height, width)
+            x: Input images of shape (batch_size, height, width, channels)
+            rngs: Dropout keys for this call; required to train with dropout.
 
         Returns:
             Energy values of shape (batch_size,)
         """
-        # Forward pass through conv layers
-        for conv_layer in self.conv_layers:
-            x = conv_layer(x)
-            x = self.activation(x)
+        for layer in self.layers:
+            x = layer(x, rngs=rngs)
 
         # Global average pooling
         x = jnp.mean(x, axis=(1, 2))  # Average over spatial dimensions
 
         # Final linear layer to get scalar energy
-        x = self.final_linear(x)
+        x = self.output_layer(x)
 
         return x.squeeze(-1)

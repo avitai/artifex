@@ -10,6 +10,12 @@ from artifex.generative_models.models.energy.base import (
     EnergyFunction,
     MLPEnergyFunction,
 )
+from artifex.generative_models.models.energy.blocks import (
+    conv_block,
+    dense_block,
+    EnergyBlock,
+    EnergyBlockOptions,
+)
 from artifex.generative_models.models.energy.ebm import (
     create_cifar_ebm,
     create_mnist_ebm,
@@ -17,7 +23,7 @@ from artifex.generative_models.models.energy.ebm import (
     DeepCNNEnergyFunction,
     DeepEBM,
     EBM,
-    EnergyBlock,
+    EnergyModelSettings,
 )
 from artifex.generative_models.models.energy.mcmc import (
     improved_langevin_dynamics,
@@ -38,7 +44,12 @@ __all__ = [
     "EBM",
     "DeepEBM",
     "DeepCNNEnergyFunction",
+    "EnergyModelSettings",
+    # Hidden layers
     "EnergyBlock",
+    "EnergyBlockOptions",
+    "conv_block",
+    "dense_block",
     # MCMC utilities
     "SampleBuffer",
     "langevin_dynamics",

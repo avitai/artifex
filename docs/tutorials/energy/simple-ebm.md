@@ -120,8 +120,8 @@ import jax
 from artifex.generative_models.models.energy import langevin_dynamics
 
 # Initialize samples
-key = jax.random.key(0)
-init_samples = jax.random.normal(key, (16, 28, 28, 1))
+init_key, chain_key = jax.random.split(jax.random.key(0))
+init_samples = jax.random.normal(init_key, (16, 28, 28, 1))
 
 # Generate samples using MCMC (Langevin dynamics)
 samples = langevin_dynamics(
@@ -130,6 +130,7 @@ samples = langevin_dynamics(
     n_steps=100,
     step_size=0.01,
     noise_scale=0.005,
+    key=chain_key,
 )
 ```
 

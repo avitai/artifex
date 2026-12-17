@@ -352,7 +352,7 @@ class TestCrossComponentIntegration:
             initial_samples=initial_samples,
             n_steps=10,
             step_size=0.01,
-            rng_key=key,
+            key=key,
         )
 
         assert final_samples.shape == initial_samples.shape
@@ -366,7 +366,7 @@ class TestCrossComponentIntegration:
             energy_fn=ebm.energy_fn,
             real_samples=initial_samples,
             sample_buffer=sample_buffer,
-            rng_key=key,
+            key=key,
             n_mcmc_steps=10,
         )
 
@@ -518,7 +518,7 @@ class TestErrorHandlingIntegration:
                 n_steps=1000,  # Very many steps
                 step_size=1.0,  # Large step size
                 noise_scale=10.0,  # Large noise
-                rng_key=key,
+                key=key,
             )
             # If it doesn't crash, samples should still be finite
             assert jnp.all(jnp.isfinite(samples))
@@ -734,7 +734,7 @@ class TestReproducibilityIntegration:
             initial_samples=initial_samples,
             n_steps=10,
             step_size=0.01,
-            rng_key=mcmc_key1,
+            key=mcmc_key1,
         )
 
         final_samples2 = langevin_dynamics(
@@ -742,7 +742,7 @@ class TestReproducibilityIntegration:
             initial_samples=initial_samples,
             n_steps=10,
             step_size=0.01,
-            rng_key=mcmc_key2,
+            key=mcmc_key2,
         )
 
         # Results should be identical

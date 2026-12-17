@@ -137,6 +137,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `generative_models.models.backbones.builder`, and `create_energy_function` in
   `generative_models.models.energy.builder`. They were in `factory.builders`, a package
   that builds whole models and that the models should not import.
+- `EnergyBasedModel.generate` passes its other keywords to `langevin_dynamics`. It ignored
+  `temperature` and `grad_clip`; a keyword the sampler does not take now raises `TypeError`.
+- `MCMCConfig.clip_value` limits the gradient in the training chains of `EBM` and `DeepEBM`, which
+  ignored it and always used 0.03. Its default is now 0.03 instead of 1.0, so a model with the
+  default trains as before, and a model that sets a value now gets that value.
+  `persistent_contrastive_divergence` takes the limit as `grad_clip`.
+- The hidden layers of every energy network are `EnergyBlock`s, built by `dense_block` and
+  `conv_block` from an `EnergyBlockOptions` in `models.energy.blocks`. `EnergyBlock` took channel
+  counts before, and `DeepCNNEnergyFunction` takes `rngs` at call time in place of `deterministic`.
+  `CNNEnergyFunction` names its head `output_layer`.
+- A residual energy network adds its input at every hidden layer, through a projection where the
+  shapes differ. `DeepCNNEnergyFunction` skipped the layers that change the resolution or the
+  number of channels, so a network with `use_residual=True` gains parameters.
+- A convolutional energy network with a `dropout_rate` above 0 needs dropout keys in training,
+  passed as `rngs` to the call or to `train_step`, like the MLP. It ignored the rate before.
+- `EnergyBasedModel.generate` runs the chain of the model's `MCMCConfig`, 60 steps by default, where
+  it ran 100 steps with fixed settings. The configuration is the model's `mcmc` attribute, which
+  replaces `mcmc_steps`, `mcmc_step_size`, `mcmc_noise_scale`, `mcmc_clip_value` and
+  `mcmc_temperature`, and `get_config` returns the configuration without copies of its values.
+- `create_mnist_ebm`, `create_cifar_ebm` and `create_simple_ebm` raise `TypeError` for a setting
+  they do not have, where they ignored it. All three take the settings of `EnergyModelSettings`.
+- `create_simple_ebm` has no dropout by default, where it had a rate of 0.1 and `train_step` raised
+  unless the caller passed dropout keys.
+- `langevin_dynamics`, `langevin_dynamics_with_trajectory`, `improved_langevin_dynamics`,
+  `persistent_contrastive_divergence` and `SampleBuffer.sample_initial` take their random key as the
+  required keyword `key`, in place of `rng_key`.
+- `EnergyFunction`, `EnergyBasedModel`, `MLPEnergyFunction` and `CNNEnergyFunction` require `rngs`.
 
 ### Changed
 
@@ -249,6 +276,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `GeometricModel.apply_extensions` passes a shallow copy of dict outputs to `extension.project`
   and merges dict projection returns back into the previous output dict, preserving untouched keys
   such as `embeddings` for downstream extensions and returned outputs across geometric models.
+- Energy models keep their mode: `score()` switched a model in evaluation back to training, and
+  `generate()` left a model in training without dropout. `EBM.train_step` computes its loss in the
+  mode of the model.
+- `EnergyBasedModel.generate(rngs=...)` draws from the given keys, which it ignored.
+- `persistent_contrastive_divergence` draws the start points and the noise of its chains from
+  different keys, and `SampleBuffer.sample_initial` uses one key for each of its draws. They
+  shared keys, so the first noise of a chain followed its start point.
+- Energy networks read every setting of `EnergyNetworkConfig`. `batch_norm` and `use_residual` did
+  nothing in the MLP and the CNN, `dropout_rate` did nothing in the CNN, and `DeepEBM` ignored
+  `activation`, `use_bias`, `dropout_rate` and `batch_norm`.
+- `DeepEBM` with an `mlp` network flattens its images. Building one raised an error.
+- `EBM.generate` and `DeepEBM.generate` use the configured number of steps, step size, noise scale,
+  gradient limit and temperature. They applied only to training.
+- The Langevin chains no longer fall back to one fixed random key when none is passed, which gave
+  every such call the same noise.
+- The framework features example calls the VAE with the arguments it has, where a broad `except`
+  hid two errors and skipped the forward pass and generation. Its loss compares two different
+  arrays, where one random key made them equal and the loss zero, and each section runs once.
+- The training overview and the models index page ask a VAE for samples with `n_samples`.
 
 ### Removed
 

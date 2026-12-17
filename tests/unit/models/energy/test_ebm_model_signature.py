@@ -201,7 +201,7 @@ class TestEBMModelCreation:
         model = EBM(config=ebm_config, rngs=rngs)
 
         # Check MCMC parameters
-        assert model.mcmc_steps == ebm_config.mcmc.n_steps
+        assert model.mcmc.n_steps == ebm_config.mcmc.n_steps
         assert model.alpha == ebm_config.alpha
 
 

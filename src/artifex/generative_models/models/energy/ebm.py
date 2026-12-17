@@ -7,8 +7,10 @@ Uses dataclass-based configuration following Principle #4:
 Methods Take Configs, NOT Individual Parameters.
 """
 
+import itertools
+import math
 from collections.abc import Callable
-from typing import Any
+from typing import Any, TypedDict, Unpack
 
 import jax
 import jax.numpy as jnp
@@ -17,13 +19,22 @@ from flax import nnx
 from artifex.generative_models.core.configuration.energy_config import (
     DeepEBMConfig,
     EBMConfig,
+    EnergyNetworkConfig,
+    MCMCConfig,
+    SampleBufferConfig,
 )
+from artifex.generative_models.core.layers import get_activation_function
+from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.energy.base import (
     EnergyBasedModel,
     EnergyFunction,
 )
+from artifex.generative_models.models.energy.blocks import conv_block, EnergyBlockOptions
 from artifex.generative_models.models.energy.builder import create_energy_function
-from artifex.generative_models.models.energy.mcmc import SampleBuffer
+from artifex.generative_models.models.energy.mcmc import (
+    persistent_contrastive_divergence,
+    SampleBuffer,
+)
 
 
 class EBM(EnergyBasedModel):
@@ -67,11 +78,7 @@ class EBM(EnergyBasedModel):
                 "Use EBMConfig(...) to create the configuration."
             )
 
-        # Store config
-        self.config = config
         assert config.energy_network is not None
-        assert config.sample_buffer is not None
-        assert config.mcmc is not None
 
         # Create energy function from config using factory
         energy_fn = create_energy_function(
@@ -80,25 +87,26 @@ class EBM(EnergyBasedModel):
             rngs=rngs,
         )
 
-        super().__init__(
-            energy_fn=energy_fn,
-            rngs=rngs,
-            precision=precision,
-        )
+        self._initialize(config, energy_fn, rngs=rngs, precision=precision)
 
-        # Initialize sample buffer from config
+    def _initialize(
+        self,
+        config: EBMConfig,
+        energy_fn: EnergyFunction,
+        *,
+        rngs: nnx.Rngs,
+        precision: jax.lax.Precision | None,
+    ) -> None:
+        """Set up the model around its energy function, from the rest of its configuration."""
+        assert config.mcmc is not None
+        assert config.sample_buffer is not None
+
+        EnergyBasedModel.__init__(self, energy_fn, mcmc=config.mcmc, rngs=rngs, precision=precision)
+        self.config = config
         self.sample_buffer = SampleBuffer(
             capacity=config.sample_buffer.capacity,
             reinit_prob=config.sample_buffer.reinit_prob,
         )
-
-        # MCMC hyperparameters from config
-        self.mcmc_steps = config.mcmc.n_steps
-        self.mcmc_step_size = config.mcmc.step_size
-        self.mcmc_noise_scale = config.mcmc.noise_scale
-        self.mcmc_temperature = config.mcmc.temperature
-
-        # Regularization from config
         self.alpha = config.alpha
 
     def train_step(
@@ -117,8 +125,6 @@ class EBM(EnergyBasedModel):
         Returns:
             Dictionary containing loss and metrics
         """
-        from artifex.generative_models.models.energy.mcmc import persistent_contrastive_divergence
-
         # Extract real data
         real_data = self._extract_data_from_batch(batch)
 
@@ -132,24 +138,16 @@ class EBM(EnergyBasedModel):
         real_data = real_data + small_noise
         real_data = jnp.clip(real_data, -1.0, 1.0)
 
-        # Set energy function to eval mode to disable dropout during MCMC
-        # This prevents dropout from trying to mutate its RNG inside nnx.vmap(nnx.grad(...))
-        self.energy_fn.eval()
-
-        # Generate samples using persistent contrastive divergence
+        # The chains run in inference mode; the loss below runs in the model's own mode
+        chain_options = self._chain_options()
         _, fake_data = persistent_contrastive_divergence(
-            energy_fn=self.energy,
+            energy_fn=inference_view(self).energy,
             real_samples=real_data,
             sample_buffer=self.sample_buffer,
-            rng_key=sample_key,
-            n_mcmc_steps=self.mcmc_steps,
-            step_size=self.mcmc_step_size,
-            noise_scale=self.mcmc_noise_scale,
-            temperature=self.mcmc_temperature,
+            key=sample_key,
+            n_mcmc_steps=chain_options.pop("n_steps"),
+            **chain_options,
         )
-
-        # Set back to train mode for loss computation (if needed)
-        self.energy_fn.train()
 
         # Compute loss
         loss_dict = self.contrastive_divergence_loss(
@@ -181,25 +179,9 @@ class EBM(EnergyBasedModel):
 
         return self.sample_buffer.sample_initial(
             batch_size=n_samples,
-            rng_key=sample_key,
+            key=sample_key,
             sample_shape=sample_shape,
         )
-
-    def get_config(self) -> dict[str, Any]:
-        """Get model configuration."""
-        base_config = super().get_config()
-        base_config.update(
-            {
-                "sample_buffer_capacity": self.sample_buffer.capacity,
-                "sample_buffer_reinit_prob": self.sample_buffer.reinit_prob,
-                "mcmc_steps": self.mcmc_steps,
-                "mcmc_step_size": self.mcmc_step_size,
-                "mcmc_noise_scale": self.mcmc_noise_scale,
-                "mcmc_temperature": self.mcmc_temperature,
-                "alpha": self.alpha,
-            }
-        )
-        return base_config
 
 
 class DeepEBM(EBM):
@@ -240,56 +222,27 @@ class DeepEBM(EBM):
                 "Use DeepEBMConfig(...) to create the configuration."
             )
 
-        # Store config
-        self.config = config
         assert config.input_shape is not None
         assert config.energy_network is not None
-        assert config.sample_buffer is not None
-        assert config.mcmc is not None
 
-        # For DeepEBM, we use a special deep CNN energy function
-        # Extract input channels from input_shape (H, W, C)
-        input_channels = config.input_shape[2] if len(config.input_shape) == 3 else 1
-
-        # Check if config specifies CNN, otherwise default to deep CNN
-        if config.energy_network.network_type == "cnn":
-            # Create DeepCNNEnergyFunction for image data
+        network = config.energy_network
+        if network.network_type == "cnn":
             energy_fn = DeepCNNEnergyFunction(
-                hidden_dims=list(config.energy_network.hidden_dims),
-                input_channels=input_channels,
-                use_residual=config.energy_network.use_residual,
+                hidden_dims=list(network.hidden_dims),
+                input_channels=config.input_shape[2] if len(config.input_shape) == 3 else 1,
+                use_residual=network.use_residual,
+                activation=get_activation_function(network.activation),
+                use_bias=network.use_bias,
+                dropout_rate=network.dropout_rate,
+                batch_norm=network.batch_norm,
                 rngs=rngs,
             )
         else:
-            # Fallback to standard factory
             energy_fn = create_energy_function(
-                config.energy_network,
-                input_channels=input_channels,
-                rngs=rngs,
+                network, input_dim=math.prod(config.input_shape), rngs=rngs
             )
 
-        # Initialize base class (EnergyBasedModel, not EBM to avoid double init)
-        EnergyBasedModel.__init__(
-            self,
-            energy_fn=energy_fn,
-            rngs=rngs,
-            precision=precision,
-        )
-
-        # Initialize sample buffer from config
-        self.sample_buffer = SampleBuffer(
-            capacity=config.sample_buffer.capacity,
-            reinit_prob=config.sample_buffer.reinit_prob,
-        )
-
-        # MCMC hyperparameters from config
-        self.mcmc_steps = config.mcmc.n_steps
-        self.mcmc_step_size = config.mcmc.step_size
-        self.mcmc_noise_scale = config.mcmc.noise_scale
-        self.mcmc_temperature = config.mcmc.temperature
-
-        # Regularization from config
-        self.alpha = config.alpha
+        self._initialize(config, energy_fn, rngs=rngs, precision=precision)
 
 
 class DeepCNNEnergyFunction(EnergyFunction):
@@ -306,6 +259,9 @@ class DeepCNNEnergyFunction(EnergyFunction):
         use_residual: bool = True,
         activation: Callable = nnx.silu,
         kernel_size: int = 3,
+        use_bias: bool = True,
+        dropout_rate: float = 0.0,
+        batch_norm: bool = False,
         rngs: nnx.Rngs,
     ) -> None:
         """Initialize deep CNN energy function.
@@ -313,9 +269,12 @@ class DeepCNNEnergyFunction(EnergyFunction):
         Args:
             hidden_dims: Channel dimensions for conv layers
             input_channels: Number of input channels
-            use_residual: Whether to use residual connections
+            use_residual: Whether each convolutional layer adds its input to its output
             activation: Activation function
             kernel_size: Convolution kernel size
+            use_bias: Whether the convolutions and the linear layers have a bias
+            dropout_rate: Dropout rate of the convolutional layers (0.0 to disable)
+            batch_norm: Whether to normalize over the batch instead of over channel groups
             rngs: Random number generators
         """
         super().__init__(rngs=rngs)
@@ -326,68 +285,53 @@ class DeepCNNEnergyFunction(EnergyFunction):
         self.activation = activation
         self.kernel_size = kernel_size
 
-        # Build blocks
-        self.blocks = nnx.List([])
-        in_channels = input_channels
-
-        for i, out_channels in enumerate(hidden_dims):
-            block = EnergyBlock(
-                in_channels=in_channels,
-                out_channels=out_channels,
-                kernel_size=kernel_size,
-                stride=2 if i < len(hidden_dims) - 1 else 1,  # No stride on last layer
-                use_residual=use_residual and in_channels == out_channels,
-                activation=activation,
-                rngs=rngs,
-            )
-            self.blocks.append(block)
-            in_channels = out_channels
-
-        # Global pooling and final layers
-        self.global_pool = lambda x: jnp.mean(x, axis=(1, 2))
-
-        self.final_layers = nnx.List([])
-        final_dim = hidden_dims[-1]
-
-        # Add some fully connected layers
-        for intermediate_dim in [final_dim // 2, final_dim // 4]:
-            self.final_layers.append(
-                nnx.Linear(
-                    in_features=final_dim,
-                    out_features=intermediate_dim,
-                    rngs=rngs,
-                )
-            )
-            final_dim = intermediate_dim
-
-        # Output layer
-        self.output_layer = nnx.Linear(
-            in_features=final_dim,
-            out_features=1,
-            rngs=rngs,
+        options = EnergyBlockOptions(
+            activation=activation,
+            use_bias=use_bias,
+            norm="batch" if batch_norm else "group",
+            dropout_rate=dropout_rate,
+            use_residual=use_residual,
         )
+        # Every layer but the last halves the resolution
+        strides = [2] * (len(hidden_dims) - 1) + [1]
+        channels = itertools.pairwise([input_channels, *hidden_dims])
+        self.layers = nnx.List(
+            [
+                conv_block(pair, options, kernel_size=kernel_size, stride=stride, rngs=rngs)
+                for pair, stride in zip(channels, strides, strict=True)
+            ]
+        )
+
+        # Fully connected layers after global average pooling
+        widths = [hidden_dims[-1], hidden_dims[-1] // 2, hidden_dims[-1] // 4]
+        self.final_layers = nnx.List(
+            [
+                nnx.Linear(in_features, out_features, use_bias=use_bias, rngs=rngs)
+                for in_features, out_features in itertools.pairwise(widths)
+            ]
+        )
+        self.output_layer = nnx.Linear(widths[-1], 1, use_bias=use_bias, rngs=rngs)
 
     def __call__(
         self,
         x: jax.Array,
         *,
-        deterministic: bool = True,
+        rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Forward pass through deep CNN energy function.
 
         Args:
             x: Input images of shape (batch_size, height, width, channels)
-            deterministic: Whether to disable dropout (unused for CNN)
+            rngs: Dropout keys for this call; required to train with dropout.
 
         Returns:
             Energy values of shape (batch_size,)
         """
-        # Forward through conv blocks
-        for block in self.blocks:
-            x = block(x)
+        for layer in self.layers:
+            x = layer(x, rngs=rngs)
 
-        # Global pooling
-        x = self.global_pool(x)
+        # Global average pooling
+        x = jnp.mean(x, axis=(1, 2))
 
         # Final layers
         for layer in self.final_layers:
@@ -400,255 +344,145 @@ class DeepCNNEnergyFunction(EnergyFunction):
         return x.squeeze(-1)
 
 
-class EnergyBlock(nnx.Module):
-    """A single block for the deep CNN energy function."""
-
-    def __init__(
-        self,
-        in_channels: int,
-        out_channels: int,
-        *,
-        kernel_size: int = 3,
-        stride: int = 1,
-        use_residual: bool = False,
-        activation: Callable = nnx.silu,
-        rngs: nnx.Rngs,
-    ) -> None:
-        """Initialize energy block.
-
-        Args:
-            in_channels: Input channels
-            out_channels: Output channels
-            kernel_size: Convolution kernel size
-            stride: Convolution stride
-            use_residual: Whether to use residual connection
-            activation: Activation function
-            rngs: Random number generators
-        """
-        super().__init__()
-
-        self.in_channels = in_channels
-        self.out_channels = out_channels
-        self.kernel_size = kernel_size
-        self.stride = stride
-        self.use_residual = use_residual and in_channels == out_channels and stride == 1
-        self.activation = activation
-
-        # Main convolution
-        self.conv = nnx.Conv(
-            in_features=in_channels,
-            out_features=out_channels,
-            kernel_size=(kernel_size, kernel_size),
-            strides=(stride, stride),
-            padding="SAME",
-            rngs=rngs,
-        )
-
-        # Normalization (group norm for better stability)
-        self.norm = nnx.GroupNorm(
-            num_groups=min(32, out_channels),
-            num_features=out_channels,
-            rngs=rngs,
-        )
-
-    def __call__(self, x: jax.Array) -> jax.Array:
-        """Forward pass through energy block.
-
-        Args:
-            x: Input tensor
-
-        Returns:
-            Output tensor
-        """
-        residual = x
-
-        # Main path
-        x = self.conv(x)
-        x = self.norm(x)
-        x = self.activation(x)
-
-        # Residual connection
-        if self.use_residual:
-            x = x + residual
-
-        return x
-
-
 # =============================================================================
 # Factory Functions for Common Datasets
 # =============================================================================
 
 
-def _reject_removed_energy_kwargs(kwargs: dict[str, Any], factory_name: str) -> None:
-    """Reject removed energy factory kwargs that no longer map to real runtime behavior."""
-    if "use_spectral_norm" in kwargs:
+class EnergyModelSettings(TypedDict, total=False):
+    """Settings a ready-made energy model lets its caller replace."""
+
+    hidden_dims: tuple[int, ...]
+    activation: str
+    use_residual: bool
+    dropout_rate: float
+    mcmc_steps: int
+    step_size: float
+    noise_scale: float
+    sample_buffer_capacity: int
+    reinit_prob: float
+    alpha: float
+
+
+_MNIST: EnergyModelSettings = {
+    "hidden_dims": (16, 32, 64),
+    "activation": "silu",
+    "sample_buffer_capacity": 4096,
+    "alpha": 0.01,
+}
+_CIFAR: EnergyModelSettings = {
+    "hidden_dims": (32, 64, 128, 256),
+    "activation": "silu",
+    "use_residual": True,
+    "mcmc_steps": 100,
+    "step_size": 0.005,
+    "noise_scale": 0.001,
+    "sample_buffer_capacity": 8192,
+    "alpha": 0.001,
+}
+_SIMPLE: EnergyModelSettings = {
+    "hidden_dims": (128, 128, 64),
+    "activation": "gelu",
+    "sample_buffer_capacity": 2048,
+}
+
+
+def _config_parts(
+    name: str, network_type: str, defaults: EnergyModelSettings, overrides: EnergyModelSettings
+) -> dict[str, Any]:
+    """Return the configuration of a ready-made model, without the shape of its input.
+
+    Args:
+        name: Name of the model; its factory is ``create_<name>``
+        network_type: Energy network to build, ``"mlp"`` or ``"cnn"``
+        defaults: The model's own settings
+        overrides: The caller's settings, which replace the defaults
+
+    Returns:
+        Keyword arguments of ``EBMConfig`` or ``DeepEBMConfig``
+
+    Raises:
+        TypeError: If an override is not one of ``EnergyModelSettings``
+    """
+    unknown = sorted(overrides.keys() - EnergyModelSettings.__annotations__.keys())
+    if unknown:
         raise TypeError(
-            f"{factory_name}() no longer supports use_spectral_norm because "
-            "DeepEBM does not implement spectral normalization."
+            f"create_{name}() got unknown settings {unknown}; "
+            f"it takes {sorted(EnergyModelSettings.__annotations__)}"
         )
+    settings = {**defaults, **overrides}
+
+    def chosen(**fields: str) -> dict[str, Any]:
+        """Return the fields that have a setting; the others keep the configuration's default."""
+        return {field: settings[key] for field, key in fields.items() if key in settings}
+
+    return {
+        "name": name,
+        "energy_network": EnergyNetworkConfig(
+            name=f"{name}_network",
+            network_type=network_type,
+            **chosen(
+                hidden_dims="hidden_dims",
+                activation="activation",
+                use_residual="use_residual",
+                dropout_rate="dropout_rate",
+            ),
+        ),
+        "mcmc": MCMCConfig(
+            name=f"{name}_mcmc",
+            **chosen(n_steps="mcmc_steps", step_size="step_size", noise_scale="noise_scale"),
+        ),
+        "sample_buffer": SampleBufferConfig(
+            name=f"{name}_buffer",
+            **chosen(capacity="sample_buffer_capacity", reinit_prob="reinit_prob"),
+        ),
+        **chosen(alpha="alpha"),
+    }
 
 
-def create_mnist_ebm(*, rngs: nnx.Rngs, **kwargs: Any) -> EBM:
-    """Create EBM configured for MNIST dataset.
-
-    Args:
-        rngs: Random number generators
-        **kwargs: Override default config values
-
-    Returns:
-        EBM configured for MNIST (28x28x1 images)
-    """
-    _reject_removed_energy_kwargs(kwargs, "create_mnist_ebm")
-
-    from artifex.generative_models.core.configuration.energy_config import (
-        EnergyNetworkConfig,
-        MCMCConfig,
-        SampleBufferConfig,
-    )
-
-    # Create nested configs with sensible defaults for MNIST
-    energy_network = EnergyNetworkConfig(
-        name="mnist_energy_network",
-        hidden_dims=kwargs.pop("hidden_dims", (16, 32, 64)),
-        activation=kwargs.pop("activation", "silu"),
-        network_type="cnn",
-        use_bias=True,
-    )
-
-    mcmc = MCMCConfig(
-        name="mnist_mcmc",
-        n_steps=kwargs.pop("mcmc_steps", 60),
-        step_size=kwargs.pop("step_size", 0.01),
-        noise_scale=kwargs.pop("noise_scale", 0.005),
-    )
-
-    sample_buffer = SampleBufferConfig(
-        name="mnist_buffer",
-        capacity=kwargs.pop("sample_buffer_capacity", 4096),
-        reinit_prob=kwargs.pop("reinit_prob", 0.05),
-    )
-
-    # For CNN-based EBM on MNIST, we need to use DeepEBMConfig
-    # since it handles image input shapes
-    from artifex.generative_models.core.configuration.energy_config import DeepEBMConfig
-
-    config = DeepEBMConfig(
-        name="mnist_ebm",
-        input_shape=(28, 28, 1),  # MNIST dimensions
-        energy_network=energy_network,
-        mcmc=mcmc,
-        sample_buffer=sample_buffer,
-        alpha=kwargs.pop("alpha", 0.01),
-    )
-
-    # Use DeepEBM for image data
-    return DeepEBM(config=config, rngs=rngs)
-
-
-def create_cifar_ebm(*, rngs: nnx.Rngs, **kwargs: Any) -> DeepEBM:
-    """Create Deep EBM configured for CIFAR dataset.
+def create_mnist_ebm(*, rngs: nnx.Rngs, **overrides: Unpack[EnergyModelSettings]) -> DeepEBM:
+    """Create an energy model for MNIST images of shape (28, 28, 1).
 
     Args:
         rngs: Random number generators
-        **kwargs: Override default config values
+        **overrides: Settings to replace, see ``EnergyModelSettings``; any other name raises
+            ``TypeError``
 
     Returns:
-        DeepEBM configured for CIFAR (32x32x3 images)
+        The model
     """
-    _reject_removed_energy_kwargs(kwargs, "create_cifar_ebm")
-
-    from artifex.generative_models.core.configuration.energy_config import (
-        EnergyNetworkConfig,
-        MCMCConfig,
-        SampleBufferConfig,
-    )
-
-    # Create nested configs with sensible defaults for CIFAR
-    energy_network = EnergyNetworkConfig(
-        name="cifar_energy_network",
-        hidden_dims=kwargs.pop("hidden_dims", (32, 64, 128, 256)),
-        activation=kwargs.pop("activation", "silu"),
-        network_type="cnn",
-        use_bias=True,
-        use_residual=kwargs.pop("use_residual", True),
-    )
-
-    mcmc = MCMCConfig(
-        name="cifar_mcmc",
-        n_steps=kwargs.pop("mcmc_steps", 100),
-        step_size=kwargs.pop("step_size", 0.005),
-        noise_scale=kwargs.pop("noise_scale", 0.001),
-    )
-
-    sample_buffer = SampleBufferConfig(
-        name="cifar_buffer",
-        capacity=kwargs.pop("sample_buffer_capacity", 8192),
-        reinit_prob=kwargs.pop("reinit_prob", 0.05),
-    )
-
-    from artifex.generative_models.core.configuration.energy_config import DeepEBMConfig
-
-    config = DeepEBMConfig(
-        name="cifar_ebm",
-        input_shape=(32, 32, 3),  # CIFAR dimensions
-        energy_network=energy_network,
-        mcmc=mcmc,
-        sample_buffer=sample_buffer,
-        alpha=kwargs.pop("alpha", 0.001),  # Lower regularization for deeper models
-    )
-
-    return DeepEBM(config=config, rngs=rngs)
+    parts = _config_parts("mnist_ebm", "cnn", _MNIST, overrides)
+    return DeepEBM(DeepEBMConfig(input_shape=(28, 28, 1), **parts), rngs=rngs)
 
 
-def create_simple_ebm(input_dim: int, *, rngs: nnx.Rngs, **kwargs: Any) -> EBM:
-    """Create simple MLP EBM for tabular data.
+def create_cifar_ebm(*, rngs: nnx.Rngs, **overrides: Unpack[EnergyModelSettings]) -> DeepEBM:
+    """Create an energy model for CIFAR images of shape (32, 32, 3).
 
     Args:
-        input_dim: Dimensionality of input data
         rngs: Random number generators
-        **kwargs: Override default config values
+        **overrides: Settings to replace, see ``EnergyModelSettings``; any other name raises
+            ``TypeError``
 
     Returns:
-        EBM with MLP energy function for tabular data
+        The model
     """
-    _reject_removed_energy_kwargs(kwargs, "create_simple_ebm")
+    parts = _config_parts("cifar_ebm", "cnn", _CIFAR, overrides)
+    return DeepEBM(DeepEBMConfig(input_shape=(32, 32, 3), **parts), rngs=rngs)
 
-    from artifex.generative_models.core.configuration.energy_config import (
-        EnergyNetworkConfig,
-        MCMCConfig,
-        SampleBufferConfig,
-    )
 
-    # Create nested configs with sensible defaults for tabular data
-    energy_network = EnergyNetworkConfig(
-        name="simple_energy_network",
-        hidden_dims=kwargs.pop("hidden_dims", (128, 128, 64)),
-        activation=kwargs.pop("activation", "gelu"),
-        network_type="mlp",
-        use_bias=True,
-        dropout_rate=kwargs.pop("dropout_rate", 0.1),
-    )
+def create_simple_ebm(
+    input_dim: int, *, rngs: nnx.Rngs, **overrides: Unpack[EnergyModelSettings]
+) -> EBM:
+    """Create an energy model with a fully connected network for tabular data.
 
-    mcmc = MCMCConfig(
-        name="simple_mcmc",
-        n_steps=kwargs.pop("mcmc_steps", 60),
-        step_size=kwargs.pop("step_size", 0.01),
-        noise_scale=kwargs.pop("noise_scale", 0.005),
-    )
+    Args:
+        input_dim: Number of features of a sample
+        rngs: Random number generators
+        **overrides: Settings to replace, see ``EnergyModelSettings``; any other name raises
+            ``TypeError``
 
-    sample_buffer = SampleBufferConfig(
-        name="simple_buffer",
-        capacity=kwargs.pop("sample_buffer_capacity", 2048),
-        reinit_prob=kwargs.pop("reinit_prob", 0.05),
-    )
-
-    config = EBMConfig(
-        name="simple_ebm",
-        input_dim=input_dim,
-        energy_network=energy_network,
-        mcmc=mcmc,
-        sample_buffer=sample_buffer,
-        alpha=kwargs.pop("alpha", 0.01),
-    )
-
-    return EBM(config=config, rngs=rngs)
+    Returns:
+        The model
+    """
+    parts = _config_parts("simple_ebm", "mlp", _SIMPLE, overrides)
+    return EBM(EBMConfig(input_dim=input_dim, **parts), rngs=rngs)

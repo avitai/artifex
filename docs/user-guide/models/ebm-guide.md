@@ -178,6 +178,10 @@ model = EBM(config, rngs=rngs)
 | `EnergyNetworkConfig` | `network_type` | "mlp" | Energy function architecture ("mlp" or "cnn") |
 | `EnergyNetworkConfig` | `hidden_dims` | (128, 128) | Hidden layer dimensions |
 | `EnergyNetworkConfig` | `activation` | "gelu" | Activation function name |
+| `EnergyNetworkConfig` | `use_bias` | `True` | Whether the linear maps have a bias |
+| `EnergyNetworkConfig` | `use_residual` | `False` | Whether each hidden layer adds its input to its output |
+| `EnergyNetworkConfig` | `batch_norm` | `False` | Whether to normalize hidden layers over the batch |
+| `EnergyNetworkConfig` | `dropout_rate` | 0.0 | Dropout rate; above 0, pass keys with `model.train_step(batch, rngs=nnx.Rngs(dropout=seed))` |
 | `MCMCConfig` | `n_steps` | 60 | Number of Langevin dynamics steps |
 | `MCMCConfig` | `step_size` | 0.01 | Step size for gradient descent |
 | `MCMCConfig` | `noise_scale` | 0.005 | Noise scale for exploration |
@@ -399,14 +403,17 @@ learning_rates = {
 
 ### Sampling from the Model
 
+`generate` runs the chain of the model's `MCMCConfig`. An option passed to the call replaces the
+configured value for that call; `grad_clip` is the option for `clip_value`.
+
 ```python
 # Generate samples using Langevin dynamics MCMC
 n_samples = 16
-model.eval()  # Set to evaluation mode for sampling
 samples = model.generate(
     n_samples=n_samples,
     shape=(784,),         # Shape of each sample (must match input_dim for MLP)
     n_steps=100,          # More steps = better quality
+    rngs=nnx.Rngs(0),     # Keys for this draw; the model's own when omitted
     step_size=0.01,
     noise_scale=0.005,
 )
@@ -521,20 +528,17 @@ visualize_energy_landscape(model)
 For better sampling quality:
 
 ```python
-def annealed_sampling(model, n_samples, sample_shape, n_steps=1000, rng_key=None):
+def annealed_sampling(model, n_samples, sample_shape, n_steps=1000, *, key):
     """Annealed importance sampling for high-quality samples."""
-    if rng_key is None:
-        rng_key = jax.random.key(0)
-
     # Start with high temperature
     temperatures = jnp.linspace(10.0, 1.0, n_steps)
 
     # Initialize samples
-    rng_key, init_key = jax.random.split(rng_key)
+    key, init_key = jax.random.split(key)
     samples = jax.random.normal(init_key, (n_samples, *sample_shape))
 
     for i, temp in enumerate(temperatures):
-        rng_key, step_key = jax.random.split(rng_key)
+        key, step_key = jax.random.split(key)
 
         # Compute energy gradient
         energy_grad = jax.grad(lambda x: jnp.sum(model.energy(x)))(samples)
@@ -552,7 +556,7 @@ def annealed_sampling(model, n_samples, sample_shape, n_steps=1000, rng_key=None
 
 # Use annealed sampling (pass sample shape explicitly)
 high_quality_samples = annealed_sampling(
-    model, n_samples=16, sample_shape=(784,), rng_key=jax.random.key(0)
+    model, n_samples=16, sample_shape=(784,), key=jax.random.key(0)
 )
 ```
 
@@ -665,8 +669,7 @@ def diagnose_ebm(model, batch, sample_shape):
     print(f"Energy gap: {gap:.3f}")
 
     # 2. Check MCMC convergence
-    rng_key = jax.random.key(0)
-    init_samples = jax.random.uniform(rng_key, (16, *sample_shape), minval=-1.0, maxval=1.0)
+    init_samples = jax.random.uniform(jax.random.key(0), (16, *sample_shape), minval=-1.0, maxval=1.0)
     init_energy = model.energy(init_samples).mean()
 
     # Use generate() to run MCMC from random init
@@ -724,6 +727,11 @@ model = create_simple_ebm(
 )
 ```
 
+`create_simple_ebm`, `create_mnist_ebm` and `create_cifar_ebm` take the settings of
+`EnergyModelSettings`: `hidden_dims`, `activation`, `use_residual`, `dropout_rate`, `mcmc_steps`,
+`step_size`, `noise_scale`, `sample_buffer_capacity`, `reinit_prob` and `alpha`. Any other name
+raises `TypeError`.
+
 ### 2. Gradually Increase Complexity
 
 ```python
@@ -776,14 +784,14 @@ def detailed_training_step(model, batch, step, sample_shape):
 ### 4. Use Proper Preprocessing
 
 ```python
-def preprocess_for_ebm(images):
+def preprocess_for_ebm(images, *, key=None):
     """Proper preprocessing for image EBMs."""
     # Normalize to [-1, 1]
     images = (images - 127.5) / 127.5
 
-    # Add small noise during training
-    if training:
-        noise = jax.random.normal(rng_key, images.shape) * 0.005
+    # Add small noise during training: pass a key
+    if key is not None:
+        noise = jax.random.normal(key, images.shape) * 0.005
         images = images + noise
         images = jnp.clip(images, -1.0, 1.0)
 

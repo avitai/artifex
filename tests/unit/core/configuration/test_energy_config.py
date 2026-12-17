@@ -210,9 +210,9 @@ class TestMCMCConfigDefaults:
         assert config.noise_scale == 0.005
 
     def test_default_clip_value(self):
-        """Test clip_value defaults to 1.0."""
+        """Test clip_value defaults to the limit of ``langevin_dynamics``."""
         config = MCMCConfig(name="mcmc_config")
-        assert config.clip_value == 1.0
+        assert config.clip_value == 0.03
 
 
 class TestMCMCConfigValidation:
