@@ -696,8 +696,7 @@
       "RET505": 1
     },
     "src/artifex/generative_models/models/diffusion/score.py": {
-      "ANN204": 1,
-      "RET505": 1
+      "ANN204": 1
     },
     "src/artifex/generative_models/models/diffusion/stable_diffusion.py": {
       "ANN204": 1,

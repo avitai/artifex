@@ -64,6 +64,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- `ScoreDiffusionModel.sample(..., return_trajectory=True)` returns one array of shape
+  `(num_steps + 1, n_samples, *input_shape)`, the initial noise first, instead of a list of the
+  `num_steps` later states.
 - `generate` of `GAN`, `DCGAN`, `WGAN` and `ConditionalGAN` requires `rngs` and draws from it.
   `CycleGAN.generate` requires it when it draws the images it translates. `GAN` and `DCGAN`
   ignored the `rngs` they were given, and without them every GAN drew from the model's own
@@ -341,6 +344,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ScoreDiffusionModel.sample` integrates the variance-exploding reverse SDE,
+  `dx = -g**2 score dt + g dW` with `g**2 = d(sigma**2)/dt`, as score_sde's `VESDE` with
+  Euler-Maruyama. Its drift was `-0.5 dsigma/dt score` and its noise `sqrt(2 sigma)`, so samples
+  missed the target: with the exact score of a point mass and noise from 0.01 to 50, the final
+  standard deviation was 0.0055 where the reverse process ends at 0.01. The steps run in one
+  `jax.lax.scan` through `sde_sampling` instead of an unrolled Python loop.
 - Preserve the leading batch axis on 3D batch-of-1 inputs in `CrossModalAttention.__call__`
   (squeezing only when the input query was unbatched 2D), resolving its `rows_independent`
   NNX conformance failure.
