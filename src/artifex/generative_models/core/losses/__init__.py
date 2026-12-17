@@ -40,8 +40,6 @@ from artifex.generative_models.core.losses.adversarial import (
     hinge_generator_loss,
     least_squares_discriminator_loss,
     least_squares_generator_loss,
-    ns_vanilla_discriminator_loss,
-    ns_vanilla_generator_loss,
     vanilla_discriminator_loss,
     vanilla_generator_loss,
     wasserstein_discriminator_loss,
@@ -142,8 +140,6 @@ __all__ = [
     # Adversarial losses
     "vanilla_generator_loss",
     "vanilla_discriminator_loss",
-    "ns_vanilla_generator_loss",
-    "ns_vanilla_discriminator_loss",
     "least_squares_generator_loss",
     "least_squares_discriminator_loss",
     "wasserstein_generator_loss",

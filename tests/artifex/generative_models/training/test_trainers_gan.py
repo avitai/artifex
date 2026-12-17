@@ -16,6 +16,8 @@ References:
 
 from __future__ import annotations
 
+from typing import Any
+
 import jax
 import jax.numpy as jnp
 import optax
@@ -121,15 +123,41 @@ class TestGANTrainingConfig:
         )
 
         config = GANTrainingConfig(
-            loss_type="wasserstein",
+            loss_type="vanilla",
             gp_weight=15.0,
             r1_weight=10.0,
             label_smoothing=0.1,
         )
-        assert config.loss_type == "wasserstein"
+        assert config.loss_type == "vanilla"
         assert config.gp_weight == 15.0
         assert config.r1_weight == 10.0
         assert config.label_smoothing == 0.1
+
+    @pytest.mark.parametrize("loss_type", ["wasserstein", "hinge", "lsgan"])
+    def test_config_refuses_label_smoothing_without_labels(self, loss_type: str) -> None:
+        """Only the vanilla loss has labels to smooth."""
+        from artifex.generative_models.training.trainers import GANTrainingConfig
+
+        with pytest.raises(ValueError, match="label_smoothing applies to the vanilla loss"):
+            GANTrainingConfig(loss_type=loss_type, label_smoothing=0.1)
+
+    @pytest.mark.parametrize(
+        "setting",
+        [
+            {"loss_type": "least_squares"},
+            {"label_smoothing": 1.0},
+            {"label_smoothing": -0.1},
+            {"gp_weight": -1.0},
+            {"gp_target": -1.0},
+            {"r1_weight": -1.0},
+        ],
+    )
+    def test_config_refuses_invalid_settings(self, setting: dict[str, Any]) -> None:
+        """A setting outside its range is refused when the config is built."""
+        from artifex.generative_models.training.trainers import GANTrainingConfig
+
+        with pytest.raises(ValueError, match=next(iter(setting))):
+            GANTrainingConfig(**setting)
 
     def test_config_rejects_removed_n_critic(self) -> None:
         """GANTrainingConfig should reject the removed trainer-owned cadence knob."""

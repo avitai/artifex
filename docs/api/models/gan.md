@@ -117,7 +117,7 @@ Classify samples as real or fake.
 
 **Returns**:
 
-- `jax.Array`: Discrimination scores of shape `(batch_size, 1)`, values in `[0, 1]`
+- `jax.Array`: Logits of shape `(batch_size, 1)`, positive for samples it takes as real
 
 **Example**:
 
@@ -205,15 +205,14 @@ Forward pass through the GAN (runs discriminator only).
   - `"fake_scores"`: `None` (computed in `loss_fn`)
   - `"fake_samples"`: `None` (computed in `loss_fn`)
 
-#### `generate(n_samples=1, rngs=None, batch_size=None, **kwargs)`
+#### `generate(n_samples=1, *, rngs)`
 
 Generate samples from the generator.
 
 **Parameters**:
 
 - `n_samples` (`int`): Number of samples to generate
-- `rngs` (`nnx.Rngs`, optional): Random number generators
-- `batch_size` (`int`, optional): Alternative to `n_samples`
+- `rngs` (`nnx.Rngs`): Streams for this call; the latents come from `rngs.sample`
 
 **Returns**:
 
@@ -395,7 +394,7 @@ Classify images as real or fake.
 
 **Returns**:
 
-- `jax.Array`: Discrimination scores of shape `(batch_size, 1)`
+- `jax.Array`: Logits of shape `(batch_size, 1)`, positive for samples it takes as real
 
 **Example**:
 
@@ -655,15 +654,14 @@ config = WGANConfig(
 
 **Methods**:
 
-#### `generate(n_samples=1, rngs=None, batch_size=None, **kwargs)`
+#### `generate(n_samples=1, *, rngs)`
 
 Generate samples from generator.
 
 **Parameters**:
 
 - `n_samples` (`int`): Number of samples
-- `rngs` (`nnx.Rngs`, optional): Random number generators
-- `batch_size` (`int`, optional): Alternative to `n_samples`
+- `rngs` (`nnx.Rngs`): Streams for this call; the latents come from `rngs.sample`
 
 **Returns**:
 
@@ -1149,7 +1147,7 @@ config = ConditionalGANConfig(
 
 **Methods**:
 
-#### `generate(n_samples=1, labels=None, rngs=None, batch_size=None, **kwargs)`
+#### `generate(n_samples=1, labels=None, *, rngs)`
 
 Generate conditional samples.
 
@@ -1157,8 +1155,7 @@ Generate conditional samples.
 
 - `n_samples` (`int`): Number of samples
 - `labels` (`jax.Array`, optional): One-hot encoded labels. If `None`, random labels are used.
-- `rngs` (`nnx.Rngs`, optional): Random number generators
-- `batch_size` (`int`, optional): Alternative to `n_samples`
+- `rngs` (`nnx.Rngs`): Streams for this call; the latents come from `rngs.sample`
 
 **Returns**:
 

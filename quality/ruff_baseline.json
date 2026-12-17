@@ -770,19 +770,17 @@
     },
     "src/artifex/generative_models/models/gan/base.py": {
       "ANN204": 3,
-      "ARG002": 2
+      "ARG002": 1
     },
     "src/artifex/generative_models/models/gan/conditional.py": {
       "ANN204": 3,
-      "ARG002": 1,
       "B007": 1,
-      "PLR0402": 1,
-      "RET504": 1
+      "PLR0402": 1
     },
     "src/artifex/generative_models/models/gan/cyclegan.py": {
       "ANN003": 1,
       "ANN204": 3,
-      "ARG002": 2,
+      "ARG002": 1,
       "B007": 3,
       "B905": 3,
       "C901": 1,
@@ -793,8 +791,7 @@
     },
     "src/artifex/generative_models/models/gan/dcgan.py": {
       "ANN204": 3,
-      "PLR0402": 1,
-      "RET504": 1
+      "PLR0402": 1
     },
     "src/artifex/generative_models/models/gan/lsgan.py": {
       "ANN202": 1,
@@ -817,7 +814,6 @@
       "ANN001": 1,
       "ANN202": 1,
       "ANN204": 3,
-      "ARG002": 1,
       "PLR0402": 1,
       "RET504": 3
     },

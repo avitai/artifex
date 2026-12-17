@@ -197,9 +197,6 @@ class TestDiscriminator:
         # Check output shape (should be batch_size x 1)
         assert output.shape == (input_data.shape[0], 1)
 
-        # Check output range (should be between 0 and 1 due to sigmoid)
-        assert jnp.all((output >= 0.0) & (output <= 1.0))
-
     def test_removed_spectral_norm_surface(self):
         """Test that the dead spectral-norm config surface is removed."""
         with pytest.raises(TypeError, match="use_spectral_norm"):
@@ -285,9 +282,8 @@ class TestGAN:
         """Test sample generation."""
         gan = GAN(config=gan_config, rngs=rngs)
 
-        # Generate samples (no rngs parameter - uses stored self.rngs)
         batch_size = 4
-        samples = gan.generate(batch_size=batch_size)
+        samples = gan.generate(batch_size, rngs=nnx.Rngs(sample=0))
 
         # Check output shape matches the configuration
         expected_shape = (batch_size, *gan_config.generator.output_shape[1:])
@@ -477,7 +473,6 @@ class TestDiscriminatorJIT:
         output = jit_discriminate(discriminator, input_data, nnx.Rngs(dropout=3))
 
         assert output.shape == (input_data.shape[0], 1)
-        assert jnp.all((output >= 0.0) & (output <= 1.0))
 
 
 class TestGANJIT:
@@ -502,11 +497,10 @@ class TestGANJIT:
 
         # n_samples must be static since it's used in array shapes
         @nnx.jit(static_argnums=(1,))
-        def jit_generate(model, n_samples):
-            return model.generate(n_samples)
+        def jit_generate(model, n_samples, streams):
+            return model.generate(n_samples, rngs=streams)
 
-        # Note: JIT with generate uses stored RNG which advances
-        samples = jit_generate(gan, 2)
+        samples = jit_generate(gan, 2, nnx.Rngs(sample=0))
 
         expected_shape = (2, *gan_config.generator.output_shape[1:])
         assert samples.shape == expected_shape

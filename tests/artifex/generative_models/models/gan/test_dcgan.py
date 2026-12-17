@@ -203,10 +203,6 @@ class TestDCGANDiscriminator:
         assert output.shape == (batch_size, 1)
         assert output.dtype == jnp.float32
 
-        # Check output is in valid range (sigmoid output)
-        assert jnp.all(output >= 0.0)
-        assert jnp.all(output <= 1.0)
-
     def test_discriminator_eval_mode_deterministic(self, discriminator, rng, input_shape):
         """Test discriminator deterministic behavior in eval mode."""
         batch_size = 2
@@ -361,10 +357,7 @@ class TestDCGAN:
         # Get discriminator scores
         scores = dcgan.discriminator(real_samples)
 
-        # Check shape and range
         assert scores.shape == (batch_size, 1)
-        assert jnp.all(scores >= 0.0)
-        assert jnp.all(scores <= 1.0)
 
     def test_dcgan_objective_computation(self, dcgan, rng):
         """Test DCGAN generator and discriminator objectives."""
@@ -447,7 +440,7 @@ class TestDCGAN:
 
             # Test generation
             batch_size = 2
-            samples = model.generate(batch_size)
+            samples = model.generate(batch_size, rngs=nnx.Rngs(sample=0))
 
             assert samples.shape == (batch_size, 3, image_size, image_size)
 

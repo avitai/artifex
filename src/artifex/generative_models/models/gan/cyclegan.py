@@ -23,6 +23,7 @@ from artifex.generative_models.core.configuration.network_configs import (
 from artifex.generative_models.core.layers.residual import Conv2DResidualBlock
 from artifex.generative_models.core.losses import adversarial
 from artifex.generative_models.core.losses.reconstruction import mae_loss
+from artifex.generative_models.core.sampling.inference import inference_view
 
 
 class CycleGANGenerator(nnx.Module):
@@ -352,6 +353,8 @@ class CycleGAN(GenerativeModel):
 
     Implements the complete CycleGAN architecture with two generators
     and two discriminators for bidirectional domain translation.
+
+    ``generate`` runs the generators in inference mode, whatever the mode of the model.
     """
 
     def __init__(
@@ -416,43 +419,43 @@ class CycleGAN(GenerativeModel):
         n_samples: int = 1,
         *,
         rngs: nnx.Rngs | None = None,
-        batch_size: int | None = None,
         domain: str = "a_to_b",
         input_images: jax.Array | None = None,
-        **kwargs: Any,
     ) -> jax.Array:
         """Generate translated images.
 
         Args:
             n_samples: Number of samples to generate (ignored if input_images provided).
-            rngs: Random number generators.
-            batch_size: Alternative way to specify number of samples (for compatibility).
+            rngs: Streams to draw the input images from; needed only without ``input_images``.
             domain: Translation direction ("a_to_b" or "b_to_a").
             input_images: Input images to translate. If None, generates random input.
-            **kwargs: Additional keyword arguments.
 
         Returns:
             Translated images.
-        """
-        # Use batch_size if provided, otherwise use n_samples
-        num_samples = batch_size if batch_size is not None else n_samples
 
+        Raises:
+            ValueError: If the call must draw its input images and has no ``rngs``, or the
+                domain is unknown.
+        """
         if input_images is None:
+            if rngs is None:
+                raise ValueError(
+                    "generate draws the images it translates when input_images is not given, "
+                    "and needs rngs for that"
+                )
             # Generate random input images
             if domain == "a_to_b":
-                shape = (num_samples, *self.input_shape_a)
+                shape = (n_samples, *self.input_shape_a)
             else:
-                shape = (num_samples, *self.input_shape_b)
+                shape = (n_samples, *self.input_shape_b)
 
-            sample_rng = (rngs or self.rngs).sample()
-
-            input_images = jax.random.normal(sample_rng, shape)
+            input_images = jax.random.normal(rngs.sample(), shape)
 
         # Translate images
         if domain == "a_to_b":
-            return self.generator_a_to_b(input_images)
+            return inference_view(self.generator_a_to_b)(input_images)
         elif domain == "b_to_a":
-            return self.generator_b_to_a(input_images)
+            return inference_view(self.generator_b_to_a)(input_images)
         else:
             raise ValueError(f"Unknown domain: {domain}. Use 'a_to_b' or 'b_to_a'.")
 

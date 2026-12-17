@@ -15,6 +15,7 @@ from artifex.generative_models.core.configuration.network_configs import (
 from artifex.generative_models.core.keyword_routing import call_with_accepted_keywords
 from artifex.generative_models.core.layers import get_activation_function
 from artifex.generative_models.core.losses import adversarial
+from artifex.generative_models.core.sampling.inference import inference_view
 
 
 class Generator(nnx.Module):
@@ -213,7 +214,7 @@ class Discriminator(nnx.Module):
             rngs: Dropout keys for this call; required to train with dropout.
 
         Returns:
-            Discriminator output of shape (batch_size, 1) in range [0, 1]
+            Logits of shape (batch_size, 1): positive for samples it takes as real.
         """
         # Flatten input
         x = jnp.reshape(x, (x.shape[0], -1))
@@ -233,9 +234,7 @@ class Discriminator(nnx.Module):
             if self.dropout is not None:
                 x = self.dropout(x, rngs=rngs)
 
-        # Output layer with sigmoid activation for [0,1] range
-        x = self.output_layer(x)
-        return nnx.sigmoid(x)
+        return self.output_layer(x)
 
 
 class GAN(GenerativeModel):
@@ -243,6 +242,8 @@ class GAN(GenerativeModel):
 
     Base GAN using fully-connected Generator and Discriminator.
     For convolutional GANs, use DCGAN or other specialized subclasses.
+
+    ``generate`` runs the generator in inference mode, whatever the mode of the model.
     """
 
     def __init__(
@@ -349,33 +350,24 @@ class GAN(GenerativeModel):
         self,
         n_samples: int = 1,
         *,
-        batch_size: int | None = None,
-        **kwargs: Any,
+        rngs: nnx.Rngs,
     ) -> jax.Array:
         """Generate samples from the generator.
 
-        Note: Uses stored self.rngs for sampling. RNG automatically advances each call.
-
         Args:
             n_samples: Number of samples to generate
-            batch_size: Alternative way to specify number of samples (for compatibility)
-            **kwargs: Additional keyword arguments
+            rngs: Streams for this call; latents come from ``rngs.sample``.
 
         Returns:
-            Generated samples of shape (num_samples, *output_shape[1:])
+            Generated samples of shape (n_samples, *output_shape[1:])
         """
-        # Use batch_size if provided, otherwise use n_samples
-        num_samples = batch_size if batch_size is not None else n_samples
-
-        # Sample from latent space using stored RNG (validated at init)
-        # RNG automatically advances each call
-        sample_rng = self.rngs.sample()
+        sample_rng = rngs.sample()
 
         # Sample latent vectors from standard normal distribution
-        z = jax.random.normal(sample_rng, (num_samples, self.latent_dim))
+        z = jax.random.normal(sample_rng, (n_samples, self.latent_dim))
 
         # Generate samples through generator network
-        return self.generator(z)
+        return inference_view(self.generator)(z)
 
     def _sample_latents(self, batch_size: int) -> jax.Array:
         """Sample latent vectors using the model-managed RNG stream."""

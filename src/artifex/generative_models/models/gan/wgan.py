@@ -1,7 +1,5 @@
 """Wasserstein GAN with Gradient Penalty (WGAN-GP) implementation."""
 
-from typing import Any
-
 import flax.nnx as nnx
 import jax
 import jax.numpy as jnp
@@ -12,6 +10,7 @@ from artifex.generative_models.core.configuration.network_configs import (
     ConvGeneratorConfig,
 )
 from artifex.generative_models.core.layers import get_activation_function
+from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.gan.base import Discriminator, Generator
 
 
@@ -358,6 +357,8 @@ class WGAN(nnx.Module):
     """Wasserstein GAN with Gradient Penalty (WGAN-GP) model.
 
     Based on the PyTorch reference implementation with proper convolutional architecture.
+
+    ``generate`` runs the generator in inference mode, whatever the mode of the model.
     """
 
     def __init__(
@@ -403,31 +404,22 @@ class WGAN(nnx.Module):
         self,
         n_samples: int = 1,
         *,
-        rngs: nnx.Rngs | None = None,
-        batch_size: int | None = None,
-        **kwargs: Any,
+        rngs: nnx.Rngs,
     ) -> jax.Array:
         """Generate samples from the generator.
 
         Args:
             n_samples: Number of samples to generate
-            rngs: Random number generator
-            batch_size: Alternative way to specify number of samples (for compatibility)
-            **kwargs: Additional keyword arguments
+            rngs: Streams for this call; latents come from ``rngs.sample``.
 
         Returns:
             Generated samples
         """
-        # Use batch_size if provided, otherwise use n_samples
-        num_samples = batch_size if batch_size is not None else n_samples
-
-        sample_rng = (rngs or self.rngs).sample()
-
         # Sample latent vectors
-        z = jax.random.normal(sample_rng, (num_samples, self.latent_dim))
+        z = jax.random.normal(rngs.sample(), (n_samples, self.latent_dim))
 
         # Generate samples
-        return self.generator(z)
+        return inference_view(self.generator)(z)
 
     def discriminator_loss(
         self,

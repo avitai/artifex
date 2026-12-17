@@ -210,12 +210,10 @@ graph TD
     D --> E["..."]
     E --> F["Flatten"]
     F --> G["Linear Layer"]
-    G --> H["Sigmoid"]
-    H --> I["Probability<br/>shape: (batch, 1)"]
+    G --> I["Logit<br/>shape: (batch, 1)"]
 
     style A fill:#e8f5e9
     style I fill:#f3e5f5
-    style H fill:#fff3e0
 ```
 
 **Key Design Choices:**
@@ -224,7 +222,7 @@ graph TD
 - **Architecture**: Convolutional layers with stride 2 (instead of pooling)
 - **Normalization**: Batch normalization (except first layer)
 - **Activation**: LeakyReLU ($\alpha = 0.2$) throughout
-- **Output**: Single probability via sigmoid activation
+- **Output**: A single logit. $D(x)$ in the objective is its sigmoid, which the loss applies itself
 
 !!! warning "Common Pitfalls"
     - **Don't** use pooling layers—use strided convolutions instead

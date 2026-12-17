@@ -64,6 +64,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- `generate` of `GAN`, `DCGAN`, `WGAN` and `ConditionalGAN` requires `rngs` and draws from it.
+  `CycleGAN.generate` requires it when it draws the images it translates. `GAN` and `DCGAN`
+  ignored the `rngs` they were given, and without them every GAN drew from the model's own
+  stream. The `batch_size` option is removed: the count is `n_samples`.
 - Removed `RationalQuadraticSplineTransform`. `SplineCouplingLayer` builds
   `distrax.RationalQuadraticSpline` from its conditioning network, with distrax's minimum bin size
   and knot slope.
@@ -313,6 +317,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `VQVAEConfig` requires `embedding_dim` and refuses one that does not divide the latent dimension.
   Such a model failed at most batch sizes, and at the others a code could span two inputs. The
   default of 64 was valid only for some encoders.
+- `generate` of the GAN models refuses an option it does not have. It took any option and ignored
+  it.
+- **`Discriminator` and `DCGANDiscriminator` return logits.** They returned probabilities. Apply
+  `nnx.sigmoid` to the score to get one.
+- **`vanilla_generator_loss` and `vanilla_discriminator_loss` take logits**, and
+  `ns_vanilla_generator_loss` and `ns_vanilla_discriminator_loss`, which did the same under another
+  name, are gone.
 
 ### Changed
 
@@ -543,6 +554,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   than the latent dimension.
 - A forward pass of `VQVAE` no longer changes the module, so `nnx.jit` compiles it once and
   `nnx.vmap` accepts it.
+- `NNXGenerativeModelAdapter.sample` passes the count to the model's `sample` or `generate` by
+  position. It passed `batch_size=`, which the model families do not take: they name the count
+  `n_samples`.
+- `generate` of the GAN models, and `sample` and `generate` of `VoxelModel`, run the networks in
+  inference mode. With batch normalisation each call changed the running statistics, and a sample
+  depended on the others in its batch. In training mode a generator with dropout raised an error.
+- `ConditionalGAN.generate` draws the random labels with a key of their own. Labels and latents
+  shared one key.
+- **A GAN generator learns from a discriminator that is certain.** The vanilla loss clipped the
+  probability, so the gradient of a sample it was sure to reject was zero. `GANTrainer` applied a
+  second sigmoid to the scores of `GAN` and `DCGAN`, their hinge, Wasserstein and least-squares
+  losses worked on a score bounded to [0, 1], and `CycleGAN` with the vanilla loss took the
+  logarithm of a logit.
+- **Label smoothing lowers the target of real samples.** `vanilla_discriminator_loss` scaled the
+  score instead, so the discriminator was still pushed towards certainty. `GANTrainingConfig`
+  refuses `label_smoothing` for the losses that have no labels, where it had no effect, an unknown
+  `loss_type`, and negative weights. It is frozen now.
 
 ### Removed
 
