@@ -16,6 +16,9 @@ from artifex.generative_models.core.configuration.diffusion_config import (
     DiffusionConfig,
     ScoreDiffusionConfig,
 )
+from artifex.generative_models.models.diffusion.base import DiffusionModel
+from artifex.generative_models.models.diffusion.ddpm import DDPMModel
+from artifex.generative_models.models.diffusion.score import ScoreDiffusionModel
 
 
 # Type alias for all supported diffusion configs
@@ -91,11 +94,6 @@ class DiffusionBuilder:
         Raises:
             TypeError: If config type is not supported
         """
-        # Import here to avoid circular imports
-        from artifex.generative_models.models.diffusion.base import DiffusionModel
-        from artifex.generative_models.models.diffusion.ddpm import DDPMModel
-        from artifex.generative_models.models.diffusion.score import ScoreDiffusionModel
-
         # Map config types to model classes
         # Order matters - check more specific types first (DDPMConfig before DiffusionConfig)
         if isinstance(config, DDPMConfig):

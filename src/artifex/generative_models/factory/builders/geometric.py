@@ -18,6 +18,11 @@ from artifex.generative_models.core.configuration.geometric_config import (
     PointCloudConfig,
     VoxelConfig,
 )
+from artifex.generative_models.models.geometric.base import GeometricModel
+from artifex.generative_models.models.geometric.graph import GraphModel
+from artifex.generative_models.models.geometric.mesh import MeshModel
+from artifex.generative_models.models.geometric.point_cloud import PointCloudModel
+from artifex.generative_models.models.geometric.voxel import VoxelModel
 
 
 # Type alias for all supported geometric configs
@@ -96,15 +101,6 @@ class GeometricBuilder:
         Raises:
             TypeError: If config type is not supported
         """
-        # Import here to avoid circular imports
-        from artifex.generative_models.models.geometric.base import GeometricModel
-        from artifex.generative_models.models.geometric.graph import GraphModel
-        from artifex.generative_models.models.geometric.mesh import MeshModel
-        from artifex.generative_models.models.geometric.point_cloud import (
-            PointCloudModel,
-        )
-        from artifex.generative_models.models.geometric.voxel import VoxelModel
-
         # Map config types to model classes
         # Order matters - check more specific types first (subclasses before base classes)
         if isinstance(config, PointCloudConfig):
