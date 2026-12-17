@@ -184,6 +184,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keys. It returned the dictionary's first value, whatever that was.
 - `AudioModalityConfig` and `AudioRepresentation` are in `core.configuration`.
   `modalities.audio` no longer exports them.
+- `EvaluationConfig.metric_params` holds only the settings of each metric, keyed by its name. A
+  setting given outside its metric raises a `TypeError`; only a few names were read there before,
+  and any other was ignored. The StyleGAN metrics read `demo_mode` from `metadata`.
 
 ### Changed
 
