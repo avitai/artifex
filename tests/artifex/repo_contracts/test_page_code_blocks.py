@@ -1,4 +1,4 @@
-"""The python blocks on the theory pages run, in page order, against the installed artifex.
+"""The python blocks on the theory pages and the extension guides run, in page order, against the installed artifex.
 
 A page's blocks build on each other, so each page runs as one program: its blocks joined in
 order, in a fresh interpreter. A block that is not meant to run is fenced as ``text``.
@@ -13,9 +13,14 @@ from tests.utils.fresh_interpreter import REPO_ROOT, run_repo_python
 from tests.utils.markdown import python_blocks
 
 
-THEORY_PAGES = tuple(
-    REPO_ROOT / "docs" / "user-guide" / "concepts" / f"{family}-explained.md"
-    for family in ("autoregressive", "diffusion", "ebm", "flow", "gan", "vae")
+DOCS = REPO_ROOT / "docs"
+PAGES = (
+    *(
+        DOCS / "user-guide" / "concepts" / f"{family}-explained.md"
+        for family in ("autoregressive", "diffusion", "ebm", "flow", "gan", "vae")
+    ),
+    DOCS / "guides" / "extensions.md",
+    DOCS / "guides" / "custom-extensions.md",
 )
 
 # Searched before writing this (2026-11-24): Sybil 10.2.0, pytest-markdown-docs 0.9.2,
@@ -26,8 +31,8 @@ THEORY_PAGES = tuple(
 # holding a fence marker as a boundary.
 
 
-@pytest.mark.parametrize("page", THEORY_PAGES, ids=lambda page: page.stem)
-def test_theory_page_python_blocks_run_in_page_order(page: Path) -> None:
+@pytest.mark.parametrize("page", PAGES, ids=lambda page: page.stem)
+def test_python_blocks_run_in_page_order(page: Path) -> None:
     """Every python block on the page runs, after the blocks before it, without error."""
     blocks = python_blocks(page)
     assert blocks, f"{page.name} has no python block"
