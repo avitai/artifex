@@ -110,20 +110,11 @@
     },
     "src/artifex/configs/utils/config_loader.py:function:get_config_path": {
       "complexity": 14,
-      "endline": 108,
+      "endline": 162,
       "kind": "function",
-      "lineno": 51,
+      "lineno": 105,
       "path": "src/artifex/configs/utils/config_loader.py",
       "qualname": "get_config_path",
-      "rank": "C"
-    },
-    "src/artifex/generative_models/core/cli/config_commands.py:function:_load_supported_typed_document": {
-      "complexity": 16,
-      "endline": 240,
-      "kind": "function",
-      "lineno": 173,
-      "path": "src/artifex/generative_models/core/cli/config_commands.py",
-      "qualname": "_load_supported_typed_document",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/distributed_config.py:method:DistributedConfig.__post_init__": {
@@ -173,90 +164,90 @@
     },
     "src/artifex/generative_models/core/configuration/network_configs.py:class:ConditionalDiscriminatorConfig": {
       "complexity": 16,
-      "endline": 488,
+      "endline": 485,
       "kind": "class",
-      "lineno": 422,
+      "lineno": 419,
       "path": "src/artifex/generative_models/core/configuration/network_configs.py",
       "qualname": "ConditionalDiscriminatorConfig",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/network_configs.py:class:ConditionalGeneratorConfig": {
       "complexity": 12,
-      "endline": 417,
+      "endline": 414,
       "kind": "class",
-      "lineno": 358,
+      "lineno": 355,
       "path": "src/artifex/generative_models/core/configuration/network_configs.py",
       "qualname": "ConditionalGeneratorConfig",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/network_configs.py:class:ConvDiscriminatorConfig": {
       "complexity": 12,
-      "endline": 332,
+      "endline": 329,
       "kind": "class",
-      "lineno": 262,
+      "lineno": 259,
       "path": "src/artifex/generative_models/core/configuration/network_configs.py",
       "qualname": "ConvDiscriminatorConfig",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/network_configs.py:class:ConvGeneratorConfig": {
       "complexity": 12,
-      "endline": 257,
+      "endline": 254,
       "kind": "class",
-      "lineno": 198,
+      "lineno": 195,
       "path": "src/artifex/generative_models/core/configuration/network_configs.py",
       "qualname": "ConvGeneratorConfig",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/network_configs.py:class:PatchGANDiscriminatorConfig": {
       "complexity": 15,
-      "endline": 625,
+      "endline": 623,
       "kind": "class",
-      "lineno": 555,
+      "lineno": 553,
       "path": "src/artifex/generative_models/core/configuration/network_configs.py",
       "qualname": "PatchGANDiscriminatorConfig",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/network_configs.py:method:ConditionalDiscriminatorConfig.__post_init__": {
       "complexity": 15,
-      "endline": 488,
+      "endline": 485,
       "kind": "method",
-      "lineno": 459,
+      "lineno": 456,
       "path": "src/artifex/generative_models/core/configuration/network_configs.py",
       "qualname": "ConditionalDiscriminatorConfig.__post_init__",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/network_configs.py:method:ConditionalGeneratorConfig.__post_init__": {
       "complexity": 11,
-      "endline": 417,
+      "endline": 414,
       "kind": "method",
-      "lineno": 394,
+      "lineno": 391,
       "path": "src/artifex/generative_models/core/configuration/network_configs.py",
       "qualname": "ConditionalGeneratorConfig.__post_init__",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/network_configs.py:method:ConvDiscriminatorConfig.__post_init__": {
       "complexity": 11,
-      "endline": 332,
+      "endline": 329,
       "kind": "method",
-      "lineno": 300,
+      "lineno": 297,
       "path": "src/artifex/generative_models/core/configuration/network_configs.py",
       "qualname": "ConvDiscriminatorConfig.__post_init__",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/network_configs.py:method:ConvGeneratorConfig.__post_init__": {
       "complexity": 11,
-      "endline": 257,
+      "endline": 254,
       "kind": "method",
-      "lineno": 229,
+      "lineno": 226,
       "path": "src/artifex/generative_models/core/configuration/network_configs.py",
       "qualname": "ConvGeneratorConfig.__post_init__",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/network_configs.py:method:PatchGANDiscriminatorConfig.__post_init__": {
       "complexity": 14,
-      "endline": 625,
+      "endline": 623,
       "kind": "method",
-      "lineno": 590,
+      "lineno": 588,
       "path": "src/artifex/generative_models/core/configuration/network_configs.py",
       "qualname": "PatchGANDiscriminatorConfig.__post_init__",
       "rank": "C"
@@ -569,9 +560,9 @@
     },
     "src/artifex/generative_models/models/geometric/mesh.py:method:MeshModel.__call__": {
       "complexity": 11,
-      "endline": 205,
+      "endline": 204,
       "kind": "method",
-      "lineno": 140,
+      "lineno": 139,
       "path": "src/artifex/generative_models/models/geometric/mesh.py",
       "qualname": "MeshModel.__call__",
       "rank": "C"

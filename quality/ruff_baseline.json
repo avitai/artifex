@@ -164,9 +164,6 @@
     "src/artifex/generative_models/core/cli/config_commands.py": {
       "ANN001": 8,
       "ANN201": 1,
-      "C901": 1,
-      "PLR0911": 1,
-      "PLR0912": 1,
       "PTH123": 1,
       "T201": 34
     },

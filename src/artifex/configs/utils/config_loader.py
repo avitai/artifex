@@ -12,38 +12,92 @@ from artifex.configs.utils.error_handling import (
 from artifex.generative_models.core.configuration import (
     DataConfig,
     DiffusionInferenceConfig,
+    DistributedConfig,
+    ExperimentConfig,
     ExperimentTemplateConfig,
+    HyperparamSearchConfig,
     InferenceConfig,
     ProteinDiffusionInferenceConfig,
     ProteinExtensionsConfig,
     TrainingConfig,
 )
 from artifex.generative_models.core.configuration.base_dataclass import ConfigDocument
+from artifex.generative_models.core.configuration.model_creation import (
+    materialize_model_creation_config,
+)
 
 
 # Define paths
 DEFAULT_CONFIG_DIR = Path(__file__).parent.parent / "defaults"
 EXPERIMENT_CONFIG_DIR = Path(__file__).parent.parent / "experiments"
-_DIFFUSION_INFERENCE_FIELDS = frozenset(
-    {
-        "sampler",
-        "timesteps",
-        "temperature",
-        "sample_with_classifier_guidance",
-        "guidance_scale",
-        "save_intermediate_steps",
-        "intermediate_step_interval",
-        "seed",
-    }
+# The directories of the shipped configs, searched in this order for a name without a directory.
+_SHIPPED_CONFIG_TYPES = (
+    "experiments",
+    "training",
+    "data",
+    "inference",
+    "extensions",
+    "distributed",
+    "hyperparam",
+    "models",
 )
-_PROTEIN_INFERENCE_FIELDS = frozenset(
-    {
-        "target_seq_length",
-        "backbone_atom_indices",
-        "calculate_metrics",
-        "visualize_structures",
-        "save_as_pdb",
-    }
+# The keys that tell which inference config a mapping holds: the first class with one of them.
+_INFERENCE_CONFIG_KEYS: tuple[tuple[frozenset[str], type[InferenceConfig]], ...] = (
+    (
+        frozenset(
+            {
+                "target_seq_length",
+                "backbone_atom_indices",
+                "calculate_metrics",
+                "visualize_structures",
+                "save_as_pdb",
+            }
+        ),
+        ProteinDiffusionInferenceConfig,
+    ),
+    (
+        frozenset(
+            {
+                "sampler",
+                "timesteps",
+                "temperature",
+                "sample_with_classifier_guidance",
+                "guidance_scale",
+                "save_intermediate_steps",
+                "intermediate_step_interval",
+                "seed",
+            }
+        ),
+        DiffusionInferenceConfig,
+    ),
+)
+# The same for every config document. A model config is not listed: it names its own type.
+# The inference classes come last, because other classes have a ``seed`` too.
+_DOCUMENT_KEYS: tuple[tuple[frozenset[str], type[ConfigDocument]], ...] = (
+    (
+        frozenset({"experiment_name", "model_config", "data_config", "training_config"}),
+        ExperimentTemplateConfig,
+    ),
+    (frozenset({"model_cfg", "training_cfg", "data_cfg"}), ExperimentConfig),
+    (frozenset({"optimizer", "scheduler", "num_epochs"}), TrainingConfig),
+    (frozenset({"dataset_name", "data_dir", "split"}), DataConfig),
+    (
+        frozenset(
+            {
+                "backend",
+                "world_size",
+                "rank",
+                "local_rank",
+                "num_nodes",
+                "num_processes_per_node",
+            }
+        ),
+        DistributedConfig,
+    ),
+    (frozenset({"search_type", "search_space", "num_trials"}), HyperparamSearchConfig),
+    (frozenset({"bond_length", "bond_angle", "backbone", "mixin"}), ProteinExtensionsConfig),
+    *_INFERENCE_CONFIG_KEYS,
+    (frozenset({"checkpoint_path"}), InferenceConfig),
 )
 TConfigDocument = TypeVar("TConfigDocument", bound=ConfigDocument)
 
@@ -242,10 +296,48 @@ def load_experiment_config(experiment_name: str) -> ExperimentTemplateConfig:
 
 def _select_inference_config_class(config_dict: dict[str, Any]) -> type[InferenceConfig]:
     """Choose the narrowest supported inference config class for a raw payload."""
-    payload_keys = frozenset(config_dict)
-
-    if payload_keys & _PROTEIN_INFERENCE_FIELDS:
-        return ProteinDiffusionInferenceConfig
-    if payload_keys & _DIFFUSION_INFERENCE_FIELDS:
-        return DiffusionInferenceConfig
+    for keys, config_class in _INFERENCE_CONFIG_KEYS:
+        if keys & config_dict.keys():
+            return config_class
     return InferenceConfig
+
+
+def load_config_document(config_ref: str | Path) -> ConfigDocument:
+    """Load a config file, or a shipped config by name, as the class it holds.
+
+    The content tells the class: ``model_type`` names a model config, and any other document is
+    known by the keys only its class has. A ``ConfigError`` says that nothing has that path or
+    name, or what is wrong with the content.
+
+    Args:
+        config_ref: Path of a config file, or the name of a shipped config. A file is used
+            before a shipped config of the same name.
+
+    Returns:
+        The typed config document.
+    """
+    path = _find_config(config_ref)
+    return safe_load_config(lambda _: _build_config_document(load_yaml_config(path)), path)
+
+
+def _find_config(config_ref: str | Path) -> Path:
+    """Return the path of a config file, or of the shipped config with that name."""
+    path = Path(config_ref)
+    if path.is_file():
+        return path
+    for config_type in _SHIPPED_CONFIG_TYPES:
+        try:
+            return get_config_path(str(config_ref), config_type)
+        except ConfigNotFoundError:
+            continue
+    raise ConfigNotFoundError(str(config_ref))
+
+
+def _build_config_document(config_dict: dict[str, Any]) -> ConfigDocument:
+    """Build the config document that a mapping holds."""
+    if "model_type" in config_dict:
+        return materialize_model_creation_config(config_dict)
+    for keys, config_class in _DOCUMENT_KEYS:
+        if keys & config_dict.keys():
+            return config_class.from_dict(config_dict)
+    raise ValueError("expected a supported typed config document, not an arbitrary YAML mapping")
