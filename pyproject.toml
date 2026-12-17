@@ -368,34 +368,6 @@ packages = ["src/artifex"]
 [tool.hatch.metadata]
 allow-direct-references = true
 
-[tool.importlinter]
-include_external_packages = true
-root_packages = ["artifex"]
-
-[[tool.importlinter.contracts]]
-forbidden_modules = ["artifex.generative_models.models"]
-name = "Core config must not import concrete models"
-source_modules = ["artifex.generative_models.core.configuration"]
-type = "forbidden"
-
-[[tool.importlinter.contracts]]
-forbidden_modules = ["artifex.generative_models.models"]
-name = "Backbone layers must not import concrete models"
-source_modules = ["artifex.generative_models.core.layers"]
-type = "forbidden"
-
-[[tool.importlinter.contracts]]
-forbidden_modules = ["artifex.generative_models.models"]
-name = "Core sampling steppers must not import concrete models"
-source_modules = ["artifex.generative_models.core.sampling"]
-type = "forbidden"
-
-[[tool.importlinter.contracts]]
-forbidden_modules = ["opifex"]
-name = "Artifex must not import downstream opifex"
-source_modules = ["artifex"]
-type = "forbidden"
-
 [tool.interrogate]
 exclude = ["tests", "scripts", "examples", "notebooks"]
 fail-under = 80

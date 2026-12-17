@@ -143,7 +143,7 @@ repos:
         entry: uv run --no-sync lint-imports
         language: system
         pass_filenames: false
-        files: ^(src/artifex/|pyproject\.toml$)
+        files: ^(src/artifex/|\.importlinter$)
       - id: pydoclint
         name: pydoclint (docstring sections match signatures; baseline only shrinks)
         entry: uv run --no-sync pydoclint --config=pyproject.toml --baseline quality/pydoclint_baseline.txt src/
