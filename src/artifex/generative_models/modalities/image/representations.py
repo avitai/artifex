@@ -265,8 +265,9 @@ class MultiScaleProcessor(nnx.Module):
         for scale, tensor in zip(sorted_scales, scale_tensors):
             if scale < max_scale:
                 # Calculate padding needed
-                pad_size = (max_scale - scale) // 2
-                padding = [(0, 0), (pad_size, pad_size), (pad_size, pad_size), (0, 0)]
+                before = (max_scale - scale) // 2
+                after = max_scale - scale - before
+                padding = [(0, 0), (before, after), (before, after), (0, 0)]
                 tensor = jnp.pad(tensor, padding, mode="constant")
             padded_tensors.append(tensor)
 
