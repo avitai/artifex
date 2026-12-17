@@ -678,12 +678,6 @@ src/artifex/generative_models/training/trainers/energy_trainer.py
     DOC501: Method `EnergyTrainer.generate_samples` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `EnergyTrainer.generate_samples` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------
-src/artifex/generative_models/training/trainers/gan_trainer.py
-    DOC501: Method `GANTrainer.compute_discriminator_loss` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `GANTrainer.compute_discriminator_loss` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC501: Method `GANTrainer.compute_generator_loss` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `GANTrainer.compute_generator_loss` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
---------------------
 src/artifex/generative_models/training/trainers/vae_trainer.py
     DOC501: Method `VAETrainer.compute_loss` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `VAETrainer.compute_loss` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError'].
