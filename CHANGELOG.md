@@ -213,6 +213,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   subpackage on attribute access: import it, as in `from artifex.generative_models import core`.
   `apply_remat`, `resolve_checkpoint_policy` and `CHECKPOINT_POLICIES` come from
   `artifex.generative_models.core.gradient_checkpointing`.
+- **The config command functions live in `artifex.cli.config_commands`.** They were in
+  `artifex.generative_models.core.cli`, which is gone. `app` and `main` are imported from
+  `artifex.cli.__main__`, no longer from `artifex.cli`.
 
 ### Changed
 

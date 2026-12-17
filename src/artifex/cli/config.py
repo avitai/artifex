@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-from artifex.generative_models.core.cli.config_commands import (
+from artifex.cli.config_commands import (
     create_config,
     diff_config,
     get_config,

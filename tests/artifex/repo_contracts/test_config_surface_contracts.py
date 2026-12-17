@@ -419,7 +419,7 @@ def test_hyperparam_docs_match_supported_top_level_import_surface() -> None:
 def test_cli_config_docs_match_surviving_typed_cli_surface() -> None:
     """CLI config docs should describe the surviving wrapper and typed templates only."""
     cli_docs = (REPO_ROOT / "docs/cli/config.md").read_text()
-    core_docs = (REPO_ROOT / "docs/core/config_commands.md").read_text()
+    core_docs = (REPO_ROOT / "docs/cli/config_commands.md").read_text()
 
     banned_references = [
         "cli.utils.config",
@@ -436,7 +436,7 @@ def test_cli_config_docs_match_surviving_typed_cli_surface() -> None:
         "artifex config show",
     ]
     required_core_references = [
-        "artifex.generative_models.core.cli.config_commands",
+        "artifex.cli.config_commands",
         "typed config templates",
         "supported typed config documents",
     ]
