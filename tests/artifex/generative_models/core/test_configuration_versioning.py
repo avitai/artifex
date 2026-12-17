@@ -1,7 +1,10 @@
+"""Versions of a configuration and the registry that stores them."""
+
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import date, datetime, UTC
+from pathlib import Path
 
 import pytest
 
@@ -9,94 +12,146 @@ from artifex.generative_models.core.configuration.management.versioning import (
     compute_config_hash,
     ConfigVersion,
     ConfigVersionRegistry,
-    DateTimeEncoder,
 )
 
 
-def test_compute_config_hash_ignores_nondeterministic_fields_without_mutating_input() -> None:
-    """Configuration hashes should ignore runtime-only fields and preserve caller data."""
+def test_the_hash_ignores_where_and_when_a_run_happened() -> None:
+    """Fields that name a run do not change the hash, at any depth, and stay in the config."""
     config = {
         "name": "model",
         "timestamp": "first",
-        "output_dir": "/tmp/a",
+        "output_dir": "/runs/a",
         "nested": {"run_id": "abc", "value": 3},
+        "stages": [{"log_dir": "/runs/a/logs", "depth": 2}],
     }
     equivalent = {
         "name": "model",
         "timestamp": "second",
-        "output_dir": "/tmp/b",
+        "output_dir": "/runs/b",
         "nested": {"run_id": "def", "value": 3},
+        "stages": [{"log_dir": "/runs/b/logs", "depth": 2}],
     }
 
     assert compute_config_hash(config) == compute_config_hash(equivalent)
+    assert compute_config_hash(config) != compute_config_hash({**config, "name": "other"})
     assert config["timestamp"] == "first"
-    assert config["nested"]["run_id"] == "abc"
+    assert config["nested"] == {"run_id": "abc", "value": 3}
 
 
-def test_config_version_generates_stable_metadata_and_saves_json(tmp_path) -> None:
-    """ConfigVersion should expose aliases, serializable timestamps, and saved payloads."""
-    timestamp = datetime(2026, 4, 26, 9, 30, 0)
+def test_a_version_is_named_by_its_date_and_hash() -> None:
+    """The name of a version follows from its timestamp and its config."""
     version = ConfigVersion(
-        {"name": "vae", "latent_dim": 8},
-        description="baseline",
-        timestamp=timestamp,
+        config={"name": "vae"}, timestamp=datetime(2026, 4, 26, 9, 30, tzinfo=UTC)
     )
 
-    assert str(version).startswith("20260426-")
-    assert version.hash == version.config_hash
-    assert version.version_id == version.version
-
-    saved_path = version.save(tmp_path)
-    saved_payload = json.loads(saved_path.read_text())
-
-    assert saved_path == tmp_path / "versions" / f"{version.version}.json"
-    assert saved_payload["version_id"] == version.version
-    assert saved_payload["datetime"] == timestamp.isoformat()
-    assert saved_payload["description"] == "baseline"
-    assert saved_payload["config"] == {"name": "vae", "latent_dim": 8}
+    assert version.version == f"20260426-{compute_config_hash({'name': 'vae'})}"
 
 
-def test_datetime_encoder_delegates_non_datetime_values() -> None:
-    """The custom JSON encoder should only special-case datetimes."""
-    encoded = json.dumps({"created": datetime(2026, 4, 26, 9, 30)}, cls=DateTimeEncoder)
+def test_a_registered_version_is_read_back_by_name_and_by_hash(tmp_path: Path) -> None:
+    """A second registry on the same directory returns what the first one stored."""
+    registered = ConfigVersionRegistry(tmp_path).register(
+        {"name": "flow", "depth": 4}, description="candidate"
+    )
 
-    assert "2026-04-26T09:30:00" in encoded
-
-
-def test_registry_round_trips_versions_after_reloading_index(tmp_path) -> None:
-    """Registry lookups should preserve usable datetime metadata after JSON reload."""
-    registry = ConfigVersionRegistry(tmp_path)
-    registered = registry.register({"name": "flow", "depth": 4}, description="candidate")
-
-    reloaded = ConfigVersionRegistry(tmp_path)
-    by_version = reloaded.get_by_version(registered.version)
-    by_hash = reloaded.get_by_hash(registered.hash[:6])
-
-    assert by_version.version == registered.version
-    assert by_hash.version == registered.version
-    assert isinstance(by_version.timestamp, datetime)
-    assert by_version.to_dict()["datetime"] == registered.timestamp.isoformat()
-
-
-def test_registry_reports_missing_file_and_missing_hash(tmp_path) -> None:
-    """Registry lookups should fail clearly for missing versions and hash prefixes."""
     registry = ConfigVersionRegistry(tmp_path)
 
-    with pytest.raises(ValueError, match="not found in registry"):
+    assert registry.get_by_version(registered.version) == registered
+    assert registry.get_by_hash(registered.config_hash[:6]) == registered
+
+
+def test_a_config_holding_a_date_is_stored(tmp_path: Path) -> None:
+    """YAML reads a date as a date object, which is stored as its text."""
+    registry = ConfigVersionRegistry(tmp_path)
+
+    version = registry.register({"name": "run", "collected": date(2026, 4, 26)})
+
+    assert registry.get_by_version(version.version).config["collected"] == "2026-04-26"
+
+
+def test_two_open_registries_keep_each_others_versions(tmp_path: Path) -> None:
+    """Registering through one registry does not drop what another one registered."""
+    first, second = ConfigVersionRegistry(tmp_path), ConfigVersionRegistry(tmp_path)
+
+    names = {first.register({"depth": 1}).version, second.register({"depth": 2}).version}
+
+    assert {version.version for version in first.list_versions()} == names
+    assert {version.version for version in ConfigVersionRegistry(tmp_path).list_versions()} == names
+
+
+def test_versions_are_listed_newest_first(tmp_path: Path) -> None:
+    """The list is ordered by the time of registration."""
+    registry = ConfigVersionRegistry(tmp_path)
+
+    names = [registry.register({"depth": depth}).version for depth in range(3)]
+
+    assert [version.version for version in registry.list_versions()] == names[::-1]
+
+
+def test_reading_a_registry_creates_nothing(tmp_path: Path) -> None:
+    """Listing the versions of a directory that does not exist leaves it absent."""
+    directory = tmp_path / "registry"
+
+    assert ConfigVersionRegistry(directory).list_versions() == []
+    assert not directory.exists()
+
+
+def test_an_unknown_version_or_hash_is_refused(tmp_path: Path) -> None:
+    """A lookup that finds nothing names what was asked for."""
+    registry = ConfigVersionRegistry(tmp_path)
+
+    with pytest.raises(LookupError, match="Version missing not found"):
         registry.get_by_version("missing")
-    with pytest.raises(ValueError, match="No configuration found"):
+    with pytest.raises(LookupError, match="No configuration found with hash prefix abcdef"):
         registry.get_by_hash("abcdef")
 
 
-def test_registry_reports_ambiguous_hash_prefix(tmp_path) -> None:
-    """Hash-prefix lookups should reject ambiguous matches."""
+def test_a_prefix_shared_by_two_hashes_is_refused(tmp_path: Path) -> None:
+    """The empty prefix matches every version."""
     registry = ConfigVersionRegistry(tmp_path)
-    registry.index = {
-        "v1": {"hash": "abc11111", "timestamp": datetime(2026, 4, 26), "description": "one"},
-        "v2": {"hash": "abc22222", "timestamp": datetime(2026, 4, 27), "description": "two"},
-    }
-    registry._save_index()
+    registry.register({"depth": 1})
+    registry.register({"depth": 2})
 
-    reloaded = ConfigVersionRegistry(tmp_path)
     with pytest.raises(ValueError, match="ambiguous hash prefix"):
-        reloaded.get_by_hash("abc")
+        registry.get_by_hash("")
+
+
+def test_a_version_file_that_cannot_be_read_is_reported(tmp_path: Path) -> None:
+    """Listing names the unreadable file instead of leaving the version out."""
+    registry = ConfigVersionRegistry(tmp_path)
+    version = registry.register({"depth": 1}).version
+    path = tmp_path / "versions" / f"{version}.json"
+    path.write_text("{", encoding="utf-8")
+
+    with pytest.raises(ValueError, match=f"{version}.json"):
+        registry.list_versions()
+
+
+def test_a_version_file_whose_config_changed_is_reported(tmp_path: Path) -> None:
+    """A stored config must still have the hash it was registered under."""
+    registry = ConfigVersionRegistry(tmp_path)
+    version = registry.register({"depth": 1}).version
+    path = tmp_path / "versions" / f"{version}.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**record, "config": {"depth": 9}}), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="changed after it was registered"):
+        registry.get_by_version(version)
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        pytest.param({"description": "", "timestamp": "2026-01-01T00:00:00+00:00"}, id="no-config"),
+        pytest.param({"config": {}, "description": "", "timestamp": 1.0}, id="numeric-timestamp"),
+        pytest.param([], id="not-a-record"),
+    ],
+)
+def test_a_file_with_other_content_is_not_reported_as_absent(
+    tmp_path: Path, record: object
+) -> None:
+    registry = ConfigVersionRegistry(tmp_path)
+    version = registry.register({"a": 1}).version
+    (tmp_path / "versions" / f"{version}.json").write_text(json.dumps(record), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="is not a version file"):
+        registry.get_by_version(version)

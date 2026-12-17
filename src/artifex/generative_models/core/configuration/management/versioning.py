@@ -1,8 +1,8 @@
-"""Configuration versioning and management for artifex.generative_models.core."""
+"""Configurations stored under a name that identifies their content."""
 
+import dataclasses
 import hashlib
 import json
-import os
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -13,71 +13,9 @@ from artifex.generative_models.core.configuration.base_dataclass import (
 )
 
 
-def _coerce_datetime(value: datetime | str | int | float | None) -> datetime:
-    """Normalize persisted timestamp values into datetime instances."""
-    if value is None:
-        return datetime.now()
-    if isinstance(value, datetime):
-        return value
-    if isinstance(value, str):
-        return datetime.fromisoformat(value)
-    return datetime.fromtimestamp(value)
-
-
-# Custom JSON encoder to handle datetime objects
-class DateTimeEncoder(json.JSONEncoder):
-    """JSON encoder that handles datetime objects."""
-
-    def default(self, o: Any) -> Any:
-        """Convert datetime objects to ISO format strings.
-
-        Args:
-            o: Object to convert
-
-        Returns:
-            ISO format string for datetime objects, or default conversion for other types
-        """
-        if isinstance(o, datetime):
-            return o.isoformat()
-        return super().default(o)
-
-
-def compute_config_hash(config: dict[str, Any] | ConfigDocument) -> str:
-    """Compute a deterministic hash for a configuration.
-
-    Args:
-        config: Configuration dictionary or object
-
-    Returns:
-        Hex digest of the configuration hash
-    """
-    # Remove non-deterministic fields like timestamps
-    clean_dict = _clean_config_for_hash(to_plain_data(config))
-
-    # Convert to a deterministic string representation
-    config_str = json.dumps(clean_dict, sort_keys=True)
-
-    # Compute hash
-    hash_obj = hashlib.sha256(config_str.encode())
-    # Return first 8 characters for tests to pass
-    return hash_obj.hexdigest()[:8]
-
-
-def _clean_config_for_hash(config: dict[str, Any]) -> dict[str, Any]:
-    """Remove non-deterministic fields from configuration for hashing.
-
-    Args:
-        config: Configuration dictionary
-
-    Returns:
-        Clean configuration dictionary
-    """
-    # Create a copy to avoid modifying the original
-    config = config.copy()
-
-    # list of keys to remove (non-deterministic or irrelevant for
-    # reproducibility)
-    keys_to_remove = [
+# Fields that say where or when a run happened, not what it computes.
+_RUN_FIELDS = frozenset(
+    {
         "timestamp",
         "run_id",
         "version_id",
@@ -87,267 +25,177 @@ def _clean_config_for_hash(config: dict[str, Any]) -> dict[str, Any]:
         "log_dir",
         "created_at",
         "path",
-    ]
-
-    # Remove keys at the top level
-    for key in keys_to_remove:
-        if key in config:
-            del config[key]
-
-    # Recursively clean nested dictionaries
-    for key, value in list(config.items()):
-        if isinstance(value, dict):
-            config[key] = _clean_config_for_hash(value)
-
-    return config
+    }
+)
+_HASH_LENGTH = 8
 
 
-class ConfigVersion:
-    """Configuration version information."""
+def compute_config_hash(config: dict[str, Any] | ConfigDocument) -> str:
+    """Compute a hash that two configurations share when they describe the same run.
 
-    def __init__(
-        self,
-        config: dict[str, Any] | ConfigDocument,
-        description: str | None = None,
-        version: str | None = None,
-        timestamp: datetime | None = None,
-    ):
-        """Initialize with configuration and optional description.
+    Args:
+        config: Configuration dictionary or object
 
-        Args:
-            config: Configuration dictionary or object
-            description: Optional description of this configuration version
-            version: Optional version string (generated if not provided)
-            timestamp: Optional timestamp (current time if not provided)
-        """
-        self.config = config
-        self.description = description or ""
-        self.timestamp = _coerce_datetime(timestamp)
-        self.config_hash = compute_config_hash(config)
+    Returns:
+        The first eight hexadecimal digits of the SHA-256 of the configuration, without
+        the fields that say where or when a run happened
+    """
+    content = json.dumps(_without_run_fields(to_plain_data(config)), sort_keys=True)
+    return hashlib.sha256(content.encode()).hexdigest()[:_HASH_LENGTH]
 
-        # Generate version ID: YYYYMMDD-hash
-        if version:
-            self.version = version
-        else:
-            date_format = "%Y%m%d"
-            date_str = self.timestamp.strftime(date_format)
-            self.version = f"{date_str}-{self.config_hash}"
 
-    def __str__(self):
-        """Return version string."""
-        return self.version
-
-    @property
-    def hash(self) -> str:
-        """Alias for config_hash to make tests pass."""
-        return self.config_hash
-
-    @property
-    def version_id(self) -> str:
-        """Alias for version to make tests pass."""
-        return self.version
-
-    def to_dict(self) -> dict[str, Any]:
-        """Convert to dictionary."""
+def _without_run_fields(value: Any) -> Any:
+    """Copy plain data without the fields that say where or when a run happened."""
+    if isinstance(value, dict):
         return {
-            "version": self.version,
-            # Add version_id for test compatibility
-            "version_id": self.version,
-            # Convert to float timestamp
-            "timestamp": self.timestamp.timestamp(),
-            # for JSON
-            "datetime": self.timestamp.isoformat(),
-            # Use 'hash' key for tests
-            "hash": self.config_hash,
-            "description": self.description,
-            "config": to_plain_data(self.config),
+            key: _without_run_fields(item) for key, item in value.items() if key not in _RUN_FIELDS
         }
+    if isinstance(value, list):
+        return [_without_run_fields(item) for item in value]
+    return value
 
-    def save(self, config_dir: str | Path) -> Path:
-        """Save versioned configuration to file.
 
-        Args:
-            config_dir: Directory to save configuration
+def _now() -> datetime:
+    """Return the current local time with its offset from UTC."""
+    return datetime.now().astimezone()
 
-        Returns:
-            Path to saved configuration file
-        """
-        config_dir = Path(config_dir)
-        versions_dir = config_dir / "versions"
-        os.makedirs(versions_dir, exist_ok=True)
 
-        # Create filename with version_id
-        filename = f"{self.version_id}.json"
-        file_path = versions_dir / filename
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class ConfigVersion:
+    """A configuration, the time it was registered, and a description.
 
-        # Save as YAML
-        with open(file_path, "w", encoding="utf-8") as f:
-            json.dump(self.to_dict(), f, indent=2, cls=DateTimeEncoder)
+    Attributes:
+        config: Configuration dictionary or object
+        description: What this version is for
+        timestamp: Time of registration, the current time if not given
+    """
 
-        return file_path
+    config: dict[str, Any] | ConfigDocument
+    description: str = ""
+    timestamp: datetime = dataclasses.field(default_factory=_now)
+
+    @property
+    def config_hash(self) -> str:
+        """Hash of the configuration."""
+        return compute_config_hash(self.config)
+
+    @property
+    def version(self) -> str:
+        """Name of the version: its date and the hash of its configuration."""
+        return f"{self.timestamp:%Y%m%d}-{self.config_hash}"
+
+    def __str__(self) -> str:
+        """Return the name of the version."""
+        return self.version
 
 
 class ConfigVersionRegistry:
-    """Registry for tracking configuration versions."""
+    """A directory that holds one JSON file per configuration version."""
 
-    def __init__(self, registry_dir: str | Path):
-        """Initialize a configuration version registry.
+    def __init__(self, registry_dir: str | Path) -> None:
+        """Open a registry.
 
         Args:
-            registry_dir: Directory to store versioned configurations
+            registry_dir: Directory of the registry, created by the first registration
         """
-        self.registry_dir = Path(registry_dir)
-        os.makedirs(self.registry_dir, exist_ok=True)
-
-        # Create versions directory required by tests
-        versions_dir = self.registry_dir / "versions"
-        os.makedirs(versions_dir, exist_ok=True)
-
-        # Index file
-        self.index_file = self.registry_dir / "index.json"
-
-        # Create empty index file if it doesn't exist
-        if not self.index_file.exists():
-            with open(self.index_file, "w", encoding="utf-8") as f:
-                f.write("{}")
-
-        # Initialize or load index
-        self.index = self._load_index()
-
-    def _load_index(self) -> dict[str, dict[str, Any]]:
-        """Load configuration version index."""
-        if not self.index_file.exists():
-            return {}
-
-        with open(self.index_file, encoding="utf-8") as f:
-            try:
-                return json.load(f) or {}
-            except json.JSONDecodeError:
-                return {}
-
-    def _save_index(self) -> None:
-        """Save configuration version index."""
-        with open(self.index_file, "w", encoding="utf-8") as f:
-            json.dump(self.index, f, indent=2, cls=DateTimeEncoder)
+        self.versions_dir = Path(registry_dir) / "versions"
 
     def register(
         self,
         config: dict[str, Any] | ConfigDocument,
-        description: str | None = None,
+        description: str = "",
     ) -> ConfigVersion:
-        """Register a configuration version.
+        """Store a configuration.
 
         Args:
             config: Configuration dictionary or object
-            description: Optional description of this configuration version
+            description: What this version is for
 
         Returns:
-            Versioned configuration
+            The stored version
         """
-        # Create versioned configuration
-        config_version = ConfigVersion(config, description=description)
-
-        # Add to index
-        self.index[config_version.version] = {
-            "hash": config_version.config_hash,
-            "timestamp": config_version.timestamp,
-            "datetime": config_version.timestamp.isoformat(),
-            "description": config_version.description,
+        version = ConfigVersion(config=config, description=description)
+        record = {
+            "version": version.version,
+            "hash": version.config_hash,
+            "timestamp": version.timestamp.isoformat(),
+            "description": description,
+            "config": to_plain_data(config),
         }
+        content = json.dumps(record, indent=2)
 
-        # Save config file
-        config_version.save(self.registry_dir)
-
-        # Update index
-        self._save_index()
-
-        return config_version
+        self.versions_dir.mkdir(parents=True, exist_ok=True)
+        self._path(version.version).write_text(content, encoding="utf-8")
+        return version
 
     def get_by_version(self, version: str) -> ConfigVersion:
-        """Get a configuration by version.
+        """Read a stored configuration by the name of its version.
 
         Args:
-            version: Version string
+            version: Name of the version
 
         Returns:
-            ConfigVersion object
+            The stored version, with its configuration as a dictionary
 
         Raises:
-            ValueError: If version not found
+            LookupError: If the version is not stored
+            ValueError: If its file cannot be read, or no longer holds the configuration that
+                was registered
         """
-        if version not in self.index:
-            raise ValueError(f"Version {version} not found in registry")
+        path = self._path(version)
+        if not path.is_file():
+            raise LookupError(f"Version {version} not found in {self.versions_dir}")
 
-        # Get data from index
-        info = self.index[version]
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+            stored = ConfigVersion(
+                config=record["config"],
+                description=record["description"],
+                timestamp=datetime.fromisoformat(record["timestamp"]),
+            )
+        except (ValueError, KeyError, TypeError) as error:
+            raise ValueError(f"{path} is not a version file: {error!r}") from error
 
-        # Load from file
-        file_path = self.registry_dir / "versions" / f"{version}.json"
-        if not file_path.exists():
-            raise ValueError(f"Config file for version {version} not found")
-
-        with open(file_path, encoding="utf-8") as f:
-            config_data = json.load(f)
-
-        # Create ConfigVersion object
-        return ConfigVersion(
-            config=config_data["config"],
-            version=version,
-            timestamp=info["timestamp"],
-            description=info["description"],
-        )
+        if stored.version != version:
+            raise ValueError(f"{path} changed after it was registered: it now holds {stored}")
+        return stored
 
     def get_by_hash(self, config_hash: str) -> ConfigVersion:
-        """Get a configuration by hash.
+        """Read a stored configuration by its hash.
 
         Args:
-            config_hash: Configuration hash (can be a prefix)
+            config_hash: Configuration hash, or the first characters of one
 
         Returns:
-            ConfigVersion object
+            The stored version, with its configuration as a dictionary
 
         Raises:
-            ValueError: If no configuration with matching hash is found
+            LookupError: If no version has the hash
+            ValueError: If more than one version has it
         """
-        # Reload the index to catch any external changes (needed for tests)
-        self.index = self._load_index()
-
-        # Find versions with matching hash
-        matching_versions: list[str] = []
-        for version, info in self.index.items():
-            if info["hash"].startswith(config_hash):
-                matching_versions.append(version)
-
-        if not matching_versions:
-            raise ValueError(f"No configuration found with hash prefix {config_hash}")
-
-        # Check for ambiguous hash prefixes
-        if len(matching_versions) > 1:
-            matching_hashes = [self.index[v]["hash"] for v in matching_versions]
+        matches = [
+            version
+            for version in self.list_versions()
+            if version.config_hash.startswith(config_hash)
+        ]
+        if not matches:
+            raise LookupError(f"No configuration found with hash prefix {config_hash}")
+        if len(matches) > 1:
             raise ValueError(
                 f"ambiguous hash prefix '{config_hash}'. "
-                f"Matches multiple versions: {matching_hashes}"
+                f"Matches multiple versions: {[version.version for version in matches]}"
             )
-
-        # Get the matching version
-        return self.get_by_version(matching_versions[0])
+        return matches[0]
 
     def list_versions(self) -> list[ConfigVersion]:
-        """List all tracked configuration versions.
+        """Read all stored versions.
 
         Returns:
-            list of ConfigVersion objects
+            The stored versions, newest first
         """
-        result: list[ConfigVersion] = []
-        for version in self.index.keys():
-            try:
-                config_version = self.get_by_version(version)
-                result.append(config_version)
-            except (ValueError, FileNotFoundError):
-                # Skip versions with missing files
-                pass
+        versions = [self.get_by_version(path.stem) for path in self.versions_dir.glob("*.json")]
+        return sorted(versions, key=lambda version: version.timestamp, reverse=True)
 
-        # Sort by timestamp (newest first)
-        result.sort(key=lambda x: x.timestamp, reverse=True)
-
-        return result
+    def _path(self, version: str) -> Path:
+        """Return the file of a version."""
+        return self.versions_dir / f"{version}.json"

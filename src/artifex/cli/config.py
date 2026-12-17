@@ -128,7 +128,6 @@ def get(
     """Get a specific versioned configuration."""
     args = SimpleNamespace(
         version_or_hash=version_or_hash,
-        version=version_or_hash,
         registry=registry,
         format=format,
         output=output,
