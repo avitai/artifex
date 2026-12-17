@@ -116,3 +116,36 @@ class AudioModalityConfig(ConfigDocument):
         validate_positive_int(self.hop_length, "hop_length")
         validate_positive_int(self.n_fft, "n_fft")
         validate_positive_float(self.duration, "duration")
+
+    def time_steps(self, duration: float | None = None) -> int:
+        """Return the number of waveform samples in a clip.
+
+        Args:
+            duration: Length of the clip in seconds, which must be positive. ``None`` uses the
+                configured duration.
+
+        Returns:
+            Number of samples at the configured sample rate
+        """
+        if duration is None:
+            duration = self.duration
+        validate_positive_float(duration, "duration")
+        return int(self.sample_rate * duration)
+
+    def sample_shape(self, duration: float | None = None) -> tuple[int, ...]:
+        """Return the shape of one clip in the configured representation.
+
+        Args:
+            duration: Length of the clip in seconds, which must be positive. ``None`` uses the
+                configured duration.
+
+        Returns:
+            ``(time_steps,)`` for a waveform, ``(channels, frames)`` for a spectrogram
+        """
+        time_steps = self.time_steps(duration)
+        if self.representation == AudioRepresentation.RAW_WAVEFORM:
+            return (time_steps,)
+        frames = time_steps // self.hop_length
+        if self.representation == AudioRepresentation.MEL_SPECTROGRAM:
+            return (self.n_mel_channels, frames)
+        return (self.n_fft // 2 + 1, frames)

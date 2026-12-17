@@ -160,6 +160,32 @@ class TestAudioModality:
 
         assert generated.shape == (1, 8000)  # 0.5 seconds at 16kHz
 
+    @pytest.mark.parametrize(
+        ("representation", "expected_shape"),
+        [
+            (AudioRepresentation.RAW_WAVEFORM, (8000,)),
+            (AudioRepresentation.MEL_SPECTROGRAM, (80, 8000 // 256)),
+            (AudioRepresentation.STFT, (1024 // 2 + 1, 8000 // 256)),
+        ],
+    )
+    def test_generate_uses_the_duration_in_every_representation(
+        self, representation, expected_shape, rngs
+    ):
+        """The requested duration sets the length of waveforms and spectrograms."""
+        config = AudioModalityConfig(representation=representation, duration=1.0)
+        modality = AudioModality(config=config, rngs=rngs)
+
+        generated = modality.generate(n_samples=2, duration=0.5, rngs=rngs)
+
+        assert generated.shape == (2, *expected_shape)
+
+    def test_generate_refuses_a_duration_of_zero(self, audio_config, rngs):
+        """A duration of zero is an error, not a request for the configured duration."""
+        modality = AudioModality(config=audio_config, rngs=rngs)
+
+        with pytest.raises(ValueError, match="duration must be positive"):
+            modality.generate(duration=0.0, rngs=rngs)
+
     def test_loss_fn(self, audio_config, rngs):
         """Test loss function computation."""
         modality = AudioModality(config=audio_config, rngs=rngs)
