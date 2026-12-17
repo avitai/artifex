@@ -265,6 +265,13 @@ class _PointMassScore(nnx.Module):
         return -x
 
 
+class _ZeroScore(nnx.Module):
+    """Backbone whose score is zero everywhere."""
+
+    def __call__(self, x: jax.Array, t: jax.Array) -> jax.Array:
+        return jnp.zeros_like(x)
+
+
 _SIGMA_MIN = 0.01
 _SIGMA_MAX = 50.0
 
@@ -332,21 +339,6 @@ class TestLossFunction:
         loss2 = model.loss(input_data, rngs=rngs2)
 
         assert jnp.allclose(loss1, loss2)
-
-    def test_loss_score_matching_formula(self, simple_config, base_rngs):
-        """Test loss follows score matching formula approximately.
-
-        Score matching loss: E[||s(x + σε, σ) - (-ε/σ)||²]
-        """
-        model = ScoreDiffusionModel(simple_config, rngs=base_rngs)
-
-        # Use simple data
-        x = jnp.ones((4, 16, 16, 1))
-
-        # Loss should be finite and positive
-        loss = model.loss(x, rngs=base_rngs)
-        assert jnp.isfinite(loss)
-        assert loss >= 0
 
 
 class TestSampling:
@@ -492,6 +484,42 @@ class TestReverseSDE:
         assert bool(jnp.all(jnp.isfinite(samples)))
 
 
+class TestWeightedScoreMatching:
+    """``loss`` is denoising score matching weighted by ``sigma**2``.
+
+    Reference: score_sde (Song et al., ICLR 2021) ``losses.get_sde_loss_fn`` without likelihood
+    weighting, ``mean((score * std + z)**2)`` (losses.py:111), the weighting
+    ``lambda(sigma) = sigma**2`` of Song and Ermon (NeurIPS 2019) that keeps every noise level's
+    term of order one.
+    """
+
+    def test_exact_score_has_zero_loss(self) -> None:
+        """For data at zero, ``sigma * score + z = -z + z``: zero up to float32 rounding.
+
+        ``sigma * score`` reaches ``-z`` through two products (``x = sigma z`` and
+        ``sigma * score``) and two divisions by ``sigma``; ``score_scaling = 1`` is exact. Each
+        rounds to half an ulp, so each term is at most ``2 eps |z|`` and the mean square at most
+        ``4 eps**2 mean(z**2)``. ``mean(z**2)`` over 1,024 normals
+        is below 1.5, eleven standard deviations above its mean of 1; the bound allows four
+        times the rest.
+        """
+        model = _injected_model(_PointMassScore())
+        loss = model.loss(jnp.zeros((256, 4)))
+        eps = float(jnp.finfo(jnp.float32).eps)
+        assert float(loss) < 16 * eps**2 * 1.5
+
+    def test_zero_score_loss_is_the_noise_second_moment(self) -> None:
+        """With a zero score the loss is ``mean(z**2)`` over 1,024 standard normals.
+
+        Its expectation is 1 at every noise level and its standard deviation
+        ``sqrt(2 / 1024)``; the assertion allows five. An unweighted loss would average
+        ``z**2 / sigma**2``, whose expectation over these noise levels is about 590.
+        """
+        model = _injected_model(_ZeroScore())
+        loss = float(model.loss(jnp.zeros((256, 4))))
+        assert abs(loss - 1.0) < 5.0 * np.sqrt(2.0 / 1024)
+
+
 class TestDenoise:
     """Test suite for denoise method."""
 
@@ -533,8 +561,7 @@ class TestGradientFlow:
             sigma_expanded = expand_dims_to_match(sigma, x.ndim)
             noisy_x = x + sigma_expanded * noise
             score_pred = model.score(noisy_x, t)
-            target_score = -noise / sigma_expanded
-            return jnp.mean((score_pred - target_score) ** 2)
+            return jnp.mean((sigma_expanded * score_pred + noise) ** 2)
 
         t = jax.random.uniform(jax.random.key(100), (input_data.shape[0],))
         noise = jax.random.normal(jax.random.key(101), input_data.shape)

@@ -347,6 +347,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ScoreDiffusionModel.loss` weights denoising score matching by `sigma**2`,
+  `mean((sigma * score + z)**2)`, as score_sde's loss without likelihood weighting. The
+  unweighted loss scaled each noise level's term by `1 / sigma**2`, so the smallest noise levels
+  dominated it: with a zero score it averaged about 590 over noise from 0.01 to 50,
+  where every level of the weighted loss contributes about 1.
 - `ScoreDiffusionModel.sample` integrates the variance-exploding reverse SDE,
   `dx = -g**2 score dt + g dW` with `g**2 = d(sigma**2)/dt`, as score_sde's `VESDE` with
   Euler-Maruyama. Its drift was `-0.5 dsigma/dt score` and its noise `sqrt(2 sigma)`, so samples
