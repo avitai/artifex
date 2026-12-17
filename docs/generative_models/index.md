@@ -69,15 +69,24 @@ model = create_model(config, rngs=rngs)
 ### Training a Model
 
 ```python
-from artifex.generative_models.training import VAETrainer
+import jax
 
-trainer = VAETrainer(
+from artifex.generative_models.core.configuration import OptimizerConfig, TrainingConfig
+from artifex.generative_models.training.trainer import Trainer
+from artifex.generative_models.training.trainers.vae_trainer import VAETrainer
+
+train_data = {"image": jax.random.uniform(jax.random.key(0), (256, 28, 28, 1))}
+
+trainer = Trainer(
     model=model,
-    config=training_config,
-    train_dataset=train_data,
+    training_config=TrainingConfig(
+        name="vae_training",
+        optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-3),
+    ),
+    loss_fn=VAETrainer().create_loss_fn(loss_type="mse"),
 )
 
-trainer.train()
+trainer.train(train_data, num_epochs=2, batch_size=64)
 ```
 
 ### Generating Samples
@@ -181,6 +190,7 @@ Use [Extensions Overview](../extensions/index.md) for the curated scope and the 
 Model creation and registration.
 
 ```python
+from artifex.generative_models.core.configuration import BoxConstraintConfig
 from artifex.generative_models.factory import create_model, create_model_with_extensions
 
 # `config` is a family-specific typed config such as VAEConfig, DDPMConfig,
@@ -189,10 +199,12 @@ from artifex.generative_models.factory import create_model, create_model_with_ex
 # Create a model from a dataclass config
 model = create_model(config, rngs=rngs)
 
-# Create a model with extensions
+# Create a model with extensions: here a constraint that keeps values in [0, 1]
 model, extensions = create_model_with_extensions(
     config,
-    extensions_config=extension_configs,
+    extensions_config={
+        "box_constraint": BoxConstraintConfig(name="pixel_range", lower=0.0, upper=1.0),
+    },
     rngs=rngs,
 )
 ```
@@ -215,22 +227,34 @@ generative_models/
 │   ├── gan/              # GAN variants
 │   ├── diffusion/        # Diffusion models
 │   ├── flow/             # Flow models
-│   ├── ebm/              # Energy-based models
-│   └── autoregressive/   # Autoregressive models
+│   ├── energy/           # Energy-based models
+│   ├── autoregressive/   # Autoregressive models
+│   ├── geometric/        # Point cloud, mesh and voxel models
+│   ├── audio/            # Audio models
+│   ├── backbones/        # Shared diffusion and flow backbones
+│   └── common/           # Helpers shared by the families
 ├── modalities/           # Data modality support
 │   ├── image/            # Image modality
 │   ├── text/             # Text modality
 │   ├── audio/            # Audio modality
 │   ├── protein/          # Protein modality
+│   ├── tabular/          # Tabular modality
+│   ├── timeseries/       # Time series modality
 │   └── multi_modal/      # Multimodal support
 ├── training/             # Training infrastructure
 │   ├── trainers/         # Model trainers
 │   ├── callbacks/        # Training callbacks
-│   ├── distributed/      # Distributed training
-│   └── optimizers/       # Optimizers and schedulers
+│   ├── loops/            # Staged and streaming training loops
+│   ├── optimizers/       # Optimizer factory
+│   ├── schedulers/       # Learning rate schedule factory
+│   └── rl/               # Reinforcement learning trainers
 ├── extensions/           # Domain extensions
+│   ├── base/             # Extension base classes
 │   ├── protein/          # Protein modeling
-│   └── geometric/        # Geometric deep learning
+│   ├── vision/           # Image extensions
+│   ├── audio_processing/ # Audio extensions
+│   └── nlp/              # Text extensions
+├── inference/            # Compilation of a model for generation
 ├── factory/              # Model creation
 │   ├── core.py           # ModelFactory implementation
 │   ├── registry.py       # Builder registry
@@ -240,20 +264,31 @@ generative_models/
 
 ## Design Principles
 
-### 1. Protocol-Based Interfaces
+### 1. One base class for models
 
-All components use Python Protocols for type-safe interfaces:
+Every model subclasses `GenerativeModel`, so trainers and evaluation code call them the same way:
 
 ```python
-from artifex.generative_models.core.protocols import GenerativeModel
+import jax
+
+from artifex.generative_models.core.base import GenerativeModel
+
 
 class MyModel(GenerativeModel):
-    def generate(self, num_samples: int, **kwargs) -> jax.Array:
+    def __call__(self, x: jax.Array, **kwargs) -> dict[str, jax.Array]:
+        """Return the model outputs."""
         ...
 
-    def loss_fn(self, batch: jax.Array, **kwargs) -> jax.Array:
+    def loss_fn(self, batch: jax.Array, model_outputs: dict, **kwargs) -> dict[str, jax.Array]:
+        """Return the loss terms, with the objective in "total_loss"."""
+        ...
+
+    def generate(self, n_samples: int = 1, **kwargs) -> jax.Array:
+        """Return generated samples."""
         ...
 ```
+
+[Custom Architectures](../user-guide/advanced/architectures.md) builds and trains one.
 
 ### 2. Unified Configuration
 
@@ -283,16 +318,13 @@ config = VAEConfig(
 
 ### 3. Modality-Agnostic Design
 
-Models work with any data modality through adapters:
+Pass `modality` to `create_model` and the modality's adapter is applied to the
+model:
 
 ```python
-from artifex.generative_models.modalities import get_modality
+from artifex.generative_models.factory import create_model
 
-# Get modality handler
-image_modality = get_modality("image", rngs=rngs)
-
-# Adapt model for modality
-adapted_model = image_modality.get_adapter("vae").adapt(model)
+adapted_model = create_model(config, modality="image", rngs=rngs)
 ```
 
 ### 4. Hardware-Aware

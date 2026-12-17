@@ -454,12 +454,16 @@ Build complete custom generative models.
 ### Custom VAE Architecture
 
 ```python
-from artifex.generative_models.core.protocols import GenerativeModel
-from flax import nnx
+import math
+
 import jax
 import jax.numpy as jnp
+from flax import nnx
 
-class CustomVAE(nnx.Module):
+from artifex.generative_models.core.base import GenerativeModel
+
+
+class CustomVAE(GenerativeModel):
     """Custom VAE with flexible architecture."""
 
     def __init__(
@@ -473,14 +477,14 @@ class CustomVAE(nnx.Module):
         use_batch_norm: bool = True,
         rngs: nnx.Rngs,
     ):
-        super().__init__()
+        super().__init__(rngs=rngs)
 
         self.input_shape = input_shape
         self.latent_dim = latent_dim
         self.activation = activation
 
         # Flatten input size
-        self.input_dim = int(jnp.prod(jnp.array(input_shape)))
+        self.input_dim = math.prod(input_shape)
 
         # Encoder
         self.encoder = self._build_encoder(
@@ -520,9 +524,9 @@ class CustomVAE(nnx.Module):
         layers: list[int],
         use_batch_norm: bool,
         rngs: nnx.Rngs,
-    ) -> list:
+    ) -> nnx.List:
         """Build encoder layers."""
-        encoder_layers = []
+        encoder_layers = nnx.List([])  # NNX tracks the modules of an nnx.List, not of a list
 
         # Input layer
         encoder_layers.append(nnx.Linear(self.input_dim, layers[0], rngs=rngs))
@@ -544,9 +548,9 @@ class CustomVAE(nnx.Module):
         layers: list[int],
         use_batch_norm: bool,
         rngs: nnx.Rngs,
-    ) -> list:
+    ) -> nnx.List:
         """Build decoder layers."""
-        decoder_layers = []
+        decoder_layers = nnx.List([])
 
         # Input layer (from latent)
         decoder_layers.append(nnx.Linear(self.latent_dim, layers[0], rngs=rngs))
@@ -576,7 +580,7 @@ class CustomVAE(nnx.Module):
             use_running_average: Use running stats for batch norm
 
         Returns:
-            Dictionary with 'mean' and 'logvar'
+            Dictionary with 'mean' and 'log_var'
         """
         # Flatten input
         batch_size = x.shape[0]
@@ -601,23 +605,19 @@ class CustomVAE(nnx.Module):
         mean: jax.Array,
         logvar: jax.Array,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
     ) -> jax.Array:
         """Reparameterization trick.
 
         Args:
             mean: Mean of latent distribution
             logvar: Log variance of latent distribution
-            rngs: RNG for sampling
+            rngs: Source of the sampling key
 
         Returns:
             Sampled latent vector
         """
-        if rngs is not None and "sample" in rngs:
-            key = rngs.sample()
-        else:
-            key = jax.random.key(0)
-
+        key = rngs.sample()
         std = jnp.exp(0.5 * logvar)
         eps = jax.random.normal(key, mean.shape)
         z = mean + eps * std
@@ -663,14 +663,14 @@ class CustomVAE(nnx.Module):
         self,
         x: jax.Array,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
         use_running_average: bool = False,
     ) -> dict[str, jax.Array]:
         """Full forward pass (encode-reparameterize-decode).
 
         Args:
             x: Input tensor (batch, *input_shape)
-            rngs: RNG for sampling
+            rngs: Source of the sampling key
             use_running_average: Use running stats for batch norm
 
         Returns:
@@ -709,7 +709,7 @@ model = CustomVAE(
 
 # Forward pass
 x = jnp.ones((32, 28, 28, 1))
-output = model(x, rngs=nnx.Rngs(1))
+output = model(x, rngs=nnx.Rngs(sample=1))
 
 print(f"Reconstruction shape: {output['reconstructed'].shape}")  # (32, 28, 28, 1)
 print(f"Latent shape: {output['latent'].shape}")  # (32, 20)
@@ -719,12 +719,12 @@ print(f"Latent shape: {output['latent'].shape}")  # (32, 20)
 
 ```python
 class CustomGenerator(nnx.Module):
-    """Custom generator with self-attention."""
+    """Convolutional generator with self-attention over the positions of its first feature map."""
 
     def __init__(
         self,
         latent_dim: int,
-        output_shape: tuple,
+        output_shape: tuple[int, int, int],
         hidden_dims: list[int],
         *,
         use_attention: bool = True,
@@ -732,35 +732,31 @@ class CustomGenerator(nnx.Module):
     ):
         super().__init__()
 
-        self.latent_dim = latent_dim
-        self.output_shape = output_shape
-        self.use_attention = use_attention
+        # Each hidden dimension is one upsampling by two
+        height, width, channels = output_shape
+        scale = 2 ** len(hidden_dims)
+        if height % scale or width % scale:
+            raise ValueError(f"height and width must be multiples of {scale}")
+        self.base_shape = (height // scale, width // scale, hidden_dims[0])
 
-        # Build generator network
-        self.layers = []
+        self.projection = nnx.Linear(latent_dim, math.prod(self.base_shape), rngs=rngs)
+        self.attention = (
+            MultiHeadAttention(hidden_size=hidden_dims[0], num_heads=4, rngs=rngs)
+            if use_attention
+            else None
+        )
 
-        # Initial projection
-        self.layers.append(nnx.Linear(latent_dim, hidden_dims[0], rngs=rngs))
-        self.layers.append(nnx.BatchNorm(hidden_dims[0], rngs=rngs))
-
-        # Hidden layers
-        for i in range(len(hidden_dims) - 1):
-            self.layers.append(
-                nnx.Linear(hidden_dims[i], hidden_dims[i + 1], rngs=rngs)
-            )
-            self.layers.append(nnx.BatchNorm(hidden_dims[i + 1], rngs=rngs))
-
-            # Add self-attention at middle layer
-            if use_attention and i == len(hidden_dims) // 2:
-                self.attention = MultiHeadAttention(
-                    hidden_size=hidden_dims[i + 1],
-                    num_heads=4,
-                    rngs=rngs,
+        out_dims = [*hidden_dims[1:], hidden_dims[-1]]
+        self.upsamples = nnx.List(
+            [
+                nnx.ConvTranspose(
+                    in_dim, out_dim, kernel_size=(4, 4), strides=(2, 2), rngs=rngs
                 )
-
-        # Output layer
-        output_dim = int(jnp.prod(jnp.array(output_shape)))
-        self.output_layer = nnx.Linear(hidden_dims[-1], output_dim, rngs=rngs)
+                for in_dim, out_dim in zip(hidden_dims, out_dims, strict=True)
+            ]
+        )
+        self.norms = nnx.List([nnx.BatchNorm(out_dim, rngs=rngs) for out_dim in out_dims])
+        self.output_layer = nnx.Conv(out_dims[-1], channels, kernel_size=(3, 3), rngs=rngs)
 
     def __call__(
         self,
@@ -775,36 +771,20 @@ class CustomGenerator(nnx.Module):
             use_running_average: Use running stats for batch norm
 
         Returns:
-            Generated samples (batch, *output_shape)
+            Generated samples (batch, height, width, channels)
         """
-        x = z
-
-        # Forward through layers
-        for i, layer in enumerate(self.layers):
-            if isinstance(layer, nnx.BatchNorm):
-                x = layer(x, use_running_average=use_running_average)
-            else:
-                x = layer(x)
-                x = nnx.relu(x)
-
-            # Apply self-attention if available
-            if self.use_attention and hasattr(self, "attention"):
-                if i == len(self.layers) // 2:
-                    # Reshape for attention (add sequence dimension)
-                    batch_size = x.shape[0]
-                    x = x.reshape(batch_size, 1, -1)
-                    x = self.attention(x)
-                    x = x.reshape(batch_size, -1)
-
-        # Output layer with tanh activation
-        x = self.output_layer(x)
-        x = nnx.tanh(x)
-
-        # Reshape to output shape
         batch_size = z.shape[0]
-        x = x.reshape(batch_size, *self.output_shape)
+        x = nnx.relu(self.projection(z)).reshape(batch_size, *self.base_shape)
 
-        return x
+        if self.attention is not None:
+            # Every position is one element of the sequence
+            positions = x.reshape(batch_size, -1, x.shape[-1])
+            x = x + self.attention(positions).reshape(x.shape)
+
+        for upsample, norm in zip(self.upsamples, self.norms, strict=True):
+            x = nnx.relu(norm(upsample(x), use_running_average=use_running_average))
+
+        return nnx.tanh(self.output_layer(x))
 
 
 class CustomDiscriminator(nnx.Module):
@@ -823,10 +803,10 @@ class CustomDiscriminator(nnx.Module):
         self.input_shape = input_shape
         self.spectral_norm = spectral_norm
 
-        input_dim = int(jnp.prod(jnp.array(input_shape)))
+        input_dim = math.prod(input_shape)
 
         # Build discriminator network
-        self.layers = []
+        self.layers = nnx.List([])
 
         # Input layer
         if spectral_norm:
@@ -895,7 +875,7 @@ class CustomDiscriminator(nnx.Module):
 generator = CustomGenerator(
     latent_dim=100,
     output_shape=(28, 28, 1),
-    hidden_dims=[256, 512, 1024],
+    hidden_dims=[128, 64],
     use_attention=True,
     rngs=nnx.Rngs(0),
 )
@@ -943,10 +923,9 @@ class ResidualNetwork(nnx.Module):
         self.input_proj = nnx.Linear(input_dim, hidden_dim, rngs=rngs)
 
         # Residual blocks
-        self.blocks = [
-            self._create_residual_block(hidden_dim, rngs)
-            for _ in range(num_blocks)
-        ]
+        self.blocks = nnx.List(
+            [self._create_residual_block(hidden_dim, rngs) for _ in range(num_blocks)]
+        )
 
         # Output projection
         self.output_proj = nnx.Linear(hidden_dim, input_dim, rngs=rngs)
@@ -955,14 +934,16 @@ class ResidualNetwork(nnx.Module):
         self,
         hidden_dim: int,
         rngs: nnx.Rngs,
-    ) -> list:
+    ) -> nnx.List:
         """Create a single residual block."""
-        return [
-            nnx.Linear(hidden_dim, hidden_dim, rngs=rngs),
-            nnx.LayerNorm(hidden_dim, rngs=rngs),
-            nnx.Linear(hidden_dim, hidden_dim, rngs=rngs),
-            nnx.LayerNorm(hidden_dim, rngs=rngs),
-        ]
+        return nnx.List(
+            [
+                nnx.Linear(hidden_dim, hidden_dim, rngs=rngs),
+                nnx.LayerNorm(hidden_dim, rngs=rngs),
+                nnx.Linear(hidden_dim, hidden_dim, rngs=rngs),
+                nnx.LayerNorm(hidden_dim, rngs=rngs),
+            ]
+        )
 
     def __call__(self, x: jax.Array) -> jax.Array:
         """Forward pass with residual connections."""
@@ -989,6 +970,11 @@ class ResidualNetwork(nnx.Module):
         x = self.output_proj(x)
 
         return x
+
+
+# Usage
+network = ResidualNetwork(input_dim=16, hidden_dim=64, num_blocks=3, rngs=nnx.Rngs(0))
+print(network(jnp.ones((2, 16))).shape)  # (2, 16)
 ```
 
 ### Skip Connections (U-Net Style)
@@ -1005,14 +991,15 @@ class UNetEncoder(nnx.Module):
     ):
         super().__init__()
 
-        self.down_blocks = []
+        self.convs = nnx.List([])
+        self.norms = nnx.List([])
 
         for i in range(len(channels_list) - 1):
             in_channels = channels_list[i]
             out_channels = channels_list[i + 1]
 
-            # Downsampling block
-            block = [
+            # Each block halves the height and width
+            self.convs.append(
                 nnx.Conv(
                     in_features=in_channels,
                     out_features=out_channels,
@@ -1020,10 +1007,9 @@ class UNetEncoder(nnx.Module):
                     strides=(2, 2),
                     padding="SAME",
                     rngs=rngs,
-                ),
-                nnx.BatchNorm(out_channels, rngs=rngs),
-            ]
-            self.down_blocks.append(block)
+                )
+            )
+            self.norms.append(nnx.BatchNorm(out_channels, rngs=rngs))
 
     def __call__(
         self,
@@ -1042,20 +1028,19 @@ class UNetEncoder(nnx.Module):
         """
         skip_connections = []
 
-        for block in self.down_blocks:
+        for conv, norm in zip(self.convs, self.norms, strict=True):
             # Save for skip connection
             skip_connections.append(x)
 
             # Downsample
-            x = block[0](x)  # Conv
-            x = block[1](x, use_running_average=use_running_average)  # BatchNorm
+            x = norm(conv(x), use_running_average=use_running_average)
             x = nnx.relu(x)
 
         return x, skip_connections
 
 
 class UNetDecoder(nnx.Module):
-    """U-Net style decoder with skip connections."""
+    """U-Net style decoder for the encoder built from the same ``channels_list``."""
 
     def __init__(
         self,
@@ -1065,25 +1050,26 @@ class UNetDecoder(nnx.Module):
     ):
         super().__init__()
 
-        self.up_blocks = []
+        self.convs = nnx.List([])
+        self.norms = nnx.List([])
 
-        for i in range(len(channels_list) - 1):
-            in_channels = channels_list[i]
-            out_channels = channels_list[i + 1]
-
-            # Upsampling block
-            block = [
+        in_channels = channels_list[-1]
+        for skip_channels in reversed(channels_list[:-1]):
+            # Each block doubles the height and width
+            self.convs.append(
                 nnx.ConvTranspose(
                     in_features=in_channels,
-                    out_features=out_channels,
+                    out_features=skip_channels,
                     kernel_size=(3, 3),
                     strides=(2, 2),
                     padding="SAME",
                     rngs=rngs,
-                ),
-                nnx.BatchNorm(out_channels, rngs=rngs),
-            ]
-            self.up_blocks.append(block)
+                )
+            )
+            self.norms.append(nnx.BatchNorm(skip_channels, rngs=rngs))
+
+            # The next block reads this output joined with the skip connection
+            in_channels = 2 * skip_channels
 
     def __call__(
         self,
@@ -1100,20 +1086,25 @@ class UNetDecoder(nnx.Module):
             use_running_average: Use running stats for batch norm
 
         Returns:
-            Decoded tensor
+            Decoded tensor, with twice the channels of the encoder's input
         """
-        for i, block in enumerate(self.up_blocks):
-            # Upsample
-            x = block[0](x)  # ConvTranspose
-            x = block[1](x, use_running_average=use_running_average)  # BatchNorm
+        blocks = zip(self.convs, self.norms, reversed(skip_connections), strict=True)
+        for conv, norm, skip in blocks:
+            x = norm(conv(x), use_running_average=use_running_average)
             x = nnx.relu(x)
-
-            # Add skip connection
-            if i < len(skip_connections):
-                skip = skip_connections[-(i + 1)]
-                x = jnp.concatenate([x, skip], axis=-1)
+            x = jnp.concatenate([x, skip], axis=-1)
 
         return x
+
+
+# Usage
+channels_list = [3, 64, 128]
+encoder = UNetEncoder(channels_list, rngs=nnx.Rngs(0))
+decoder = UNetDecoder(channels_list, rngs=nnx.Rngs(1))
+
+encoded, skips = encoder(jnp.ones((2, 32, 32, 3)))
+print(encoded.shape)  # (2, 8, 8, 128)
+print(decoder(encoded, skips).shape)  # (2, 32, 32, 6)
 ```
 
 ### Dense Connections (DenseNet Style)
@@ -1134,21 +1125,21 @@ class DenseBlock(nnx.Module):
 
         self.growth_rate = growth_rate
 
-        self.layers = []
+        self.norms = nnx.List([])
+        self.convs = nnx.List([])
         for i in range(num_layers):
             layer_in_channels = in_channels + i * growth_rate
 
-            layer = [
-                nnx.BatchNorm(layer_in_channels, rngs=rngs),
+            self.norms.append(nnx.BatchNorm(layer_in_channels, rngs=rngs))
+            self.convs.append(
                 nnx.Conv(
                     in_features=layer_in_channels,
                     out_features=growth_rate,
                     kernel_size=(3, 3),
                     padding="SAME",
                     rngs=rngs,
-                ),
-            ]
-            self.layers.append(layer)
+                )
+            )
 
     def __call__(
         self,
@@ -1165,242 +1156,129 @@ class DenseBlock(nnx.Module):
         Returns:
             Output tensor with all features concatenated
         """
-        features = [x]
-
-        for layer in self.layers:
+        for norm, conv in zip(self.norms, self.convs, strict=True):
             # BatchNorm + ReLU + Conv
-            out = layer[0](x, use_running_average=use_running_average)
-            out = nnx.relu(out)
-            out = layer[1](out)
+            out = nnx.relu(norm(x, use_running_average=use_running_average))
+            out = conv(out)
 
             # Concatenate with previous features
-            features.append(out)
-            x = jnp.concatenate(features, axis=-1)
+            x = jnp.concatenate([x, out], axis=-1)
 
         return x
+
+
+# Usage
+block = DenseBlock(in_channels=8, growth_rate=4, num_layers=3, rngs=nnx.Rngs(0))
+print(block(jnp.ones((2, 16, 16, 8))).shape)  # (2, 16, 16, 20)
 ```
 
 ## Artifex Integration
 
 Integrate custom models with Artifex's systems.
 
-### Implementing the GenerativeModel Protocol
+### Completing the GenerativeModel interface
+
+`GenerativeModel` in `artifex.generative_models.core.base` is the base class of every Artifex
+model. A subclass passes `rngs` to `super().__init__` and implements three methods:
+
+| Method | Returns |
+| --- | --- |
+| `__call__(x, ...)` | A dictionary of model outputs |
+| `loss_fn(batch, model_outputs, ...)` | A dictionary of loss terms, with the objective in `"total_loss"` |
+| `generate(n_samples, ...)` | Generated samples |
+
+`CustomVAE` above already has the forward pass. This subclass adds the other two, with the loss
+terms Artifex's own VAEs use:
 
 ```python
-from artifex.generative_models.core.protocols import GenerativeModel
-from flax import nnx
-import jax
-import jax.numpy as jnp
+from artifex.generative_models.core.losses.vae import vae_elbo_terms
 
-class MyCustomGenerativeModel(nnx.Module):
-    """Custom model implementing Artifex's GenerativeModel protocol."""
 
-    def __init__(
+class TrainableVAE(CustomVAE):
+    """Custom VAE with an objective and a sampler."""
+
+    def loss_fn(
         self,
-        config: dict,
+        batch: jax.Array,
+        model_outputs: dict[str, jax.Array],
         *,
-        rngs: nnx.Rngs,
-    ):
-        super().__init__()
-
-        # Extract config
-        self.latent_dim = config.get("latent_dim", 20)
-        self.input_shape = config.get("input_shape", (28, 28, 1))
-
-        # Build architecture (your custom design)
-        self.encoder = CustomVAE(
-            input_shape=self.input_shape,
-            latent_dim=self.latent_dim,
-            encoder_layers=[512, 256],
-            decoder_layers=[256, 512],
-            rngs=rngs,
-        )
-
-    def __call__(
-        self,
-        x: jax.Array,
-        *,
-        rngs: nnx.Rngs | None = None,
-        **kwargs
+        beta: float = 1.0,
     ) -> dict[str, jax.Array]:
-        """Forward pass returning Artifex-compatible output.
-
-        Must return dictionary with at least:
-        - 'loss': scalar loss for training
-        - Model-specific outputs (e.g., 'reconstruction', 'samples')
-        """
-        # Forward pass
-        output = self.encoder(x, rngs=rngs, **kwargs)
-
-        # Compute loss
-        reconstruction_loss = jnp.mean((x - output["reconstructed"]) ** 2)
-        kl_loss = -0.5 * jnp.mean(
-            1 + output["log_var"] - output["mean"] ** 2 - jnp.exp(output["log_var"])
+        """Compute the reconstruction loss plus ``beta`` times the KL divergence."""
+        return vae_elbo_terms(
+            reconstructed=model_outputs["reconstructed"],
+            targets=batch,
+            mean=model_outputs["mean"],
+            log_var=model_outputs["log_var"],
+            beta=beta,
         )
-        total_loss = reconstruction_loss + kl_loss
 
-        # Return Artifex-compatible output
-        return {
-            "loss": total_loss,
-            "reconstructed": output["reconstructed"],
-            "latent": output["latent"],
-            "reconstruction_loss": reconstruction_loss,
-            "kl_loss": kl_loss,
-        }
+    def generate(self, n_samples: int = 1, *, rngs: nnx.Rngs) -> jax.Array:
+        """Decode draws from the standard normal prior."""
+        z = jax.random.normal(rngs.sample(), (n_samples, self.latent_dim))
+        return self.decode(z, use_running_average=True)
+```
 
-    def sample(
-        self,
-        num_samples: int,
-        *,
-        rngs: nnx.Rngs | None = None,
-        **kwargs
-    ) -> jax.Array:
-        """Generate samples (required for GenerativeModel protocol)."""
-        if rngs is not None and "sample" in rngs:
-            key = rngs.sample()
-        else:
-            key = jax.random.key(0)
+### Training a custom model
 
-        # Sample from prior
-        z = jax.random.normal(key, (num_samples, self.latent_dim))
+`Trainer` takes the objective as a function of the model, the batch, a random key for this step and
+the step number. It returns the loss and the metrics to log:
 
-        # Decode
-        samples = self.encoder.decode(z, **kwargs)
-
-        return samples
-
-
-# Usage with Artifex
+```python
+from artifex.generative_models.core.configuration import OptimizerConfig, TrainingConfig
 from artifex.generative_models.training.trainer import Trainer
 
-model = MyCustomGenerativeModel(
-    config={"latent_dim": 20, "input_shape": (28, 28, 1)},
+
+def custom_vae_objective(
+    model: TrainableVAE,
+    batch: dict[str, jax.Array],
+    rng: jax.Array,
+    step: jax.Array,
+) -> tuple[jax.Array, dict[str, jax.Array]]:
+    """Train with the KL term at twice its usual weight."""
+    outputs = model(batch["image"], rngs=nnx.Rngs(sample=rng))
+    terms = model.loss_fn(batch["image"], outputs, beta=2.0)
+    return terms["total_loss"], terms
+
+
+model = TrainableVAE(
+    input_shape=(28, 28, 1),
+    latent_dim=20,
+    encoder_layers=[512, 256],
+    decoder_layers=[256, 512],
     rngs=nnx.Rngs(0),
 )
 
-# Integrate with Artifex's trainer
 trainer = Trainer(
     model=model,
-    loss_fn=task_loss_fn,
-    # ... other config
+    training_config=TrainingConfig(
+        name="custom_vae",
+        optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-3),
+    ),
+    loss_fn=custom_vae_objective,
 )
 
-# Training and evaluation work automatically
-# trainer.train(train_dataset, val_dataset)
+train_data = {"image": jax.random.uniform(jax.random.key(0), (256, 28, 28, 1))}
+trainer.train(train_data, num_epochs=2, batch_size=64)
+
+samples = trainer.model.generate(4, rngs=nnx.Rngs(sample=0))
+print(samples.shape)  # (4, 28, 28, 1)
 ```
 
-### Custom Loss Functions
-
-```python
-def custom_vae_loss(
-    model: nnx.Module,
-    batch: dict[str, jax.Array],
-    *,
-    beta: float = 1.0,
-    **kwargs
-) -> tuple[jax.Array, dict]:
-    """Custom VAE loss with β-weighting.
-
-    Args:
-        model: The VAE model
-        batch: Batch dictionary with 'data' key
-        beta: Weight for KL divergence term
-
-    Returns:
-        (total_loss, metrics_dict)
-    """
-    # Forward pass
-    output = model(batch["data"], **kwargs)
-
-    # Reconstruction loss
-    recon_loss = jnp.mean(
-        (batch["data"] - output["reconstructed"]) ** 2
-    )
-
-    # KL divergence
-    kl_loss = -0.5 * jnp.mean(
-        1 + output["log_var"]
-        - output["mean"] ** 2
-        - jnp.exp(output["log_var"])
-    )
-
-    # Total loss with β-weighting
-    total_loss = recon_loss + beta * kl_loss
-
-    # Metrics for logging
-    metrics = {
-        "loss": total_loss,
-        "reconstruction_loss": recon_loss,
-        "kl_loss": kl_loss,
-        "beta": beta,
-    }
-
-    return total_loss, metrics
-
-
-# Use custom loss in training
-@jax.jit
-def train_step(model_state, batch, optimizer_state):
-    """Training step with custom loss."""
-    model = nnx.merge(model_graphdef, model_state)
-
-    # Compute loss and gradients
-    (loss, metrics), grads = nnx.value_and_grad(
-        lambda m: custom_vae_loss(m, batch, beta=2.0),
-        has_aux=True
-    )(model)
-
-    # Update parameters
-    updates, optimizer_state = optimizer.update(grads, optimizer_state)
-    model_state = optax.apply_updates(model_state, updates)
-
-    return model_state, optimizer_state, metrics
-```
+`Trainer` compiles the step, so everything in the objective must be traceable. Put data loading and
+logging outside it.
 
 ## Best Practices
 
-### DO
-
-- ✅ **Follow Flax NNX patterns** - use `nnx.Module`, `nnx.Param`
-- ✅ **Call `super().__init__()`** - always in module constructors
-- ✅ **Use proper RNG handling** - check if key exists, provide fallback
-- ✅ **Implement protocols** - match Artifex's interface expectations
-- ✅ **Return dictionaries** - structured outputs for logging
-- ✅ **Use type hints** - document input/output shapes
-- ✅ **Test components separately** - unit test layers before integration
-- ✅ **Profile performance** - measure speed and memory
-- ✅ **Document architecture** - explain design choices
-- ✅ **Version your models** - track architectural changes
-
-### DON'T
-
-- ❌ **Don't use Flax Linen** - only use Flax NNX
-- ❌ **Don't forget super().**init**()** - causes initialization issues
-- ❌ **Don't use numpy inside modules** - use `jax.numpy` instead
-- ❌ **Don't mix PyTorch/TensorFlow** - stay in JAX ecosystem
-- ❌ **Don't hardcode shapes** - make them configurable
-- ❌ **Don't skip validation** - verify outputs are correct
-- ❌ **Don't ignore memory** - monitor GPU usage
-- ❌ **Don't over-engineer** - start simple, add complexity as needed
-- ❌ **Don't skip documentation** - explain architecture decisions
-- ❌ **Don't forget batch dimensions** - always handle batched inputs
-
-## Summary
-
-Custom architectures in Artifex:
-
-1. **Custom Layers**: Build reusable components with Flax NNX
-2. **Custom Models**: Create complete generative models
-3. **Architecture Patterns**: Residual, skip, dense connections
-4. **Artifex Integration**: Implement protocols for seamless integration
-
-Key principles:
-
-- Use Flax NNX exclusively
-- Follow Artifex's protocol interfaces
-- Return structured outputs (dictionaries)
-- Document architecture choices
-- Test and profile before deploying
+- Keep submodules in `nnx.List` or `nnx.Dict`. Flax NNX refuses a plain list or dict of modules.
+- Take the key a method draws from as an argument. A fixed fallback such as `jax.random.key(0)`
+  gives the same sample at every call.
+- Call `super().__init__()` in an `nnx.Module`, and `super().__init__(rngs=rngs)` in a
+  `GenerativeModel`.
+- Use `math.prod` for sizes computed from a shape. They are Python integers, not traced arrays.
+- Write modules with Flax NNX only. Linen modules do not work with Artifex's trainers.
+- Test a layer on its own, for its output shape and under `nnx.jit` and `nnx.grad`, before building
+  a model from it.
 
 ## Next Steps
 

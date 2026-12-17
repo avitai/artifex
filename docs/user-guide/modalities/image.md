@@ -135,6 +135,8 @@ a `MemorySource` instance from datarax:
 #### Random Patterns
 
 ```python
+import numpy as np
+from datarax.core.index_words import to_words
 from artifex.generative_models.modalities.image.datasets import create_image_dataset
 
 # Random noise patterns
@@ -146,8 +148,8 @@ random_dataset = create_image_dataset(
     pattern_type="random",
 )
 
-# Get batch (stateful — advances internal index)
-batch = random_dataset.get_batch(32)
+# Get the first records as one batch
+batch = random_dataset.get_batch(to_words(np.arange(32)))
 print(batch["images"].shape)  # (32, 64, 64, 3)
 
 # Each image is filled with uniform random noise
@@ -212,6 +214,8 @@ circles_dataset = create_image_dataset(
 For digit-like pattern recognition:
 
 ```python
+import numpy as np
+from datarax.core.index_words import to_words
 from artifex.generative_models.modalities.image.datasets import create_image_dataset
 
 # Configure for MNIST-like images (28x28 grayscale)
@@ -233,7 +237,7 @@ mnist_dataset = create_image_dataset(
 )
 
 # Get labeled batch
-batch = mnist_dataset.get_batch(128)
+batch = mnist_dataset.get_batch(to_words(np.arange(128)))
 print(batch["images"].shape)  # (128, 28, 28, 1)
 print(batch["labels"].shape)  # (128,)
 
@@ -254,22 +258,22 @@ for sample in mnist_dataset:
 
 ### Shuffled Datasets
 
-Enable shuffling so each epoch sees a different ordering:
+A `Pipeline` shuffles the records, in a different order each epoch:
 
 ```python
-shuffled_dataset = create_image_dataset(
+from datarax import Pipeline
+
+dataset = create_image_dataset(
     "synthetic",
     config=rgb_config,
     rngs=rngs,
-    shuffle=True,
     dataset_size=5000,
     pattern_type="gradient",
 )
 
-# Iteration order is randomised per epoch
-for sample in shuffled_dataset:
-    print(sample["images"].shape)  # (64, 64, 3)
-    break
+pipeline = Pipeline(source=dataset, stages=[], batch_size=32, rngs=nnx.Rngs(0), shuffle=True)
+batch = next(iter(pipeline))
+print(batch["images"].shape)  # (32, 64, 64, 3)
 ```
 
 ## Image Preprocessing
@@ -277,6 +281,7 @@ for sample in shuffled_dataset:
 ### Normalization
 
 ```python
+import jax
 import jax.numpy as jnp
 
 # Images in [0, 255] → [0, 1]
@@ -297,7 +302,7 @@ def standardize_images(images):
     return (images - mean) / (std + 1e-8)
 
 # Usage
-raw_images = jnp.array([...])  # Raw pixel values
+raw_images = jax.random.randint(jax.random.key(0), (8, 32, 32, 3), 0, 256)  # Raw pixel values
 normalized = normalize_uint8_images(raw_images)
 standardized = standardize_images(normalized)
 ```
@@ -342,7 +347,7 @@ def resize_images(images, target_height, target_width, method="bilinear"):
     return resized
 
 # Usage
-images = jnp.array([...])  # (N, 32, 32, 3)
+images = jnp.ones((8, 32, 32, 3))
 resized = resize_images(images, 64, 64, method="bilinear")
 print(resized.shape)  # (N, 64, 64, 3)
 ```
@@ -361,7 +366,7 @@ config = ImageModalityConfig(
 modality = ImageModality(config=config, rngs=rngs)
 
 # Process raw images
-raw_images = jnp.array([...])  # Any shape
+raw_images = jnp.ones((8, 32, 32, 3))
 processed = modality.process(raw_images)
 
 # Processed images:
@@ -506,10 +511,8 @@ custom_config = ImageModalityConfig(
 ### Example 1: Training with Augmentation
 
 ```python
-import jax
-import jax.numpy as jnp
+from datarax import Pipeline
 from flax import nnx
-from artifex.generative_models.modalities import ImageModality
 from artifex.generative_models.modalities.image import (
     AugmentationProcessor,
     ImageModalityConfig,
@@ -527,7 +530,6 @@ config = ImageModalityConfig(
     normalize=True
 )
 
-modality = ImageModality(config=config, rngs=rngs)
 augmenter = AugmentationProcessor(config=config, brightness_range=0.1, rngs=rngs)
 
 # Create datasets (MemorySource instances)
@@ -535,7 +537,6 @@ train_dataset = create_image_dataset(
     "synthetic",
     config=config,
     rngs=rngs,
-    shuffle=True,
     dataset_size=10000,
     pattern_type="gradient",
 )
@@ -553,31 +554,32 @@ batch_size = 128
 num_epochs = 10
 key = jax.random.key(42)
 
+train_pipeline = Pipeline(
+    source=train_dataset,
+    stages=[],
+    batch_size=batch_size,
+    rngs=nnx.Rngs(0),
+    shuffle=True,
+    drop_last=True,
+)
+val_pipeline = Pipeline(source=val_dataset, stages=[], batch_size=batch_size, rngs=nnx.Rngs(0))
+
 for epoch in range(num_epochs):
     # Training
-    num_batches = len(train_dataset) // batch_size
-
-    for i in range(num_batches):
-        # Get batch
-        batch = train_dataset.get_batch(batch_size)
-
+    train_pipeline.reset()  # Start the next pass: new order, all batches
+    for batch in train_pipeline:
         # Apply retained modality-local augmentation helpers
         augmented = augmenter.augment_batch(batch["images"])
 
         # Training step (placeholder)
         # loss = train_step(model, augmented)
 
-    # Reset for next epoch
-    train_dataset.reset()
-
     # Validation (no augmentation)
-    val_batches = len(val_dataset) // batch_size
-    for i in range(val_batches):
-        val_batch = val_dataset.get_batch(batch_size)
+    val_pipeline.reset()
+    for val_batch in val_pipeline:
         # Validation step
         # val_loss = validate_step(model, val_batch["images"])
-
-    val_dataset.reset()
+        pass
 
     print(f"Epoch {epoch + 1}/{num_epochs} complete")
 ```
@@ -610,15 +612,22 @@ for res in resolutions:
 for resolution in resolutions:
     print(f"Training at {resolution}x{resolution}")
 
-    dataset = datasets[resolution]
+    pipeline = Pipeline(
+        source=datasets[resolution],
+        stages=[],
+        batch_size=32,
+        rngs=nnx.Rngs(0),
+        shuffle=True,
+        drop_last=True,
+    )
 
     for epoch in range(5):
-        for i in range(len(dataset) // 32):
-            batch = dataset.get_batch(32)
+        pipeline.reset()
+        for batch in pipeline:
             # Train at this resolution
             # loss = train_step(model, batch["images"], resolution)
+            pass
 
-        dataset.reset()
         print(f"  Epoch {epoch + 1}/5 at {resolution}x{resolution}")
 ```
 
@@ -665,9 +674,6 @@ for sample in custom_dataset:
     print(sample["images"].shape)  # (64, 64, 3)
     print(sample["labels"])
     break
-
-# Reset internal state for the next epoch
-custom_dataset.reset()
 ```
 
 ## Best Practices

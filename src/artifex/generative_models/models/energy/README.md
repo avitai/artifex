@@ -19,7 +19,7 @@ energy-model family.
 ```python
 from flax import nnx
 
-from artifex.configs import (
+from artifex.generative_models.core.configuration import (
     EBMConfig,
     EnergyNetworkConfig,
     MCMCConfig,
