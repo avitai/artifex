@@ -129,6 +129,8 @@ def test_pre_commit_uses_shared_excludes_and_repo_pyright_environment() -> None:
     assert pyright_hook["language"] == "system"
     assert pyright_hook["files"] == "^src/.*\\.py$"
     assert "additional_dependencies" not in pyright_hook
+    # Without this pre-commit starts one Pyright per core, and each loads the whole project.
+    assert _yaml_bool(pyright_hook["require_serial"]) is True
 
     assert "https://github.com/RobertCraigie/pyright-python" not in contents
     assert "git+https://github.com/avitai/datarax" not in contents
