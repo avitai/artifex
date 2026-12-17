@@ -404,26 +404,19 @@ class WGAN(nnx.Module):
         self,
         n_samples: int = 1,
         *,
-        rngs: nnx.Rngs | None = None,
-        batch_size: int | None = None,
+        rngs: nnx.Rngs,
     ) -> jax.Array:
         """Generate samples from the generator.
 
         Args:
             n_samples: Number of samples to generate
-            rngs: Streams for this call. The model draws from its own when none are given.
-            batch_size: Alternative way to specify number of samples (for compatibility)
+            rngs: Streams for this call; latents come from ``rngs.sample``.
 
         Returns:
             Generated samples
         """
-        # Use batch_size if provided, otherwise use n_samples
-        num_samples = batch_size if batch_size is not None else n_samples
-
-        sample_rng = (self.rngs if rngs is None else rngs).sample()
-
         # Sample latent vectors
-        z = jax.random.normal(sample_rng, (num_samples, self.latent_dim))
+        z = jax.random.normal(rngs.sample(), (n_samples, self.latent_dim))
 
         # Generate samples
         return inference_view(self.generator)(z)

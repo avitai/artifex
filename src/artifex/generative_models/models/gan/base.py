@@ -350,26 +350,21 @@ class GAN(GenerativeModel):
         self,
         n_samples: int = 1,
         *,
-        rngs: nnx.Rngs | None = None,
-        batch_size: int | None = None,
+        rngs: nnx.Rngs,
     ) -> jax.Array:
         """Generate samples from the generator.
 
         Args:
             n_samples: Number of samples to generate
-            rngs: Streams for this call. The model draws from its own when none are given.
-            batch_size: Alternative way to specify number of samples (for compatibility)
+            rngs: Streams for this call; latents come from ``rngs.sample``.
 
         Returns:
-            Generated samples of shape (num_samples, *output_shape[1:])
+            Generated samples of shape (n_samples, *output_shape[1:])
         """
-        # Use batch_size if provided, otherwise use n_samples
-        num_samples = batch_size if batch_size is not None else n_samples
-
-        sample_rng = (self.rngs if rngs is None else rngs).sample()
+        sample_rng = rngs.sample()
 
         # Sample latent vectors from standard normal distribution
-        z = jax.random.normal(sample_rng, (num_samples, self.latent_dim))
+        z = jax.random.normal(sample_rng, (n_samples, self.latent_dim))
 
         # Generate samples through generator network
         return inference_view(self.generator)(z)

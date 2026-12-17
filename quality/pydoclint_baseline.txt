@@ -579,10 +579,6 @@ src/artifex/generative_models/models/gan/conditional.py
     DOC501: Method `ConditionalDiscriminator.__call__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `ConditionalDiscriminator.__call__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------
-src/artifex/generative_models/models/gan/cyclegan.py
-    DOC501: Method `CycleGAN.generate` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `CycleGAN.generate` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
---------------------
 src/artifex/generative_models/models/gan/lsgan.py
     DOC501: Method `LSGANGenerator._get_activation` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `LSGANGenerator._get_activation` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].

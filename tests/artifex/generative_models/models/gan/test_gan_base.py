@@ -282,9 +282,8 @@ class TestGAN:
         """Test sample generation."""
         gan = GAN(config=gan_config, rngs=rngs)
 
-        # Generate samples (no rngs parameter - uses stored self.rngs)
         batch_size = 4
-        samples = gan.generate(batch_size=batch_size)
+        samples = gan.generate(batch_size, rngs=nnx.Rngs(sample=0))
 
         # Check output shape matches the configuration
         expected_shape = (batch_size, *gan_config.generator.output_shape[1:])
@@ -498,11 +497,10 @@ class TestGANJIT:
 
         # n_samples must be static since it's used in array shapes
         @nnx.jit(static_argnums=(1,))
-        def jit_generate(model, n_samples):
-            return model.generate(n_samples)
+        def jit_generate(model, n_samples, streams):
+            return model.generate(n_samples, rngs=streams)
 
-        # Note: JIT with generate uses stored RNG which advances
-        samples = jit_generate(gan, 2)
+        samples = jit_generate(gan, 2, nnx.Rngs(sample=0))
 
         expected_shape = (2, *gan_config.generator.output_shape[1:])
         assert samples.shape == expected_shape
