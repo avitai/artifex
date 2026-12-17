@@ -10,6 +10,7 @@ from artifex.generative_models.core.configuration.geometric_config import (
     VoxelConfig,
 )
 from artifex.generative_models.core.losses.geometric import get_voxel_loss
+from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.geometric.base import GeometricModel
 
 
@@ -18,6 +19,8 @@ class VoxelModel(GeometricModel):
 
     Voxel grids are 3D arrays where each cell represents the presence or
     density of material at that location.
+
+    ``sample`` and ``generate`` run the decoder in inference mode, whatever the mode of the model.
     """
 
     def __init__(self, config: VoxelConfig, *, rngs: nnx.Rngs):
@@ -209,7 +212,7 @@ class VoxelModel(GeometricModel):
 
         # Sample latent vectors and decode them through the learned voxel model.
         latents = jax.random.normal(key, shape=(n_samples, self.latent_dim))
-        voxels, _ = self(latents, rngs=rngs)
+        voxels, _ = inference_view(self)(latents, rngs=rngs)
 
         # Apply optional threshold
         if threshold is not None:

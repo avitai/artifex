@@ -97,6 +97,24 @@ class TestVoxelModel:
         assert jnp.all(generated >= 0.0)
         assert jnp.all(generated <= 1.0)
 
+    @pytest.mark.parametrize("method", ["sample", "generate"])
+    def test_generation_runs_in_inference_mode(self, voxel_model, method):
+        """Samples come from the running statistics, and neither they nor the mode change."""
+        voxel_model(3.0 * jax.random.uniform(jax.random.key(4), (4, voxel_model.latent_dim)))
+        before = jax.tree.map(jnp.copy, nnx.state(voxel_model, nnx.BatchStat))
+
+        def draw():
+            return getattr(voxel_model, method)(2, rngs=nnx.Rngs(params=5))
+
+        fresh_from_training = draw()
+
+        after = nnx.state(voxel_model, nnx.BatchStat)
+        assert jax.tree.leaves(before)
+        assert jax.tree.all(jax.tree.map(jnp.array_equal, before, after))
+        assert not voxel_model.bn_layers[0].use_running_average
+        voxel_model.eval()
+        assert jnp.array_equal(fresh_from_training, draw())
+
     def test_call_with_latent_vector_decodes_voxels(self, voxel_model):
         """Direct latent decoding should return learned voxel grids."""
         batch_size = 2

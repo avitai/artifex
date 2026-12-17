@@ -12,6 +12,7 @@ from artifex.generative_models.core.configuration.network_configs import (
     ConvGeneratorConfig,
 )
 from artifex.generative_models.core.layers import get_activation_function
+from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.gan.base import Discriminator, Generator
 
 
@@ -358,6 +359,8 @@ class WGAN(nnx.Module):
     """Wasserstein GAN with Gradient Penalty (WGAN-GP) model.
 
     Based on the PyTorch reference implementation with proper convolutional architecture.
+
+    ``generate`` runs the generator in inference mode, whatever the mode of the model.
     """
 
     def __init__(
@@ -427,7 +430,7 @@ class WGAN(nnx.Module):
         z = jax.random.normal(sample_rng, (num_samples, self.latent_dim))
 
         # Generate samples
-        return self.generator(z)
+        return inference_view(self.generator)(z)
 
     def discriminator_loss(
         self,
