@@ -193,14 +193,21 @@ class ProteinPointCloudModel(PointCloudModel):
         """Get the canonical point-cloud loss function for protein batches."""
 
         def protein_loss_fn(
-            batch: dict[str, Any], outputs: dict[str, Any], **kwargs: Any
+            batch: dict[str, Any],
+            outputs: dict[str, Any],
+            *,
+            step: jax.Array | int | None = None,
         ) -> dict[str, Any]:
-            return self.loss_fn(batch, outputs, **kwargs)
+            return self.loss_fn(batch, outputs, step=step)
 
         return protein_loss_fn
 
     def loss_fn(
-        self, batch: dict[str, Any], outputs: dict[str, Any], **kwargs: Any
+        self,
+        batch: dict[str, Any],
+        outputs: dict[str, Any],
+        *,
+        step: jax.Array | int | None = None,
     ) -> dict[str, Any]:
         """Calculate the canonical point-cloud loss for protein batches."""
 
@@ -226,4 +233,4 @@ class ProteinPointCloudModel(PointCloudModel):
             normalized_outputs["atom_positions"] = output_coords
             normalized_outputs["positions"] = flatten_protein_positions(output_coords)
 
-        return super().get_loss_fn()(normalized_batch, normalized_outputs, **kwargs)
+        return super().get_loss_fn()(normalized_batch, normalized_outputs, step=step)

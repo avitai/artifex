@@ -347,24 +347,22 @@
       "PLR0913": 3
     },
     "src/artifex/generative_models/extensions/base/extensions.py": {
-      "ARG002": 7,
-      "PLR0911": 1,
-      "RET505": 1
+      "ARG002": 4
     },
     "src/artifex/generative_models/extensions/nlp/embeddings.py": {
       "C901": 1,
       "RET504": 4
     },
     "src/artifex/generative_models/extensions/protein/backbone.py": {
-      "ARG002": 6,
+      "ARG002": 4,
       "RET504": 1
     },
     "src/artifex/generative_models/extensions/protein/constraints.py": {
       "ANN001": 10,
-      "ANN003": 4,
+      "ANN003": 2,
       "ANN202": 7,
       "ANN204": 2,
-      "ARG002": 5,
+      "ARG002": 3,
       "C901": 1,
       "PLR0915": 1,
       "RET504": 8,
@@ -558,7 +556,7 @@
     "src/artifex/generative_models/modalities/text/representations.py": {
       "ANN003": 1,
       "ANN202": 1,
-      "ANN204": 4,
+      "ANN204": 3,
       "B007": 1,
       "PLR5501": 1,
       "RET505": 3,
@@ -825,11 +823,9 @@
       "RET504": 3
     },
     "src/artifex/generative_models/models/geometric/base.py": {
-      "ANN003": 1,
       "ANN204": 1
     },
     "src/artifex/generative_models/models/geometric/graph.py": {
-      "ANN003": 1,
       "ANN204": 1,
       "B009": 1,
       "RET504": 1
@@ -843,7 +839,6 @@
       "PLR5501": 1
     },
     "src/artifex/generative_models/models/geometric/point_cloud.py": {
-      "ANN003": 1,
       "ANN204": 1,
       "ARG002": 1,
       "B007": 1,
@@ -853,7 +848,6 @@
       "TRY400": 1
     },
     "src/artifex/generative_models/models/geometric/protein_graph.py": {
-      "ANN003": 1,
       "ANN204": 1,
       "RET504": 3
     },

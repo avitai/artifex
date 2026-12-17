@@ -14,7 +14,6 @@ from flax import nnx
 
 from artifex.generative_models.core.configuration import (
     ExtensionConfig,
-    LossExtensionConfig,
     OptimizerConfig,
     TrainingConfig,
 )
@@ -73,19 +72,9 @@ class TestModelExtension(ModelExtension):
 class TestLossExtension(LossExtension):
     """Test loss extension for trainer integration."""
 
-    def __init__(
-        self, config: LossExtensionConfig, *, rngs: nnx.Rngs, base_loss_value: float = 0.05
-    ):
+    def __init__(self, config: ExtensionConfig, *, rngs: nnx.Rngs, base_loss_value: float = 0.05):
         super().__init__(config, rngs=rngs)
         self.base_loss_value = base_loss_value
-
-    def compute_loss(
-        self, predictions: jax.Array, targets: jax.Array, context: dict
-    ) -> tuple[jax.Array, dict[str, jax.Array]]:
-        """Compute loss with metrics."""
-        del context  # Unused
-        loss = jnp.array(self.base_loss_value) * jnp.mean(jnp.abs(predictions - targets))
-        return loss, {"l1_loss": loss}
 
     def loss_fn(self, batch: dict[str, Any], model_outputs: Any, **kwargs: Any) -> jax.Array:
         """Compute extension loss for trainer integration."""
@@ -138,12 +127,10 @@ def extension_config():
 @pytest.fixture
 def loss_extension_config():
     """Create loss extension config for testing."""
-    return LossExtensionConfig(
+    return ExtensionConfig(
         name="test-loss-ext",
         weight=0.5,
         enabled=True,
-        weight_schedule="constant",
-        warmup_steps=0,
     )
 
 

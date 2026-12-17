@@ -28,11 +28,11 @@ def mock_model_extension(mock_rngs, config):
             self.called = True
             return {"test_output": jnp.array(1.0)}
 
-        def loss_fn(self, batch, model_outputs, **kwargs):
+        def loss_fn(self, batch, model_outputs):
             """Calculate test loss."""
             self.loss_called = True
             if not self.enabled:
-                return super().loss_fn(batch, model_outputs, **kwargs)
+                return super().loss_fn(batch, model_outputs)
             return jnp.array(self.weight)
 
     extension = _TestModelExtension(config, rngs=mock_rngs)
@@ -123,10 +123,10 @@ def test_model_extension_disabled(mock_rngs):
             self.called = True
             return {"test_output": jnp.array(1.0)}
 
-        def loss_fn(self, batch, model_outputs, **kwargs):
+        def loss_fn(self, batch, model_outputs):
             self.loss_called = True
             if not self.enabled:
-                return super().loss_fn(batch, model_outputs, **kwargs)
+                return super().loss_fn(batch, model_outputs)
             return jnp.array(self.weight)
 
     extension = _TestModelExtension(config, rngs=mock_rngs)

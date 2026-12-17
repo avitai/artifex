@@ -8,9 +8,11 @@ import dataclasses
 from pathlib import Path
 from typing import Any
 
+import optax
 import pytest
 import yaml
 
+from artifex.generative_models.core.configuration import ExtensionConfig
 from artifex.generative_models.core.configuration.base_dataclass import BaseConfig
 
 
@@ -194,6 +196,13 @@ class TestBaseConfig:
 
         assert yaml_path.exists()
         assert yaml_path.parent.exists()
+
+    def test_to_yaml_refuses_a_function(self, tmp_path: Path):
+        """A field that holds a function, such as a schedule, cannot be read back."""
+        config = ExtensionConfig(name="term", weight=optax.constant_schedule(1.0))
+
+        with pytest.raises(TypeError, match="no plain form"):
+            config.to_yaml(tmp_path / "config.yaml")
 
     def test_yaml_handles_tuples_as_lists(self, tmp_path: Path):
         """Test that YAML serialization converts tuples to lists (YAML doesn't have tuples)."""

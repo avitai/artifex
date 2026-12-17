@@ -214,7 +214,7 @@ EXEMPT: dict[str, str] = {
         "private base of the box and flat-bottom constraints; each one's case runs it"
     ),
     f"{_BASE}.AugmentationExtension": _ABSTRACT.format(method="augment") + " runs it",
-    f"{_BASE}.LossExtension": _ABSTRACT.format(method="compute_loss") + " runs it",
+    f"{_BASE}.LossExtension": _ABSTRACT.format(method="loss_fn") + " runs it",
     f"{_BASE}.EvaluationExtension": _ABSTRACT.format(method="compute_metrics") + " runs it",
     f"{_BASE}.ModalityExtension": _ABSTRACT.format(method="preprocess") + " runs it",
     f"{_BASE}.CallbackExtension": (

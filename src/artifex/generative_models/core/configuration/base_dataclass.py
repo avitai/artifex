@@ -39,6 +39,9 @@ def to_plain_data(value: Any) -> Any:
 
     Returns:
         The same content, with an enum written as its value, and a path or a date as its text
+
+    Raises:
+        TypeError: If it holds a function, such as a schedule.
     """
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return to_plain_data(dataclasses.asdict(value))
@@ -50,6 +53,8 @@ def to_plain_data(value: Any) -> Any:
         return value.value
     if isinstance(value, Path | datetime.date):
         return str(value)
+    if callable(value):
+        raise TypeError(f"{value!r} has no plain form: set it in code")
     return value
 
 

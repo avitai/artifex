@@ -79,6 +79,16 @@ extensions = create_protein_extensions(bundle, rngs=nnx.Rngs(0))
 - `ProteinExtensionsConfig`
 - `ProteinMixinConfig`
 - `ArchitectureExtensionConfig`
+- `AugmentationExtensionConfig`
+- `ImageAugmentationConfig`
+- `AudioSpectralConfig`
+- `AudioTemporalConfig`
+- `TextEmbeddingConfig`
+- `CallbackExtensionConfig`
+- `ModalityExtensionConfig`
 - `SamplingExtensionConfig`
-- `LossExtensionConfig`
 - `EvaluationExtensionConfig`
+
+Every one has a `weight`, the factor on the extension's loss. It is a number or a schedule of the
+training step, such as an `optax` one. A `LossExtension` with no settings of its own takes
+`ExtensionConfig`.
