@@ -457,6 +457,23 @@ class TestEnergyGeneration:
         # Samples should have moved from initialization
         assert not jnp.allclose(samples, x_init)
 
+    def test_zero_steps_return_the_initial_samples(
+        self,
+        simple_energy_model: SimpleEnergyModel,
+        sample_key: jax.Array,
+    ) -> None:
+        """Only ``None`` means the configured number of steps; 0 runs none."""
+        trainer = EnergyTrainer(EnergyTrainingConfig())
+        x_init = jnp.ones((4, 16))
+
+        chain = trainer.run_mcmc_chain(simple_energy_model, x_init, sample_key, num_steps=0)
+        samples = trainer.generate_samples(
+            simple_energy_model, batch_size=4, key=sample_key, num_steps=0, x_init=x_init
+        )
+
+        assert jnp.array_equal(chain, x_init)
+        assert jnp.array_equal(samples, x_init)
+
 
 # =============================================================================
 # DRY Integration Tests
