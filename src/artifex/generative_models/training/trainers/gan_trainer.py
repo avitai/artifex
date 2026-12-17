@@ -83,8 +83,8 @@ class GANTrainer:
         # Create models and optimizers separately
         generator = Generator(rngs=nnx.Rngs(0))
         discriminator = Discriminator(rngs=nnx.Rngs(1))
-        g_optimizer = nnx.Optimizer(generator, optax.adam(1e-4))
-        d_optimizer = nnx.Optimizer(discriminator, optax.adam(1e-4))
+        g_optimizer = nnx.Optimizer(generator, optax.adam(1e-4), wrt=nnx.Param)
+        d_optimizer = nnx.Optimizer(discriminator, optax.adam(1e-4), wrt=nnx.Param)
 
         # Training loop
         for step in range(num_steps):
