@@ -1,6 +1,6 @@
 # Checkpointing
 
-Checkpointing strategies for saving model state and reducing memory usage during training. Artifex provides both gradient checkpointing (activation recomputation) and model checkpointing (state persistence) using Orbax.
+Artifex uses the word for two things. Model checkpointing saves state to disk through Orbax. Gradient checkpointing recomputes activations in the backward pass to use less memory.
 
 <div class="grid cards" markdown>
 
@@ -19,14 +19,6 @@ Checkpointing strategies for saving model state and reducing memory usage during
     Trade computation for memory with activation recomputation
 
     [:octicons-arrow-right-24: Learn more](#gradient-checkpointing)
-
-- :material-clock-fast:{ .lg .middle } **Checkpointing Strategies**
-
-    ---
-
-    Optimize when and how to checkpoint
-
-    [:octicons-arrow-right-24: Learn more](#checkpointing-strategies)
 
 - :material-backup-restore:{ .lg .middle } **Recovery**
 
@@ -64,17 +56,47 @@ never executes code.
 ### Basic Checkpointing
 
 ```python
+import jax
+import optax
 from flax import nnx
 from substrax.checkpoint import OrbaxCheckpointStore
 
+from artifex.generative_models.core.configuration import DecoderConfig, EncoderConfig, VAEConfig
+from artifex.generative_models.factory import create_model
+from artifex.generative_models.training.trainers import VAETrainer
+
+config = VAEConfig(
+    name="vae",
+    encoder=EncoderConfig(
+        name="encoder", input_shape=(28, 28, 1), latent_dim=16, hidden_dims=(128,), activation="relu"
+    ),
+    decoder=DecoderConfig(
+        name="decoder", output_shape=(28, 28, 1), latent_dim=16, hidden_dims=(128,), activation="relu"
+    ),
+)
 model = create_model(config, rngs=nnx.Rngs(0))
+optimizer = nnx.Optimizer(model, optax.adam(1e-3), wrt=nnx.Param)
+loss_fn = VAETrainer().create_loss_fn(loss_type="mse")
+
+
+@nnx.jit
+def train_step(model, optimizer, batch, key, step):
+    def objective(model):
+        return loss_fn(model, batch, key, step)
+
+    (loss, _), grads = nnx.value_and_grad(objective, has_aux=True)(model)
+    optimizer.update(model, grads)
+    return loss
+
+
+batch = {"image": jax.random.uniform(jax.random.key(1), (64, 28, 28, 1))}
 
 with OrbaxCheckpointStore("./checkpoints/experiment_1", max_to_keep=5) as store:
-    for step in range(num_steps):
-        # ... training step ...
-        if (step + 1) % 1000 == 0:
-            store.save(step + 1, {"model": nnx.state(model)}, metrics={"loss": float(loss)})
-            print(f"Saved checkpoint at step {step + 1}")
+    for step in range(1, 21):
+        loss = train_step(model, optimizer, batch, jax.random.fold_in(jax.random.key(2), step), step)
+        if step % 10 == 0:
+            store.save(step, {"model": nnx.state(model)}, metrics={"loss": float(loss)})
+            print(f"Saved checkpoint at step {step}")
 ```
 
 `max_to_keep` is Orbax's retention: the newest checkpoints are kept, `None`
@@ -133,544 +155,115 @@ one; milestones in another).
 
 ## Gradient Checkpointing
 
-Reduce memory by recomputing activations during backward pass.
+The backward pass needs the activations of the forward pass. Gradient
+checkpointing stores fewer of them and computes the rest again when they are
+needed. A training step then uses less memory and takes longer. The loss and the
+gradients are those of the model without it.
 
-### Basic Gradient Checkpointing
-
-```python
-import jax
-from jax.ad_checkpoint import checkpoint as jax_checkpoint
-from flax import nnx
-
-class CheckpointedModel(nnx.Module):
-    """Model with gradient checkpointing."""
-
-    def __init__(
-        self,
-        num_layers: int,
-        hidden_dim: int,
-        *,
-        rngs: nnx.Rngs,
-    ):
-        super().__init__()
-
-        # Create layers
-        self.layers = [
-            nnx.Linear(hidden_dim, hidden_dim, rngs=rngs)
-            for _ in range(num_layers)
-        ]
-
-    def __call__(self, x: jax.Array) -> jax.Array:
-        """Forward pass with checkpointing."""
-        # Checkpoint each layer
-        for layer in self.layers:
-            # Activations not stored in memory
-            # Will be recomputed during backward pass
-            x = jax_checkpoint(lambda x: nnx.relu(layer(x)))(x)
-
-        return x
-
-
-# Create model
-model = CheckpointedModel(
-    num_layers=100,  # Can train much deeper models
-    hidden_dim=1024,
-    rngs=nnx.Rngs(0),
-)
-
-# Training step (automatic recomputation)
-def loss_fn(model, x):
-    output = model(x)
-    return jnp.mean(output ** 2)
-
-# Compute gradients (recomputes activations as needed)
-loss, grads = nnx.value_and_grad(loss_fn)(model, x)
-
-# Memory: lower peak activation memory
-# Time: each step is slower, because activations are recomputed
-```
-
-### Selective Checkpointing
-
-Checkpoint only expensive operations:
+`apply_remat` wraps a layer's call. It uses `nnx.remat`, so the layer may read
+and update its own state.
 
 ```python
-from jax.ad_checkpoint import checkpoint as jax_checkpoint
-from flax import nnx
-
-class SelectiveCheckpointedTransformer(nnx.Module):
-    """Transformer with selective checkpointing."""
-
-    def __init__(
-        self,
-        num_layers: int,
-        hidden_size: int,
-        num_heads: int,
-        *,
-        rngs: nnx.Rngs,
-        checkpoint_attention: bool = True,
-        checkpoint_ffn: bool = False,
-        checkpoint_every_n: int = 1,
-    ):
-        super().__init__()
-        self.checkpoint_attention = checkpoint_attention
-        self.checkpoint_ffn = checkpoint_ffn
-        self.checkpoint_every_n = checkpoint_every_n
-
-        # Create layers
-        self.layers = []
-        for i in range(num_layers):
-            layer = TransformerLayer(
-                hidden_size=hidden_size,
-                num_heads=num_heads,
-                rngs=rngs,
-            )
-            self.layers.append(layer)
-
-    def __call__(self, x: jax.Array) -> jax.Array:
-        """Forward pass with selective checkpointing."""
-        for i, layer in enumerate(self.layers):
-            # Checkpoint every N layers
-            should_checkpoint = (i % self.checkpoint_every_n == 0)
-
-            if should_checkpoint:
-                # Checkpoint entire layer
-                x = jax_checkpoint(layer)(x)
-            else:
-                # No checkpointing
-                x = layer(x)
-
-        return x
-
-
-class TransformerLayer(nnx.Module):
-    """Single transformer layer with fine-grained checkpointing."""
-
-    def __init__(
-        self,
-        hidden_size: int,
-        num_heads: int,
-        *,
-        rngs: nnx.Rngs,
-        checkpoint_attention: bool = True,
-        checkpoint_ffn: bool = False,
-    ):
-        super().__init__()
-        self.checkpoint_attention = checkpoint_attention
-        self.checkpoint_ffn = checkpoint_ffn
-
-        self.attention = MultiHeadAttention(hidden_size, num_heads, rngs=rngs)
-        self.ffn = FeedForward(hidden_size, 4 * hidden_size, rngs=rngs)
-        self.ln1 = nnx.LayerNorm(hidden_size, rngs=rngs)
-        self.ln2 = nnx.LayerNorm(hidden_size, rngs=rngs)
-
-    def __call__(self, x: jax.Array) -> jax.Array:
-        """Forward pass with component-level checkpointing."""
-        # Attention block
-        residual = x
-        x = self.ln1(x)
-
-        if self.checkpoint_attention:
-            # Checkpoint attention (quadratic memory in seq_len)
-            x = jax_checkpoint(self.attention)(x)
-        else:
-            x = self.attention(x)
-
-        x = residual + x
-
-        # FFN block
-        residual = x
-        x = self.ln2(x)
-
-        if self.checkpoint_ffn:
-            # Checkpoint FFN (linear memory, fast)
-            x = jax_checkpoint(self.ffn)(x)
-        else:
-            x = self.ffn(x)
-
-        x = residual + x
-
-        return x
-
-
-# Usage: Checkpoint attention only (biggest memory savings)
-model = SelectiveCheckpointedTransformer(
-    num_layers=24,
-    hidden_size=1024,
-    num_heads=16,
-    rngs=nnx.Rngs(0),
-    checkpoint_attention=True,  # Checkpoint attention
-    checkpoint_ffn=False,  # Don't checkpoint FFN
-    checkpoint_every_n=2,  # Checkpoint every 2nd layer
-)
-```
-
-### Checkpoint Policy Functions
-
-Custom policies for what to checkpoint:
-
-```python
-from jax.ad_checkpoint import checkpoint_policies
-
-def custom_checkpoint_policy(
-    model: nnx.Module,
-    memory_budget: float = 0.5,
-) -> callable:
-    """Create custom checkpoint policy based on memory budget.
-
-    Args:
-        model: The model to checkpoint
-        memory_budget: Fraction of memory to use (0.5 = 50%)
-
-    Returns:
-        Policy function for selective checkpointing
-    """
-    # Analyze model to find expensive operations
-    def get_operation_cost(op_name: str) -> float:
-        """Estimate memory cost of operation."""
-        if "attention" in op_name:
-            return 1.0  # High cost (quadratic)
-        elif "ffn" in op_name or "linear" in op_name:
-            return 0.3  # Medium cost
-        elif "norm" in op_name:
-            return 0.1  # Low cost
-        else:
-            return 0.2  # Default
-
-    # Create policy
-    def should_checkpoint(primitive, *args, **kwargs):
-        """Decide whether to checkpoint this operation."""
-        op_name = str(primitive).lower()
-        cost = get_operation_cost(op_name)
-
-        # Checkpoint if cost exceeds budget threshold
-        return cost > (1.0 - memory_budget)
-
-    return should_checkpoint
-
-
-# Use custom policy
-policy = custom_checkpoint_policy(model, memory_budget=0.7)
-
-# Apply policy to model
-@jax_checkpoint(policy=policy)
-def forward_with_policy(model, x):
-    return model(x)
-
-output = forward_with_policy(model, x)
-```
-
-### Remat (Rematerialization)
-
-JAX's automatic checkpointing using `jax.checkpoint` with policies:
-
-```python
-import jax
-from jax.ad_checkpoint import checkpoint as jax_checkpoint
-from flax import nnx
-
-class RematModel(nnx.Module):
-    """Model using JAX remat for automatic checkpointing."""
-
-    def __init__(
-        self,
-        num_layers: int,
-        hidden_dim: int,
-        *,
-        rngs: nnx.Rngs,
-        checkpoint_policy: str = "everything_saveable",
-    ):
-        super().__init__()
-        self.checkpoint_policy = checkpoint_policy
-
-        self.layers = [
-            nnx.Linear(hidden_dim, hidden_dim, rngs=rngs)
-            for _ in range(num_layers)
-        ]
-
-    def _forward_layer(self, layer, x):
-        """Forward pass through single layer."""
-        return nnx.relu(layer(x))
-
-    def __call__(self, x: jax.Array) -> jax.Array:
-        """Forward pass with remat policy."""
-        # Choose checkpointing policy
-        if self.checkpoint_policy == "everything_saveable":
-            # Save everything that doesn't require recomputation
-            policy = jax.checkpoint_policies.everything_saveable
-        elif self.checkpoint_policy == "nothing_saveable":
-            # Recompute everything (maximum memory savings)
-            policy = jax.checkpoint_policies.nothing_saveable
-        elif self.checkpoint_policy == "dots_with_no_batch_dims":
-            # Only checkpoint matrix multiplications
-            policy = jax.checkpoint_policies.dots_with_no_batch_dims_saveable
-        else:
-            policy = None
-
-        # Apply checkpointing with policy
-        for layer in self.layers:
-            if policy:
-                x = jax_checkpoint(
-                    lambda x: self._forward_layer(layer, x),
-                    policy=policy
-                )(x)
-            else:
-                x = self._forward_layer(layer, x)
-
-        return x
-
-
-# Compare policies
-for policy in ["everything_saveable", "nothing_saveable", "dots_with_no_batch_dims"]:
-    model = RematModel(
-        num_layers=50,
-        hidden_dim=1024,
-        rngs=nnx.Rngs(0),
-        checkpoint_policy=policy,
-    )
-
-    # Measure memory and time
-    x = jnp.ones((32, 1024))
-
-    def loss_fn(model, x):
-        return jnp.mean(model(x) ** 2)
-
-    # Training step
-    loss, grads = nnx.value_and_grad(loss_fn)(model, x)
-
-    print(f"Policy: {policy}")
-    print(f"  Loss: {loss}")
-    # Memory and time would vary by policy
-```
-
-### Memory-Time Trade-off Analysis
-
-```python
-import time
 import jax
 import jax.numpy as jnp
 from flax import nnx
 
-def benchmark_checkpointing(
-    num_layers: int,
-    hidden_dim: int,
-    batch_size: int,
-    checkpoint_every_n: int = 1,
-) -> dict:
-    """Benchmark different checkpointing strategies."""
-    results = {}
-
-    for strategy in ["none", "all", "selective"]:
-        # Create model
-        if strategy == "none":
-            # No checkpointing
-            model = create_standard_model(num_layers, hidden_dim)
-        elif strategy == "all":
-            # Checkpoint every layer
-            model = create_checkpointed_model(
-                num_layers, hidden_dim, checkpoint_every_n=1
-            )
-        else:
-            # Selective checkpointing
-            model = create_checkpointed_model(
-                num_layers, hidden_dim, checkpoint_every_n=checkpoint_every_n
-            )
-
-        # Measure time and memory
-        x = jnp.ones((batch_size, hidden_dim))
-
-        def loss_fn(model, x):
-            return jnp.mean(model(x) ** 2)
-
-        # Warmup
-        loss, grads = nnx.value_and_grad(loss_fn)(model, x)
-
-        # Benchmark
-        start = time.time()
-        for _ in range(10):
-            loss, grads = nnx.value_and_grad(loss_fn)(model, x)
-        duration = (time.time() - start) / 10
-
-        results[strategy] = {
-            "time_per_step": duration,
-            "loss": float(loss),
-        }
-
-    return results
+from artifex.generative_models.core.gradient_checkpointing import apply_remat
 
 
-# Run benchmark
-results = benchmark_checkpointing(
-    num_layers=50,
-    hidden_dim=1024,
-    batch_size=32,
-    checkpoint_every_n=5,
-)
+class Block(nnx.Module):
+    """A residual feed-forward block."""
 
-for strategy, metrics in results.items():
-    print(f"\n{strategy.upper()}:")
-    print(f"  Time per step: {metrics['time_per_step']:.3f}s")
-    print(f"  Loss: {metrics['loss']:.4f}")
+    def __init__(self, features: int, *, rngs: nnx.Rngs) -> None:
+        self.norm = nnx.LayerNorm(features, rngs=rngs)
+        self.up = nnx.Linear(features, 4 * features, rngs=rngs)
+        self.down = nnx.Linear(4 * features, features, rngs=rngs)
 
-# Typical results:
-# NONE: Fast (1.0x), high memory (1.0x)
-# ALL: Slow (1.3x), low memory (0.5x)
-# SELECTIVE: Medium (1.15x), medium memory (0.7x)
-```
+    def __call__(self, x: jax.Array) -> jax.Array:
+        return x + self.down(nnx.gelu(self.up(self.norm(x))))
 
-## Checkpointing Strategies
 
-Optimize when and how to checkpoint for best results.
-
-### Checkpoint Frequency
-
-```python
-class AdaptiveCheckpointing:
-    """Adaptive checkpoint frequency based on training dynamics."""
+class Network(nnx.Module):
+    """A stack of blocks that stores the activations between blocks only."""
 
     def __init__(
-        self,
-        base_interval: int = 1000,
-        min_interval: int = 500,
-        max_interval: int = 5000,
-    ):
-        self.base_interval = base_interval
-        self.min_interval = min_interval
-        self.max_interval = max_interval
+        self, features: int, num_blocks: int, *, rngs: nnx.Rngs, policy: str | None = None
+    ) -> None:
+        self.blocks = nnx.List([Block(features, rngs=rngs) for _ in range(num_blocks)])
+        self.policy = policy
 
-        self.loss_history = []
-        self.current_interval = base_interval
-
-    def should_checkpoint(self, step: int, loss: float) -> bool:
-        """Decide if we should checkpoint at this step."""
-        self.loss_history.append(loss)
-
-        # Always checkpoint at base interval
-        if step % self.current_interval == 0:
-            return True
-
-        # More frequent checkpointing if loss unstable
-        if len(self.loss_history) > 10:
-            recent_losses = self.loss_history[-10:]
-            loss_std = jnp.std(jnp.array(recent_losses))
-
-            if loss_std > 0.1:
-                # Unstable: Checkpoint more frequently
-                self.current_interval = max(
-                    self.min_interval,
-                    self.current_interval // 2
-                )
-            else:
-                # Stable: Checkpoint less frequently
-                self.current_interval = min(
-                    self.max_interval,
-                    self.current_interval * 2
-                )
-
-        return False
-
-    def force_checkpoint(self) -> bool:
-        """Force checkpoint (e.g., at end of epoch)."""
-        return True
+    def __call__(self, x: jax.Array) -> jax.Array:
+        run_block = apply_remat(Block.__call__, policy=self.policy)
+        for block in self.blocks:
+            x = run_block(block, x)
+        return x
 
 
-# Usage
-adaptive = AdaptiveCheckpointing(base_interval=1000)
+network = Network(features=64, num_blocks=12, rngs=nnx.Rngs(0))
+x = jax.random.normal(jax.random.key(0), (256, 64))
 
-for step in range(num_steps):
-    # Training step
-    loss, grads = nnx.value_and_grad(loss_fn)(model, batch)
-    optimizer.update(model, grads)  # NNX 0.11.0+ API
 
-    # Adaptive checkpointing
-    if adaptive.should_checkpoint(step, float(loss)):
-        save_checkpoint(checkpoint_manager, model, step)
+def mean_square(network: Network, x: jax.Array) -> jax.Array:
+    return jnp.mean(network(x) ** 2)
 
-    # Force checkpoint at epoch end
-    if (step + 1) % steps_per_epoch == 0:
-        save_checkpoint(checkpoint_manager, model, step)
+
+loss, grads = nnx.value_and_grad(mean_square)(network, x)
 ```
 
-### Checkpoint Sharding
+Artifex's `MLP` does the same for its own layers with
+`use_gradient_checkpointing=True`.
 
-Shard large checkpoints for faster I/O:
+### Choosing what to store
+
+A policy says which results inside the wrapped call are stored. The names are
+those of `jax.checkpoint_policies`:
+
+| Policy | Stored inside the wrapped call |
+| --- | --- |
+| `None` or `"nothing_saveable"` | nothing, so it uses the least memory |
+| `"dots_saveable"` | the results of matrix products |
+| `"dots_with_no_batch_dims_saveable"` | the results of matrix products without a batch dimension |
+| `"everything_saveable"` | everything, so nothing is computed twice |
+
+`policy` also takes a function from `jax.checkpoint_policies`, such as
+`save_only_these_names("attention")` for values marked with
+`jax.ad_checkpoint.checkpoint_name`.
+
+### Measuring the memory
+
+The compiler reports how much temporary memory a compiled step needs, without
+running it. Compare the policies on your own model before choosing one:
 
 ```python
-import orbax.checkpoint as ocp
-from flax import nnx
-import jax
+for policy in ("everything_saveable", "dots_saveable", "nothing_saveable"):
+    candidate = Network(features=64, num_blocks=12, rngs=nnx.Rngs(0), policy=policy)
+    graphdef, state = nnx.split(candidate)
 
-def save_sharded_checkpoint(
-    checkpoint_manager,
-    model,
-    step: int,
-    num_shards: int = 4,
-):
-    """Save checkpoint sharded across multiple files."""
-    model_state = nnx.state(model)
+    def objective(state, x):
+        return mean_square(nnx.merge(graphdef, state), x)
 
-    # Get all devices
-    devices = jax.devices()
-
-    # Shard model state across devices
-    # This enables parallel I/O
-    sharded_state = jax.tree.map(
-        lambda x: jax.device_put(x, devices[0]),
-        model_state
-    )
-
-    # Create save args with sharding
-    save_args = ocp.args.Composite(
-        model=ocp.args.StandardSave(sharded_state)
-    )
-
-    # Save (Orbax automatically shards large arrays)
-    checkpoint_manager.save(step, args=save_args)
-    checkpoint_manager.wait_until_finished()
-
-    return checkpoint_manager
-
-
-# Load sharded checkpoint
-def load_sharded_checkpoint(
-    checkpoint_manager,
-    model_template,
-    step=None,
-):
-    """Load sharded checkpoint."""
-    if step is None:
-        step = checkpoint_manager.latest_step()
-
-    if step is None:
-        return None, None
-
-    model_state = nnx.state(model_template)
-
-    restore_args = ocp.args.Composite(
-        model=ocp.args.StandardRestore(model_state)
-    )
-
-    # Restore (Orbax automatically handles sharded loading)
-    restored_data = checkpoint_manager.restore(step, args=restore_args)
-
-    nnx.update(model_template, restored_data["model"])
-
-    return model_template, step
+    compiled = jax.jit(jax.value_and_grad(objective)).lower(state, x).compile()
+    print(policy, compiled.memory_analysis().temp_size_in_bytes)
 ```
+
+Time the compiled step on the device you train on as well, since the extra
+computation is the price of the memory. Wrapping every second or third block
+stores more and recomputes less.
 
 ### Checkpoint Validation
 
 A checkpoint's items describe their own trees, and a template whose tree does
 not match raises `ValueError` from `store.restore`. To check that a checkpoint
-reproduces the model's outputs, restore it onto a fresh template and compare:
+reproduces the model's outputs, restore it onto a fresh template and compare.
+Use a call that draws no random numbers, such as the decoder here:
 
 ```python
 import jax.numpy as jnp
 from flax import nnx
 from substrax.checkpoint import OrbaxCheckpointStore
 
-sample = jnp.ones((2, 10))
-expected = model(sample)
+latents = jax.random.normal(jax.random.key(4), (2, 16))
+expected = model.decode(latents)
 
 with OrbaxCheckpointStore("./checkpoints") as store:
     store.save(100, {"model": nnx.state(model)})
@@ -678,7 +271,7 @@ with OrbaxCheckpointStore("./checkpoints") as store:
     checkpoint = store.restore(100, templates={"model": nnx.state(restored)})
 nnx.update(restored, checkpoint.items["model"])
 
-assert jnp.allclose(restored(sample), expected, atol=1e-6)
+assert jnp.array_equal(restored.decode(latents), expected)
 ```
 
 ## Recovery and Resumption
@@ -690,16 +283,22 @@ state from the latest step in `checkpoint_dir` and sets `trainer.step`, so a
 training script resumes with one call:
 
 ```python
+from artifex.generative_models.core.configuration import OptimizerConfig, TrainingConfig
 from artifex.generative_models.training import Trainer
 
-trainer = Trainer(model=model, training_config=config, loss_fn=loss_fn, workdir="./run")
+training_config = TrainingConfig(
+    name="training",
+    optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-3),
+)
+trainer = Trainer(model=model, training_config=training_config, loss_fn=loss_fn, workdir="./run")
 try:
     trainer.load_checkpoint()
     print(f"Resumed from step {trainer.step}")
 except FileNotFoundError:
     print("No checkpoint found, starting from scratch")
 
-trainer.train(train_data, num_epochs=num_epochs)
+train_data = {"image": jax.random.uniform(jax.random.key(3), (256, 28, 28, 1))}
+trainer.train(train_data, num_epochs=2, batch_size=64)
 ```
 
 Outside the trainer, save the model and optimizer items and restore them onto
@@ -734,83 +333,13 @@ def restore_newest_readable(store, templates):
 
 ## Best Practices
 
-### Model Checkpointing
-
-#### DO
-
-- ✅ **Save checkpoints regularly** - every N steps or epochs
-- ✅ **Save optimizer state** - needed for proper resumption
-- ✅ **Use async checkpointing** - don't block training
-- ✅ **Validate checkpoints** - ensure they load correctly
-- ✅ **Keep multiple checkpoints** - protect against corruption
-- ✅ **Save before evaluation** - preserve best models
-- ✅ **Use absolute paths** - avoid relative path issues
-- ✅ **Document checkpoint structure** - for reproducibility
-- ✅ **Version checkpoint format** - handle format changes
-- ✅ **Monitor disk space** - checkpoints can be large
-
-#### DON'T
-
-- ❌ **Don't save too frequently** - I/O overhead slows training
-- ❌ **Don't keep all checkpoints** - wastes disk space
-- ❌ **Don't skip validation** - corrupted checkpoints fail silently
-- ❌ **Don't modify checkpoint format** - breaks compatibility
-- ❌ **Don't checkpoint on all ranks** - only rank 0 in distributed
-- ❌ **Don't ignore save errors** - check for failures
-- ❌ **Don't use checkpoint path in model** - keep them separate
-- ❌ **Don't hardcode checkpoint paths** - use configuration
-- ❌ **Don't forget to wait_until_finished** - async saves need this
-- ❌ **Don't checkpoint during validation** - separate concerns
-
-### Gradient Checkpointing
-
-#### DO
-
-- ✅ **Profile before checkpointing** - measure actual memory usage
-- ✅ **Checkpoint expensive operations** - attention, large matmuls
-- ✅ **Use selective checkpointing** - balance memory vs. compute
-- ✅ **Checkpoint every N layers** - for very deep models
-- ✅ **Test memory savings** - verify reduction
-- ✅ **Monitor training speed** - checkpointing adds overhead
-- ✅ **Use with large batches** - maximize throughput
-- ✅ **Combine with model parallelism** - for extreme scale
-- ✅ **Document checkpoint strategy** - for reproducibility
-- ✅ **Benchmark different policies** - find optimal trade-off
-
-#### DON'T
-
-- ❌ **Don't checkpoint everything** - excessive recomputation
-- ❌ **Don't checkpoint cheap operations** - not worth overhead
-- ❌ **Don't assume memory savings** - measure actual usage
-- ❌ **Don't ignore speed penalty** - can be 30%+ slower
-- ❌ **Don't checkpoint randomly** - use principled strategies
-- ❌ **Don't checkpoint I/O operations** - data loading, logging
-- ❌ **Don't over-engineer policies** - start simple
-- ❌ **Don't forget to profile** - optimization without data is guessing
-- ❌ **Don't checkpoint non-deterministic ops** - causes issues
-- ❌ **Don't mix checkpointing styles** - keep consistent
-
-## Summary
-
-Checkpointing in Artifex provides:
-
-1. **Model Checkpointing**: Save/restore model state with Orbax
-   - Automatic state management
-   - Async saves for efficiency
-   - Validation and recovery
-   - Flexible retention policies
-
-2. **Gradient Checkpointing**: Trade compute for memory
-   - Recompute activations in backward pass
-   - Selective checkpointing strategies
-   - Policy-based automation
-   - 30-50% memory reduction
-
-3. **Best Practices**:
-   - Regular model checkpoints (every N steps)
-   - Selective gradient checkpoints (expensive ops)
-   - Validation and recovery procedures
-   - Balance memory, speed, and reliability
+- Save the optimizer state with the model. Without it a resumed run starts Adam's
+  moments from zero.
+- Set `max_to_keep`. Every step saved is a full copy of the state.
+- Restore a checkpoint once early in a project, as under
+  [Checkpoint Validation](#checkpoint-validation), and compare the outputs.
+- Use gradient checkpointing when the training step does not fit in memory. If it
+  fits, the recomputation only costs time.
 
 ## Next Steps
 

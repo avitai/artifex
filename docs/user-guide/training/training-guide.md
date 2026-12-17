@@ -1430,15 +1430,10 @@ import jax
 
 # Clear compilation cache
 jax.clear_caches()
-
-# 4. Use checkpointing for large models
-from jax.checkpoint import checkpoint
-
-@checkpoint
-def expensive_forward_pass(model, x):
-    """Forward pass with gradient checkpointing."""
-    return model(x)
 ```
+
+For a model whose activations do not fit, see
+[Gradient Checkpointing](../advanced/checkpointing.md#gradient-checkpointing).
 
 ## Best Practices
 
