@@ -806,7 +806,7 @@ max-complexity = 10
 "src/artifex/generative_models/training/trainers/gan_trainer.py" = ["PLR0913"]
 "src/artifex/generative_models/utils/code_analysis/dependency_analyzer.py" = ["ANN204", "C901", "PLR0912", "PTH123", "PTH201"]
 "src/artifex/generative_models/utils/code_analysis/test_structure_analyzer.py" = ["ANN204", "C901", "PLR0912", "PTH123"]
-"src/artifex/generative_models/utils/logging/metrics.py" = ["ANN003", "ANN204", "BLE001", "C901", "RET505", "TRY400"]
+"src/artifex/generative_models/utils/logging/metrics.py" = ["ANN003", "ANN204", "BLE001", "RET505"]
 "src/artifex/visualization/protein_viz.py" = ["ANN205", "B028", "B905", "C901", "PLR0913", "PTH123"]
 
 [tool.ruff.lint.pydocstyle]

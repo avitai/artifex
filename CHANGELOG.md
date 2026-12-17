@@ -297,6 +297,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `cycle_length` or a milestone. Such a warmup was ignored or failed in optax.
 - `MetricBase.__call__` takes `real_data` and `generated_data` and raises the `ValueError` of
   `validate_inputs` for inputs that the metric does not accept.
+- `MetricsLogger.compute_metrics` raises the error of a failing metric, with the metric's name as
+  a note, instead of logging it and returning the other results.
 
 ### Changed
 
