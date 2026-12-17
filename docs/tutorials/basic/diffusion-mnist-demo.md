@@ -373,7 +373,7 @@ examples/generative_models/image/diffusion/diffusion_mnist.ipynb
 pip install avitai-artifex
 
 # Verify installation
-python -c "import artifex; print(artifex.__version__)"
+python -c "from importlib.metadata import version; print(version('avitai-artifex'))"
 ```
 
 ### Issue: Slow Execution
