@@ -14,6 +14,10 @@ from flax import nnx
 
 from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.configuration.base_dataclass import ConfigDocument
+from artifex.generative_models.core.configuration.validation import (
+    validate_positive_float,
+    validate_positive_int,
+)
 
 
 class AudioRepresentation(Enum):
@@ -45,6 +49,15 @@ class AudioModalityConfig(ConfigDocument):
     n_fft: int = 1024
     duration: float = 2.0
     normalize: bool = True
+
+    def __post_init__(self) -> None:
+        """Check that the sizes and the duration are positive."""
+        super(AudioModalityConfig, self).__post_init__()
+        validate_positive_int(self.sample_rate, "sample_rate")
+        validate_positive_int(self.n_mel_channels, "n_mel_channels")
+        validate_positive_int(self.hop_length, "hop_length")
+        validate_positive_int(self.n_fft, "n_fft")
+        validate_positive_float(self.duration, "duration")
 
 
 class AudioGenerationProtocol(Protocol):
