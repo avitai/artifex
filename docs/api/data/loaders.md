@@ -196,6 +196,8 @@ def create_image_dataset(
 **Usage:**
 
 ```python
+import numpy as np
+from datarax.core.index_words import to_words
 from flax import nnx
 from artifex.generative_models.modalities.image.datasets import create_image_dataset
 
@@ -223,7 +225,7 @@ source = create_image_dataset(
     dataset_size=1000,
 )
 
-batch = source.get_batch(32)
+batch = source.get_batch(to_words(np.arange(32)))
 print(batch["images"].shape)  # (32, 28, 28, 1)
 ```
 
@@ -373,6 +375,8 @@ def create_text_dataset(
 **Usage:**
 
 ```python
+import numpy as np
+from datarax.core.index_words import to_words
 from flax import nnx
 from artifex.generative_models.modalities.text.datasets import create_text_dataset
 
@@ -397,8 +401,8 @@ source = create_text_dataset(
     max_length=64,
 )
 
-batch = source.get_batch(16)
-print(batch["text_tokens"].shape)  # (16, 64)
+batch = source.get_batch(to_words(np.arange(len(source))))
+print(batch["text_tokens"].shape)  # (3, 64)
 ```
 
 ---
@@ -475,6 +479,8 @@ def create_audio_dataset(
 **Usage:**
 
 ```python
+import numpy as np
+from datarax.core.index_words import to_words
 from flax import nnx
 from artifex.generative_models.modalities.audio.datasets import create_audio_dataset
 
@@ -489,7 +495,7 @@ source = create_audio_dataset(
     audio_types=("sine", "noise"),
 )
 
-batch = source.get_batch(8)
+batch = source.get_batch(to_words(np.arange(8)))
 print(batch["audio"].shape)  # (8, 16000)
 ```
 
@@ -621,6 +627,8 @@ def create_aligned_dataset(
 **Usage:**
 
 ```python
+import numpy as np
+from datarax.core.index_words import to_words
 from flax import nnx
 from artifex.generative_models.modalities.multi_modal.datasets import (
     create_synthetic_multi_modal_dataset,
@@ -640,7 +648,7 @@ source = create_synthetic_multi_modal_dataset(
     text_sequence_length=50,
 )
 
-batch = source.get_batch(16)
+batch = source.get_batch(to_words(np.arange(16)))
 print(batch["image"].shape)  # (16, 32, 32, 3)
 print(batch["text"].shape)   # (16, 50)
 
@@ -768,6 +776,8 @@ def create_simple_tabular_dataset(
 **Usage:**
 
 ```python
+import numpy as np
+from datarax.core.index_words import to_words
 from flax import nnx
 from artifex.generative_models.modalities.tabular.datasets import (
     create_synthetic_tabular_dataset,
@@ -793,8 +803,8 @@ source, config = create_simple_tabular_dataset(
     rngs=rngs,
 )
 
-batch = source.get_batch(32)
-print(list(batch.keys()))  # ['age', 'income', 'category', 'education', 'is_member']
+batch = source.get_batch(to_words(np.arange(32)))
+print(list(batch.data))  # ['age', 'income', 'category', 'education', 'is_member']
 ```
 
 ---
@@ -912,6 +922,8 @@ def create_simple_timeseries_dataset(
 **Usage:**
 
 ```python
+import numpy as np
+from datarax.core.index_words import to_words
 from flax import nnx
 from artifex.generative_models.modalities.timeseries.datasets import (
     create_synthetic_timeseries_dataset,
@@ -938,7 +950,7 @@ source = create_simple_timeseries_dataset(
     rngs=rngs,
 )
 
-batch = source.get_batch(16)
+batch = source.get_batch(to_words(np.arange(16)))
 print(batch["timeseries"].shape)  # (16, 50, 1)
 ```
 
@@ -953,7 +965,7 @@ print(batch["timeseries"].shape)  # (16, 50, 1)
 | `__len__()` | Total number of samples |
 | `__getitem__(idx)` | Get a single sample as a dict |
 | `__iter__()` | Iterate over samples one at a time |
-| `get_batch(batch_size)` | Get a batch of samples as a dict of stacked arrays |
+| `get_batch(indices)` | Get the records the indices name, as one `Batch` of stacked arrays. `to_words` from `datarax.core.index_words` builds the indices |
 
 To build a full data pipeline with shuffling and batching:
 

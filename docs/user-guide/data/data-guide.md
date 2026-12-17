@@ -5,6 +5,8 @@ This guide covers loading and preprocessing data in Artifex. All dataset APIs fo
 ## Quick Start
 
 ```python
+import numpy as np
+from datarax.core.index_words import to_words
 import jax.numpy as jnp
 from flax import nnx
 from artifex.generative_models.modalities.image.datasets import create_image_dataset
@@ -19,7 +21,7 @@ sample = source[0]
 print(sample["images"].shape)  # (32, 32, 3)
 
 # Batch retrieval
-batch = source.get_batch(32)
+batch = source.get_batch(to_words(np.arange(32)))
 print(batch["images"].shape)  # (32, 32, 32, 3)
 
 # Length
@@ -52,7 +54,7 @@ from artifex.generative_models.modalities.image.datasets import (
 | `__len__()` | Total number of samples |
 | `__getitem__(index)` | Single-sample random access; returns a dict of per-key slices |
 | `__iter__()` | Iterate over samples one at a time |
-| `get_batch(batch_size)` | Stateful batch retrieval with internal index tracking |
+| `get_batch(indices)` | Get the records the indices name, as one `Batch` of stacked arrays. `to_words` from `datarax.core.index_words` builds the indices |
 
 All factory functions return a `MemorySource`, so the access patterns above work uniformly across modalities.
 
@@ -367,7 +369,6 @@ source = create_synthetic_multi_modal_dataset(
     num_samples=500,
     alignment_strength=0.9,
     rngs=rngs,
-    shuffle=True,
     image_shape=(64, 64, 3),
     audio_sample_rate=16000,
     audio_duration=1.0,
@@ -390,7 +391,6 @@ captions = jnp.zeros((100, 50), dtype=jnp.int32)
 source = create_paired_multi_modal_dataset(
     {"image": images, "text": captions},
     rngs=rngs,
-    shuffle=False,
 )
 ```
 
@@ -495,7 +495,6 @@ source = create_synthetic_timeseries_dataset(
     pattern_type="mixed",
     noise_level=0.1,
     rngs=rngs,
-    shuffle=True,
     trend_strength=0.5,
     seasonal_period=25,
 )
@@ -538,16 +537,19 @@ print(sample.keys())  # e.g. dict_keys(['images'])
 
 ```python
 for sample in source:
-    process(sample)
+    print(sample.keys())
 ```
 
 ### Batch Retrieval
 
-`get_batch` uses an internal index that advances automatically:
+`get_batch` returns the records that the indices name. The source keeps no position of its own:
 
 ```python
-batch1 = source.get_batch(32)  # samples 0-31
-batch2 = source.get_batch(32)  # samples 32-63
+import numpy as np
+from datarax.core.index_words import to_words
+
+batch1 = source.get_batch(to_words(np.arange(32)))  # samples 0-31
+batch2 = source.get_batch(to_words(np.arange(32, 64)))  # samples 32-63
 ```
 
 ### Shuffling
@@ -611,7 +613,7 @@ for batch in pipeline:
 ## Performance Tips
 
 - **Batch size** -- choose a batch size that divides your dataset evenly: an epoch's last batch holds the records left, and a short batch compiles once more. `Pipeline` gathers each batch through the source's stateless `get_records(indices)` interface.
-- **Shuffling** -- enable `shuffle=True` in the factory or `MemorySourceConfig` for training. Disable it for deterministic evaluation.
+- **Shuffling** -- pass `shuffle=True` to the `Pipeline` for training. Disable it for deterministic evaluation.
 - **JIT compilation** -- `Pipeline.step` and iteration run one compiled step; for whole-epoch JIT use `pipeline.scan(step_fn, length=n_batches, modules=(model, optimizer))`.
 - **Device transfer** -- use `from datarax.distributed import prefetch_to_device` to asynchronously transfer batches to the accelerator.
 
@@ -625,7 +627,7 @@ for batch in pipeline:
 |---|---|
 | `generate_synthetic_images(n, *, height, width, channels, pattern_type)` | `dict` with `"images"` |
 | `generate_mnist_like_images(n, *, height, width, channels, num_classes)` | `dict` with `"images"`, `"labels"` |
-| `create_image_dataset(type, config?, *, rngs, shuffle, **kw)` | `MemorySource` |
+| `create_image_dataset(type, config?, *, rngs, **kw)` | `MemorySource` |
 
 ### Text
 
@@ -634,14 +636,14 @@ for batch in pipeline:
 | `generate_synthetic_text_data(n, *, vocab_size, max_length, pattern_type, ...)` | `dict` with `"text_tokens"`, `"index"` |
 | `generate_text_from_strings(texts, *, vocab_size, max_length, ...)` | `dict` with `"text_tokens"`, `"index"` |
 | `simple_tokenize(text, *, vocab_size, max_length, ...)` | `jnp.ndarray` of shape `(max_length,)` |
-| `create_text_dataset(type, *, rngs, shuffle, **kw)` | `MemorySource` |
+| `create_text_dataset(type, *, rngs, **kw)` | `MemorySource` |
 
 ### Audio
 
 | Function | Returns |
 |---|---|
 | `generate_synthetic_audio(n, *, sample_rate, duration, normalize, audio_types)` | `dict` with `"audio"` |
-| `create_audio_dataset(type, config?, *, rngs, shuffle, **kw)` | `MemorySource` |
+| `create_audio_dataset(type, config?, *, rngs, **kw)` | `MemorySource` |
 
 ### Multi-Modal
 
@@ -649,7 +651,7 @@ for batch in pipeline:
 |---|---|
 | `generate_multi_modal_data(modalities, n, *, alignment_strength, ...)` | `dict` with per-modality keys + `"alignment_score"`, `"latent"` |
 | `create_synthetic_multi_modal_dataset(modalities, n, strength, *, rngs, ...)` | `MemorySource` |
-| `create_paired_multi_modal_dataset(data, alignments?, *, rngs, shuffle)` | `MemorySource` |
+| `create_paired_multi_modal_dataset(data, alignments?, *, rngs)` | `MemorySource` |
 | `create_aligned_dataset(source_data, targets, model?, *, rngs)` | `MemorySource` |
 
 ### Tabular
@@ -659,7 +661,7 @@ for batch in pipeline:
 | `generate_synthetic_tabular_data(config, n, *, key)` | `dict` with per-feature keys |
 | `compute_feature_statistics(data, config, n)` | `dict` of stats per feature |
 | `create_synthetic_tabular_dataset(num_features, n, ratios..., *, rngs)` | `(MemorySource, TabularModalityConfig)` |
-| `create_simple_tabular_dataset(n, split?, *, rngs, shuffle)` | `(MemorySource, TabularModalityConfig)` |
+| `create_simple_tabular_dataset(n, split?, *, rngs)` | `(MemorySource, TabularModalityConfig)` |
 
 ### Timeseries
 
@@ -667,4 +669,4 @@ for batch in pipeline:
 |---|---|
 | `generate_synthetic_timeseries(n, *, seq_len, num_features, pattern, noise, ...)` | `dict` with `"timeseries"` |
 | `create_synthetic_timeseries_dataset(seq_len, features, n, pattern, noise, *, rngs)` | `MemorySource` |
-| `create_simple_timeseries_dataset(seq_len, n, *, rngs, shuffle)` | `MemorySource` |
+| `create_simple_timeseries_dataset(seq_len, n, *, rngs)` | `MemorySource` |

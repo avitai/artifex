@@ -123,26 +123,28 @@ classDiagram
         +output_shape: tuple
         +generate()
         +loss_fn()
+        +process()
     }
 
     class TextModality {
         +vocab_size: int
         +max_length: int
-        +tokenize()
-        +detokenize()
+        +preprocess_text()
+        +postprocess_tokens()
+        +process()
     }
 
     class AudioModality {
-        +sample_rate: int
-        +duration: float
-        +process_audio()
-        +compute_spectrogram()
+        +n_time_steps: int
+        +output_shape: tuple
+        +generate()
+        +loss_fn()
     }
 
     Modality <|.. BaseModalityImplementation
-    BaseModalityImplementation <|-- ImageModality
-    BaseModalityImplementation <|-- TextModality
-    BaseModalityImplementation <|-- AudioModality
+    BaseModalityImplementation <|-- MultiModalModality
+    BaseModalityImplementation <|-- TabularModality
+    BaseModalityImplementation <|-- TimeseriesModality
 ```
 
 `BaseModalityConfig` is a frozen typed runtime config from the core configuration layer. Image, audio, timeseries, tabular, and multi-modal runtime configs follow the same immutable dataclass contract.
@@ -152,7 +154,11 @@ classDiagram
 #### Image Modality
 
 ```python
-from artifex.generative_models.modalities import ImageModality, ImageModalityConfig, ImageRepresentation
+from artifex.generative_models.modalities.image import (
+    ImageModality,
+    ImageModalityConfig,
+    ImageRepresentation,
+)
 
 # Configure image modality
 config = ImageModalityConfig(
@@ -181,8 +187,8 @@ print(f"Output shape: {modality.output_shape}")  # (64, 64, 3)
 #### Text Modality
 
 ```python
+from artifex.generative_models.core.configuration import ModalityConfig
 from artifex.generative_models.modalities import TextModality
-from artifex.configs import ModalityConfig
 
 # Configure text modality
 config = ModalityConfig(
@@ -203,8 +209,8 @@ config = ModalityConfig(
 modality = TextModality(config=config, rngs=rngs)
 
 # Tokenize text
-tokens = modality.tokenize("Hello world")
-print(f"Tokens: {tokens.shape}")  # (512,) - padded to max_length
+tokens = modality.preprocess_text(["Hello world", "A longer sentence"])
+print(f"Tokens: {tokens.shape}")  # (2, 512): each text is padded to max_length
 ```
 
 **Key features:**
@@ -281,9 +287,11 @@ All datasets in Artifex are backed by `MemorySource` from the `datarax` library.
 - `len(source)` -- total number of samples
 - `source[i]` -- retrieve a single sample by index (including negative indices)
 - `iter(source)` -- iterate over all samples one by one
-- `source.get_batch(batch_size)` -- retrieve a stacked batch of samples
+- `source.get_batch(indices)` -- retrieve the samples that the indices name, stacked into one batch
 
 ```python
+import numpy as np
+from datarax.core.index_words import to_words
 from flax import nnx
 from artifex.generative_models.modalities.image.datasets import create_image_dataset
 
@@ -304,7 +312,7 @@ for sample in source:
     print(sample["images"].shape)  # (32, 32, 3)
 
 # Batching
-batch = source.get_batch(16)
+batch = source.get_batch(to_words(np.arange(16)))
 print(batch["images"].shape)  # (16, 32, 32, 3)
 ```
 
@@ -315,6 +323,8 @@ print(batch["images"].shape)  # (16, 32, 32, 3)
 **Synthetic images** -- use `create_image_dataset()` with `dataset_type="synthetic"`:
 
 ```python
+import numpy as np
+from datarax.core.index_words import to_words
 from artifex.generative_models.modalities.image.datasets import create_image_dataset
 from flax import nnx
 
@@ -332,7 +342,7 @@ source = create_image_dataset(
 )
 
 # Get batch
-batch = source.get_batch(32)
+batch = source.get_batch(to_words(np.arange(32)))
 print(batch["images"].shape)  # (32, 64, 64, 3)
 ```
 
@@ -355,6 +365,8 @@ source = create_image_dataset("synthetic", config=config, rngs=rngs, dataset_siz
 **MNIST-like images** -- use `create_image_dataset()` with `dataset_type="mnist_like"`:
 
 ```python
+import numpy as np
+from datarax.core.index_words import to_words
 from artifex.generative_models.modalities.image.datasets import create_image_dataset
 from flax import nnx
 
@@ -372,7 +384,7 @@ source = create_image_dataset(
 )
 
 # Get labeled batch
-batch = source.get_batch(128)
+batch = source.get_batch(to_words(np.arange(128)))
 print(batch["images"].shape)  # (128, 28, 28, 1)
 print(batch["labels"].shape)  # (128,)
 ```
@@ -382,6 +394,8 @@ print(batch["labels"].shape)  # (128,)
 **Synthetic text** -- use `create_text_dataset()` with `dataset_type="synthetic"`:
 
 ```python
+import numpy as np
+from datarax.core.index_words import to_words
 from artifex.generative_models.modalities.text.datasets import create_text_dataset
 from flax import nnx
 
@@ -398,7 +412,7 @@ source = create_text_dataset(
 )
 
 # Get batch
-batch = source.get_batch(32)
+batch = source.get_batch(to_words(np.arange(32)))
 print(batch["text_tokens"].shape)  # (32, 512)
 ```
 
@@ -436,6 +450,8 @@ for sample in source:
 **Synthetic audio** -- use `create_audio_dataset()` with `dataset_type="synthetic"`:
 
 ```python
+import numpy as np
+from datarax.core.index_words import to_words
 from artifex.generative_models.modalities.audio.datasets import create_audio_dataset
 from flax import nnx
 
@@ -456,7 +472,7 @@ sample = source[0]
 print(sample["audio"].shape)  # (16000,) - 1 second at 16 kHz
 
 # Get batch
-batch = source.get_batch(16)
+batch = source.get_batch(to_words(np.arange(16)))
 print(batch["audio"].shape)  # (16, 16000)
 ```
 
@@ -491,7 +507,7 @@ sequenceDiagram
     DS->>DS: Apply transforms
 
     Note over PP: Preprocessing
-    DS->>PP: get_batch(batch_size)
+    DS->>PP: Batch of records
     PP->>PP: Normalize
     PP->>PP: Augment (if enabled)
     PP->>PP: Validate shapes
@@ -533,80 +549,115 @@ for batch in pipeline:
     # Training step ...
 ```
 
-You can also use `get_batch()` directly on the source for quick prototyping:
+For quick prototyping, `get_batch()` reads the records that the indices name straight from the source:
 
 ```python
-batch = source.get_batch(64)
+import numpy as np
+from datarax.core.index_words import to_words
+
+batch = source.get_batch(to_words(np.arange(64)))
 print(batch["images"].shape)  # (64, 64, 64, 3)
 ```
 
 ## Preprocessing
 
-Each modality provides preprocessing functionality through the `BaseProcessor` interface:
+The image and text modalities prepare their own data. Spectrograms of audio come from an extension.
 
 ### Image Preprocessing
 
-```python
-from artifex.generative_models.modalities.image.base import ImageModality
+`ImageProcessor` scales pixel values, and `ImageModality.process` flattens images for multi-modal
+fusion:
 
-# Create modality with preprocessing
+```python
+import jax.numpy as jnp
+from flax import nnx
+
+from artifex.generative_models.modalities.image import (
+    ImageModality,
+    ImageModalityConfig,
+    ImageProcessor,
+    ImageRepresentation,
+)
+
+rngs = nnx.Rngs(0)
+
 config = ImageModalityConfig(
     representation=ImageRepresentation.RGB,
     height=64,
     width=64,
-    normalize=True,  # Normalize to [0, 1]
-    augmentation=True  # Enable augmentation
+    normalize=True,  # scale to [0, 1]; False scales to [-1, 1]
 )
 
-modality = ImageModality(config=config, rngs=rngs)
+pixels = jnp.full((8, 64, 64, 3), 255.0)  # values in [0, 255]
 
-# Process raw image data
-raw_images = jnp.array([...])  # Raw pixel values
-processed = modality.process(raw_images)
+images = ImageProcessor(config, rngs=rngs).normalize(pixels)
+print(images.shape, images.max())  # (8, 64, 64, 3) 1.0
 
-# Processed images are:
-# - Resized to (64, 64)
-# - Normalized to [0, 1] (or [-1, 1] if normalize=False)
-# - Augmented (if enabled)
+features = ImageModality(config=config, rngs=rngs).process(images)
+print(features.shape)  # (8, 12288): one flat vector per image
 ```
+
+`normalize` does not resize. Images must already have the size the model expects.
 
 ### Text Preprocessing
 
+`TextModality.preprocess_text` splits each text into words, gives every word an integer id, puts the
+BOS and EOS tokens around them and pads or truncates to `max_length`:
+
 ```python
-from artifex.generative_models.modalities.text.base import TextModality
+from artifex.generative_models.core.configuration import ModalityConfig
+from artifex.generative_models.modalities import TextModality
 
-# Text preprocessing handles:
-# - Tokenization
-# - Vocabulary mapping
-# - Special token insertion (BOS/EOS)
-# - Padding/truncation to max_length
+text_modality = TextModality(
+    config=ModalityConfig(
+        name="text",
+        modality_name="text",
+        metadata={"text_params": {"vocab_size": 10000, "max_length": 512}},
+    ),
+    rngs=rngs,
+)
 
-text = "Hello world, this is a test sentence"
-tokens = text_modality.tokenize(text)
-print(tokens.shape)  # (512,) - padded to max_length
+tokens = text_modality.preprocess_text("Hello world, this is a test sentence")
+print(tokens.shape)  # (1, 512): one row per text
+```
 
-# Detokenization
-recovered_text = text_modality.detokenize(tokens)
+A word's id is a hash of the word, so the original words cannot be recovered.
+`postprocess_tokens` returns one placeholder per id, which shows where a sequence starts and ends:
+
+```python
+print(text_modality.postprocess_tokens(tokens))  # ['token_... token_...']
 ```
 
 ### Audio Preprocessing
 
+`SpectralAnalysis` computes spectrograms of a waveform:
+
 ```python
-from artifex.generative_models.modalities.audio.base import AudioModality
+import jax.numpy as jnp
 
-# Audio preprocessing handles:
-# - Resampling to target sample rate
-# - Duration normalization
-# - Amplitude normalization
-# - Spectrogram computation
+from artifex.generative_models.core.configuration import AudioSpectralConfig
+from artifex.generative_models.extensions.audio_processing import SpectralAnalysis
 
-raw_audio = load_audio_file("audio.wav")
-processed = audio_modality.process(raw_audio)
+spectral = SpectralAnalysis(
+    config=AudioSpectralConfig(
+        name="spectral",
+        sample_rate=16000,
+        n_fft=1024,
+        hop_length=256,
+        n_mels=80,
+    ),
+    rngs=rngs,
+)
 
-# Compute mel-spectrogram
-mel_spec = audio_modality.compute_mel_spectrogram(processed)
-print(mel_spec.shape)  # (n_mels, n_frames)
+time = jnp.arange(16000) / 16000
+audio = jnp.sin(2 * jnp.pi * 440 * time)  # one second of a 440 Hz tone
+
+mel_spectrogram = spectral.compute_mel_spectrogram(audio)
+print(mel_spectrogram.shape)  # (80, 64): mel bands, frames
 ```
+
+The waveform must already have the sample rate of the config, since nothing here resamples it. See
+[Audio Modality Guide](../modalities/audio.md) for the other spectral features.
 
 ## Configuration
 
@@ -634,7 +685,7 @@ config = ImageModalityConfig(
 ### Text Configuration
 
 ```python
-from artifex.configs import ModalityConfig
+from artifex.generative_models.core.configuration import ModalityConfig
 
 config = ModalityConfig(
     name="text",
@@ -675,7 +726,11 @@ Here is a complete example showing how to set up a data pipeline for training:
 ```python
 from datarax import Pipeline
 from flax import nnx
-from artifex.generative_models.modalities import ImageModality, ImageModalityConfig, ImageRepresentation
+from artifex.generative_models.modalities.image import (
+    ImageModality,
+    ImageModalityConfig,
+    ImageRepresentation,
+)
 from artifex.generative_models.modalities.image.datasets import create_image_dataset
 
 # Initialize RNG
@@ -714,13 +769,16 @@ val_source = create_image_dataset(
 
 # Build batched pipelines
 batch_size = 128
-train_pipeline = Pipeline(source=train_source, stages=[], batch_size=batch_size, rngs=nnx.Rngs(0))
+train_pipeline = Pipeline(
+    source=train_source, stages=[], batch_size=batch_size, rngs=nnx.Rngs(0), shuffle=True
+)
 val_pipeline = Pipeline(source=val_source, stages=[], batch_size=batch_size, rngs=nnx.Rngs(1))
 
 # Training loop
 num_epochs = 10
 
 for epoch in range(num_epochs):
+    train_pipeline.reset()  # Start the next pass: new order, all batches
     for batch in train_pipeline:
         # Get images from batch
         images = batch["images"]
@@ -732,6 +790,7 @@ for epoch in range(num_epochs):
         # ... (use processed images for training)
 
     # Validation
+    val_pipeline.reset()
     for val_batch in val_pipeline:
         images = val_batch["images"]
         # Validation step
@@ -750,6 +809,16 @@ from artifex.generative_models.modalities import (
     list_modalities,
     register_modality,
 )
+from artifex.generative_models.modalities.image import ImageModality
+
+
+class CustomImageModality(ImageModality):
+    """An image modality that scales images to [-1, 1]."""
+
+    def process(self, data, **kwargs):
+        """Process the images, then scale them."""
+        return 2.0 * super().process(data, **kwargs) - 1.0
+
 
 # Register custom modality
 register_modality("custom_image", CustomImageModality)

@@ -434,46 +434,51 @@ Complete Deep Convolutional GAN model.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `config` | `DCGANConfiguration` | Required | DCGAN configuration |
+| `config` | `DCGANConfig` | Required | DCGAN configuration |
 | `rngs` | `nnx.Rngs` | Required | Random number generators |
 
 **Configuration**:
 
-Use `DCGANConfiguration` from `artifex.generative_models.core.configuration.gan`:
+Use `DCGANConfig` from `artifex.generative_models.core.configuration`:
 
 ```python
-from artifex.generative_models.core.configuration.gan import DCGANConfiguration
+from artifex.generative_models.core.configuration import (
+    ConvDiscriminatorConfig,
+    ConvGeneratorConfig,
+    DCGANConfig,
+)
 
-config = DCGANConfiguration(
-    image_size=64,                        # Image size (H=W)
-    channels=3,                           # Number of channels
-    latent_dim=100,                       # Latent dimension
-    gen_hidden_dims=(256, 128, 64, 32),  # Generator channels
-    disc_hidden_dims=(32, 64, 128, 256), # Discriminator channels
-    loss_type="vanilla",                  # Loss type
-    generator_lr=0.0002,                  # Generator learning rate
-    discriminator_lr=0.0002,              # Discriminator learning rate
-    beta1=0.5,                            # Adam β1
-    beta2=0.999,                          # Adam β2
+config = DCGANConfig(
+    name="dcgan",
+    generator=ConvGeneratorConfig(
+        name="generator",
+        latent_dim=100,
+        hidden_dims=(256, 128, 64, 32),  # Generator channels
+        output_shape=(3, 64, 64),  # (channels, height, width)
+        activation="relu",
+    ),
+    discriminator=ConvDiscriminatorConfig(
+        name="discriminator",
+        input_shape=(3, 64, 64),
+        hidden_dims=(32, 64, 128, 256),  # Discriminator channels
+        activation="leaky_relu",
+    ),
+    loss_type="vanilla",
+    generator_lr=0.0002,
+    discriminator_lr=0.0002,
+    beta1=0.5,  # Adam β1
+    beta2=0.999,  # Adam β2
 )
 ```
 
 **Example**:
 
 ```python
-from artifex.generative_models.models.gan import DCGAN
-from artifex.generative_models.core.configuration.gan import DCGANConfiguration
 from flax import nnx
 
-config = DCGANConfiguration(
-    image_size=64,
-    channels=3,
-    latent_dim=100,
-    gen_hidden_dims=(256, 128, 64, 32),
-    disc_hidden_dims=(32, 64, 128, 256),
-    loss_type="vanilla",
-)
+from artifex.generative_models.models.gan import DCGAN
 
+# `config` is the one built above
 dcgan = DCGAN(config, rngs=nnx.Rngs(params=0, dropout=1, sample=2))
 
 # Generate samples

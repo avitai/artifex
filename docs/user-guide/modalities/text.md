@@ -53,7 +53,7 @@ Artifex's text modality provides a unified interface for processing text data, h
 ### Basic Configuration
 
 ```python
-from artifex.configs import ModalityConfig
+from artifex.generative_models.core.configuration import ModalityConfig
 from artifex.generative_models.modalities import TextModality
 from flax import nnx
 
@@ -289,58 +289,22 @@ custom_dataset = create_text_dataset(
 
 ### Basic Tokenization
 
-Artifex's text datasets use simple hash-based tokenization:
+The modality and Artifex's text datasets split text on whitespace and take each word's id from a
+digest of the word:
 
 ```python
-def tokenize_text(text: str, config) -> jax.Array:
-    """Tokenize text to token IDs.
+# Uses the vocabulary size, length and special tokens of the modality's config
+tokens = text_modality.preprocess_text(["Hello world, this is a test", "Hello again"])
+print(tokens.shape)  # (2, 512)
+print(tokens[0, 0], tokens[0, 7])  # 2 3: the beginning and end tokens around six words
+print(bool(tokens[0, 1] == tokens[1, 1]))  # True: the same word has the same id
+```
 
-    Args:
-        text: Input text string
-        config: Text configuration
+A digest cannot be turned back into its word. `postprocess_tokens` drops the special tokens and
+writes each id as a placeholder word:
 
-    Returns:
-        Token sequence (max_length,)
-    """
-    # Get parameters from config
-    text_params = config.metadata.get("text_params", {})
-    vocab_size = text_params.get("vocab_size", 10000)
-    max_length = text_params.get("max_length", 512)
-    pad_token_id = text_params.get("pad_token_id", 0)
-    bos_token_id = text_params.get("bos_token_id", 2)
-    eos_token_id = text_params.get("eos_token_id", 3)
-    case_sensitive = text_params.get("case_sensitive", False)
-
-    # Normalize case
-    if not case_sensitive:
-        text = text.lower()
-
-    # Split into words
-    words = text.strip().split()
-
-    # Convert to tokens
-    tokens = [bos_token_id]  # Add BOS
-
-    for word in words:
-        # Simple hash-based token ID
-        token_id = hash(word) % (vocab_size - 4) + 4
-        tokens.append(token_id)
-
-    tokens.append(eos_token_id)  # Add EOS
-
-    # Pad or truncate
-    if len(tokens) > max_length:
-        tokens = tokens[:max_length]
-    else:
-        tokens.extend([pad_token_id] * (max_length - len(tokens)))
-
-    return jnp.array(tokens, dtype=jnp.int32)
-
-# Usage
-text = "Hello world, this is a test"
-tokens = tokenize_text(text, text_config)
-print(tokens.shape)  # (512,)
-print(tokens[:10])  # [2, 5234, 8761, 1234, 9876, 4321, 6543, 3, 0, 0]
+```python
+print(text_modality.postprocess_tokens(tokens)[1])  # token_... token_...
 ```
 
 ### Word-level tokenizer
@@ -360,48 +324,6 @@ print(tokenizer.decode_batch(ids))  # ['token_10 token_11', 'token_12']
 
 # Masking draws from the key it is given
 masked, is_masked = tokenizer.apply_masking(ids, key=jax.random.key(0))
-```
-
-### Detokenization
-
-```python
-def detokenize_tokens(tokens: jax.Array, config) -> str:
-    """Convert tokens back to text.
-
-    Args:
-        tokens: Token sequence
-        config: Text configuration
-
-    Returns:
-        Detokenized text string
-    """
-    text_params = config.metadata.get("text_params", {})
-    pad_token_id = text_params.get("pad_token_id", 0)
-    bos_token_id = text_params.get("bos_token_id", 2)
-    eos_token_id = text_params.get("eos_token_id", 3)
-
-    # Convert to list
-    token_list = tokens.tolist()
-
-    # Remove special tokens
-    filtered_tokens = []
-    for token in token_list:
-        if token in [pad_token_id, bos_token_id, eos_token_id]:
-            if token == eos_token_id:
-                break  # Stop at EOS
-            continue
-        filtered_tokens.append(token)
-
-    # Convert back to words (placeholder - in practice use vocabulary)
-    words = [f"token_{token}" for token in filtered_tokens]
-
-    return " ".join(words)
-
-# Usage
-text = "Hello world"
-tokens = tokenize_text(text, text_config)
-recovered = detokenize_tokens(tokens, text_config)
-print(recovered)
 ```
 
 ### Custom Tokenizers
@@ -752,58 +674,34 @@ print("Augmented: ", augmented)
 ### Sequence Shuffling
 
 ```python
-def shuffle_tokens(
-    tokens: jax.Array,
-    key,
-    shuffle_prob: float = 0.1
-):
-    """Randomly shuffle tokens within a window.
+def shuffle_tokens(tokens: jax.Array, key: jax.Array, shuffle_prob: float = 0.1) -> jax.Array:
+    """Shuffle the words of a sequence with a given probability.
 
     Args:
-        tokens: Token sequence
+        tokens: Token sequence (max_length,)
         key: Random key
-        shuffle_prob: Probability of shuffling each position
+        shuffle_prob: Probability of shuffling the sequence
 
     Returns:
-        Shuffled tokens
+        The sequence, with its special tokens where they were
     """
-    # Don't shuffle special tokens
-    special_tokens = jnp.array([0, 1, 2, 3])
-    is_special = jnp.isin(tokens, special_tokens)
+    apply_key, order_key = jax.random.split(key)
+    is_special = tokens < 4
 
-    # For simplicity, shuffle entire sequence
-    should_shuffle = jax.random.bernoulli(key, shuffle_prob)
+    # Word positions first: once in sequence order, once in a random order
+    slots = jnp.argsort(is_special)
+    noise = jax.random.uniform(order_key, tokens.shape)
+    source = jnp.argsort(jnp.where(is_special, jnp.inf, noise))
+    shuffled = tokens.at[slots].set(tokens[source])
 
-    def do_shuffle(t):
-        # Extract non-special tokens
-        non_special_mask = ~is_special
-        non_special_tokens = t[non_special_mask]
-
-        # Shuffle
-        shuffled_key = jax.random.key(0)
-        shuffled = jax.random.permutation(shuffled_key, non_special_tokens)
-
-        # Put back
-        result = t.copy()
-        result = jnp.where(non_special_mask, shuffled, t)
-        return result
-
-    result = jax.lax.cond(
-        should_shuffle,
-        do_shuffle,
-        lambda t: t,
-        tokens
-    )
-
-    return result
+    return jnp.where(jax.random.bernoulli(apply_key, shuffle_prob), shuffled, tokens)
 
 # Usage
 tokens = jnp.array([2, 100, 200, 300, 400, 3, 0, 0])
-key = jax.random.key(0)
 
-shuffled = shuffle_tokens(tokens, key, shuffle_prob=0.5)
+shuffled = shuffle_tokens(tokens, jax.random.key(0), shuffle_prob=1.0)
 print("Original: ", tokens)
-print("Shuffled: ", shuffled)
+print("Shuffled: ", shuffled)  # the four words in another order, 2, 3, 0, 0 in place
 ```
 
 ### Complete Augmentation Pipeline
@@ -857,8 +755,11 @@ def augment_text_batch(token_batch: jax.Array, key, vocab_size: int = 10000):
     return augmented
 
 # Usage in training
+from datarax import Pipeline
+
+pipeline = Pipeline(source=dataset, stages=[], batch_size=32, rngs=nnx.Rngs(0), shuffle=True)
 key = jax.random.key(0)
-for batch in data_loader:
+for batch in pipeline:
     key, subkey = jax.random.split(key)
     augmented_tokens = augment_text_batch(
         batch["text_tokens"],
@@ -873,11 +774,12 @@ for batch in data_loader:
 ### Computing Statistics
 
 ```python
-def compute_vocab_stats(dataset):
+def compute_vocab_stats(dataset, vocab_size: int):
     """Compute vocabulary statistics for dataset.
 
     Args:
         dataset: Text dataset
+        vocab_size: Size of the vocabulary
 
     Returns:
         Dictionary of statistics
@@ -905,7 +807,7 @@ def compute_vocab_stats(dataset):
 
     return {
         "unique_tokens": len(all_tokens),
-        "vocab_coverage": len(all_tokens) / dataset.vocab_size,
+        "vocab_coverage": len(all_tokens) / vocab_size,
         "avg_sequence_length": jnp.mean(jnp.array(sequence_lengths)),
         "max_sequence_length": max(sequence_lengths),
         "min_sequence_length": min(sequence_lengths),
@@ -914,7 +816,7 @@ def compute_vocab_stats(dataset):
     }
 
 # Usage
-stats = compute_vocab_stats(text_dataset)
+stats = compute_vocab_stats(text_dataset, vocab_size=10000)
 print(f"Unique tokens: {stats['unique_tokens']}")
 print(f"Vocab coverage: {stats['vocab_coverage']:.2%}")
 print(f"Avg sequence length: {stats['avg_sequence_length']:.1f}")
@@ -927,7 +829,7 @@ print(f"Most common tokens: {stats['most_common']}")
 
 ```python
 import jax
-import jax.numpy as jnp
+from datarax import Pipeline
 from flax import nnx
 from artifex.generative_models.modalities.text.datasets import create_text_dataset
 
@@ -953,22 +855,32 @@ val_dataset = create_text_dataset(
     max_length=256,
 )
 
+train_pipeline = Pipeline(
+    source=train_dataset,
+    stages=[],
+    batch_size=64,
+    rngs=nnx.Rngs(0),
+    shuffle=True,
+    drop_last=True,
+)
+val_pipeline = Pipeline(source=val_dataset, stages=[], batch_size=64, rngs=nnx.Rngs(0))
+
 # Training loop
 key = jax.random.key(42)
 
 for epoch in range(10):
-    for batch in train_dataset:
-        tokens = batch["text_tokens"]
-
+    train_pipeline.reset()  # Start the next pass: new order, all batches
+    for batch in train_pipeline:
         # Apply augmentation during training
         key, subkey = jax.random.split(key)
-        augmented_tokens = augment_text_batch(tokens[None], subkey, vocab_size=50000)
+        tokens = augment_text_batch(batch["text_tokens"], subkey, vocab_size=50000)
 
         # Training step
-        # loss = train_step(model, augmented_tokens)
+        # loss = train_step(model, tokens)
 
     # Validation (no augmentation)
-    for val_batch in val_dataset:
+    val_pipeline.reset()
+    for val_batch in val_pipeline:
         pass
         # val_loss = validate_step(model, val_batch["text_tokens"])
 
