@@ -329,6 +329,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `generate(duration=...)` sets the length of the clips in `BaseAudioModel`, and in `AudioModality`
   for spectrograms. Both used the configured duration. A duration that is not positive raises
   `ValueError`, where 0 used to mean the configured duration.
+- `TextProcessor.truncate_sequences` and `pad_sequences` accept `max_length=0`, and
+  `EnergyTrainer.run_mcmc_chain` and `generate_samples` accept `num_steps=0`. Zero used to mean the
+  configured value; only `None` does now.
 
 ### Removed
 
