@@ -74,18 +74,26 @@ from flax import nnx
 
 from artifex.generative_models.core.configuration import BoxConstraintConfig
 from artifex.generative_models.factory import create_model_with_extensions
+from artifex.generative_models.training.trainers import VAETrainer, VAETrainingConfig
 
 model, extensions = create_model_with_extensions(
     config,
     extensions_config={
-        "box_constraint": BoxConstraintConfig(name="pixel_range", lower=0.0, upper=1.0),
+        "box_constraint": BoxConstraintConfig(
+            name="pixel_range", lower=0.0, upper=1.0, value_key="reconstructed"
+        ),
     },
     rngs=nnx.Rngs(0),
 )
+
+# The objective adds the extensions' losses.
+trainer = VAETrainer(VAETrainingConfig(), extensions=extensions)
+loss_fn = trainer.create_loss_fn()
 ```
 
-The extension configs should already be typed and validated before they reach
-the factory boundary.
+The names are those of the extensions registry, and each config is a typed
+extension config. The loss and model extensions are assigned to
+`model.extensions`, so an optimizer built afterwards trains their parameters.
 
 ## Builder Architecture
 

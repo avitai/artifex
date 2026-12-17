@@ -277,6 +277,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`AutoregressiveTrainer` is an `nnx.Module`.** Compile its step as
   `nnx.jit(AutoregressiveTrainer.train_step)(trainer, model, optimizer, batch, key=key)`.
   `create_loss_fn` returns an `AutoregressiveObjective` module.
+- **`create_model_with_extensions` assigns the loss and model extensions to `model.extensions`**, so
+  an optimizer built afterwards trains their parameters and a checkpoint of the model holds their
+  state. A name the model already uses is refused. It still returns the extensions, typed
+  `dict[str, Extension]`; give them to the objective, as in `VAETrainer(config, extensions=...)`.
 
 ### Changed
 
