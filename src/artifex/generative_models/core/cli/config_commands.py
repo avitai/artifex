@@ -4,32 +4,13 @@ import dataclasses
 import json
 import sys
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
 import yaml  # pyright: ignore[reportMissingModuleSource]
-from dacite import DaciteError
 
-from artifex.configs import (
-    DataConfig,
-    DistributedConfig,
-    ExperimentConfig,
-    ExperimentTemplateConfig,
-    get_config_path,
-    get_data_config,
-    get_inference_config,
-    get_protein_extensions_config,
-    get_training_config,
-    HyperparamSearchConfig,
-    load_experiment_config,
-    ProteinExtensionsConfig,
-    template_manager,
-    TrainingConfig,
-)
-from artifex.configs.utils.config_loader import load_yaml_config
-from artifex.configs.utils.error_handling import (
-    ConfigError,
-    ConfigValidationError,
-)
+from artifex.configs import template_manager
+from artifex.configs.utils.config_loader import load_config_document, load_yaml_config
+from artifex.configs.utils.error_handling import ConfigError
 from artifex.generative_models.core.configuration.base_dataclass import (
     ConfigDocument,
     to_plain_data,
@@ -38,50 +19,8 @@ from artifex.generative_models.core.configuration.management.versioning import (
     ConfigVersion,
     ConfigVersionRegistry,
 )
-from artifex.generative_models.core.configuration.model_creation import (
-    materialize_model_creation_config,
-)
 
 
-_DIFFUSION_INFERENCE_FIELDS = frozenset(
-    {
-        "sampler",
-        "timesteps",
-        "temperature",
-        "sample_with_classifier_guidance",
-        "guidance_scale",
-        "save_intermediate_steps",
-        "intermediate_step_interval",
-        "seed",
-    }
-)
-_PROTEIN_INFERENCE_FIELDS = frozenset(
-    {
-        "target_seq_length",
-        "backbone_atom_indices",
-        "calculate_metrics",
-        "visualize_structures",
-        "save_as_pdb",
-    }
-)
-_TRAINING_HINT_FIELDS = frozenset({"optimizer", "scheduler", "batch_size", "num_epochs"})
-_DATA_HINT_FIELDS = frozenset({"dataset_name", "data_dir", "split"})
-_DISTRIBUTED_HINT_FIELDS = frozenset(
-    {
-        "backend",
-        "world_size",
-        "rank",
-        "local_rank",
-        "num_nodes",
-        "num_processes_per_node",
-    }
-)
-_HYPERPARAM_HINT_FIELDS = frozenset({"search_type", "search_space", "num_trials"})
-_PROTEIN_EXTENSION_HINT_FIELDS = frozenset({"bond_length", "bond_angle", "backbone", "mixin"})
-_EXPERIMENT_TEMPLATE_HINT_FIELDS = frozenset(
-    {"experiment_name", "model_config", "data_config", "training_config"}
-)
-_EXPERIMENT_CONFIG_HINT_FIELDS = frozenset({"model_cfg", "training_cfg", "data_cfg"})
 _OUTPUT_FORMATS = frozenset({"yaml", "json"})
 
 
@@ -151,96 +90,6 @@ def _typed_document_summary(document: ConfigDocument) -> list[str]:
     return summary_lines
 
 
-def _raise_validation_error(config_ref: str | Path, error: Exception) -> NoReturn:
-    """Raise the canonical typed-config validation error."""
-    raise ConfigValidationError(config_ref, error) from error
-
-
-def _load_named_typed_document(
-    config_ref: str | Path,
-    config_type: str,
-    config_class: type[ConfigDocument],
-) -> ConfigDocument:
-    """Load a typed document from the named config tree."""
-    config_path = get_config_path(str(config_ref), config_type)
-    config_dict = load_yaml_config(config_path)
-    try:
-        return config_class.from_dict(config_dict)
-    except (DaciteError, TypeError, ValueError) as error:
-        _raise_validation_error(config_path, error)
-
-
-def _load_supported_typed_document(config_ref: str | Path) -> ConfigDocument:
-    """Load only the retained typed config document surface."""
-    config_ref_str = str(config_ref)
-
-    for loader in (
-        load_experiment_config,
-        get_training_config,
-        get_data_config,
-        get_inference_config,
-        get_protein_extensions_config,
-    ):
-        try:
-            return loader(config_ref_str)
-        except ConfigError:
-            continue
-
-    for config_type, config_class in (
-        ("distributed", DistributedConfig),
-        ("hyperparam", HyperparamSearchConfig),
-    ):
-        try:
-            return _load_named_typed_document(config_ref_str, config_type, config_class)
-        except ConfigError:
-            continue
-
-    raw_config = load_yaml_config(config_ref_str)
-    raw_keys = frozenset(raw_config)
-
-    try:
-        if raw_keys & _EXPERIMENT_TEMPLATE_HINT_FIELDS:
-            return ExperimentTemplateConfig.from_dict(raw_config)
-        if raw_keys & _EXPERIMENT_CONFIG_HINT_FIELDS:
-            return ExperimentConfig.from_dict(raw_config)
-        if raw_keys & _TRAINING_HINT_FIELDS:
-            return TrainingConfig.from_dict(raw_config)
-        if raw_keys & _DATA_HINT_FIELDS:
-            return DataConfig.from_dict(raw_config)
-        if raw_keys & (
-            _DIFFUSION_INFERENCE_FIELDS | _PROTEIN_INFERENCE_FIELDS | {"checkpoint_path"}
-        ):
-            return get_inference_config(config_ref_str)
-        if raw_keys & _DISTRIBUTED_HINT_FIELDS:
-            return DistributedConfig.from_dict(raw_config)
-        if raw_keys & _HYPERPARAM_HINT_FIELDS:
-            return HyperparamSearchConfig.from_dict(raw_config)
-        if raw_keys & _PROTEIN_EXTENSION_HINT_FIELDS:
-            return ProteinExtensionsConfig.from_dict(raw_config)
-        return materialize_model_creation_config(raw_config)
-    except ConfigError:
-        raise
-    except (DaciteError, TypeError, ValueError) as error:
-        if raw_keys & (
-            _EXPERIMENT_TEMPLATE_HINT_FIELDS
-            | _EXPERIMENT_CONFIG_HINT_FIELDS
-            | _TRAINING_HINT_FIELDS
-            | _DATA_HINT_FIELDS
-            | _DIFFUSION_INFERENCE_FIELDS
-            | _PROTEIN_INFERENCE_FIELDS
-            | _DISTRIBUTED_HINT_FIELDS
-            | _HYPERPARAM_HINT_FIELDS
-            | _PROTEIN_EXTENSION_HINT_FIELDS
-            | {"checkpoint_path"}
-        ):
-            _raise_validation_error(config_ref_str, error)
-
-    _raise_validation_error(
-        config_ref_str,
-        ValueError("expected a supported typed config document, not an arbitrary YAML mapping"),
-    )
-
-
 def create_config(args) -> int:
     """Create a new configuration from a template."""
     try:
@@ -263,7 +112,7 @@ def create_config(args) -> int:
 def validate_config_file(args) -> int:
     """Validate a configuration file."""
     try:
-        document = _load_supported_typed_document(args.config_file)
+        document = load_config_document(args.config_file)
         print(f"Configuration is valid: {args.config_file}")
         for line in _typed_document_summary(document):
             print(line)
@@ -276,7 +125,7 @@ def validate_config_file(args) -> int:
 def show_config(args) -> int:
     """Show a configuration in a readable format."""
     try:
-        document = _load_supported_typed_document(args.config_file)
+        document = load_config_document(args.config_file)
         output = _serialize_config_data(document, args.format)
         print(output)
         return 0
