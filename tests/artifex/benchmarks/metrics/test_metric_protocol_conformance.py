@@ -26,13 +26,12 @@ from artifex.generative_models.core.configuration import EvaluationConfig
 def _make_eval_config(
     name: str = "test_metric",
     higher_is_better: bool = True,
-    **extra_params,
 ) -> EvaluationConfig:
     """Create a minimal EvaluationConfig for testing."""
     return EvaluationConfig(
         name=name,
         metrics=[name],
-        metric_params={"higher_is_better": higher_is_better, **extra_params},
+        metric_params={name: {"higher_is_better": higher_is_better}},
         eval_batch_size=4,
     )
 
@@ -89,8 +88,7 @@ class TestImageMetricConformance:
             name="fid",
             metrics=["fid"],
             metric_params={
-                "higher_is_better": False,
-                "fid": {"mock_inception": True, "demo_mode": True},
+                "fid": {"higher_is_better": False, "mock_inception": True, "demo_mode": True},
             },
             eval_batch_size=4,
         )
@@ -104,8 +102,7 @@ class TestImageMetricConformance:
             name="fid",
             metrics=["fid"],
             metric_params={
-                "higher_is_better": False,
-                "fid": {"mock_inception": True, "demo_mode": True},
+                "fid": {"higher_is_better": False, "mock_inception": True, "demo_mode": True},
             },
             eval_batch_size=4,
         )
@@ -119,8 +116,7 @@ class TestImageMetricConformance:
             name="fid",
             metrics=["fid"],
             metric_params={
-                "higher_is_better": False,
-                "fid": {"mock_inception": True, "demo_mode": True},
+                "fid": {"higher_is_better": False, "mock_inception": True, "demo_mode": True},
             },
             eval_batch_size=4,
         )
@@ -147,7 +143,7 @@ class TestImageMetricConformance:
         config = EvaluationConfig(
             name="ssim",
             metrics=["ssim"],
-            metric_params={"higher_is_better": True},
+            metric_params={"ssim": {"higher_is_better": True}},
             eval_batch_size=4,
         )
         metric = SSIMMetric(rngs=rngs, config=config)
@@ -178,8 +174,7 @@ class TestImageMetricConformance:
             name="fid",
             metrics=["fid"],
             metric_params={
-                "higher_is_better": False,
-                "fid": {"mock_inception": True, "demo_mode": True},
+                "fid": {"higher_is_better": False, "mock_inception": True, "demo_mode": True},
             },
             eval_batch_size=4,
         )
@@ -194,8 +189,7 @@ class TestImageMetricConformance:
             name="fid",
             metrics=["fid"],
             metric_params={
-                "higher_is_better": False,
-                "fid": {"mock_inception": True, "demo_mode": True},
+                "fid": {"higher_is_better": False, "mock_inception": True, "demo_mode": True},
             },
             eval_batch_size=4,
         )
@@ -297,7 +291,7 @@ class TestGeometricMetricConformance:
         config = EvaluationConfig(
             name="point_cloud",
             metrics=["point_cloud"],
-            metric_params={"higher_is_better": True, "point_cloud": {}},
+            metric_params={"point_cloud": {"higher_is_better": True}},
             eval_batch_size=4,
         )
         metric = PointCloudMetrics(rngs=rngs, config=config)
@@ -309,7 +303,7 @@ class TestGeometricMetricConformance:
         config = EvaluationConfig(
             name="point_cloud",
             metrics=["point_cloud"],
-            metric_params={"higher_is_better": True, "point_cloud": {}},
+            metric_params={"point_cloud": {"higher_is_better": True}},
             eval_batch_size=4,
         )
         metric = PointCloudMetrics(rngs=rngs, config=config)
@@ -335,7 +329,7 @@ class TestAudioMetricConformance:
         config = EvaluationConfig(
             name="spectral",
             metrics=["spectral"],
-            metric_params={"higher_is_better": False, "spectral": {}},
+            metric_params={"spectral": {"higher_is_better": False}},
             eval_batch_size=4,
         )
         metric = SpectralMetric(config=config, rngs=rngs)
@@ -347,7 +341,7 @@ class TestAudioMetricConformance:
         config = EvaluationConfig(
             name="mcd",
             metrics=["mcd"],
-            metric_params={"higher_is_better": False, "mcd": {}},
+            metric_params={"mcd": {"higher_is_better": False}},
             eval_batch_size=4,
         )
         metric = MelCepstralMetric(config=config, rngs=rngs)
@@ -359,7 +353,7 @@ class TestAudioMetricConformance:
         config = EvaluationConfig(
             name="spectral",
             metrics=["spectral"],
-            metric_params={"higher_is_better": False, "spectral": {}},
+            metric_params={"spectral": {"higher_is_better": False}},
             eval_batch_size=4,
         )
         metric = SpectralMetric(config=config, rngs=rngs)
@@ -385,7 +379,7 @@ class TestTextMetricConformance:
         config = EvaluationConfig(
             name="bleu",
             metrics=["bleu"],
-            metric_params={"higher_is_better": True, "bleu": {}},
+            metric_params={"bleu": {"higher_is_better": True}},
             eval_batch_size=4,
         )
         metric = BLEUMetric(config=config, rngs=rngs)
@@ -397,7 +391,7 @@ class TestTextMetricConformance:
         config = EvaluationConfig(
             name="rouge",
             metrics=["rouge"],
-            metric_params={"higher_is_better": True, "rouge": {}},
+            metric_params={"rouge": {"higher_is_better": True}},
             eval_batch_size=4,
         )
         metric = ROUGEMetric(config=config, rngs=rngs)
@@ -409,7 +403,7 @@ class TestTextMetricConformance:
         config = EvaluationConfig(
             name="bleu",
             metrics=["bleu"],
-            metric_params={"higher_is_better": True, "bleu": {}},
+            metric_params={"bleu": {"higher_is_better": True}},
             eval_batch_size=4,
         )
         metric = BLEUMetric(config=config, rngs=rngs)

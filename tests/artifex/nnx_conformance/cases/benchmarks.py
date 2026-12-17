@@ -25,12 +25,14 @@ _SAMPLES, _FACTORS, _LATENTS = 40, 3, 6
 _IMAGE = (16, 16, 3)
 
 
-def _config(key: str | None, **params: object) -> object:
+def _config(key: str, *, demo_mode: bool = False, **params: object) -> object:
     from artifex.generative_models.core.configuration import EvaluationConfig  # noqa: PLC0415
 
-    metric_params = {key: dict(params)} if key is not None else dict(params)
     return EvaluationConfig(
-        name=key or "metric", metrics=(key or "metric",), metric_params=metric_params
+        name=key,
+        metrics=(key,),
+        metric_params={key: {"demo_mode": demo_mode, **params}},
+        metadata={"demo_mode": demo_mode},
     )
 
 
@@ -99,7 +101,7 @@ def cases() -> dict[str, Case]:
     )
     from artifex.data.protein import dataset  # noqa: PLC0415
 
-    def metric(cls: type, key: str | None, **params: object) -> Callable[[nnx.Rngs], nnx.Module]:
+    def metric(cls: type, key: str, **params: object) -> Callable[[nnx.Rngs], nnx.Module]:
         return lambda r: cls(config=_config(key, **params), rngs=r)
 
     def statistic(**claims: bool) -> dict[str, bool]:
@@ -190,10 +192,10 @@ def cases() -> dict[str, Case]:
             call=lambda module, first, second: module.compute_distance(first, second),
         ),
         f"{_METRICS}.style_metrics.StyleGANMetrics": Case(
-            # As the StyleGAN3 suite's tests build it (test_stylegan3_suite.py:441-447), called
-            # through compute on real and generated images, which runs its FID features.
+            # As test_stylegan3_suite.py's test_complete_metrics builds it, called through compute
+            # on real and generated images, which runs its FID features.
             build=lambda r: style_metrics.StyleGANMetrics(
-                config=_config(None, demo_mode=True, higher_is_better=False), rngs=r
+                config=_config("fid", demo_mode=True), rngs=r
             ),
             inputs=_images,
             call=_compute,
