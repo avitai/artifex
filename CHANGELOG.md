@@ -411,6 +411,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shown. They also report what is wrong with a model config, which was called an arbitrary YAML
   mapping, read a file against the class its keys belong to, and find the shipped geometric model
   configs by name.
+- `BenchmarkDataset.load` refuses a file with pickled objects. It used to unpickle them, which
+  runs code stored in the file.
 
 ### Removed
 

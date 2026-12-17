@@ -3,8 +3,8 @@
 import os
 import tempfile
 
-import flax.nnx as nnx
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from artifex.benchmarks.datasets.dataset_loaders import (
@@ -13,40 +13,9 @@ from artifex.benchmarks.datasets.dataset_loaders import (
     BenchmarkDatasetConfig,
     get_dataset,
     list_datasets,
+    load_benchmark_dataset,
     register_dataset,
 )
-
-
-class ConcreteBenchmarkDataset(BenchmarkDataset):
-    """Concrete implementation of BenchmarkDataset for testing."""
-
-    def __init__(self, config: BenchmarkDatasetConfig, data: jnp.ndarray) -> None:
-        """Initialize with config and data."""
-        super().__init__(config=config, data=data)
-        self.rngs = nnx.Rngs(0)
-
-    def _validate_dataset_path(self):
-        """Validate dataset path - not needed for test."""
-        pass
-
-    def _load_dataset(self):
-        """Load dataset - not needed for test."""
-        pass
-
-    def get_batch(self, batch_size=None):
-        """Get a batch of data."""
-        batch_size = batch_size or self.config.metadata.get("batch_size", 32)
-        indices = jnp.arange(min(batch_size, len(self.data)))
-        return {"data": self.data[indices]}
-
-    def get_dataset_info(self):
-        """Get dataset information."""
-        return {
-            "name": self.config.name,
-            "modality": "test",
-            "n_samples": len(self.data),
-            "data_shape": self.data.shape,
-        }
 
 
 class TestBenchmarkDatasetConfig:
@@ -82,19 +51,19 @@ class TestBenchmarkDataset:
 
     def test_init(self):
         """Test initialization of BenchmarkDataset."""
-        dataset = ConcreteBenchmarkDataset(config=self.config, data=self.data)
+        dataset = BenchmarkDataset(config=self.config, data=self.data)
 
         assert dataset.config.name == "test_dataset"
         assert dataset.data.shape == (100, 10)
 
     def test_len(self):
         """Test __len__ method."""
-        dataset = ConcreteBenchmarkDataset(config=self.config, data=self.data)
+        dataset = BenchmarkDataset(config=self.config, data=self.data)
         assert len(dataset) == 100
 
     def test_getitem(self):
         """Test __getitem__ method."""
-        dataset = ConcreteBenchmarkDataset(config=self.config, data=self.data)
+        dataset = BenchmarkDataset(config=self.config, data=self.data)
         item = dataset[0]
         assert item.shape == (10,)
         assert jnp.all(item == jnp.ones(10))
@@ -105,16 +74,32 @@ class TestBenchmarkDataset:
             dataset_path = os.path.join(temp_dir, "test_dataset.npz")
 
             # Create and save dataset
-            dataset = ConcreteBenchmarkDataset(config=self.config, data=self.data)
+            dataset = BenchmarkDataset(config=self.config, data=self.data)
             dataset.save(dataset_path)
 
             # Load dataset
-            loaded_dataset = ConcreteBenchmarkDataset.load(dataset_path)
+            loaded_dataset = BenchmarkDataset.load(dataset_path)
 
             # Verify loaded dataset
             assert loaded_dataset.config.name == "test_dataset"
             assert loaded_dataset.config.data_type == "continuous"
             assert jnp.array_equal(loaded_dataset.data, self.data)
+
+    def test_load_refuses_a_file_that_needs_pickle(self, tmp_path):
+        """Loading a pickled array runs code stored in the file."""
+        dataset_path = tmp_path / "pickled.npz"
+        np.savez(
+            dataset_path,
+            data=np.array([{"a": 1}], dtype=object),
+            name="pickled",
+            description="",
+            data_type="continuous",
+            dimensions=np.array([1]),
+            metadata="{}",
+        )
+
+        with pytest.raises(ValueError, match="allow_pickle"):
+            BenchmarkDataset.load(dataset_path)
 
 
 class TestDatasetRegistry:
@@ -135,7 +120,7 @@ class TestDatasetRegistry:
             dimensions=[10],
         )
         data = jnp.ones((100, 10))
-        dataset = ConcreteBenchmarkDataset(config=config, data=data)
+        dataset = BenchmarkDataset(config=config, data=data)
 
         # Register dataset
         register_dataset("test_dataset", dataset)
@@ -160,8 +145,8 @@ class TestDatasetRegistry:
             dimensions=[5],
         )
 
-        dataset1 = ConcreteBenchmarkDataset(config=config1, data=jnp.ones((100, 10)))
-        dataset2 = ConcreteBenchmarkDataset(config=config2, data=jnp.zeros((50, 5)))
+        dataset1 = BenchmarkDataset(config=config1, data=jnp.ones((100, 10)))
+        dataset2 = BenchmarkDataset(config=config2, data=jnp.zeros((50, 5)))
 
         # Register datasets
         register_dataset("dataset1", dataset1)
@@ -186,38 +171,19 @@ class TestDatasetRegistry:
                 dimensions=[10],
             )
             data = jnp.ones((100, 10))
-            dataset = ConcreteBenchmarkDataset(config=config, data=data)
+            dataset = BenchmarkDataset(config=config, data=data)
             dataset.save(dataset_path)
 
-            # Load from file using ConcreteBenchmarkDataset.load directly
-            # Since load_dataset uses abstract BenchmarkDataset.load which fails
-            loaded_dataset = ConcreteBenchmarkDataset.load(dataset_path)
+            loaded_dataset = load_benchmark_dataset(dataset_path)
             assert loaded_dataset.config.name == "file_dataset"
 
             # Register a dataset
             register_dataset("registry_dataset", dataset)
 
-            # Load from registry using get_dataset directly
-            # Since load_dataset from registry returns the registered instance
-            registry_dataset = get_dataset("registry_dataset")
-            assert registry_dataset is dataset
+            assert load_benchmark_dataset("registry_dataset") is dataset
 
             # Non-existent dataset
             with pytest.raises(KeyError):
                 get_dataset("nonexistent_dataset")
-
-
-class TestSyntheticDatasets:
-    """Tests for synthetic dataset generation."""
-
-    def test_gaussian_mixture(self):
-        """Test generating a Gaussian mixture dataset."""
-        # This will be implemented once the synthetic_datasets module is
-        # created
-        pass
-
-    def test_image_dataset(self):
-        """Test generating a simple image dataset."""
-        # This will be implemented once the synthetic_datasets module is
-        # created
-        pass
+            with pytest.raises(ValueError, match="nonexistent_dataset"):
+                load_benchmark_dataset("nonexistent_dataset")

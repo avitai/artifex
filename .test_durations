@@ -15,8 +15,6 @@
   "tests/artifex/benchmarks/datasets/test_dataset_loaders.py::TestDatasetRegistry::test_list_datasets": 0.043,
   "tests/artifex/benchmarks/datasets/test_dataset_loaders.py::TestDatasetRegistry::test_load_dataset": 0.064,
   "tests/artifex/benchmarks/datasets/test_dataset_loaders.py::TestDatasetRegistry::test_register_and_get_dataset": 0.002,
-  "tests/artifex/benchmarks/datasets/test_dataset_loaders.py::TestSyntheticDatasets::test_gaussian_mixture": 0.001,
-  "tests/artifex/benchmarks/datasets/test_dataset_loaders.py::TestSyntheticDatasets::test_image_dataset": 0.001,
   "tests/artifex/benchmarks/datasets/test_geometric_data_configuration.py::TestShapeNetDatasetWithDataConfig::test_shapenet_dataset_info": 0.751,
   "tests/artifex/benchmarks/datasets/test_geometric_data_configuration.py::TestShapeNetDatasetWithDataConfig::test_shapenet_get_batch_uses_config": 0.861,
   "tests/artifex/benchmarks/datasets/test_geometric_data_configuration.py::TestShapeNetDatasetWithDataConfig::test_shapenet_init_with_data_configuration": 0.652,

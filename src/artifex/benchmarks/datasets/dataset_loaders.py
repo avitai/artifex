@@ -68,12 +68,8 @@ class BenchmarkDataset:
 
     @classmethod
     def load(cls, path: str | Path) -> "BenchmarkDataset":
-        """Load a dataset from a file.
-
-        Note: Uses np.load with allow_pickle for backward compatibility
-        with existing saved datasets. Only load files from trusted sources.
-        """
-        with np.load(str(path), allow_pickle=True) as data:  # noqa: S301
+        """Load a dataset that ``save`` wrote; a file with pickled objects is refused."""
+        with np.load(str(path), allow_pickle=False) as data:
             config = BenchmarkDatasetConfig(
                 name=str(data["name"]),
                 description=str(data["description"]),
