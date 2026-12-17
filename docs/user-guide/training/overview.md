@@ -378,7 +378,7 @@ and the library versions in its metadata record:
     "model": nnx.State(...),      # Model state
     "optimizer": (...),           # Optimizer state
     "rng": Array(...),            # RNG key
-    "extensions": {...},          # Every extension's state
+    "extensions": {...},          # State of the extensions and the objective
 }
 ```
 

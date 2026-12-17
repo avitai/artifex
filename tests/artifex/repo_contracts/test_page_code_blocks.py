@@ -24,6 +24,7 @@ PAGES = (
     DOCS / "training" / "energy_trainer.md",
     DOCS / "tutorials" / "energy" / "simple-ebm.md",
     DOCS / "user-guide" / "models" / "ebm-guide.md",
+    DOCS / "user-guide" / "training" / "training-guide.md",
 )
 
 # Searched before writing this (2026-11-24): Sybil 10.2.0, pytest-markdown-docs 0.9.2,

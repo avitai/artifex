@@ -1,1483 +1,458 @@
 # Training Guide
 
-This guide provides practical examples and patterns for training generative models with Artifex. From basic training to advanced techniques, you'll learn how to effectively train models for your specific use case.
+This guide trains a small VAE with the `Trainer`, then shows how to change each part: the data, the loss, the learning rate, the callbacks and the loop itself. The blocks run in order as one program. The data is synthetic, so nothing has to be downloaded.
 
 ## Quick Start
 
-The simplest way to train a model:
+Training needs a model, a `TrainingConfig` and a loss function. The generic `Trainer` has no loss of its own. `VAETrainer` supplies the one for VAEs:
 
 ```python
+import jax
+import jax.numpy as jnp
+import numpy as np
+import optax
+from flax import nnx
+
 from artifex.generative_models.core.configuration import (
     DecoderConfig,
     EncoderConfig,
     OptimizerConfig,
+    SchedulerConfig,
     TrainingConfig,
     VAEConfig,
 )
 from artifex.generative_models.factory import create_model
 from artifex.generative_models.training import Trainer
-from flax import nnx
-import jax.numpy as jnp
+from artifex.generative_models.training.trainers import VAETrainer, VAETrainingConfig
 
-# Create model
-encoder_config = EncoderConfig(
-    name="quick_encoder",
-    input_shape=(28, 28, 1),
-    latent_dim=32,
-    hidden_dims=(256, 128),
-    activation="relu",
-)
-decoder_config = DecoderConfig(
-    name="quick_decoder",
-    latent_dim=32,
-    output_shape=(28, 28, 1),
-    hidden_dims=(128, 256),
-    activation="relu",
-)
+
+def blob_images(n_images, seed):
+    """Images of one bright spot at a random place, with values in [0, 1]."""
+    rows, columns = np.random.default_rng(seed).uniform(4, 12, size=(2, n_images, 1, 1))
+    grid = np.arange(16)
+    distance = (grid[None, :, None] - rows) ** 2 + (grid[None, None, :] - columns) ** 2
+    return np.exp(-distance / 8.0)[..., None].astype(np.float32)
+
+
+train_data = {"image": blob_images(1024, seed=0)}
+val_data = {"image": blob_images(256, seed=1)}
+
 model_config = VAEConfig(
-    name="simple_vae",
-    encoder=encoder_config,
-    decoder=decoder_config,
+    name="blob_vae",
+    encoder=EncoderConfig(
+        name="encoder",
+        input_shape=(16, 16, 1),
+        latent_dim=8,
+        hidden_dims=(128, 64),
+        activation="relu",
+    ),
+    decoder=DecoderConfig(
+        name="decoder",
+        latent_dim=8,
+        output_shape=(16, 16, 1),
+        hidden_dims=(64, 128),
+        activation="relu",
+    ),
 )
-
-rngs = nnx.Rngs(42)
-model = create_model(config=model_config, rngs=rngs)
-
-# Configure training
-optimizer_config = OptimizerConfig(
-    name="adam",
-    optimizer_type="adam",
-    learning_rate=1e-3,
-)
-
+optimizer_config = OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-3)
 training_config = TrainingConfig(
-    name="quick_train",
-    batch_size=128,
-    num_epochs=10,
-    optimizer=optimizer_config,
+    name="blob_training", batch_size=64, num_epochs=5, optimizer=optimizer_config
 )
 
-# Generic Trainer requires an explicit task objective.
-loss_fn = task_loss_fn
+model = create_model(config=model_config, rngs=nnx.Rngs(0))
+loss_fn = VAETrainer(VAETrainingConfig(kl_annealing="none")).create_loss_fn(loss_type="mse")
+trainer = Trainer(model=model, training_config=training_config, loss_fn=loss_fn)
 
-# Create trainer
+before = trainer.evaluate(val_data, batch_size=64)
+after = trainer.train(train_data=train_data, num_epochs=5, batch_size=64, val_data=val_data)
+print(f"validation loss {before['loss']:.1f} before, {after['loss']:.1f} after")
+```
+
+`train` takes the number of epochs and the batch size as arguments. It shuffles the data for each epoch, drops the last batch when it is not full, and returns the metrics on `val_data` when you pass it.
+
+The optimizer trains the model's `nnx.Param` variables. The training step is compiled on the first batch and reused for every batch of the same shape.
+
+## Data
+
+### Arrays in Memory
+
+`train` and `evaluate` take a dictionary of arrays with one row per record. Scale the arrays to what the model and the loss expect before the call. The `"bce"` reconstruction loss takes values in [0, 1], for example.
+
+### A Data Loader
+
+For data that does not fit in memory, pass `train_data_loader` and call `train_epoch`. The loader is a function that takes the batch size and returns an iterator over the batches of one epoch. The last batch here is full, so the step compiles once:
+
+```python
+shuffle = np.random.default_rng(0)
+
+
+def train_loader(batch_size):
+    """Yield the full batches of one epoch in a new order."""
+    images = train_data["image"]
+    order = shuffle.permutation(len(images))
+    for start in range(0, len(images) - batch_size + 1, batch_size):
+        yield {"image": images[order[start : start + batch_size]]}
+
+
 trainer = Trainer(
-    model=model,
+    model=create_model(config=model_config, rngs=nnx.Rngs(0)),
     training_config=training_config,
     loss_fn=loss_fn,
     train_data_loader=train_loader,
 )
-
-# Train
 for epoch in range(training_config.num_epochs):
     metrics = trainer.train_epoch()
-    print(f"Epoch {epoch + 1}: Loss = {metrics['loss']:.4f}")
+    print(f"epoch {epoch + 1}: loss {metrics['loss']:.1f}")
 ```
 
-## Setting Up Training
+`train_epoch` runs neither validation nor the epoch callbacks. Call `trainer.evaluate` yourself where you want it.
 
-### Data Loading
+### Random Changes to the Data
 
-Create efficient data loaders for your models:
+Do random preprocessing inside the loss function. It receives a new key at every step, and the compiled step includes the work. This loss adds uniform noise to images that have 256 gray levels:
 
 ```python
-import numpy as np
-import jax
-import jax.numpy as jnp
+def dequantized_loss(model, batch, rng, step):
+    """The VAE loss on images with uniform noise of one gray level."""
+    noise_key, loss_key = jax.random.split(rng)
+    noise = jax.random.uniform(noise_key, batch["image"].shape) / 256.0
+    return loss_fn(model, {**batch, "image": batch["image"] + noise}, loss_key, step)
 
-def create_data_loader(data, batch_size, shuffle=True):
-    """Create a data loader that yields batches."""
-    def data_loader(batch_size):
-        num_samples = len(data)
-        num_batches = num_samples // batch_size
 
-        # Shuffle if requested
-        if shuffle:
-            indices = np.random.permutation(num_samples)
-            data_shuffled = jax.tree_map(lambda x: x[indices], data)
-        else:
-            data_shuffled = data
-
-        # Yield batches
-        for i in range(num_batches):
-            batch_start = i * batch_size
-            batch_end = min(batch_start + batch_size, num_samples)
-
-            batch = jax.tree_map(
-                lambda x: x[batch_start:batch_end],
-                data_shuffled
-            )
-            yield batch
-
-    return data_loader
-
-# Example usage with image arrays
-train_images = load_images_as_jax_array("train")
-val_images = load_images_as_jax_array("test")
-train_labels = load_labels_as_jax_array("train")
-val_labels = load_labels_as_jax_array("test")
-
-# Normalize to [0, 1]
-train_images = train_images.astype(np.float32) / 255.0
-val_images = val_images.astype(np.float32) / 255.0
-
-# Create data dictionaries
-train_data = {"images": train_images, "labels": train_labels}
-val_data = {"images": val_images, "labels": val_labels}
-
-# Create data loaders
-train_loader = create_data_loader(train_data, batch_size=128, shuffle=True)
-val_loader = create_data_loader(val_data, batch_size=128, shuffle=False)
+trainer = Trainer(model=model, training_config=training_config, loss_fn=dequantized_loss)
+metrics = trainer.train(train_data=train_data, num_epochs=1, batch_size=64)
 ```
 
-### Preprocessing
+## Loss Functions
 
-Apply preprocessing to your data:
+A loss function has the signature `loss_fn(model, batch, rng, step)` and returns the loss and a dictionary of metrics. `step` counts the updates and is a traced integer, so use `jnp` functions on it.
+
+### Your Own Loss
 
 ```python
-def preprocess_images(images):
-    """Preprocess images for training."""
-    # Normalize to [-1, 1]
-    images = (images - 0.5) * 2.0
+def weighted_loss(model, batch, rng, step):
+    """Reconstruction error plus a KL term whose weight grows over 100 steps."""
+    outputs = model(batch["image"])
+    error = jnp.square(outputs["reconstructed"] - batch["image"])
+    reconstruction = jnp.mean(jnp.sum(error, axis=(1, 2, 3)))
+    mean, log_var = outputs["mean"], outputs["log_var"]
+    kl = -0.5 * jnp.mean(jnp.sum(1 + log_var - jnp.square(mean) - jnp.exp(log_var), axis=-1))
+    weight = jnp.minimum(step / 100, 1.0)
+    return reconstruction + weight * kl, {"reconstruction": reconstruction, "kl": kl}
 
-    # Add channel dimension if needed
-    if images.ndim == 3:
-        images = images[..., None]
 
-    return images
-
-def dequantize(images, rng):
-    """Add uniform noise to discrete images."""
-    noise = jax.random.uniform(rng, images.shape, minval=0.0, maxval=1/256.0)
-    return images + noise
-
-# Apply preprocessing
-train_images = preprocess_images(train_images)
-val_images = preprocess_images(val_images)
-
-# Apply dequantization during training
-def train_step_with_dequantization(state, batch, rng):
-    """Training step with dequantization."""
-    rng, dequant_rng = jax.random.split(rng)
-
-    # Dequantize images
-    images = dequantize(batch["images"], dequant_rng)
-    batch = {**batch, "images": images}
-
-    # Regular training step
-    return train_step(state, batch, rng)
+trainer = Trainer(model=model, training_config=training_config, loss_fn=weighted_loss)
+metrics = trainer.train(train_data=train_data, num_epochs=1, batch_size=64)
+print({name: round(float(metrics[name]), 2) for name in ("reconstruction", "kl")})
 ```
 
-### Model Initialization
+To add a term to an existing loss, write an extension and give it to the family trainer. See [Extensions](../../guides/extensions.md).
 
-Properly initialize your models:
+### Several Tasks
 
-```python
-from flax import nnx
-from artifex.generative_models.factory import create_model
-
-def initialize_model(model_config, seed=0):
-    """Initialize a model with proper RNG handling."""
-    rngs = nnx.Rngs(seed)
-
-    # Create model
-    model = create_model(config=model_config, rngs=rngs)
-
-    # Verify model is initialized
-    dummy_input = jnp.ones((1, *model_config.input_dim))
-
-    try:
-        output = model(dummy_input, rngs=rngs, training=False)
-        print(f"Model initialized successfully. Output shape: {output.shape}")
-    except Exception as e:
-        print(f"Model initialization failed: {e}")
-        raise
-
-    return model
-
-# Initialize model
-model = initialize_model(model_config, seed=42)
-```
-
-## Custom Training Loops
-
-### Basic Custom Loop
-
-Create a custom training loop for full control:
+Train on several tasks by adding their losses in one function. Put the data of every task in the batch:
 
 ```python
-import jax
-import jax.numpy as jnp
-import optax
-from flax import nnx
+TASK_WEIGHTS = {"reconstruct": 1.0, "denoise": 0.5}
 
-def custom_training_loop(
-    model,
-    train_loader,
-    val_loader,
-    num_epochs,
-    learning_rate=1e-3,
-):
-    """Custom training loop with full control."""
-    # Create optimizer
-    optimizer = optax.adam(learning_rate)
-    opt_state = optimizer.init(nnx.state(model))
 
-    # Training state
-    rng = jax.random.PRNGKey(0)
-    step = 0
+def multi_task_loss(model, batch, rng, step):
+    """Reconstruct the images from themselves and from noisy copies."""
+    noisy = batch["image"] + 0.1 * jax.random.normal(rng, batch["image"].shape)
+    inputs = {"reconstruct": batch["image"], "denoise": noisy}
+    losses = {
+        task: jnp.mean(jnp.square(model(images)["reconstructed"] - batch["image"]))
+        for task, images in inputs.items()
+    }
+    total = jnp.sum(jnp.stack([TASK_WEIGHTS[task] * loss for task, loss in losses.items()]))
+    return total, losses
 
-    # Define training step
-    @nnx.jit
-    def train_step(model, opt_state, batch, rng):
-        def loss_fn(model):
-            outputs = model(batch["images"], rngs=nnx.Rngs(rng), training=True)
-            return outputs["loss"], outputs
 
-        # Compute gradients
-        grad_fn = nnx.value_and_grad(loss_fn, has_aux=True)
-        (loss, outputs), grads = grad_fn(model)
-
-        # Update parameters
-        updates, opt_state = optimizer.update(grads, opt_state)
-        model = nnx.apply_updates(model, updates)
-
-        return model, opt_state, loss, outputs
-
-    # Training loop
-    for epoch in range(num_epochs):
-        epoch_losses = []
-
-        # Train epoch
-        for batch in train_loader(batch_size=128):
-            rng, step_rng = jax.random.split(rng)
-
-            model, opt_state, loss, outputs = train_step(
-                model, opt_state, batch, step_rng
-            )
-
-            epoch_losses.append(float(loss))
-            step += 1
-
-            if step % 100 == 0:
-                print(f"Step {step}: Loss = {loss:.4f}")
-
-        # Validation
-        val_losses = []
-        for batch in val_loader(batch_size=128):
-            outputs = model(batch["images"], rngs=nnx.Rngs(rng), training=False)
-            val_losses.append(float(outputs["loss"]))
-
-        print(f"Epoch {epoch + 1}:")
-        print(f"  Train Loss: {np.mean(epoch_losses):.4f}")
-        print(f"  Val Loss: {np.mean(val_losses):.4f}")
-
-    return model
-
-# Train with custom loop
-model = custom_training_loop(
-    model=model,
-    train_loader=train_loader,
-    val_loader=val_loader,
-    num_epochs=10,
-    learning_rate=1e-3,
-)
-```
-
-### Advanced Custom Loop with Metrics
-
-Track detailed metrics during training:
-
-```python
-from collections import defaultdict
-
-def advanced_training_loop(
-    model,
-    train_loader,
-    val_loader,
-    num_epochs,
-    optimizer_config,
-    scheduler_config=None,
-):
-    """Advanced training loop with metrics tracking."""
-    # Create optimizer
-    base_lr = optimizer_config.learning_rate
-
-    if scheduler_config:
-        schedule = create_schedule(scheduler_config, base_lr)
-        optimizer = optax.adam(learning_rate=schedule)
-    else:
-        optimizer = optax.adam(learning_rate=base_lr)
-
-    # Apply gradient clipping if configured
-    if optimizer_config.gradient_clip_norm:
-        optimizer = optax.chain(
-            optax.clip_by_global_norm(optimizer_config.gradient_clip_norm),
-            optimizer,
-        )
-
-    opt_state = optimizer.init(nnx.state(model))
-
-    # Metrics tracking
-    history = defaultdict(list)
-    rng = jax.random.PRNGKey(0)
-    step = 0
-
-    @nnx.jit
-    def train_step(model, opt_state, batch, rng):
-        def loss_fn(model):
-            outputs = model(batch["images"], rngs=nnx.Rngs(rng), training=True)
-            return outputs["loss"], outputs
-
-        (loss, outputs), grads = nnx.value_and_grad(loss_fn, has_aux=True)(model)
-
-        # Compute gradient norm
-        grad_norm = optax.global_norm(grads)
-
-        # Update
-        updates, opt_state = optimizer.update(grads, opt_state)
-        model = nnx.apply_updates(model, updates)
-
-        # Add gradient norm to metrics
-        metrics = {**outputs, "grad_norm": grad_norm}
-
-        return model, opt_state, loss, metrics
-
-    # Training loop
-    for epoch in range(num_epochs):
-        # Train epoch
-        for batch in train_loader(batch_size=128):
-            rng, step_rng = jax.random.split(rng)
-
-            model, opt_state, loss, metrics = train_step(
-                model, opt_state, batch, step_rng
-            )
-
-            # Track metrics
-            for key, value in metrics.items():
-                history[f"train_{key}"].append(float(value))
-
-            step += 1
-
-            # Periodic logging
-            if step % 100 == 0:
-                recent_loss = np.mean(history["train_loss"][-100:])
-                recent_grad_norm = np.mean(history["train_grad_norm"][-100:])
-                print(f"Step {step}:")
-                print(f"  Loss: {recent_loss:.4f}")
-                print(f"  Grad Norm: {recent_grad_norm:.4f}")
-
-        # Validation
-        val_metrics = defaultdict(list)
-        for batch in val_loader(batch_size=128):
-            outputs = model(batch["images"], rngs=nnx.Rngs(rng), training=False)
-            for key, value in outputs.items():
-                val_metrics[key].append(float(value))
-
-        # Log validation metrics
-        print(f"\nEpoch {epoch + 1}:")
-        for key, values in val_metrics.items():
-            mean_value = np.mean(values)
-            history[f"val_{key}"].append(mean_value)
-            print(f"  Val {key}: {mean_value:.4f}")
-
-    return model, history
-
-# Train with advanced loop
-model, history = advanced_training_loop(
-    model=model,
-    train_loader=train_loader,
-    val_loader=val_loader,
-    num_epochs=10,
-    optimizer_config=optimizer_config,
-    scheduler_config=scheduler_config,
-)
-
-# Plot training curves
-import matplotlib.pyplot as plt
-
-plt.figure(figsize=(12, 4))
-
-plt.subplot(1, 2, 1)
-plt.plot(history["train_loss"], label="Train")
-plt.plot(np.arange(len(history["val_loss"])) * 100, history["val_loss"], label="Val")
-plt.xlabel("Step")
-plt.ylabel("Loss")
-plt.legend()
-plt.title("Training Loss")
-
-plt.subplot(1, 2, 2)
-plt.plot(history["train_grad_norm"])
-plt.xlabel("Step")
-plt.ylabel("Gradient Norm")
-plt.title("Gradient Norm")
-
-plt.tight_layout()
-plt.show()
+trainer = Trainer(model=model, training_config=training_config, loss_fn=multi_task_loss)
+metrics = trainer.train(train_data=train_data, num_epochs=1, batch_size=64)
 ```
 
 ## Learning Rate Schedules
 
-### Warmup Schedule
+### Schedules from the Configuration
 
-Gradually increase learning rate at the start:
+A `SchedulerConfig` scales the learning rate of the optimizer. This one warms up for 20 steps and then follows a cosine down to a tenth of the peak:
 
 ```python
-from artifex.generative_models.core.configuration import SchedulerConfig
-
-# Cosine schedule with warmup (recommended)
-warmup_cosine = SchedulerConfig(
-    name="warmup_cosine",
-    scheduler_type="cosine",
-    warmup_steps=1000,      # 1000 steps of warmup
-    cycle_length=50000,     # Cosine cycle length
-    min_lr_ratio=0.1,       # End at 10% of peak LR
-)
-
-training_config = TrainingConfig(
-    name="warmup_training",
-    batch_size=128,
-    num_epochs=100,
+scheduled_config = TrainingConfig(
+    name="scheduled_training",
+    batch_size=64,
+    num_epochs=5,
     optimizer=optimizer_config,
-    scheduler=warmup_cosine,
+    scheduler=SchedulerConfig(
+        name="warmup_cosine", scheduler_type="cosine", warmup_steps=20, min_lr_ratio=0.1
+    ),
 )
+trainer = Trainer(model=model, training_config=scheduled_config, loss_fn=loss_fn)
+trainer.train(train_data=train_data, num_epochs=5, batch_size=64)
+
+print("steps in the schedule:", trainer.schedule_horizon)
+print("learning rates:", [f"{float(trainer.schedule(step)):.1e}" for step in (0, 20, 80)])
 ```
 
-### Custom Schedules
+`cycle_length` is not set, so the cosine spans the run. `train` knows its length once it has the data. Set `cycle_length`, or `total_steps` for the linear, polynomial and one-cycle schedules, to choose the length yourself. A loop over `train_epoch` needs it set. [Configuration](configuration.md) lists the scheduler types.
 
-Create custom learning rate schedules:
+### A Schedule of Your Own
+
+Any optax schedule works. Build the optimizer with it and pass the optimizer to the `Trainer`, which then ignores the optimizer and scheduler of the configuration:
 
 ```python
-import optax
-
-def create_custom_schedule(
-    base_lr,
-    warmup_steps,
-    hold_steps,
-    decay_steps,
-    end_lr_ratio=0.1,
-):
-    """Create a custom learning rate schedule.
-
-    Schedule: warmup → hold → decay
-    """
-    schedules = [
-        # Warmup
-        optax.linear_schedule(
-            init_value=0.0,
-            end_value=base_lr,
-            transition_steps=warmup_steps,
-        ),
-        # Hold
-        optax.constant_schedule(base_lr),
-        # Decay
-        optax.cosine_decay_schedule(
-            init_value=base_lr,
-            decay_steps=decay_steps,
-            alpha=end_lr_ratio,
-        ),
-    ]
-
-    boundaries = [warmup_steps, warmup_steps + hold_steps]
-
-    return optax.join_schedules(schedules, boundaries)
-
-# Use custom schedule
-custom_schedule = create_custom_schedule(
-    base_lr=1e-3,
-    warmup_steps=1000,
-    hold_steps=5000,
-    decay_steps=44000,
-    end_lr_ratio=0.1,
+warmup_hold_decay = optax.join_schedules(
+    schedules=[
+        optax.linear_schedule(init_value=0.0, end_value=1e-3, transition_steps=20),
+        optax.constant_schedule(1e-3),
+        optax.cosine_decay_schedule(init_value=1e-3, decay_steps=40, alpha=0.1),
+    ],
+    boundaries=[20, 40],
 )
-
-optimizer = optax.adam(learning_rate=custom_schedule)
+trainer = Trainer(
+    model=model,
+    training_config=training_config,
+    optimizer=optax.adam(warmup_hold_decay),
+    loss_fn=loss_fn,
+)
+metrics = trainer.train(train_data=train_data, num_epochs=5, batch_size=64)
 ```
 
-### One-Cycle Schedule
+## Gradient Clipping and Accumulation
 
-Implement one-cycle learning rate policy:
+`gradient_clip_norm` of the `OptimizerConfig` limits the global norm of the gradients. It is off by default:
 
 ```python
-def create_one_cycle_schedule(
-    max_lr,
-    total_steps,
-    pct_start=0.3,
-    div_factor=25.0,
-    final_div_factor=1e4,
-):
-    """Create a one-cycle learning rate schedule.
-
-    Args:
-        max_lr: Maximum learning rate
-        total_steps: Total training steps
-        pct_start: Percentage of cycle spent increasing LR
-        div_factor: Initial LR = max_lr / div_factor
-        final_div_factor: Final LR = max_lr / final_div_factor
-    """
-    initial_lr = max_lr / div_factor
-    final_lr = max_lr / final_div_factor
-    step_up = int(total_steps * pct_start)
-    step_down = total_steps - step_up
-
-    schedules = [
-        # Increase phase
-        optax.linear_schedule(
-            init_value=initial_lr,
-            end_value=max_lr,
-            transition_steps=step_up,
-        ),
-        # Decrease phase
-        optax.cosine_decay_schedule(
-            init_value=max_lr,
-            decay_steps=step_down,
-            alpha=final_lr / max_lr,
-        ),
-    ]
-
-    return optax.join_schedules(schedules, [step_up])
-
-# Use one-cycle schedule
-one_cycle_schedule = create_one_cycle_schedule(
-    max_lr=1e-3,
-    total_steps=50000,
-    pct_start=0.3,
+clipped_config = TrainingConfig(
+    name="clipped_training",
+    batch_size=64,
+    num_epochs=1,
+    optimizer=OptimizerConfig(
+        name="clipped_adam", optimizer_type="adam", learning_rate=1e-3, gradient_clip_norm=1.0
+    ),
 )
-
-optimizer = optax.adam(learning_rate=one_cycle_schedule)
+trainer = Trainer(model=model, training_config=clipped_config, loss_fn=loss_fn)
+metrics = trainer.train(train_data=train_data, num_epochs=1, batch_size=64)
 ```
 
-## Gradient Accumulation
-
-Accumulate gradients to simulate larger batch sizes by wrapping the optimizer in
-`optax.MultiSteps`; the loop itself does not change:
+To reach a batch size that does not fit in memory, average the gradients of several small batches before each update. `optax.MultiSteps` does this inside the optimizer:
 
 ```python
-accumulation_steps = 4  # Effective batch size = 32 * 4 = 128
-optimizer = nnx.Optimizer(
-    model,
-    optax.MultiSteps(optax.adam(1e-3), every_k_schedule=accumulation_steps),
-    wrt=nnx.Param,
+trainer = Trainer(
+    model=model,
+    training_config=training_config,
+    optimizer=optax.MultiSteps(optax.adam(1e-3), every_k_schedule=4).gradient_transformation(),
+    loss_fn=loss_fn,
 )
-
-@nnx.jit
-def train_step(model, optimizer, batch, rng):
-    def loss_fn(model):
-        outputs = model(batch["images"], rngs=nnx.Rngs(rng), training=True)
-        return outputs["loss"], outputs
-
-    (loss, outputs), grads = nnx.value_and_grad(loss_fn, has_aux=True)(model)
-    optimizer.update(model, grads)  # a real update every accumulation_steps calls
-    return loss
-
-rng = jax.random.key(0)
-for epoch in range(num_epochs):
-    for step, batch in enumerate(train_loader(batch_size=32)):
-        rng, step_rng = jax.random.split(rng)
-        loss = train_step(model, optimizer, batch, step_rng)
+# Batches of 16 and one update for every four of them: an effective batch size of 64
+metrics = trainer.train(train_data=train_data, num_epochs=1, batch_size=16)
 ```
 
-!!! tip "Accumulation and loss scaling"
-    `optax.MultiSteps` averages the accumulated gradients by default and accepts a
-    schedule for the window size. See [Advanced Features](advanced-features.md#gradient-accumulation) for details and for mixed-precision loss scaling with `flax.training.dynamic_scale.DynamicScale`.
+[Advanced Features](advanced-features.md#gradient-accumulation) covers accumulation in a custom loop, and [dynamic loss scaling](advanced-features.md#dynamic-loss-scaling) for 16-bit training.
 
-## Early Stopping
+## Callbacks
 
-The callbacks package re-exports substrax's `EarlyStoppingCallback`, which stops
-training when a monitored metric stops improving:
+Callbacks run around the compiled step. Pass them to the `Trainer` in a `CallbackList`.
 
-```python
-from artifex.generative_models.training.callbacks import (
-    EarlyStoppingCallback,
-    EarlyStoppingConfig,
-    CallbackList,
-)
+### Early Stopping and the Best Checkpoint
 
-# Configure early stopping
-early_stopping_config = EarlyStoppingConfig(
-    monitor="val_loss",      # Metric to monitor
-    min_delta=0.001,         # Minimum change to qualify as improvement
-    patience=10,             # Epochs to wait before stopping
-    mode="min",              # "min" for loss, "max" for accuracy
-    check_finite=True,       # Stop if metric becomes NaN/Inf
-    stopping_threshold=None, # Stop immediately if metric reaches this value
-    divergence_threshold=10.0,  # Stop if loss exceeds this (prevents divergence)
-)
-
-# Create callback
-early_stopping = EarlyStoppingCallback(early_stopping_config)
-
-# Use in training loop
-for epoch in range(max_epochs):
-    # Train epoch...
-    train_metrics = train_epoch(model, train_loader)
-
-    # Validate
-    val_metrics = validate(model, val_loader)
-
-    # Check early stopping (call on_epoch_end with metrics)
-    early_stopping.on_epoch_end(trainer, epoch, {"val_loss": val_metrics["loss"]})
-
-    if early_stopping.should_stop:
-        print(f"Early stopping at epoch {epoch + 1}")
-        break
-```
-
-### Using Multiple Callbacks
-
-Combine callbacks with `CallbackList`:
+`EarlyStoppingCallback` comes from substrax. `ModelCheckpoint` saves the model when the monitored metric improves and keeps the last `save_top_k` of those saves:
 
 ```python
+import tempfile
+from pathlib import Path
+
 from artifex.generative_models.training.callbacks import (
     CallbackList,
+    CheckpointConfig,
     EarlyStoppingCallback,
     EarlyStoppingConfig,
     ModelCheckpoint,
-    CheckpointConfig,
 )
 
-# Create callbacks
-callbacks = CallbackList([
-    EarlyStoppingCallback(EarlyStoppingConfig(patience=10, monitor="val_loss")),
-    ModelCheckpoint(CheckpointConfig(
-        dirpath="./checkpoints",
-        monitor="val_loss",
-        save_top_k=3,
-    )),
-])
+run_dir = Path(tempfile.mkdtemp())
 
-# Dispatch events to all callbacks
-callbacks.on_train_begin(trainer)
-for epoch in range(max_epochs):
-    callbacks.on_epoch_begin(trainer, epoch)
-    # ... training ...
-    callbacks.on_epoch_end(trainer, epoch, metrics)
-callbacks.on_train_end(trainer)
+early_stopping = EarlyStoppingCallback(
+    EarlyStoppingConfig(monitor="val_loss", min_delta=0.1, patience=3)
+)
+best_model = ModelCheckpoint(
+    CheckpointConfig(dirpath=run_dir / "best", monitor="val_loss", save_top_k=3)
+)
+trainer = Trainer(
+    model=model,
+    training_config=training_config,
+    loss_fn=loss_fn,
+    callbacks=CallbackList([early_stopping, best_model]),
+)
+trainer.train(train_data=train_data, num_epochs=50, batch_size=64, val_data=val_data)
+print("stopped in epoch", early_stopping.stopped_epoch, "best step", best_model.best_checkpoint_step)
 ```
 
-## Mixed Precision Training
+The metrics of `val_data` reach the callbacks with the prefix `val_`. The other metrics of an epoch are the averages over its steps. Early stopping also ends the run when the metric is not finite. Set `divergence_threshold` to end it when the metric grows past a value.
 
-Use mixed precision for faster training:
+### Logging
+
+| Callback | Output | Needs |
+| --- | --- | --- |
+| `ProgressBarCallback` | progress in the terminal | nothing |
+| `LoggerCallback` | any artifex `Logger` | nothing |
+| `TensorBoardLoggerCallback` | TensorBoard event files | `pip install tensorboard` |
+| `WandbLoggerCallback` | Weights & Biases | `pip install wandb` |
 
 ```python
-def mixed_precision_training(model, train_loader, num_epochs):
-    """Training with mixed precision (bfloat16)."""
-    # Convert model to bfloat16
-    def convert_to_bfloat16(x):
-        if isinstance(x, jnp.ndarray) and x.dtype == jnp.float32:
-            return x.astype(jnp.bfloat16)
-        return x
+from artifex.generative_models.training.callbacks import LoggerCallback, LoggerCallbackConfig
+from artifex.generative_models.utils.logging import ConsoleLogger
 
-    model = jax.tree_map(convert_to_bfloat16, model)
+trainer = Trainer(
+    model=model,
+    training_config=training_config,
+    loss_fn=loss_fn,
+    callbacks=CallbackList(
+        [LoggerCallback(ConsoleLogger(name="training"), LoggerCallbackConfig(log_every_n_steps=8))]
+    ),
+)
+metrics = trainer.train(train_data=train_data, num_epochs=1, batch_size=64)
+```
 
-    # Use mixed precision optimizer
-    optimizer = optax.chain(
-        optax.clip_by_global_norm(1.0),
-        optax.scale_by_adam(),
-        optax.scale(-1e-3),  # Learning rate
+[Logging](logging.md) has the settings of each callback.
+
+### Profiling
+
+`JAXProfiler` records a trace of a few steps and `MemoryProfiler` records the device memory during the run. See [Profiling](profiling.md).
+
+## Checkpoints
+
+### Saving and Resuming
+
+Give the `Trainer` a `workdir`, or set `checkpoint_dir` in the configuration. `train` and `train_epoch` then save every `save_frequency` steps and keep the newest `max_checkpoints`. A checkpoint holds the model, the optimizer state, the random key and the state of the loss:
+
+```python
+checkpointed_config = TrainingConfig(
+    name="checkpointed_training",
+    batch_size=64,
+    num_epochs=2,
+    optimizer=optimizer_config,
+    save_frequency=16,
+    max_checkpoints=2,
+)
+
+
+def build_trainer():
+    """The same model, configuration and loss for the first run and for the resumed one."""
+    return Trainer(
+        model=create_model(config=model_config, rngs=nnx.Rngs(0)),
+        training_config=checkpointed_config,
+        loss_fn=loss_fn,
+        workdir=str(run_dir),
     )
 
-    opt_state = optimizer.init(nnx.state(model))
-    rng = jax.random.PRNGKey(0)
 
-    @nnx.jit
-    def train_step(model, opt_state, batch, rng):
-        # Convert batch to bfloat16
-        batch = jax.tree_map(convert_to_bfloat16, batch)
+trainer = build_trainer()
+trainer.train(train_data=train_data, num_epochs=2, batch_size=64)
 
-        def loss_fn(model):
-            outputs = model(batch["images"], rngs=nnx.Rngs(rng), training=True)
-            # Keep loss in float32 for numerical stability
-            return outputs["loss"].astype(jnp.float32), outputs
-
-        (loss, outputs), grads = nnx.value_and_grad(loss_fn, has_aux=True)(model)
-
-        # Update (gradients automatically in bfloat16)
-        updates, opt_state = optimizer.update(grads, opt_state)
-        model = nnx.apply_updates(model, updates)
-
-        return model, opt_state, loss
-
-    # Training loop
-    for epoch in range(num_epochs):
-        for batch in train_loader(batch_size=128):
-            rng, step_rng = jax.random.split(rng)
-            model, opt_state, loss = train_step(model, opt_state, batch, step_rng)
-
-        print(f"Epoch {epoch + 1}: Loss = {loss:.4f}")
-
-    return model
-
-# Train with mixed precision
-model = mixed_precision_training(
-    model=model,
-    train_loader=train_loader,
-    num_epochs=10,
-)
+resumed = build_trainer()
+resumed.load_checkpoint()  # the newest one, or load_checkpoint(step)
+print("resumed at step", resumed.step)
+metrics = resumed.train(train_data=train_data, num_epochs=1, batch_size=64)
 ```
 
-!!! tip "Dynamic Loss Scaling"
-    For robust mixed-precision training, differentiate through `flax.training.dynamic_scale.DynamicScale`, which scales the loss, skips non-finite steps and adapts the scale. See [Advanced Features](advanced-features.md#dynamic-loss-scaling) for details.
+`save_checkpoint` saves at any time.
 
-## Model Checkpointing
+### Loading a Model Only
 
-Model state is persisted through substrax's `OrbaxCheckpointStore`, the
-Orbax-backed, step-addressed store every Avitai library shares. A checkpoint is
-a step holding named items (`model`, `optimizer`, `rng`, `data_iterator`,
-`extensions`), each a pytree, beside a metadata record (step, epoch, item
-names, library versions, producer, metrics, extra, creation time); restoring
-never executes code.
-
-### Basic Checkpointing
+The checkpoints are written with substrax's `OrbaxCheckpointStore`. Open the store to load the model without a `Trainer`:
 
 ```python
-from flax import nnx
 from substrax.checkpoint import OrbaxCheckpointStore
 
-model = create_model(config, rngs=nnx.Rngs(0))
-
-with OrbaxCheckpointStore("./checkpoints/experiment_1", max_to_keep=5) as store:
-    for step in range(num_steps):
-        # ... training step ...
-        if (step + 1) % 1000 == 0:
-            store.save(step + 1, {"model": nnx.state(model)}, metrics={"loss": float(loss)})
-            print(f"Saved checkpoint at step {step + 1}")
+restored = create_model(config=model_config, rngs=nnx.Rngs(0))
+with OrbaxCheckpointStore(run_dir / "best") as store:
+    step = store.best_step("val_loss", mode="min")
+    checkpoint = store.restore(step, templates={"model": nnx.state(restored)})
+nnx.update(restored, checkpoint.items["model"])
+print("best validation loss", round(checkpoint.metadata.metrics["val_loss"], 1))
 ```
 
-`max_to_keep` is Orbax's retention: the newest checkpoints are kept, `None`
-keeps them all.
+More in [Checkpointing](../advanced/checkpointing.md).
 
-### Loading Checkpoints
+## Training in Stages
 
-Build the same model template you trained and restore its state onto it:
+`train` can be called again on the same trainer. The model, the optimizer state and the step count carry over, so a curriculum is one call per stage:
 
 ```python
-model_template = create_model(config, rngs=nnx.Rngs(0))
-
-with OrbaxCheckpointStore("./checkpoints/experiment_1") as store:
-    step = store.latest_step()                       # or a specific step
-    checkpoint = store.restore(step, templates={"model": nnx.state(model_template)})
-nnx.update(model_template, checkpoint.items["model"])
-
-print(f"Restored from step {checkpoint.metadata.step}")
-```
-
-Without templates, `store.restore(step)` returns every item as it was stored;
-`store.list_steps()` and `store.best_step("loss", mode="min")` pick a checkpoint
-by step or by a recorded metric.
-
-### Trainer Checkpoints
-
-`Trainer.save_checkpoint()` writes the model state, the optimizer state, the RNG
-key and every extension's state as the `model`, `optimizer`, `rng` and
-`extensions` items under the current step, and `Trainer.load_checkpoint(step=None)`
-restores the latest (or a given) step into the live trainer. Both go through the
-same store under `checkpoint_dir`.
-
-### ModelCheckpoint Callback
-
-Use the `ModelCheckpoint` callback for automatic best-model saving:
-
-```python
-from artifex.generative_models.training.callbacks import (
-    ModelCheckpoint,
-    CheckpointConfig,
-)
-
-# Configure checkpoint callback
-checkpoint_config = CheckpointConfig(
-    dirpath="./checkpoints",
-    monitor="val_loss",
-    mode="min",           # Save when val_loss decreases
-    save_top_k=3,         # Keep top 3 checkpoints
-)
-
-checkpoint_callback = ModelCheckpoint(checkpoint_config)
-
-# Use in training loop
-for epoch in range(num_epochs):
-    # ... training ...
-    checkpoint_callback.on_epoch_end(trainer, epoch, {"val_loss": val_loss})
-```
-
-### Resuming After a Failure
-
-A checkpoint that cannot be read raises from `store.restore`; the store never
-reports it as missing. To resume from the newest readable checkpoint, walk
-`store.list_steps()` from newest to oldest and restore the first that succeeds.
-
-For more details, see the [Advanced Checkpointing Guide](../advanced/checkpointing.md).
-
-## Logging and Monitoring
-
-Artifex provides built-in logging callbacks for seamless integration with popular experiment tracking tools. These callbacks integrate with the training callback system for automatic metric logging.
-
-### Weights & Biases Integration
-
-Use `WandbLoggerCallback` for experiment tracking with Weights & Biases:
-
-```python
-from artifex.generative_models.training import Trainer
-from artifex.generative_models.training.callbacks import CallbackList
-from artifex.generative_models.training.callbacks import (
-    WandbLoggerCallback,
-    WandbLoggerConfig,
-    ProgressBarCallback,
-)
-
-# Configure W&B logging
-wandb_config = WandbLoggerConfig(
-    project="vae-experiments",
-    name="experiment-1",
-    tags=["vae", "baseline"],
-    config={
-        "learning_rate": 1e-3,
-        "batch_size": 32,
-        "model": "VAE",
-    },
-    log_every_n_steps=10,
-    log_on_epoch_end=True,
-)
-
-# Create callback and add to trainer
-wandb_callback = WandbLoggerCallback(config=wandb_config)
-progress_callback = ProgressBarCallback()
-
-trainer = Trainer(
-    model=model,
-    training_config=training_config,
-    loss_fn=loss_fn,
-    callbacks=CallbackList([wandb_callback, progress_callback]),
-)
-trainer.train(train_data=train_data, num_epochs=10, batch_size=64, val_data=val_data)
-```
-
-**Features:**
-
-- Automatic metric logging at configurable intervals
-- Hyperparameter tracking via `config` dict
-- Run tagging and notes support
-- Multiple modes: `"online"`, `"offline"`, or `"disabled"`
-- Run resumption support
-
-### TensorBoard Integration
-
-Use `TensorBoardLoggerCallback` for TensorBoard logging:
-
-```python
-from artifex.generative_models.training import Trainer
-from artifex.generative_models.training.callbacks import CallbackList
-from artifex.generative_models.training.callbacks import (
-    TensorBoardLoggerCallback,
-    TensorBoardLoggerConfig,
-)
-
-# Configure TensorBoard logging
-tb_config = TensorBoardLoggerConfig(
-    log_dir="logs/tensorboard/experiment-1",
-    flush_secs=60,
-    log_every_n_steps=10,
-    log_on_epoch_end=True,
-)
-
-# Create callback
-tb_callback = TensorBoardLoggerCallback(config=tb_config)
-
-trainer = Trainer(
-    model=model,
-    training_config=training_config,
-    loss_fn=loss_fn,
-    callbacks=CallbackList([tb_callback]),
-)
-trainer.train(train_data=train_data, num_epochs=10, batch_size=64, val_data=val_data)
-
-# View with: tensorboard --logdir logs/tensorboard
-```
-
-**Requirements:** Requires `tensorboard` package (`pip install tensorboard`)
-
-### Progress Bar Display
-
-Use `ProgressBarCallback` for rich console progress display:
-
-```python
-from artifex.generative_models.training import Trainer
-from artifex.generative_models.training.callbacks import CallbackList
-from artifex.generative_models.training.callbacks import (
-    ProgressBarCallback,
-    ProgressBarConfig,
-)
-
-# Configure progress bar
-progress_config = ProgressBarConfig(
-    refresh_rate=10,      # Update every 10 steps
-    show_eta=True,        # Show estimated time
-    show_metrics=True,    # Display metrics in progress bar
-    leave=True,           # Keep progress bar after completion
-)
-
-progress_callback = ProgressBarCallback(config=progress_config)
-trainer = Trainer(
-    model=model,
-    training_config=training_config,
-    loss_fn=loss_fn,
-    callbacks=CallbackList([progress_callback]),
-)
-trainer.train(train_data=train_data, num_epochs=10, batch_size=64)
-```
-
-**Requirements:** Requires `rich` package (`pip install rich`)
-
-### Combining Multiple Loggers
-
-Logging callbacks can be combined with other callbacks:
-
-```python
-from artifex.generative_models.training.callbacks import (
-    CallbackList,
-    EarlyStoppingCallback,
-    EarlyStoppingConfig,
-    ModelCheckpoint,
-    CheckpointConfig,
-    WandbLoggerCallback,
-    WandbLoggerConfig,
-    ProgressBarCallback,
-)
-
-# Configure all callbacks
-callbacks = CallbackList([
-    # Logging
-    WandbLoggerCallback(WandbLoggerConfig(
-        project="my-project",
-        name="experiment-1",
-    )),
-    ProgressBarCallback(),
-
-    # Training control
-    EarlyStoppingCallback(EarlyStoppingConfig(
-        monitor="val_loss",
-        patience=10,
-    )),
-
-    # Checkpointing
-    ModelCheckpoint(CheckpointConfig(
-        dirpath="checkpoints",
-        monitor="val_loss",
-    )),
-])
-
-trainer = Trainer(
-    model=model,
-    training_config=training_config,
-    loss_fn=loss_fn,
-    callbacks=callbacks,
-)
-trainer.train(train_data=train_data, num_epochs=10, batch_size=64, val_data=val_data)
-```
-
-### Custom Logger Callback
-
-Wrap any custom `Logger` instance using `LoggerCallback`:
-
-```python
-from artifex.generative_models.training import Trainer
-from artifex.generative_models.training.callbacks import CallbackList
-from artifex.generative_models.utils.logging import ConsoleLogger
-from artifex.generative_models.training.callbacks import (
-    LoggerCallback,
-    LoggerCallbackConfig,
-)
-
-# Use existing logger infrastructure
-logger = ConsoleLogger(name="training")
-config = LoggerCallbackConfig(
-    log_every_n_steps=50,
-    log_on_epoch_end=True,
-    prefix="train/",
-)
-
-callback = LoggerCallback(logger=logger, config=config)
-trainer = Trainer(
-    model=model,
-    training_config=training_config,
-    loss_fn=loss_fn,
-    callbacks=CallbackList([callback]),
-)
-trainer.train(train_data=train_data, num_epochs=10, batch_size=64)
-```
-
-## Performance Profiling
-
-Artifex provides profiling callbacks for performance analysis during training.
-
-### JAX Profiler Callback
-
-Use `JAXProfiler` to capture traces for TensorBoard or Perfetto visualization:
-
-```python
-from artifex.generative_models.training import Trainer
-from artifex.generative_models.training.callbacks import CallbackList
-from artifex.generative_models.training.callbacks import (
-    JAXProfiler,
-    ProfilingConfig,
-)
-
-# Configure profiling (skip JIT warmup, profile 10 steps)
-config = ProfilingConfig(
-    log_dir="logs/profiles",
-    start_step=10,  # Start after JIT compilation
-    end_step=20,    # Profile for 10 steps
-)
-
-profiler = JAXProfiler(config)
-trainer = Trainer(
-    model=model,
-    training_config=training_config,
-    loss_fn=loss_fn,
-    callbacks=CallbackList([profiler]),
-)
-trainer.train(train_data=train_data, num_epochs=10, batch_size=64)
-
-# View traces in TensorBoard:
-# tensorboard --logdir logs/profiles
-```
-
-**Best Practices:**
-
-- Set `start_step` after JIT warmup (typically 5-10 steps)
-- Keep profiling window small (10-20 steps) to minimize overhead
-- Traces show XLA compilation, device execution, and memory allocation
-
-### Memory Profiling
-
-Track GPU/TPU memory usage with `MemoryProfiler`:
-
-```python
-from artifex.generative_models.training import Trainer
-from artifex.generative_models.training.callbacks import CallbackList
-from artifex.generative_models.training.callbacks import (
-    MemoryProfiler,
-    MemoryProfileConfig,
-)
-
-config = MemoryProfileConfig(
-    log_dir="logs/memory",
-    profile_every_n_steps=100,  # Collect memory stats every 100 steps
-    log_device_memory=True,
-)
-
-profiler = MemoryProfiler(config)
-trainer = Trainer(
-    model=model,
-    training_config=training_config,
-    loss_fn=loss_fn,
-    callbacks=CallbackList([profiler]),
-)
-trainer.train(train_data=train_data, num_epochs=10, batch_size=64)
-
-# Memory profile saved to logs/memory/memory_profile.json
-```
-
-The memory profile JSON contains:
-
-```json
-[
-  {"step": 0, "memory": {"cuda:0": {"bytes_in_use": 1073741824, "peak_bytes_in_use": 2147483648}}},
-  {"step": 100, "memory": {"cuda:0": {"bytes_in_use": 1073741824, "peak_bytes_in_use": 2147483648}}}
-]
-```
-
-### Combining Profiling with Other Callbacks
-
-```python
-from artifex.generative_models.training.callbacks import (
-    CallbackList,
-    JAXProfiler,
-    ProfilingConfig,
-    MemoryProfiler,
-    MemoryProfileConfig,
-    ProgressBarCallback,
-    EarlyStoppingCallback,
-    EarlyStoppingConfig,
-)
-
-callbacks = CallbackList([
-    # Profiling
-    JAXProfiler(ProfilingConfig(log_dir="logs/profiles", start_step=10, end_step=20)),
-    MemoryProfiler(MemoryProfileConfig(log_dir="logs/memory", profile_every_n_steps=100)),
-
-    # Progress display
-    ProgressBarCallback(),
-
-    # Training control
-    EarlyStoppingCallback(EarlyStoppingConfig(monitor="val_loss", patience=10)),
-])
-
-trainer = Trainer(
-    model=model,
-    training_config=training_config,
-    loss_fn=loss_fn,
-    callbacks=callbacks,
-)
-trainer.train(train_data=train_data, num_epochs=10, batch_size=64, val_data=val_data)
-```
-
-See [Profiling Callbacks](../../training/profiling.md) for complete documentation.
-
-## Common Training Patterns
-
-### Progressive Training
-
-Train with progressively increasing complexity:
-
-```python
-def progressive_training(model, train_loader, stages):
-    """Train with progressive stages.
-
-    Args:
-        model: Model to train
-        train_loader: Data loader
-        stages: List of (num_epochs, learning_rate, batch_size) tuples
-    """
-    optimizer_state = None
-
-    for stage_idx, (num_epochs, learning_rate, batch_size) in enumerate(stages):
-        print(f"\nStage {stage_idx + 1}: LR={learning_rate}, BS={batch_size}")
-
-        # Create optimizer for this stage
-        optimizer = optax.adam(learning_rate)
-
-        # Initialize or reuse optimizer state
-        if optimizer_state is None:
-            optimizer_state = optimizer.init(nnx.state(model))
-
-        # Train for this stage
-        for epoch in range(num_epochs):
-            for batch in train_loader(batch_size=batch_size):
-                model, optimizer_state, loss = train_step(
-                    model, optimizer_state, batch, rng
-                )
-
-            print(f"  Epoch {epoch + 1}: Loss = {loss:.4f}")
-
-    return model
-
-# Define progressive stages
+peak = train_data["image"].reshape(len(train_data["image"]), -1).argmax(axis=1)
+is_central = np.abs(peak // 16 - 8) <= 2  # spots near the middle rows
 stages = [
-    (10, 1e-3, 32),   # Stage 1: High LR, small batch
-    (20, 5e-4, 64),   # Stage 2: Medium LR, medium batch
-    (30, 1e-4, 128),  # Stage 3: Low LR, large batch
+    ({"image": train_data["image"][is_central]}, 2),
+    (train_data, 3),
 ]
 
-model = progressive_training(model, train_loader, stages)
-```
-
-### Curriculum Learning
-
-Train with increasing data difficulty:
-
-```python
-def curriculum_learning(model, data_loader_fn, difficulty_schedule):
-    """Train with curriculum learning.
-
-    Args:
-        model: Model to train
-        data_loader_fn: Function that returns data loader for difficulty level
-        difficulty_schedule: List of (difficulty_level, num_epochs) tuples
-    """
-    optimizer = optax.adam(1e-3)
-    opt_state = optimizer.init(nnx.state(model))
-    rng = jax.random.PRNGKey(0)
-
-    for difficulty, num_epochs in difficulty_schedule:
-        print(f"\nTraining on difficulty level: {difficulty}")
-
-        # Get data loader for this difficulty
-        train_loader = data_loader_fn(difficulty)
-
-        # Train
-        for epoch in range(num_epochs):
-            for batch in train_loader(batch_size=128):
-                rng, step_rng = jax.random.split(rng)
-                model, opt_state, loss = train_step(
-                    model, opt_state, batch, step_rng
-                )
-
-            print(f"  Epoch {epoch + 1}: Loss = {loss:.4f}")
-
-    return model
-
-# Define curriculum
-difficulty_schedule = [
-    ("easy", 10),      # Train on easy examples first
-    ("medium", 20),    # Then medium difficulty
-    ("hard", 30),      # Finally hard examples
-    ("all", 40),       # Train on all data
-]
-
-model = curriculum_learning(model, data_loader_fn, difficulty_schedule)
-```
-
-### Multi-Task Training
-
-Train on multiple tasks simultaneously:
-
-```python
-def multi_task_training(
-    model,
-    task_loaders,
-    task_weights,
-    num_epochs,
-):
-    """Train on multiple tasks.
-
-    Args:
-        model: Model to train
-        task_loaders: Dict of task_name -> data_loader
-        task_weights: Dict of task_name -> weight
-        num_epochs: Number of epochs
-    """
-    optimizer = optax.adam(1e-3)
-    opt_state = optimizer.init(nnx.state(model))
-    rng = jax.random.PRNGKey(0)
-
-    @nnx.jit
-    def multi_task_step(model, opt_state, batches, rng):
-        """Training step with multiple tasks."""
-        def loss_fn(model):
-            total_loss = 0.0
-            metrics = {}
-
-            for task_name, batch in batches.items():
-                # Task-specific forward pass
-                outputs = model(
-                    batch,
-                    task=task_name,
-                    rngs=nnx.Rngs(rng),
-                    training=True
-                )
-
-                # Weighted loss
-                task_loss = outputs["loss"] * task_weights[task_name]
-                total_loss += task_loss
-
-                # Track metrics
-                metrics[f"{task_name}_loss"] = outputs["loss"]
-
-            return total_loss, metrics
-
-        (loss, metrics), grads = nnx.value_and_grad(loss_fn, has_aux=True)(model)
-
-        updates, opt_state = optimizer.update(grads, opt_state)
-        model = nnx.apply_updates(model, updates)
-
-        return model, opt_state, loss, metrics
-
-    # Training loop
-    for epoch in range(num_epochs):
-        # Get batches from all tasks
-        task_iters = {
-            name: loader(batch_size=32)
-            for name, loader in task_loaders.items()
-        }
-
-        for step in range(1000):  # Fixed steps per epoch
-            # Get batch from each task
-            batches = {
-                name: next(task_iter)
-                for name, task_iter in task_iters.items()
-            }
-
-            rng, step_rng = jax.random.split(rng)
-            model, opt_state, loss, metrics = multi_task_step(
-                model, opt_state, batches, step_rng
-            )
-
-            if step % 100 == 0:
-                print(f"Step {step}: Total Loss = {loss:.4f}")
-                for task_name, task_loss in metrics.items():
-                    print(f"  {task_name}: {task_loss:.4f}")
-
-    return model
-
-# Train on multiple tasks
-task_loaders = {
-    "reconstruction": reconstruction_loader,
-    "generation": generation_loader,
-    "classification": classification_loader,
-}
-
-task_weights = {
-    "reconstruction": 1.0,
-    "generation": 0.5,
-    "classification": 0.3,
-}
-
-model = multi_task_training(
-    model=model,
-    task_loaders=task_loaders,
-    task_weights=task_weights,
-    num_epochs=50,
+trainer = Trainer(
+    model=create_model(config=model_config, rngs=nnx.Rngs(0)),
+    training_config=training_config,
+    loss_fn=loss_fn,
 )
+for stage_data, num_epochs in stages:
+    trainer.train(train_data=stage_data, num_epochs=num_epochs, batch_size=64)
+    print(f"step {trainer.step}: loss {trainer.evaluate(val_data, batch_size=64)['loss']:.1f}")
 ```
+
+A stage with another batch size compiles the step once more. For another learning rate, use a schedule that changes at the right step.
+
+## Custom Loops
+
+Write the loop yourself when the `Trainer` does not fit, for example with two optimizers. `nnx.Optimizer` holds the optimizer state, and `nnx.jit` updates the model and the optimizer in place:
+
+```python
+model = create_model(config=model_config, rngs=nnx.Rngs(0))
+optimizer = nnx.Optimizer(model, optax.adam(1e-3), wrt=nnx.Param)
+
+
+@nnx.jit
+def train_step(model, optimizer, batch, key, step):
+    """One update; returns the loss and the norm of the gradients."""
+    (loss, metrics), grads = nnx.value_and_grad(loss_fn, has_aux=True)(model, batch, key, step)
+    optimizer.update(model, grads)
+    return loss, optax.global_norm(grads)
+
+
+key = jax.random.key(0)
+step = 0
+for epoch in range(5):
+    losses = []
+    for batch in train_loader(64):
+        loss, grad_norm = train_step(
+            model, optimizer, batch, jax.random.fold_in(key, step), jnp.asarray(step)
+        )
+        losses.append(loss)
+        step += 1
+    print(f"epoch {epoch + 1}: loss {jnp.mean(jnp.stack(losses)):.1f}, grad norm {grad_norm:.1f}")
+```
+
+The loop keeps the losses as arrays and reads them once per epoch. `float(loss)` at every step makes the program wait for the device.
+
+`train_epoch_streaming` and `train_epoch_staged` in `artifex.generative_models.training` are ready-made loops over a data pipeline and over data that is already on the device.
 
 ## Troubleshooting
 
-### NaN Loss
+### The Loss Is NaN
 
-If you encounter NaN loss:
+1. Run with `JAX_DEBUG_NANS=True`. JAX then raises an error at the operation that returned the first NaN.
+2. Look at the gradient norm before the failure. If it grows, lower the learning rate, warm up, or set `gradient_clip_norm`.
+3. Check the range of the data. The `"bce"` loss needs inputs and reconstructions in [0, 1].
 
-```python
-# 1. Add gradient clipping
-optimizer_config = OptimizerConfig(
-    name="clipped_adam",
-    optimizer_type="adam",
-    learning_rate=1e-3,
-    gradient_clip_norm=1.0,  # Clip gradients
-)
+### Training Is Slow
 
-# 2. Lower learning rate
-optimizer_config = OptimizerConfig(
-    name="lower_lr",
-    optimizer_type="adam",
-    learning_rate=1e-4,  # Lower LR
-)
+1. Check that the step is not compiled again and again. `JAX_LOG_COMPILES=1` prints every compilation. Batches of different shapes are the usual cause.
+2. Record a trace with `JAXProfiler`. Gaps between the steps mean that the device waits for data.
+3. Let callbacks read metrics every few steps and not at every step.
 
-# 3. Check for numerical instability
-def check_for_nans(metrics, step):
-    """Check for NaNs in metrics."""
-    for key, value in metrics.items():
-        if np.isnan(value):
-            print(f"NaN detected at step {step} in {key}")
-            # Save checkpoint before crash
-            save_checkpoint(model, opt_state, step, "./emergency_checkpoint.pkl")
-            raise ValueError(f"NaN in {key}")
+### Out of Memory
 
-# 4. Use mixed precision with care
-# Avoid bfloat16 for loss computation
-loss = loss.astype(jnp.float32)  # Keep loss in float32
-```
-
-### Slow Training
-
-If training is slow:
-
-```python
-# 1. Use JIT compilation
-@nnx.jit
-def train_step(model, opt_state, batch, rng):
-    # Training step logic
-    pass
-
-# 2. Profile your code with JAXProfiler callback
-from artifex.generative_models.training import Trainer
-from artifex.generative_models.training.callbacks import CallbackList
-from artifex.generative_models.training.callbacks import JAXProfiler, ProfilingConfig
-profiler = JAXProfiler(ProfilingConfig(log_dir="logs/profiles", start_step=10, end_step=20))
-trainer = Trainer(
-    model=model,
-    training_config=training_config,
-    loss_fn=loss_fn,
-    callbacks=CallbackList([profiler]),
-)
-trainer.train(train_data=train_data, num_epochs=10, batch_size=64)
-# View in TensorBoard: tensorboard --logdir logs/profiles
-
-# 3. Increase batch size (if memory allows)
-training_config = TrainingConfig(
-    name="large_batch",
-    batch_size=256,  # Larger batch size
-    num_epochs=50,   # Fewer epochs needed
-    optimizer=optimizer_config,
-)
-
-# 4. Use data prefetching
-from concurrent.futures import ThreadPoolExecutor
-
-def prefetch_data_loader(data_loader, prefetch_size=2):
-    """Prefetch data in background."""
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        iterator = iter(data_loader(batch_size=128))
-        futures = [executor.submit(lambda: next(iterator))
-                   for _ in range(prefetch_size)]
-
-        while True:
-            # Get next batch from future
-            batch = futures.pop(0).result()
-            # Submit new prefetch
-            futures.append(executor.submit(lambda: next(iterator)))
-            yield batch
-```
-
-### Memory Issues
-
-If you run out of memory:
-
-```python
-# 1. Reduce batch size
-training_config = TrainingConfig(
-    name="small_batch",
-    batch_size=32,  # Smaller batch
-    num_epochs=200,  # More epochs
-    optimizer=optimizer_config,
-)
-
-# 2. Use gradient accumulation
-# See "Gradient Accumulation" section above
-
-# 3. Clear cache periodically
-import jax
-
-# Clear compilation cache
-jax.clear_caches()
-```
-
-For a model whose activations do not fit, see
-[Gradient Checkpointing](../advanced/checkpointing.md#gradient-checkpointing).
-
-## Best Practices
-
-### DO
-
-- ✅ Use type-safe configuration with validation
-- ✅ JIT-compile training steps for performance
-- ✅ Save checkpoints regularly
-- ✅ Monitor training metrics (loss, gradients)
-- ✅ Use gradient clipping for stability
-- ✅ Start with small learning rate and increase
-- ✅ Validate periodically during training
-- ✅ Save best model based on validation metrics
-- ✅ Use warmup for learning rate schedules
-- ✅ Profile code to find bottlenecks
-
-### DON'T
-
-- ❌ Skip validation - always validate your model
-- ❌ Use too high learning rate initially
-- ❌ Forget to shuffle training data
-- ❌ Ignore NaN or infinite losses
-- ❌ Train without gradient clipping
-- ❌ Overwrite checkpoints without backup
-- ❌ Use mixed precision for all operations
-- ❌ Forget to split RNG keys properly
-- ❌ Mutate training state in-place
-- ❌ Skip warmup for large learning rates
-
-## Summary
-
-This guide covered:
-
-- **Basic Training**: Quick start and setup
-- **Custom Loops**: Full control over training
-- **Learning Rate Schedules**: Warmup, cosine, one-cycle
-- **Advanced Techniques**: Gradient accumulation, early stopping, mixed precision
-- **Checkpointing**: Save and load model state
-- **Logging**: W&B, TensorBoard integration
-- **Profiling**: JAXProfiler for performance traces, MemoryProfiler for memory tracking
-- **Common Patterns**: Progressive training, curriculum learning, multi-task
-- **Troubleshooting**: NaN loss, slow training, memory issues
-
-For reward-based fine-tuning and alignment, see the [RL Training Guide](rl-training.md) covering REINFORCE, PPO, GRPO, and DPO trainers.
+1. Use a smaller batch, with `optax.MultiSteps` when the effective batch size has to stay.
+2. Recompute the activations in the backward pass. See [Gradient Checkpointing](../advanced/checkpointing.md#gradient-checkpointing).
+3. Spread the model or the batch over several devices. See [Distributed Training](../advanced/distributed.md).
 
 ## Next Steps
 
@@ -1487,25 +462,25 @@ For reward-based fine-tuning and alignment, see the [RL Training Guide](rl-train
 
     ---
 
-    Deep dive into configuration system and best practices
+    The fields of the training, optimizer and scheduler configurations
 
 - :material-rocket: **[Training Overview](overview.md)**
 
     ---
 
-    Architecture and core concepts of training system
+    How the training system is put together
 
 - :material-api: **[Trainer API](../../api/training/trainer.md)**
 
     ---
 
-    Complete API reference for Trainer class
+    The reference of the `Trainer` class
 
 - :material-brain: **[RL Training](rl-training.md)**
 
     ---
 
-    REINFORCE, PPO, GRPO, and DPO for reward-based fine-tuning
+    REINFORCE, PPO, GRPO and DPO for reward-based fine-tuning
 
 - :material-cog: **[Advanced Features](advanced-features.md)**
 
@@ -1513,20 +488,4 @@ For reward-based fine-tuning and alignment, see the [RL Training Guide](rl-train
 
     Gradient accumulation and dynamic loss scaling
 
-- :material-chart-line: **[Logging & Tracking](logging.md)**
-
-    ---
-
-    W&B, TensorBoard, and progress bar integration
-
-- :material-timer: **[Performance Profiling](profiling.md)**
-
-    ---
-
-    JAX trace profiling and memory tracking
-
 </div>
-
----
-
-*See the [Configuration Guide](configuration.md) for detailed configuration options and patterns.*
