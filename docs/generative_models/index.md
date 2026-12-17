@@ -199,11 +199,13 @@ from artifex.generative_models.factory import create_model, create_model_with_ex
 # Create a model from a dataclass config
 model = create_model(config, rngs=rngs)
 
-# Create a model with extensions: here a constraint that keeps values in [0, 1]
+# Create a model with extensions: here a constraint that keeps a VAE's output in [0, 1]
 model, extensions = create_model_with_extensions(
     config,
     extensions_config={
-        "box_constraint": BoxConstraintConfig(name="pixel_range", lower=0.0, upper=1.0),
+        "box_constraint": BoxConstraintConfig(
+            name="pixel_range", lower=0.0, upper=1.0, value_key="reconstructed"
+        ),
     },
     rngs=rngs,
 )
