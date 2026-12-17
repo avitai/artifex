@@ -251,6 +251,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `get_weight_at_step`, and is the base class of `ModelExtension`. `LossExtensionConfig` is gone:
   an `ExtensionConfig` with a schedule as its `weight` replaces `weight_schedule` and
   `warmup_steps`. The loss functions of the geometric models take no other keyword than `step`.
+- `ExtensionDict` is gone: `nnx.Dict` holds the extensions. Its `in` returns `False` for a missing
+  key in every Flax release that artifex supports.
 
 ### Changed
 

@@ -8,7 +8,7 @@ from artifex.generative_models.core.configuration import (
     ProteinExtensionsConfig,
     ProteinMixinConfig,
 )
-from artifex.generative_models.extensions.base import ExtensionDict, ModelExtension
+from artifex.generative_models.extensions.base import ModelExtension
 from artifex.generative_models.extensions.protein.backbone import (
     BondAngleExtension,
     BondLengthExtension,
@@ -26,7 +26,7 @@ def create_protein_extensions(
     config: ProteinExtensionsConfig,
     *,
     rngs: nnx.Rngs,
-) -> ExtensionDict:
+) -> nnx.Dict:
     """Create protein extensions from the canonical typed protein bundle.
 
     Args:
@@ -34,7 +34,7 @@ def create_protein_extensions(
         rngs: Random number generator keys.
 
     Returns:
-        ExtensionDict mapping extension names to extension instances.
+        The extensions by name.
 
     Raises:
         TypeError: If config is not a ProteinExtensionsConfig.
@@ -61,4 +61,4 @@ def create_protein_extensions(
     _add_if_enabled("dihedral", config.dihedral, ProteinDihedralConstraint)
     _add_if_enabled("protein_mixin", config.mixin, ProteinMixinExtension)
 
-    return ExtensionDict(extensions_dict)
+    return nnx.Dict(extensions_dict)
