@@ -32,7 +32,7 @@ def encoder_config() -> EncoderConfig:
     return EncoderConfig(
         name="test_encoder",
         input_shape=(28, 28, 1),
-        latent_dim=32,
+        latent_dim=256,
         hidden_dims=(256, 128),
         activation="relu",
         batch_norm=True,
@@ -45,7 +45,7 @@ def decoder_config() -> DecoderConfig:
     """Create a valid decoder config for testing."""
     return DecoderConfig(
         name="test_decoder",
-        latent_dim=32,
+        latent_dim=256,
         output_shape=(28, 28, 1),
         hidden_dims=(128, 256),
         activation="relu",
@@ -365,7 +365,7 @@ class TestVAEConfigEdgeCases:
 
     def test_latent_dim_property(self, vae_config: VAEConfig) -> None:
         """Test that latent_dim is accessible from encoder."""
-        assert vae_config.encoder.latent_dim == 32
+        assert vae_config.encoder.latent_dim == 256
 
 
 # =============================================================================
@@ -772,6 +772,7 @@ class TestVQVAEConfigBasics:
             name="vqvae",
             encoder=encoder_config,
             decoder=decoder_config,
+            embedding_dim=64,
         )
         assert config.name == "vqvae"
         assert isinstance(config, VAEConfig)
@@ -809,6 +810,7 @@ class TestVQVAEConfigValidation:
                 name="vqvae",
                 encoder=encoder_config,
                 decoder=decoder_config,
+                embedding_dim=64,
                 num_embeddings=0,
             )
 
@@ -824,6 +826,18 @@ class TestVQVAEConfigValidation:
                 embedding_dim=0,
             )
 
+    def test_embedding_dim_divides_the_latent_dimension(
+        self, encoder_config: EncoderConfig, decoder_config: DecoderConfig
+    ) -> None:
+        """A latent vector is a whole number of codes."""
+        with pytest.raises(ValueError, match=r"embedding_dim \(48\) must divide .*\(256\)"):
+            VQVAEConfig(
+                name="vqvae",
+                encoder=encoder_config,
+                decoder=decoder_config,
+                embedding_dim=48,
+            )
+
     def test_commitment_cost_non_negative(
         self, encoder_config: EncoderConfig, decoder_config: DecoderConfig
     ) -> None:
@@ -833,6 +847,7 @@ class TestVQVAEConfigValidation:
                 name="vqvae",
                 encoder=encoder_config,
                 decoder=decoder_config,
+                embedding_dim=64,
                 commitment_cost=-0.1,
             )
 
@@ -844,6 +859,7 @@ class TestVQVAEConfigValidation:
             name="vqvae",
             encoder=encoder_config,
             decoder=decoder_config,
+            embedding_dim=64,
             commitment_cost=0.0,
         )
         assert config.commitment_cost == 0.0
@@ -860,19 +876,9 @@ class TestVQVAEConfigDefaults:
             name="vqvae",
             encoder=encoder_config,
             decoder=decoder_config,
+            embedding_dim=64,
         )
         assert config.num_embeddings == 512
-
-    def test_default_embedding_dim(
-        self, encoder_config: EncoderConfig, decoder_config: DecoderConfig
-    ) -> None:
-        """Test default embedding_dim value."""
-        config = VQVAEConfig(
-            name="vqvae",
-            encoder=encoder_config,
-            decoder=decoder_config,
-        )
-        assert config.embedding_dim == 64
 
     def test_default_commitment_cost(
         self, encoder_config: EncoderConfig, decoder_config: DecoderConfig
@@ -882,6 +888,7 @@ class TestVQVAEConfigDefaults:
             name="vqvae",
             encoder=encoder_config,
             decoder=decoder_config,
+            embedding_dim=64,
         )
         assert config.commitment_cost == 0.25
 
