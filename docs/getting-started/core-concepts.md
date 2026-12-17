@@ -964,10 +964,8 @@ Waveform and spectrogram representations, synthetic-audio generators, an
 `AudioEvaluationSuite`, and processor utilities.
 
 ```python
-from artifex.generative_models.modalities.audio import (
-    AudioModality,
-    AudioRepresentation,
-)
+from artifex.generative_models.core.configuration import AudioRepresentation
+from artifex.generative_models.modalities.audio import AudioModality
 
 modality = AudioModality(representation=AudioRepresentation.RAW_WAVEFORM)
 ```

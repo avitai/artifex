@@ -11,13 +11,13 @@ import jax.numpy as jnp
 from flax import nnx
 
 from artifex.generative_models.core.configuration import (
+    AudioModalityConfig,
     DiffusionConfig,
     NoiseScheduleConfig,
 )
 from artifex.generative_models.core.configuration.backbone_config import (
     UNet1DBackboneConfig,
 )
-from artifex.generative_models.modalities.audio.base import AudioModalityConfig
 from artifex.generative_models.models.diffusion.base import DiffusionModel
 
 

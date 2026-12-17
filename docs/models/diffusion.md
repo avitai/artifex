@@ -55,7 +55,7 @@ Retained behavior:
 ```python
 from flax import nnx
 
-from artifex.generative_models.modalities.audio import AudioModalityConfig
+from artifex.generative_models.core.configuration import AudioModalityConfig
 from artifex.generative_models.models.audio import (
     AudioDiffusionModel,
     create_audio_diffusion_config,

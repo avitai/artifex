@@ -3,7 +3,7 @@
 import jax
 import jax.numpy as jnp
 
-from .base import AudioModalityConfig
+from artifex.generative_models.core.configuration.modality_config import AudioModalityConfig
 
 
 class AudioMetrics:

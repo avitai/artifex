@@ -144,7 +144,7 @@ class MultiModalEvaluationSuite(nnx.Module):
                 )
                 evaluators[modality] = TextEvaluationSuite(config=config, rngs=rngs or nnx.Rngs())
             elif modality == "audio":
-                from artifex.generative_models.modalities.audio.base import (
+                from artifex.generative_models.core.configuration.modality_config import (
                     AudioModalityConfig,
                 )
                 from artifex.generative_models.modalities.audio.evaluation import (

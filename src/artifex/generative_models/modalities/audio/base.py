@@ -4,8 +4,6 @@ This module defines the core interfaces and base classes for audio generation,
 following the established modality patterns in the framework.
 """
 
-from dataclasses import dataclass
-from enum import Enum
 from typing import Protocol
 
 import jax
@@ -13,51 +11,10 @@ import jax.numpy as jnp
 from flax import nnx
 
 from artifex.generative_models.core.base import GenerativeModel
-from artifex.generative_models.core.configuration.base_dataclass import ConfigDocument
-from artifex.generative_models.core.configuration.validation import (
-    validate_positive_float,
-    validate_positive_int,
+from artifex.generative_models.core.configuration.modality_config import (
+    AudioModalityConfig,
+    AudioRepresentation,
 )
-
-
-class AudioRepresentation(Enum):
-    """Audio representation formats supported by the modality."""
-
-    RAW_WAVEFORM = "raw_waveform"
-    MEL_SPECTROGRAM = "mel_spectrogram"
-    STFT = "stft"
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class AudioModalityConfig(ConfigDocument):
-    """Configuration for audio modality processing.
-
-    Args:
-        representation: Audio representation format to use
-        sample_rate: Audio sample rate in Hz
-        n_mel_channels: Number of mel-spectrogram channels (for MEL_SPECTROGRAM)
-        hop_length: Hop length for STFT/mel-spectrogram
-        n_fft: FFT size for spectral representations
-        duration: Default audio duration in seconds
-        normalize: Whether to normalize audio values
-    """
-
-    representation: AudioRepresentation = AudioRepresentation.RAW_WAVEFORM
-    sample_rate: int = 16000
-    n_mel_channels: int = 80
-    hop_length: int = 256
-    n_fft: int = 1024
-    duration: float = 2.0
-    normalize: bool = True
-
-    def __post_init__(self) -> None:
-        """Check that the sizes and the duration are positive."""
-        super(AudioModalityConfig, self).__post_init__()
-        validate_positive_int(self.sample_rate, "sample_rate")
-        validate_positive_int(self.n_mel_channels, "n_mel_channels")
-        validate_positive_int(self.hop_length, "hop_length")
-        validate_positive_int(self.n_fft, "n_fft")
-        validate_positive_float(self.duration, "duration")
 
 
 class AudioGenerationProtocol(Protocol):

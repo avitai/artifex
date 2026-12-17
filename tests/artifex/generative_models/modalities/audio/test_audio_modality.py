@@ -10,10 +10,9 @@ from datarax.core.index_words import to_words
 from flax import nnx
 from substrax.testing.accuracy import assert_forward_error
 
+from artifex.generative_models.core.configuration import AudioModalityConfig, AudioRepresentation
 from artifex.generative_models.modalities.audio import (
     AudioModality,
-    AudioModalityConfig,
-    AudioRepresentation,
     compute_audio_metrics,
     create_audio_dataset,
     create_audio_modality,

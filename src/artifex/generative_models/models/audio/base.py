@@ -7,7 +7,7 @@ import jax.numpy as jnp
 from flax import nnx
 
 from artifex.generative_models.core.base import GenerativeModel
-from artifex.generative_models.modalities.audio.base import (
+from artifex.generative_models.core.configuration.modality_config import (
     AudioModalityConfig,
     AudioRepresentation,
 )
