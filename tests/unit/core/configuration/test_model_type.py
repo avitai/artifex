@@ -5,10 +5,12 @@ from typing import get_args
 
 import dacite
 import pytest
+from tests.utils.config_examples import build_config, config_classes
 
 from artifex.generative_models.core.configuration.backbone_config import (
     BackboneConfig,
 )
+from artifex.generative_models.core.configuration.base_dataclass import ConfigDocument
 from artifex.generative_models.core.configuration.flow_config import (
     CouplingNetworkConfig,
     IAFConfig,
@@ -84,6 +86,20 @@ def test_the_tag_of_a_class_is_not_an_argument(config_class: type, tag: str) -> 
 
     assert fields[tag].default
     assert not fields[tag].init
+
+
+@pytest.mark.parametrize(
+    "config_class", config_classes(), ids=lambda config_class: config_class.__name__
+)
+def test_a_subclass_without_slots_keeps_the_fixed_fields(
+    config_class: type[ConfigDocument],
+) -> None:
+    """A project may extend a config with a plain frozen dataclass."""
+    subclass = dataclasses.dataclass(frozen=True)(type("ProjectConfig", (config_class,), {}))
+    config = build_config(subclass)
+
+    assert config == build_config(subclass)
+    assert config.to_dict() == build_config(config_class).to_dict()
 
 
 def test_a_search_space_loads_the_distribution_its_type_names() -> None:
