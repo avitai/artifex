@@ -332,6 +332,7 @@ nav:
           - cli/__main__.md
           - cli/benchmark.md
           - cli/config.md
+          - cli/config_commands.md
           - cli/convert.md
           - cli/evaluate.md
           - cli/generate.md
@@ -356,7 +357,6 @@ nav:
           - core/blackjax_samplers.md
           - core/causal.md
           - core/clifford.md
-          - core/config_commands.md
           - core/configuration.md
           - core/continuous.md
           - core/distribution_base.md
