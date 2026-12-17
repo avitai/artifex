@@ -11,7 +11,7 @@ References:
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -23,11 +23,18 @@ from artifex.generative_models.core.losses.vae import (
     vae_elbo_terms,
     vae_kl_components,
     vae_reconstruction_loss,
+    VAEReconstructionLossType,
 )
+from artifex.generative_models.extensions.base import (
+    add_extension_losses,
+    Extension,
+    extension_losses,
+)
+from artifex.generative_models.training.objective import objective_value_and_grad
 from artifex.generative_models.training.utils import extract_batch_data
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class VAETrainingConfig:
     """Configuration for VAE-specific training.
 
@@ -52,7 +59,7 @@ class VAETrainingConfig:
     cyclical_period: int = 10000
 
 
-class VAETrainer:
+class VAETrainer(nnx.Module):
     """VAE-specific trainer with KL annealing and beta-VAE support.
 
     This trainer provides a JIT-compatible interface for training VAEs with:
@@ -60,11 +67,14 @@ class VAETrainer:
     - Beta-VAE weighting for disentanglement
     - Free bits constraint to prevent posterior collapse
 
-    The train_step method takes model and optimizer as explicit arguments,
-    allowing it to be wrapped with nnx.jit for performance.
+    The train_step method takes model and optimizer as explicit arguments. The trainer is
+    a module itself, so compile the method of the class and pass the trainer to it.
 
     The trainer computes the ELBO loss with configurable KL weighting:
         L = reconstruction_loss + beta * kl_weight(step) * kl_loss
+
+    An extension with a loss adds its weighted term, reported under its name. One with
+    trained parameters is assigned to the model too, before the optimizer is built.
 
     Example (non-JIT):
         ```python
@@ -82,7 +92,7 @@ class VAETrainer:
 
         # Create model and optimizer separately
         model = VAEModel(config, rngs=nnx.Rngs(0))
-        optimizer = nnx.Optimizer(model, optax.adam(1e-4))
+        optimizer = nnx.Optimizer(model, optax.adam(1e-4), wrt=nnx.Param)
 
         # Training loop
         for step, batch in enumerate(data):
@@ -92,10 +102,10 @@ class VAETrainer:
     Example (JIT-compiled):
         ```python
         trainer = VAETrainer(config)
-        jit_step = nnx.jit(trainer.train_step)
+        jit_step = nnx.jit(VAETrainer.train_step)
 
         for step, batch in enumerate(data):
-            loss, metrics = jit_step(model, optimizer, batch, step=step)
+            loss, metrics = jit_step(trainer, model, optimizer, batch, step=step)
         ```
 
     Note:
@@ -104,18 +114,20 @@ class VAETrainer:
         The trainer handles ELBO loss computation and KL annealing.
     """
 
-    __slots__ = ("config",)
-
     def __init__(
         self,
         config: VAETrainingConfig | None = None,
+        *,
+        extensions: Mapping[str, Extension] | None = None,
     ) -> None:
         """Initialize VAE trainer.
 
         Args:
             config: VAE training configuration. Uses defaults if not provided.
+            extensions: Extensions by name, whose losses are added to the ELBO loss.
         """
         self.config = config or VAETrainingConfig()
+        self.extensions = nnx.Dict(extensions or {})
 
     def get_kl_weight(self, step: int | jax.Array) -> jax.Array:
         """Compute KL weight based on annealing schedule.
@@ -193,7 +205,7 @@ class VAETrainer:
         self,
         x: jax.Array,
         recon_x: jax.Array,
-        loss_type: Literal["mse", "mae", "bce"] = "mse",
+        loss_type: VAEReconstructionLossType = "mse",
     ) -> jax.Array:
         """Compute reconstruction loss.
 
@@ -212,14 +224,14 @@ class VAETrainer:
         model: nnx.Module,
         batch: dict[str, Any],
         step: int | jax.Array,
-        loss_type: Literal["mse", "mae", "bce"] = "mse",
+        loss_type: VAEReconstructionLossType = "mse",
     ) -> tuple[jax.Array, dict[str, Any]]:
-        """Compute VAE loss with KL annealing.
+        """Compute VAE loss with KL annealing and the extensions' losses.
 
         Args:
             model: VAE model to evaluate.
             batch: Batch dictionary with "image" or "data" key.
-            step: Current training step for annealing.
+            step: Current training step for annealing and for scheduled extension weights.
             loss_type: Type of reconstruction loss.
 
         Returns:
@@ -256,21 +268,25 @@ class VAETrainer:
             "kl_weight": kl_weight,
         }
 
-        return losses["total_loss"], metrics
+        return add_extension_losses(
+            losses["total_loss"],
+            metrics,
+            extension_losses(self.extensions, batch, outputs, step=step),
+        )
 
     def train_step(
         self,
         model: nnx.Module,
         optimizer: nnx.Optimizer,
         batch: dict[str, Any],
-        step: int = 0,
-        loss_type: Literal["mse", "mae", "bce"] = "mse",
+        step: int | jax.Array = 0,
+        loss_type: VAEReconstructionLossType = "mse",
     ) -> tuple[jax.Array, dict[str, Any]]:
         """Execute a single training step.
 
-        This method can be wrapped with nnx.jit for performance:
-            jit_step = nnx.jit(trainer.train_step)
-            loss, metrics = jit_step(model, optimizer, batch, step=step)
+        Compile it with the trainer as an argument:
+            jit_step = nnx.jit(VAETrainer.train_step)
+            loss, metrics = jit_step(trainer, model, optimizer, batch, step=step)
 
         Args:
             model: VAE model to train.
@@ -282,43 +298,59 @@ class VAETrainer:
         Returns:
             Tuple of (loss, metrics_dict).
         """
-
-        def loss_fn(m: nnx.Module) -> tuple[jax.Array, dict[str, Any]]:
-            return self.compute_loss(m, batch, step, loss_type)
-
-        (loss, metrics), grads = nnx.value_and_grad(loss_fn, has_aux=True)(model)
+        (loss, metrics), grads = objective_value_and_grad(
+            model, VAEObjective(self, loss_type), batch, None, step
+        )
         optimizer.update(model, grads)
 
         return loss, metrics
 
     def create_loss_fn(
         self,
-        loss_type: Literal["mse", "bce"] = "mse",
-    ) -> Callable[
-        [nnx.Module, dict[str, Any], jax.Array, jax.Array],
-        tuple[jax.Array, dict[str, Any]],
-    ]:
-        """Create loss function compatible with train_epoch_staged.
-
-        This enables DRY integration - VAE-specific training logic can be used
-        with the staged training infrastructure.
+        loss_type: VAEReconstructionLossType = "mse",
+    ) -> VAEObjective:
+        """Create the objective for the generic Trainer and the epoch loops.
 
         Args:
             loss_type: Type of reconstruction loss.
 
         Returns:
-            Function with signature: (model, batch, rng, step) -> (loss, metrics)
-            The step parameter is passed dynamically by train_epoch_staged,
-            enabling proper KL annealing inside JIT-compiled fori_loop.
+            The objective, a module that is called as
+            ``(model, batch, rng, step) -> (loss, metrics)`` and holds this trainer.
         """
-        from flax import nnx as nnx_module
+        return VAEObjective(self, loss_type)
 
-        def loss_fn(
-            model: nnx_module.Module,
-            batch: dict[str, Any],
-            _rng: jax.Array,  # Accepted for API compatibility, not used by VAE
-            step: jax.Array,  # Step passed dynamically for KL annealing
-        ) -> tuple[jax.Array, dict[str, Any]]:
-            return self.compute_loss(model, batch, step, loss_type)
 
-        return loss_fn
+class VAEObjective(nnx.Module):
+    """The loss of a ``VAETrainer`` as a step-aware objective."""
+
+    def __init__(self, trainer: VAETrainer, loss_type: VAEReconstructionLossType = "mse") -> None:
+        """Hold the trainer whose loss this is.
+
+        Args:
+            trainer: The trainer.
+            loss_type: Type of reconstruction loss.
+        """
+        self.trainer = trainer
+        self.loss_type: VAEReconstructionLossType = loss_type
+
+    def __call__(
+        self,
+        model: nnx.Module,
+        batch: dict[str, Any],
+        rng: jax.Array | None,
+        step: int | jax.Array,
+    ) -> tuple[jax.Array, dict[str, Any]]:
+        """Compute the loss; a VAE samples from its own streams, so ``rng`` is unused.
+
+        Args:
+            model: VAE model to evaluate.
+            batch: Batch dictionary with "image" or "data" key.
+            rng: Random key of the step.
+            step: Current training step.
+
+        Returns:
+            Tuple of (total_loss, metrics_dict).
+        """
+        del rng
+        return self.trainer.compute_loss(model, batch, step, self.loss_type)

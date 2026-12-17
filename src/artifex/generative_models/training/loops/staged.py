@@ -37,19 +37,17 @@ from __future__ import annotations
 
 import weakref
 from collections.abc import Callable
-from typing import Any, NamedTuple
+from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 from flax import nnx
 
-
-# Type alias for loss function signature
-# Note: step is passed dynamically to support KL annealing and other schedules
-LossFn = Callable[
-    [nnx.Module, dict[str, Any], jax.Array, jax.Array],  # (model, batch, rng, step)
-    tuple[jax.Array, dict[str, jax.Array]],
-]
+from artifex.generative_models.training.objective import (
+    LossFn,
+    objective_module,
+    objective_value_and_grad,
+)
 
 
 class _CachedEpochRunner(NamedTuple):
@@ -80,6 +78,7 @@ def _create_epoch_runner(
     @nnx.jit
     def run_epoch(
         model: nnx.Module,
+        objective: nnx.Module | None,
         optimizer: nnx.Optimizer,
         staged_data: jax.Array,
         epoch_rng: jax.Array,
@@ -94,9 +93,9 @@ def _create_epoch_runner(
 
         def body_fn(
             i: int,
-            carry: tuple[nnx.Module, nnx.Optimizer, dict[str, jax.Array]],
-        ) -> tuple[nnx.Module, nnx.Optimizer, dict[str, jax.Array]]:
-            model, optimizer, metric_totals = carry
+            carry: tuple[nnx.Module, nnx.Module | None, nnx.Optimizer, dict[str, jax.Array]],
+        ) -> tuple[nnx.Module, nnx.Module | None, nnx.Optimizer, dict[str, jax.Array]]:
+            model, objective, optimizer, metric_totals = carry
 
             # Compute actual step for this batch (for KL annealing, etc.)
             step = base_step + jnp.asarray(i)
@@ -109,10 +108,9 @@ def _create_epoch_runner(
             batch = {data_key: batch_data}
 
             # Compute loss and gradients - step is passed dynamically!
-            def compute_loss(m: nnx.Module) -> tuple[jax.Array, dict[str, jax.Array]]:
-                return resolved_loss_fn(m, batch, step_rng, step)
-
-            (_, metrics), grads = nnx.value_and_grad(compute_loss, has_aux=True)(model)
+            (_, metrics), grads = objective_value_and_grad(
+                model, resolved_loss_fn if objective is None else objective, batch, step_rng, step
+            )
 
             # Update model with gradients
             optimizer.update(model, grads)
@@ -120,15 +118,13 @@ def _create_epoch_runner(
             # Accumulate all metrics using tree_map (pytree-compatible)
             new_totals = jax.tree.map(lambda a, b: a + b, metric_totals, metrics)
 
-            return model, optimizer, new_totals
+            return model, objective, optimizer, new_totals
 
         # Initialize carry state
-        init_carry = (model, optimizer, metric_totals)
+        init_carry = (model, objective, optimizer, metric_totals)
 
         # Run fori_loop - entire epoch compiled as single XLA computation!
-        _model, _optimizer, final_metrics = nnx.fori_loop(0, num_batches, body_fn, init_carry)
-
-        return final_metrics
+        return nnx.fori_loop(0, num_batches, body_fn, init_carry)[-1]
 
     return run_epoch
 
@@ -147,12 +143,17 @@ def _build_cached_epoch_runner(
     data: jax.Array,
     rng: jax.Array,
 ) -> _CachedEpochRunner:
-    """Probe metrics structure once and build a compiled epoch runner."""
+    """Read the metric names from an abstract call and build a compiled epoch runner."""
     batch_size, num_batches, data_key = subkey
     probe_batch = {data_key: data[:batch_size]}
     probe_rng = jax.random.fold_in(rng, num_batches)
-    _, sample_metrics = loss_fn(model, probe_batch, probe_rng, jnp.array(0))
-    metric_keys = tuple(sample_metrics.keys())
+    objective = objective_module(loss_fn)
+
+    def metrics_of(model: nnx.Module, objective: nnx.Module | None) -> dict[str, jax.Array]:
+        evaluate = loss_fn if objective is None else objective
+        return evaluate(model, probe_batch, probe_rng, jnp.array(0))[1]
+
+    metric_keys = tuple(nnx.eval_shape(metrics_of, model, objective))
     run_epoch = _create_epoch_runner(loss_fn, batch_size, num_batches, data_key)
     return _CachedEpochRunner(run_epoch, metric_keys)
 
@@ -168,7 +169,7 @@ def _get_or_create_epoch_runner(
 ) -> _CachedEpochRunner:
     """Get or create a cached epoch runner for the given configuration.
 
-    Only runs the probe forward pass when creating a new cache entry.
+    The objective is traced for its metric names only when an entry is created.
     """
     subkey = (batch_size, num_batches, data_key)
     try:
@@ -207,8 +208,9 @@ def train_epoch_staged(
         data: Pre-staged data array, shape (N, ...)
         batch_size: Batch size
         rng: Epoch RNG key
-        loss_fn: Step-aware objective closure. Signature:
-            (model, batch, rng, step) -> (loss, metrics)
+        loss_fn: Step-aware objective. Signature:
+            (model, batch, rng, step) -> (loss, metrics). The state of an objective that
+            is an ``nnx.Module`` is updated in place.
         base_step: Starting step number (for scheduling)
         data_key: Key to use in batch dict (default: "image")
 
@@ -230,7 +232,7 @@ def train_epoch_staged(
     if num_batches == 0:
         return base_step, {}
 
-    # Get cached epoch runner (probes only on cache miss)
+    # Get cached epoch runner
     cached = _get_or_create_epoch_runner(
         loss_fn, batch_size, num_batches, data_key, model, data, rng
     )
@@ -240,7 +242,7 @@ def train_epoch_staged(
 
     # Execute JIT-compiled epoch with base_step for proper scheduling
     total_metrics = cached.run_epoch(
-        model, optimizer, data, rng, init_metrics, jnp.array(base_step)
+        model, objective_module(loss_fn), optimizer, data, rng, init_metrics, jnp.array(base_step)
     )
 
     # Compute average metrics

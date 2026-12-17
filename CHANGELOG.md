@@ -56,6 +56,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `extensions.base.extension_losses` returns the weighted loss of each enabled extension, and
   `add_extension_losses` adds them to an objective's loss and metrics. The loss functions of the
   geometric models take the `step` that a scheduled weight needs.
+- `VAETrainer(config, extensions=...)` adds the weighted loss of each extension to the ELBO loss
+  and reports it under the extension's name.
+- An objective may be an `nnx.Module` that holds state. `Trainer`, `train_epoch_staged` and
+  `train_epoch_streaming` update it in the compiled step, and a `Trainer` checkpoint stores what
+  the model does not hold as `extensions["objective"]`.
 
 ### Breaking
 
@@ -253,6 +258,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `warmup_steps`. The loss functions of the geometric models take no other keyword than `step`.
 - `ExtensionDict` is gone: `nnx.Dict` holds the extensions. Its `in` returns `False` for a missing
   key in every Flax release that artifex supports.
+- **`VAETrainer` is an `nnx.Module`.** Compile its step as
+  `nnx.jit(VAETrainer.train_step)(trainer, model, optimizer, batch)`. `create_loss_fn` returns a
+  `VAEObjective` module, and `VAETrainingConfig` is frozen.
+- **`Trainer(extensions=...)` takes only extensions that hold state.** It refuses one that takes
+  part in the loss or the forward pass, which goes to the objective, as in
+  `VAETrainer(config, extensions=...)`, or to the model. The name `objective` is taken.
+- An extension of the objective with parameters that the model does not hold is refused, because
+  the optimizer would not train them. Assign it to the model too, as
+  `model.extensions = nnx.Dict({...})`.
 
 ### Changed
 
@@ -437,6 +451,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The weight of an extension is applied once. The trainer weighted the loss of the interval,
   bond and backbone constraints a second time, and the geometric models added the dihedral
   constraint without its weight.
+- The state of an extension, such as a running average or a random stream, changes with each
+  training step. The compiled step used to capture it. `Trainer.validate_step` and
+  `Trainer.evaluate` leave the state of the model and of the objective as it was.
+- Extension losses are computed from the outputs of the step's own forward pass. `Trainer` ran the
+  model a second time for them, and passed no outputs when the batch had no `input` key.
 
 ### Removed
 

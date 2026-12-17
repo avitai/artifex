@@ -203,10 +203,11 @@ def checkpoint_state() -> dict[str, Any]
 ```
 
 The items are `model`, `optimizer`, `rng` and `extensions`, as `save_checkpoint`
-writes them. The outer dictionary is new on every call, but the `model` and
-`extensions` entries are live `nnx.State` views whose Variables belong to the
-trainer: assigning to a leaf changes the trainer. Copy the leaves first when you
-need a detached snapshot:
+writes them. `extensions` holds the state of `Trainer(extensions=...)` and, in its
+entry `objective`, the state that only the objective holds. The outer dictionary is
+new on every call, but the `model` and `extensions` entries are live `nnx.State`
+views whose Variables belong to the trainer: assigning to a leaf changes the
+trainer. Copy the leaves first when you need a detached snapshot:
 
 ```python
 snapshot = jax.tree.map(jnp.array, trainer.checkpoint_state())
