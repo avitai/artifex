@@ -1,4 +1,8 @@
-"""Composition of extension losses inside a training objective."""
+"""Composition of extension losses inside a training objective.
+
+A model holds the extensions it trains in ``model.extensions``, so an optimizer built from the
+model updates their parameters; an objective reads them there with :func:`model_extensions`.
+"""
 
 from collections.abc import Mapping
 from typing import Any
@@ -7,6 +11,31 @@ import jax
 import jax.numpy as jnp
 
 from artifex.generative_models.extensions.base.extensions import Extension, LossExtension
+
+
+def model_extensions(model: object) -> Mapping[str, Extension]:
+    """Return the extensions a model holds in its ``extensions`` attribute.
+
+    A model without the attribute holds none. The objective reads a trained loss term here
+    and holds none itself, so a parameter of the term is one of the model's parameters.
+
+    Args:
+        model: The model.
+
+    Returns:
+        The extensions by name, empty when the model has no ``extensions`` attribute.
+
+    Raises:
+        TypeError: If ``model.extensions`` is not a mapping of names to extensions.
+    """
+    extensions = getattr(model, "extensions", None)
+    if extensions is None:
+        return {}
+    if not isinstance(extensions, Mapping):
+        raise TypeError(
+            f"model.extensions must map names to extensions, got {type(extensions).__name__}"
+        )
+    return extensions
 
 
 def extension_losses(

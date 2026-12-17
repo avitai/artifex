@@ -189,9 +189,8 @@ model, extensions = create_model_with_extensions(
     rngs=rngs,
 )
 
-# The objective adds the extensions' losses.
-trainer = VAETrainer(VAETrainingConfig(), extensions=extensions)
-loss_fn = trainer.create_loss_fn()
+# The objective adds the losses of the extensions in model.extensions.
+loss_fn = VAETrainer(VAETrainingConfig()).create_loss_fn()
 ```
 
 ### `ModelFactory`

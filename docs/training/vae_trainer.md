@@ -210,7 +210,7 @@ trainer = Trainer(
 )
 ```
 
-`VAETrainer(config, extensions=...)` adds loss terms. See the
+The trainer adds the loss of each extension in `model.extensions`. See the
 [extensions guide](../guides/extensions.md).
 
 ## Model Requirements

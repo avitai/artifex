@@ -34,7 +34,7 @@ from artifex.generative_models.training.objective import (
     objective_module,
     objective_state,
     objective_value_and_grad,
-    require_trained_extensions,
+    require_separate_state,
 )
 from artifex.generative_models.training.optimizers import create_optimizer
 from artifex.generative_models.training.schedulers import create_scheduler
@@ -75,8 +75,8 @@ def _require_state_only(extensions: dict[str, Extension]) -> None:
     for name, extension in extensions.items():
         if isinstance(extension, LossExtension):
             raise ValueError(
-                f"extension {name!r} takes part in the loss or the forward pass: give it to "
-                "the objective, for example VAETrainer(config, extensions=...), or to the model"
+                f"extension {name!r} takes part in the loss or the forward pass: assign it to "
+                "the model's extensions, where the objective reads it"
             )
         if isinstance(extension, CallbackExtension):
             raise ValueError(f"extension {name!r} is a callback: pass it in callbacks=")
@@ -95,10 +95,11 @@ class Trainer:
     The model is passed directly (not extracted params), allowing the objective
     to call model methods that may use internal state like rngs.
 
-    An objective that is itself an ``nnx.Module`` may hold state, such as extensions: the
-    compiled step updates it, and a checkpoint stores it. The optimizer trains the model's
-    parameters only, so an extension with trained parameters is assigned to the model as
-    well, before the trainer is built.
+    An objective that is itself an ``nnx.Module`` may hold state that the model does not, such
+    as a running average or a fixed reference network: the compiled step updates it, and a
+    checkpoint stores it. The optimizer trains the model's parameters only, so a loss term is
+    assigned to ``model.extensions`` before the trainer is built, and the objective reads it
+    through the model.
     """
 
     def __init__(
@@ -120,10 +121,10 @@ class Trainer:
     ):
         """Initialize the trainer.
 
-        ``ValueError`` is raised when an extension in ``loss_fn`` holds a parameter the model
-        lacks, and when ``extensions`` holds a loss, model or callback extension, which the
-        trainer would never call, or uses the name ``objective``, under which a checkpoint keeps
-        the objective's state.
+        ``ValueError`` is raised when ``loss_fn`` holds a Variable of the model or an extension
+        with a parameter, and when ``extensions`` holds a loss, model or callback extension,
+        which the trainer would never call, or uses the name ``objective``, under which a
+        checkpoint keeps the objective's state.
 
         Args:
             model: The NNX model to train (must be nnx.Module).
@@ -145,9 +146,8 @@ class Trainer:
             log_callback: Callback function for logging.
             callbacks: CallbackList for training lifecycle hooks.
             extensions: Extensions that only hold state, which is checkpointed beside the
-                model's. One with a loss belongs to the objective, for example
-                ``VAETrainer(config, extensions=...)``, one that changes the forward pass
-                to the model, and a callback to ``callbacks``.
+                model's. One with a loss or one that changes the forward pass belongs to
+                ``model.extensions``, and a callback to ``callbacks``.
 
         Raises:
             TypeError: If model is not an nnx.Module or training_config is invalid.
@@ -175,7 +175,7 @@ class Trainer:
         self.rng = rng if rng is not None else jax.random.PRNGKey(0)
         if not callable(loss_fn):
             raise TypeError("loss_fn must be callable")
-        require_trained_extensions(model, loss_fn)
+        require_separate_state(model, loss_fn)
         self.extensions: dict[str, Extension] = extensions if extensions is not None else {}
         _require_state_only(self.extensions)
 
@@ -693,7 +693,7 @@ class Trainer:
         """
         self._require_optimizer()
         extensions = {name: nnx.state(ext) for name, ext in self.extensions.items()}
-        held_by_objective = objective_state(self.model, self.loss_fn)
+        held_by_objective = objective_state(self.loss_fn)
         if held_by_objective:
             extensions[_OBJECTIVE_ENTRY] = held_by_objective
         return {
@@ -783,7 +783,7 @@ class Trainer:
         """
         nnx.update(self.model, payload["model"])
         objective = objective_module(self.loss_fn)
-        if objective is not None and objective_state(self.model, self.loss_fn):
+        if objective is not None and objective_state(self.loss_fn):
             nnx.update(objective, payload["extensions"][_OBJECTIVE_ENTRY])
         self.opt_state = payload["optimizer"]
         self.rng = payload["rng"]

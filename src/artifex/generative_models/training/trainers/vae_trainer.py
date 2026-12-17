@@ -11,7 +11,6 @@ References:
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -27,8 +26,8 @@ from artifex.generative_models.core.losses.vae import (
 )
 from artifex.generative_models.extensions.base import (
     add_extension_losses,
-    Extension,
     extension_losses,
+    model_extensions,
 )
 from artifex.generative_models.training.objective import objective_value_and_grad
 from artifex.generative_models.training.utils import extract_batch_data
@@ -73,8 +72,8 @@ class VAETrainer(nnx.Module):
     The trainer computes the ELBO loss with configurable KL weighting:
         L = reconstruction_loss + beta * kl_weight(step) * kl_loss
 
-    An extension with a loss adds its weighted term, reported under its name. One with
-    trained parameters is assigned to the model too, before the optimizer is built.
+    Each extension with a loss in ``model.extensions`` adds its weighted term, reported under
+    its name. The model holds the extensions, so the optimizer trains their parameters.
 
     Example (non-JIT):
         ```python
@@ -114,20 +113,13 @@ class VAETrainer(nnx.Module):
         The trainer handles ELBO loss computation and KL annealing.
     """
 
-    def __init__(
-        self,
-        config: VAETrainingConfig | None = None,
-        *,
-        extensions: Mapping[str, Extension] | None = None,
-    ) -> None:
+    def __init__(self, config: VAETrainingConfig | None = None) -> None:
         """Initialize VAE trainer.
 
         Args:
             config: VAE training configuration. Uses defaults if not provided.
-            extensions: Extensions by name, whose losses are added to the ELBO loss.
         """
         self.config = config or VAETrainingConfig()
-        self.extensions = nnx.Dict(extensions or {})
 
     def get_kl_weight(self, step: int | jax.Array) -> jax.Array:
         """Compute KL weight based on annealing schedule.
@@ -271,7 +263,7 @@ class VAETrainer(nnx.Module):
         return add_extension_losses(
             losses["total_loss"],
             metrics,
-            extension_losses(self.extensions, batch, outputs, step=step),
+            extension_losses(model_extensions(model), batch, outputs, step=step),
         )
 
     def train_step(

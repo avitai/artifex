@@ -51,14 +51,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `weight` of an extension may be a schedule of the training step, such as an `optax` one.
   `Extension.get_weight(step)` evaluates it, and `to_yaml` refuses a configuration that holds one.
 - `extensions.base.extension_losses` returns the weighted loss of each enabled extension, and
-  `add_extension_losses` adds them to an objective's loss and metrics. The loss functions of the
-  geometric models take the `step` that a scheduled weight needs.
-- `VAETrainer(config, extensions=...)` adds the weighted loss of each extension to the ELBO loss
+  `add_extension_losses` adds them to an objective's loss and metrics. `model_extensions(model)`
+  returns the extensions a model holds in `model.extensions`, where an objective reads them. The
+  loss functions of the geometric models take the `step` that a scheduled weight needs.
+- `VAETrainer` adds the weighted loss of each extension in `model.extensions` to the ELBO loss
   and reports it under the extension's name.
 - An objective may be an `nnx.Module` that holds state. `Trainer`, `train_epoch_staged` and
   `train_epoch_streaming` update it in the compiled step, and a `Trainer` checkpoint stores what
   the model does not hold as `extensions["objective"]`.
-- `AutoregressiveTrainer(config, extensions=...)` adds the weighted loss of each extension to the
+- `AutoregressiveTrainer` adds the weighted loss of each extension in `model.extensions` to the
   cross-entropy and reports it under the extension's name.
 
 ### Breaking
@@ -261,11 +262,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `nnx.jit(VAETrainer.train_step)(trainer, model, optimizer, batch)`. `create_loss_fn` returns a
   `VAEObjective` module, and `VAETrainingConfig` is frozen.
 - **`Trainer(extensions=...)` takes only extensions that hold state.** It refuses one that takes
-  part in the loss or the forward pass, which goes to the objective, as in
-  `VAETrainer(config, extensions=...)`, or to the model. The name `objective` is taken.
-- An extension of the objective with parameters that the model does not hold is refused, because
-  the optimizer would not train them. Assign it to the model too, as
-  `model.extensions = nnx.Dict({...})`.
+  part in the loss or the forward pass, which goes to `model.extensions`. The name `objective` is
+  taken.
+- **An objective holds only state that the model does not.** One that holds a Variable of the
+  model, or an extension with a parameter, which the optimizer would not train, is refused. A loss
+  term is assigned to the model, as `model.extensions = nnx.Dict({...})`, before the optimizer is
+  built, and the objective reads it through the model it is called with.
 - **`AutoregressiveTrainer` calls the model as `model(tokens, mask=mask, rngs=rngs)`** and reads
   `logits` from the returned dict, as the transformer and WaveNet work. `mask` is the padding mask,
   or `None` without a `pad_token_id`. The setting `use_causal_mask` and the trainers' functions
@@ -279,8 +281,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `create_loss_fn` returns an `AutoregressiveObjective` module.
 - **`create_model_with_extensions` assigns the loss and model extensions to `model.extensions`**, so
   an optimizer built afterwards trains their parameters and a checkpoint of the model holds their
-  state. A name the model already uses is refused. It still returns the extensions, typed
-  `dict[str, Extension]`; give them to the objective, as in `VAETrainer(config, extensions=...)`.
+  state, and a family objective reads their losses there. A name the model already uses is
+  refused. It returns the extensions too, typed `dict[str, Extension]`.
 
 ### Changed
 

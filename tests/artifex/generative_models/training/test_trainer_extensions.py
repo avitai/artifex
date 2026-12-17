@@ -78,8 +78,8 @@ def test_an_extension_that_holds_state_leaves_training_as_it_was() -> None:
 
 
 @pytest.mark.parametrize("kind", [LossExtension, ModelExtension])
-def test_an_extension_with_a_loss_is_sent_to_the_objective(kind: type[LossExtension]) -> None:
-    with pytest.raises(ValueError, match="'penalty'.*objective"):
+def test_an_extension_with_a_loss_is_sent_to_the_model(kind: type[LossExtension]) -> None:
+    with pytest.raises(ValueError, match="'penalty'.*model's extensions"):
         _trainer({"penalty": kind(ExtensionConfig(name="penalty"))})
 
 

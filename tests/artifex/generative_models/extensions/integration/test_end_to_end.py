@@ -68,7 +68,7 @@ def _trainer(vae_config: VAEConfig, weight: float) -> tuple[Trainer, OffsetPenal
         extensions_config={"offset": ExtensionConfig(name="offset", weight=weight)},
         rngs=nnx.Rngs(0),
     )
-    objective = VAETrainer(VAETrainingConfig(kl_annealing="none"), extensions=extensions)
+    objective = VAETrainer(VAETrainingConfig(kl_annealing="none"))
     optimizer = OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-2)
     trainer = Trainer(
         model,

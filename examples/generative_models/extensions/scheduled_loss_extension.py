@@ -104,8 +104,8 @@ optimizer_config = OptimizerConfig(name="adam", optimizer_type="adam", learning_
 """
 ### Step 3: Build the objective and the trainer
 
-`create_loss_fn()` turns the VAE trainer and its extensions into the objective that `Trainer`
-compiles.
+`create_loss_fn()` turns the VAE trainer into the objective that `Trainer` compiles. The objective
+reads the extension's loss from `model.extensions`, where the factory put it.
 """
 
 
@@ -119,12 +119,12 @@ def build_trainer(checkpoint_dir: Path) -> Trainer:
     Returns:
         The trainer.
     """
-    model, extensions = create_model_with_extensions(
+    model, _ = create_model_with_extensions(
         vae_config,
         extensions_config={"box_constraint": latent_bound},
         rngs=nnx.Rngs(0, sample=1),
     )
-    vae = VAETrainer(VAETrainingConfig(kl_annealing="none", beta=1e-5), extensions=extensions)
+    vae = VAETrainer(VAETrainingConfig(kl_annealing="none", beta=1e-5))
     training_config = TrainingConfig(
         name="phase_in", optimizer=optimizer_config, checkpoint_dir=checkpoint_dir
     )
