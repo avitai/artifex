@@ -116,12 +116,7 @@ class ClassifierGuidance:
         # NeurIPS 2021, Algorithm 2), then convert back into model.prediction_type.
         model_output = model(x, t, **kwargs)
         raw_pred = extract_model_prediction(model_output)
-        _, pred_eps = model._predictions_from_model_output(
-            raw_pred,
-            x,
-            t,
-            clip_denoised=False,
-        )
+        _, pred_eps = model._predictions_from_model_output(raw_pred, x, t)
 
         # Compute classifier gradient in eval mode
         eval_classifier = inference_view(self.classifier)
@@ -250,7 +245,6 @@ class GuidedDiffusionModel(DiffusionModel):
         rngs: nnx.Rngs | None = None,
         conditioning: Any | None = None,
         shape: tuple[int, ...] | None = None,
-        clip_denoised: bool = True,
         **kwargs: Any,
     ) -> jax.Array:
         """Generate samples with guidance.
@@ -260,7 +254,6 @@ class GuidedDiffusionModel(DiffusionModel):
             rngs: Random number generators
             conditioning: Conditioning information for guided generation
             shape: Sample shape
-            clip_denoised: Whether to clip denoised samples
             **kwargs: Additional keyword arguments
 
         Returns:
@@ -305,12 +298,7 @@ class GuidedDiffusionModel(DiffusionModel):
             # Sample from p(x_{t-1} | x_t) using the guided prediction and an
             # explicitly threaded key rather than self.rngs mutation.
             sample_key, step_key = jax.random.split(sample_key)
-            out = eval_self.p_mean_variance(
-                guided_noise,
-                img,
-                timesteps,
-                clip_denoised=clip_denoised,
-            )
+            out = eval_self.p_mean_variance(guided_noise, img, timesteps)
             noise = jax.random.normal(step_key, img.shape)
             nonzero_mask = expand_dims_to_match(timesteps != 0, img.ndim)
             img = out["mean"] + nonzero_mask * jnp.exp(0.5 * out["log_variance"]) * noise

@@ -173,8 +173,6 @@ class DDIMModel(DDPMModel):
             return (next_mut, x_next, rng), None
 
         (_, x_final, _), _ = jax.lax.scan(scan_step, (mut_state, x_init, key), (timesteps, t_prevs))
-        if self.clip_denoised:
-            x_final = jnp.clip(x_final, -1.0, 1.0)
         return x_final
 
     def generate(
@@ -182,7 +180,6 @@ class DDIMModel(DDPMModel):
         n_samples: int = 1,
         *,
         shape: tuple[int, ...] | None = None,
-        clip_denoised: bool = True,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Generate samples using the retained DDIM fast-sampling path.
@@ -190,13 +187,11 @@ class DDIMModel(DDPMModel):
         Args:
             n_samples: Number of samples to generate
             shape: Optional sample shape override; must match the configured shape
-            clip_denoised: Unused compatibility parameter kept for the diffusion interface
             rngs: Optional RNG streams overriding the model-owned RNGs
 
         Returns:
             Generated samples
         """
-        del clip_denoised
         configured_shape = self._get_sample_shape()
         if shape is not None and tuple(shape) != tuple(configured_shape):
             raise ValueError(
@@ -287,10 +282,5 @@ class DDIMModel(DDPMModel):
     ) -> jax.Array:
         """Reverse DDIM step for encoding."""
         alpha_t_next = self._extract_into_tensor(self.alphas_cumprod, t_next, x_t.shape)
-        pred_x0, pred_eps = self._predictions_from_model_output(
-            predicted_noise,
-            x_t,
-            t,
-            clip_denoised=self.clip_denoised,
-        )
+        pred_x0, pred_eps = self._sampling_predictions(predicted_noise, x_t, t)
         return safe_sqrt(alpha_t_next) * pred_x0 + safe_sqrt(1.0 - alpha_t_next) * pred_eps

@@ -17,6 +17,7 @@ from artifex.generative_models.core.configuration import (
     DDIMConfig,
     NoiseScheduleConfig,
     OptimizerConfig,
+    StaticThresholdConfig,
     TrainingConfig,
     UNetBackboneConfig,
 )
@@ -59,6 +60,7 @@ model_config = DDIMConfig(
     input_shape=(8, 8, 1),
     prediction_type="v",
     num_inference_steps=20,
+    x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
 )
 model = DDIMModel(model_config, rngs=nnx.Rngs(0))
 
@@ -81,7 +83,7 @@ print(f"loss {metrics['loss']:.2f}, right images {is_one_of(samples, squares).me
 
 About nine in ten of the generated images are one of the 36.
 
-Images are `(height, width, channels)` with values in [-1, 1]. While it samples, the model clips its estimate of the clean image to that range. Set `clip_denoised=False` for data with another range.
+Images are `(height, width, channels)` with values in [-1, 1]. `x0_projection` clips the model's estimate of the clean image to that range at each sampling step, and the noise estimate is recomputed from the clipped image. Leave it out (the default, `None`) for data with no fixed range, such as latents or physical quantities. `DynamicThresholdConfig(percentile=...)` rescales each sample by a percentile of its absolute values instead (Saharia et al., 2022).
 
 ## The Parts of a Model
 

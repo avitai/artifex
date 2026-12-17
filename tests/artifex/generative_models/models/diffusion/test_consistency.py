@@ -9,6 +9,10 @@ import pytest
 from flax import nnx
 from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
+from artifex.generative_models.core.configuration import (
+    DynamicThresholdConfig,
+    StaticThresholdConfig,
+)
 from artifex.generative_models.models.diffusion.consistency import (
     consistency_preconditioning,
     consistency_scalings,
@@ -61,6 +65,50 @@ class _DropoutBackbone(nnx.Module):
     ) -> jax.Array:
         h = self.fc(jnp.concatenate([x, noise_cond[:, None]], axis=-1))
         return self.drop(h, rngs=rngs)
+
+
+class _LargeOutputBackbone(nnx.Module):
+    """Pushes every denoised value far outside [-1, 1]."""
+
+    def __call__(self, x: jax.Array, noise_cond: jax.Array) -> jax.Array:
+        del noise_cond
+        return jnp.full_like(x, 50.0)
+
+
+class TestDenoisedProjection:
+    """Each denoised output of sampling passes through ``x0_projection``."""
+
+    def test_without_a_projection_sampling_keeps_the_denoised_values(self) -> None:
+        """The default leaves values outside [-1, 1] as predicted."""
+        model = ConsistencyModel(_LargeOutputBackbone(), ConsistencyConfig())
+
+        samples = model.sample((3, 4), key=jax.random.key(0), sigmas=karras_sigmas(4))
+
+        assert float(jnp.max(jnp.abs(samples))) > 1.0
+
+    def test_a_static_threshold_bounds_one_and_multistep_samples(self) -> None:
+        """Under nnx.jit, single-step and multistep samples lie in the interval."""
+        config = ConsistencyConfig(
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0)
+        )
+        model = ConsistencyModel(_LargeOutputBackbone(), config)
+
+        @nnx.jit
+        def sample_with(m: ConsistencyModel, sigmas: jax.Array | None) -> jax.Array:
+            return m.sample((3, 4), key=jax.random.key(0), sigmas=sigmas)
+
+        for sigmas in (None, karras_sigmas(4)):
+            samples = sample_with(model, sigmas)
+            assert float(jnp.max(jnp.abs(samples))) <= 1.0
+
+    def test_a_config_with_a_projection_survives_a_dictionary(self) -> None:
+        """The saved projection loads back as the class its ``projection_type`` names."""
+        config = ConsistencyConfig(x0_projection=DynamicThresholdConfig(percentile=95.0))
+
+        loaded = ConsistencyConfig.from_dict(config.to_dict())
+
+        assert loaded == config
+        assert type(loaded.x0_projection) is DynamicThresholdConfig
 
 
 class TestConsistencyModel:

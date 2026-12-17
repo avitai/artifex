@@ -24,7 +24,7 @@ class DDPMModel(DiffusionModel):
     - backbone: BackboneConfig (polymorphic) for the denoising network
     - noise_schedule: NoiseScheduleConfig for the diffusion schedule
     - loss_type: Loss function type (mse, l1, huber)
-    - clip_denoised: Whether to clip denoised samples
+    - x0_projection: Projection of the clean-signal estimate while sampling
 
     Backbone type is determined by config.backbone.backbone_type discriminator.
     """
@@ -48,7 +48,6 @@ class DDPMModel(DiffusionModel):
         """
         # Store DDPM-specific parameters
         self.loss_type = config.loss_type
-        self.clip_denoised = config.clip_denoised
 
         # Store input shape from config using the public HWC image convention.
         self.input_dim = config.input_shape
@@ -104,7 +103,6 @@ class DDPMModel(DiffusionModel):
         x_t: jax.Array,
         t: jax.Array,
         predicted_noise: jax.Array,
-        clip_denoised: bool = True,
     ) -> jax.Array:
         """Perform a single denoising step: x_{t-1} = f(x_t, t, noise).
 
@@ -112,17 +110,11 @@ class DDPMModel(DiffusionModel):
             x_t: Noisy input at timestep t
             t: Current timestep indices
             predicted_noise: Predicted noise from the model
-            clip_denoised: Whether to clip values to [-1, 1]
 
         Returns:
             Denoised x_{t-1}
         """
-        pred_x0, _ = self._predictions_from_model_output(
-            predicted_noise,
-            x_t,
-            t,
-            clip_denoised=clip_denoised,
-        )
+        pred_x0, _ = self._sampling_predictions(predicted_noise, x_t, t)
 
         # Get posterior parameters
         posterior_mean, _, _ = self.q_posterior_mean_variance(pred_x0, x_t, t)
@@ -167,12 +159,7 @@ class DDPMModel(DiffusionModel):
         # Sample using selected scheduler
         if scheduler == "ddpm":
             # Default DDPM sampling
-            return self.generate(
-                n_samples,
-                shape=input_shape,
-                clip_denoised=self.clip_denoised,
-                rngs=rngs,
-            )
+            return self.generate(n_samples, shape=input_shape, rngs=rngs)
         elif scheduler == "ddim":
             # DDIM sampling (deterministic)
             return self._sample_ddim(n_samples, input_shape, steps, rngs=rngs)
@@ -221,12 +208,7 @@ class DDPMModel(DiffusionModel):
         alpha_t = self._extract_into_tensor(self.alphas_cumprod, t, x_t.shape)
         alpha_t_prev = self._alpha_cumprod_for_prev_step(t_prev, x_t.shape, x_t.dtype)
 
-        pred_x0, pred_eps = self._predictions_from_model_output(
-            model_output,
-            x_t,
-            t,
-            clip_denoised=self.clip_denoised,
-        )
+        pred_x0, pred_eps = self._sampling_predictions(model_output, x_t, t)
 
         ratio_prev = jnp.maximum(safe_divide(1.0 - alpha_t_prev, 1.0 - alpha_t), 0.0)
         ratio_step = jnp.maximum(1.0 - safe_divide(alpha_t, alpha_t_prev, fill_value=1.0), 0.0)

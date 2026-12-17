@@ -42,6 +42,7 @@ The demo shows how to create a DDPM model using typed nested diffusion configs:
 from artifex.generative_models.core.configuration import (
     DDPMConfig,
     NoiseScheduleConfig,
+    StaticThresholdConfig,
     UNetBackboneConfig,
 )
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel
@@ -70,6 +71,7 @@ config = DDPMConfig(
     noise_schedule=noise_schedule_config,
     input_shape=(28, 28, 1),
     loss_type="mse",
+    x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
 )
 
 # Create model

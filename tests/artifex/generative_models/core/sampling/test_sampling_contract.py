@@ -262,6 +262,7 @@ def test_the_package_exports() -> None:
         "mcmc_sampling",
         "milstein_step",
         "nuts_sampling",
+        "project_clean_estimate",
         "run_in_inference_mode",
         "sample_token",
         "sde_sampling",

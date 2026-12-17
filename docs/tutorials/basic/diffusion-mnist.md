@@ -163,6 +163,7 @@ from artifex.generative_models.core.configuration.diffusion_config import (
     DDPMConfig,
     NoiseScheduleConfig,
 )
+from artifex.generative_models.core.configuration.projection_config import StaticThresholdConfig
 from artifex.generative_models.core.noise_schedule import create_noise_schedule
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel
 from artifex.generative_models.training.trainers.diffusion_trainer import (
@@ -377,7 +378,7 @@ ddpm_config = DDPMConfig(
     noise_schedule=noise_schedule_config,
     input_shape=(IMAGE_SIZE, IMAGE_SIZE, 1),  # 32x32 grayscale
     loss_type="huber",  # Key improvement: Huber > MSE for stability
-    clip_denoised=True,
+    x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
 )
 
 # Create the model
@@ -673,7 +674,7 @@ ddpm_config = DDPMConfig(
     noise_schedule=noise_schedule_config,
     input_shape=(32, 32, 1),
     loss_type="mse",  # Instead of "huber"
-    clip_denoised=True,
+    x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
 )
 ```
 

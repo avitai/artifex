@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from flax import nnx
 from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
@@ -15,11 +16,13 @@ from artifex.generative_models.core.configuration import (
     DDPMConfig,
     DecoderConfig,
     DiffusionConfig,
+    DynamicThresholdConfig,
     EncoderConfig,
     LatentDiffusionConfig,
     NoiseScheduleConfig,
     ScoreDiffusionConfig,
     StableDiffusionConfig,
+    StaticThresholdConfig,
     UNet1DBackboneConfig,
     UNet2DConditionBackboneConfig,
     UNetBackboneConfig,
@@ -35,6 +38,7 @@ from artifex.generative_models.models.diffusion.guidance import (
 from artifex.generative_models.models.diffusion.latent import LDMModel
 from artifex.generative_models.models.diffusion.score import ScoreDiffusionModel
 from artifex.generative_models.models.diffusion.stable_diffusion import StableDiffusionModel
+from artifex.generative_models.models.diffusion.stable_diffusion_pipeline import DDPMScheduler
 
 
 class _InjectedTrajectoryBackbone(nnx.Module):
@@ -121,7 +125,6 @@ class TestInjectedDiffusionBackbone:
             backbone=None,
             noise_schedule=_schedule_config(num_timesteps=100),
             input_shape=(4, 8, 3),
-            clip_denoised=False,
             eta=0.0,
             num_inference_steps=50,
         )
@@ -152,8 +155,8 @@ class TestInjectedDiffusionBackbone:
         assert samples.shape == (2, 4, 8, 3)
         assert jnp.all(jnp.isfinite(samples))
 
-    def test_ddim_clip_denoised_false_preserves_unbounded_coordinates(self) -> None:
-        """With clip_denoised=False, DDIM sampling must not clamp physical targets to [-1, 1]."""
+    def test_ddim_without_a_projection_preserves_unbounded_coordinates(self) -> None:
+        """Without an x0_projection, DDIM sampling does not clamp physical targets to [-1, 1]."""
 
         class _ConstantLargeX0Backbone(nnx.Module):
             def __call__(self, x: jax.Array, timesteps: jax.Array, **kwargs: Any) -> jax.Array:
@@ -167,7 +170,6 @@ class TestInjectedDiffusionBackbone:
             noise_schedule=_schedule_config(num_timesteps=100),
             input_shape=(4, 2),
             prediction_type="x0",
-            clip_denoised=False,
             eta=0.0,
             num_inference_steps=50,
         )
@@ -228,7 +230,6 @@ class TestInjectedDiffusionBackbone:
             backbone=None,
             noise_schedule=_schedule_config(num_timesteps=6),
             input_shape=(4,),
-            clip_denoised=False,
         )
         ddpm = DDPMModel(ddpm_cfg, rngs=ddpm_rngs, backbone=ddpm_backbone)
         ddpm.train()
@@ -256,7 +257,6 @@ class TestInjectedDiffusionBackbone:
             backbone=None,
             noise_schedule=_schedule_config(num_timesteps=12),
             input_shape=(4,),
-            clip_denoised=False,
             eta=0.2,
             num_inference_steps=4,
         )
@@ -345,7 +345,6 @@ class TestPredictionParameterizationsAndMinSNR:
             noise_schedule=_schedule_config(num_timesteps=100),
             input_shape=(8, 1),
             prediction_type="v",
-            clip_denoised=False,
         )
         model = DDPMModel(config, rngs=nnx.Rngs(0))
 
@@ -430,7 +429,6 @@ class TestPredictionParameterizationsAndMinSNR:
                 input_shape=(8, 1),
                 prediction_type=mode,
                 snr_gamma=5.0,
-                clip_denoised=False,
             )
             dummy_backbone = _InjectedTrajectoryBackbone(features=1, hidden_dim=4, rngs=nnx.Rngs(0))
             model = DDPMModel(cfg, rngs=nnx.Rngs(0), backbone=dummy_backbone)
@@ -530,7 +528,6 @@ class TestPredictionParameterizationsAndMinSNR:
             loss_type=loss_type,
             prediction_type="x0",
             snr_gamma=4.0,
-            clip_denoised=False,
         )
         model = DDPMModel(cfg, rngs=nnx.Rngs(0), backbone=_FixedOutputBackbone())
         out = model.loss_fn({"x": x_clean}, rngs=nnx.Rngs(default=jax.random.key(123)))
@@ -694,14 +691,12 @@ class TestClassifierGuidanceBatchInvariance:
                 raw_unguided,
                 x_t,
                 t_arr,
-                clip_denoised=False,
             )["pred_x_start"]
             guided_out = gmodel.guided_sample_step(x_t, t_arr)
             guided_x0 = gmodel.p_mean_variance(
                 guided_out,
                 x_t,
                 t_arr,
-                clip_denoised=False,
             )["pred_x_start"]
             pred_x0_by_mode[ptype] = guided_x0
             logit_before = float(cls(gmodel.guidance._scale_for_classifier(base_x0))[0, 0])
@@ -908,3 +903,246 @@ class TestClassifierGuidanceBatchInvariance:
         x = jax.random.normal(jax.random.key(5), (3, 4, 4, 1), dtype=jnp.float32)
         loss = score_model.loss(x, rngs=nnx.Rngs(timestep=9, noise=1))
         assert bool(jnp.isfinite(loss))
+
+
+class _ConstantBackbone(nnx.Module):
+    """Predicts one value everywhere, whatever the input."""
+
+    def __init__(self, value: float) -> None:
+        self.value = value
+
+    def __call__(self, x: jax.Array, timesteps: jax.Array, **kwargs: Any) -> jax.Array:
+        del timesteps, kwargs
+        return jnp.full_like(x, self.value)
+
+
+_UNIT_INTERVAL = StaticThresholdConfig(min_value=-1.0, max_value=1.0)
+
+
+def _projected_ddpm(
+    prediction_type: Literal["epsilon", "x0", "v"],
+    x0_projection: StaticThresholdConfig | DynamicThresholdConfig | None,
+) -> DDPMModel:
+    config = DDPMConfig(
+        name=f"projected_{prediction_type}",
+        backbone=None,
+        noise_schedule=_schedule_config(num_timesteps=100),
+        input_shape=(8, 1),
+        prediction_type=prediction_type,
+        x0_projection=x0_projection,
+    )
+    return DDPMModel(config, rngs=nnx.Rngs(0), backbone=_ConstantBackbone(0.0))
+
+
+def _step_inputs() -> tuple[jax.Array, jax.Array, jax.Array]:
+    """A model output and noisy input large enough that the implied x0 leaves [-1, 1]."""
+    k1, k2 = jax.random.split(jax.random.key(53))
+    model_output = 4.0 * jax.random.normal(k1, (4, 8, 1), dtype=jnp.float32)
+    x_t = 3.0 * jax.random.normal(k2, (4, 8, 1), dtype=jnp.float32)
+    return model_output, x_t, jnp.array([0, 17, 53, 99], dtype=jnp.int32)
+
+
+class TestCleanEstimateProjection:
+    """``x0_projection`` maps the clean-signal estimate and the noise is re-derived from it."""
+
+    @pytest.mark.parametrize("prediction_type", ["epsilon", "x0", "v"])
+    def test_a_static_threshold_clips_x0_and_the_noise_follows_it(
+        self, prediction_type: Literal["epsilon", "x0", "v"]
+    ) -> None:
+        """For every parameterization, x0 is clipped and eps = (x_t - sqrt(ab) x0) / sqrt(1 - ab)."""
+        model = _projected_ddpm(prediction_type, _UNIT_INTERVAL)
+        model_output, x_t, t = _step_inputs()
+
+        raw_x0, _ = model._predictions_from_model_output(model_output, x_t, t)
+        x0, eps = model._sampling_predictions(model_output, x_t, t)
+
+        assert bool(jnp.any(jnp.abs(raw_x0) > 1.0))
+        np.testing.assert_array_equal(x0, jnp.clip(raw_x0, -1.0, 1.0))
+
+        sqrt_alpha_32 = model._extract_into_tensor(model.sqrt_alphas_cumprod, t, x_t.shape)
+        sqrt_one_minus_32 = model._extract_into_tensor(
+            model.sqrt_one_minus_alphas_cumprod, t, x_t.shape
+        )
+        with jax.enable_x64(True):
+
+            def _noise_64(
+                x_t_in: jax.Array, x0_in: jax.Array, sa_in: jax.Array, som_in: jax.Array
+            ) -> jax.Array:
+                return (x_t_in - sa_in * x0_in) / som_in
+
+            inputs_64 = tuple(
+                value.astype(jnp.float64) for value in (x_t, x0, sqrt_alpha_32, sqrt_one_minus_32)
+            )
+            reference_64 = _noise_64(*inputs_64)
+            kappa = mixed_condition_number(_noise_64, *inputs_64)
+        assert_forward_error(eps, reference_64, condition=kappa, what="re-derived noise")
+
+    @pytest.mark.parametrize("prediction_type", ["epsilon", "x0", "v"])
+    def test_without_a_projection_sampling_uses_the_estimate_as_predicted(
+        self, prediction_type: Literal["epsilon", "x0", "v"]
+    ) -> None:
+        """The default projection is none: the sampling pair is the converted model output."""
+        model = _projected_ddpm(prediction_type, None)
+        model_output, x_t, t = _step_inputs()
+
+        raw = model._predictions_from_model_output(model_output, x_t, t)
+        sampled = model._sampling_predictions(model_output, x_t, t)
+
+        np.testing.assert_array_equal(sampled[0], raw[0])
+        np.testing.assert_array_equal(sampled[1], raw[1])
+
+    def test_a_static_threshold_bounds_ddim_samples_without_an_output_clamp(self) -> None:
+        """The last DDIM step returns the projected estimate, so x0 = 25 is sampled as 1."""
+        config = DDIMConfig(
+            name="projected_ddim",
+            backbone=None,
+            noise_schedule=_schedule_config(num_timesteps=100),
+            input_shape=(4, 2),
+            prediction_type="x0",
+            x0_projection=_UNIT_INTERVAL,
+            eta=0.0,
+            num_inference_steps=50,
+        )
+        model = DDIMModel(config, rngs=nnx.Rngs(13), backbone=_ConstantBackbone(25.0))
+
+        samples = model.ddim_sample(2, steps=50, eta=0.0)
+
+        np.testing.assert_array_equal(samples, jnp.ones_like(samples))
+
+    @pytest.mark.parametrize(
+        "projection",
+        [_UNIT_INTERVAL, DynamicThresholdConfig(percentile=95.0)],
+        ids=lambda projection: projection.projection_type,
+    )
+    def test_one_projected_step_under_jit_vmap_and_grad(
+        self, projection: StaticThresholdConfig | DynamicThresholdConfig
+    ) -> None:
+        """Eager, jit and vmap meet the float64 step's forward-error bound; the gradient is finite."""
+        model = _projected_ddpm("epsilon", projection)
+        model_output, x_t, t = _step_inputs()
+        graphdef, state = nnx.split(model)
+
+        def step_mean(state_in: nnx.State, output: jax.Array, noisy: jax.Array) -> jax.Array:
+            return nnx.merge(graphdef, state_in).p_mean_variance(output, noisy, t)["mean"]
+
+        stacked = jnp.stack([model_output, 0.5 * model_output])
+        results = {
+            "eager": (step_mean(state, model_output, x_t), model_output),
+            "jit": (jax.jit(step_mean)(state, model_output, x_t), model_output),
+            "vmap[0]": (
+                jax.vmap(step_mean, in_axes=(None, 0, None))(state, stacked, x_t)[0],
+                stacked[0],
+            ),
+            "vmap[1]": (
+                jax.vmap(step_mean, in_axes=(None, 0, None))(state, stacked, x_t)[1],
+                stacked[1],
+            ),
+        }
+        with jax.enable_x64(True):
+            state_64 = jax.tree.map(
+                lambda leaf: (
+                    leaf.astype(jnp.float64) if jnp.issubdtype(leaf.dtype, jnp.floating) else leaf
+                ),
+                state,
+            )
+
+            def step_mean_64(output: jax.Array, noisy: jax.Array) -> jax.Array:
+                return step_mean(state_64, output, noisy)
+
+            references = {}
+            for name, (_, output) in results.items():
+                inputs_64 = (output.astype(jnp.float64), x_t.astype(jnp.float64))
+                references[name] = (
+                    step_mean_64(*inputs_64),
+                    mixed_condition_number(step_mean_64, *inputs_64),
+                )
+        for name, (result, _) in results.items():
+            reference_64, kappa = references[name]
+            assert_forward_error(result, reference_64, condition=kappa, what=f"{name} step mean")
+
+        gradient = jax.grad(lambda output: jnp.sum(step_mean(state, output, x_t) ** 2))(
+            model_output
+        )
+        assert bool(jnp.all(jnp.isfinite(gradient)))
+
+    def test_latent_sampling_keeps_latents_outside_the_unit_interval(self) -> None:
+        """An LDM step does not clip its latent estimate: at t = 0, x0 = 25 stays above 1."""
+        config = LatentDiffusionConfig(
+            name="unclipped_ldm",
+            backbone=UNetBackboneConfig(
+                name="ldm_unet",
+                hidden_dims=(8, 16),
+                activation="relu",
+                in_channels=1,
+                out_channels=1,
+            ),
+            noise_schedule=_schedule_config(num_timesteps=20),
+            encoder=EncoderConfig(
+                name="ldm_enc",
+                input_shape=(16, 16, 1),
+                latent_dim=16,
+                hidden_dims=(16,),
+                activation="relu",
+            ),
+            decoder=DecoderConfig(
+                name="ldm_dec",
+                latent_dim=16,
+                output_shape=(16, 16, 1),
+                hidden_dims=(16,),
+                activation="relu",
+            ),
+            input_shape=(16, 16, 1),
+            prediction_type="x0",
+        )
+        ldm = LDMModel(config, rngs=nnx.Rngs(7))
+        z = jnp.zeros((2, 16))
+
+        stepped = ldm.denoise_step(z, jnp.zeros((2,), dtype=jnp.int32), jnp.full_like(z, 25.0))
+
+        assert float(jnp.min(stepped)) > 1.0
+
+    def test_the_stable_diffusion_scheduler_projects_only_when_configured(self) -> None:
+        """At t = 0 the step is coeff * x0 (the sample's coefficient is 0), so a projection bounds it.
+
+        With a zero sample and |P(x0)| <= 1, rounding is monotone, so no value exceeds ``coeff``.
+        """
+        sample = jnp.zeros((2, 4))
+        unprojected = DDPMScheduler(num_train_timesteps=10)
+        projected = DDPMScheduler(num_train_timesteps=10, x0_projection=_UNIT_INTERVAL)
+        model_output = (sample - jnp.sqrt(unprojected.alphas_cumprod[0]) * 25.0) / jnp.sqrt(
+            1.0 - unprojected.alphas_cumprod[0]
+        )
+        beta_prod = 1 - projected.alphas_cumprod[0]
+        x0_coeff = (jnp.sqrt(jnp.array(1.0)) * projected.betas[0]) / beta_prod
+
+        assert float(jnp.min(unprojected.step(model_output, 0, sample))) > 1.0
+        assert float(jnp.max(jnp.abs(projected.step(model_output, 0, sample)))) <= float(x0_coeff)
+
+    def test_the_score_sampler_projects_the_tweedie_estimate(self) -> None:
+        """With a projection, x + sigma**2 score is the clipped estimate, to float32 accuracy."""
+        config = ScoreDiffusionConfig(
+            name="projected_score",
+            backbone=None,
+            noise_schedule=_schedule_config(num_timesteps=8),
+            input_shape=(4,),
+            x0_projection=_UNIT_INTERVAL,
+        )
+        model = ScoreDiffusionModel(config, rngs=nnx.Rngs(2), backbone=_ConstantBackbone(0.0))
+        k1, k2 = jax.random.split(jax.random.key(71))
+        x = 3.0 * jax.random.normal(k1, (6, 4), dtype=jnp.float32)
+        score = 40.0 * jax.random.normal(k2, (6, 4), dtype=jnp.float32)
+        t = jnp.linspace(0.05, 0.95, 6, dtype=jnp.float32)
+        sigma_squared_32 = model._get_sigma(t)[:, None] ** 2
+
+        projected = model._project_score(score, x, t)
+
+        assert bool(jnp.any(jnp.abs(x + sigma_squared_32 * score) > 1.0))
+        with jax.enable_x64(True):
+
+            def _projected_64(x_in: jax.Array, score_in: jax.Array, s2_in: jax.Array) -> jax.Array:
+                return (jnp.clip(x_in + s2_in * score_in, -1.0, 1.0) - x_in) / s2_in
+
+            inputs_64 = tuple(value.astype(jnp.float64) for value in (x, score, sigma_squared_32))
+            reference_64 = _projected_64(*inputs_64)
+            kappa = mixed_condition_number(_projected_64, *inputs_64)
+        assert_forward_error(projected, reference_64, condition=kappa, what="projected score")

@@ -597,7 +597,6 @@
     },
     "src/artifex/generative_models/models/audio/diffusion.py": {
       "ANN204": 1,
-      "ARG002": 1,
       "PLR0913": 1
     },
     "src/artifex/generative_models/models/audio/wavenet.py": {
