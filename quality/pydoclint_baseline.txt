@@ -467,16 +467,10 @@ src/artifex/generative_models/models/diffusion/clip_text_encoder.py
 src/artifex/generative_models/models/diffusion/ddim.py
     DOC501: Method `DDIMModel.get_ddim_timesteps` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `DDIMModel.get_ddim_timesteps` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC501: Method `DDIMModel.generate` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `DDIMModel.generate` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC501: Method `DDIMModel.sample` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `DDIMModel.sample` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------
 src/artifex/generative_models/models/diffusion/ddpm.py
     DOC501: Method `DDPMModel.__init__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `DDPMModel.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC501: Method `DDPMModel.sample` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `DDPMModel.sample` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
     DOC501: Method `DDPMModel._get_sample_shape` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `DDPMModel._get_sample_shape` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------

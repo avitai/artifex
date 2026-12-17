@@ -210,15 +210,12 @@ class TestDDPMModel:
         """Test sampling produces diverse but valid outputs."""
         model = DDPMModel(config=ddpm_config, rngs=base_rngs)
 
-        if hasattr(model, "sample"):
-            sample_shape = (4, *ddpm_config.input_shape)
-            samples = DiffusionTestUtils.test_sampling_consistency(
-                model, sample_shape, num_samples=2, tolerance=1e-2
-            )
+        samples = DiffusionTestUtils.test_sampling_consistency(
+            model, 4, ddpm_config.input_shape, num_samples=2, tolerance=1e-2
+        )
 
-            # Check sample properties
-            assert samples.shape == (2, *sample_shape)
-            assert jnp.all(jnp.isfinite(samples))
+        assert samples.shape == (2, 4, *ddpm_config.input_shape)
+        assert jnp.all(jnp.isfinite(samples))
 
     def test_forward_pass_with_timesteps(
         self, ddpm_config, base_rngs, diffusion_test_data, test_timesteps
@@ -314,17 +311,14 @@ class TestDDPMModel:
         )
         model = DDPMModel(config=config, rngs=base_rngs)
 
-        if hasattr(model, "sample"):
-            sample_shape = (1, *config.input_shape)  # Reduced batch size from 2 to 1
-            samples = model.sample(sample_shape)
+        samples = model.sample(1)
 
-            # Check output properties
-            assert samples.shape == sample_shape
-            assert jnp.all(jnp.isfinite(samples))
+        assert samples.shape == (1, *config.input_shape)
+        assert jnp.all(jnp.isfinite(samples))
 
-            # Should be different from pure noise
-            noise = jax.random.normal(jax.random.PRNGKey(42), sample_shape)
-            assert not jnp.allclose(samples, noise, atol=0.1)
+        # Should be different from pure noise
+        noise = jax.random.normal(jax.random.PRNGKey(42), samples.shape)
+        assert not jnp.allclose(samples, noise, atol=0.1)
 
     @pytest.mark.parametrize("schedule", ["linear", "cosine"])
     def test_different_schedules(self, ddpm_config, base_rngs, diffusion_test_data, schedule):
@@ -526,12 +520,11 @@ class TestDDPMSampling:
         assert samples.shape[0] == n_samples
         assert jnp.all(jnp.isfinite(samples))
 
-    def test_sample_with_tuple_shape(self, ddpm_model):
-        """Test sample with tuple shape argument."""
-        shape = (2, 8, 8, 1)
-        samples = ddpm_model.sample(shape, scheduler="ddpm")
+    def test_sample_with_shape(self, ddpm_model):
+        """A shape given at the call replaces the configured shape of one sample."""
+        samples = ddpm_model.sample(2, shape=(4, 4, 1), scheduler="ddpm")
 
-        assert samples.shape == shape
+        assert samples.shape == (2, 4, 4, 1)
         assert jnp.all(jnp.isfinite(samples))
 
     def test_sample_with_ddim_scheduler(self, ddpm_model):

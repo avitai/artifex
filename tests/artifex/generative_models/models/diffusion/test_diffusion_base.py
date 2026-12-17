@@ -319,11 +319,10 @@ class TestDiffusionModel:
         if jnp.any(t != 0):
             assert not jnp.allclose(sample, sample2)
 
-    def test_generate(self, model):
-        """Test generate method."""
-        # Generate 2 samples
+    def test_sample(self, model):
+        """Test sample method."""
         batch_size = 2
-        samples = model.generate(batch_size)
+        samples = model.sample(batch_size)
 
         # Check shape - use input_shape from DiffusionConfig
         expected_shape = (batch_size, *model.config.input_shape)
@@ -332,7 +331,7 @@ class TestDiffusionModel:
         # Values should be finite
         assert jnp.all(jnp.isfinite(samples))
 
-    def test_generate_with_a_unit_interval_projection_stays_in_it(self, config, rngs):
+    def test_sample_with_a_unit_interval_projection_stays_in_it(self, config, rngs):
         """The last step returns coef1 * x0 with |x0| <= 1, so no sample exceeds coef1."""
         model = DiffusionModel(
             dataclasses.replace(
@@ -341,7 +340,7 @@ class TestDiffusionModel:
             rngs=rngs,
         )
 
-        samples = model.generate(2)
+        samples = model.sample(2)
 
         assert float(model.posterior_mean_coef2[0]) == 0.0
         assert float(jnp.max(jnp.abs(samples))) <= float(model.posterior_mean_coef1[0])

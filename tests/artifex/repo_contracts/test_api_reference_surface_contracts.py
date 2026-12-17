@@ -61,7 +61,6 @@ def test_diffusion_api_docs_match_live_exports_and_signatures() -> None:
     banned_terms = [
         "__call__(x, timesteps, *, rngs=None, training=False, **kwargs)",
         "q_sample(x_start, t, noise=None, *, rngs=None)",
-        "generate(n_samples=1, *, rngs=None, shape=None, clip_denoised=True, **kwargs)",
         "loss_fn(batch, model_outputs, *, rngs=None, **kwargs)",
         "DDIMModel",
         "StableDiffusionModel",
@@ -70,7 +69,8 @@ def test_diffusion_api_docs_match_live_exports_and_signatures() -> None:
     required_terms = [
         "DiffusionModel.__call__(x, timesteps, *, conditioning=None, **kwargs)",
         "DiffusionModel.q_sample(x_start, t, noise=None)",
-        'DDPMModel.sample(n_samples_or_shape, scheduler="ddpm", steps=None)',
+        "DiffusionModel.sample(n_samples=1, *, rngs=None, shape=None)",
+        'DDPMModel.sample(n_samples=1, *, rngs=None, shape=None, scheduler="ddpm", steps=None)',
         "model.train()",
         "model.eval()",
     ]

@@ -667,13 +667,12 @@
     },
     "src/artifex/generative_models/models/diffusion/ddim.py": {
       "ANN204": 1,
-      "PLR0913": 1,
-      "RET505": 1
+      "PLR0913": 1
     },
     "src/artifex/generative_models/models/diffusion/ddpm.py": {
       "ANN204": 1,
       "PLR0913": 1,
-      "RET505": 2
+      "RET505": 1
     },
     "src/artifex/generative_models/models/diffusion/dit.py": {
       "ANN204": 1,

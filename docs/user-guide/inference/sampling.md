@@ -10,7 +10,7 @@ points are the methods owned by each retained model package.
 | --- | --- | --- |
 | VAE | `artifex.generative_models.models.vae` | `sample(...)`, `reconstruct(...)`, `decode(...)` |
 | GAN | `artifex.generative_models.models.gan` | `generate(...)` |
-| Diffusion | `artifex.generative_models.models.diffusion` | `generate(...)`, `DDPMModel.sample(..., scheduler="ddim")` |
+| Diffusion | `artifex.generative_models.models.diffusion` | `sample(...)`, `DDPMModel.sample(..., scheduler="ddim")` |
 | Flow | `artifex.generative_models.models.flow` | `sample(...)`, `generate(...)`, `log_prob(...)` |
 
 There is no exported `FlowModel` alias and no standalone `DDIMSampler`,
@@ -46,13 +46,13 @@ def sample_gan(gan: GAN, rngs: nnx.Rngs) -> jax.Array:
 
 ## Diffusion Generation
 
-Use the retained family owner directly. `generate(...)` keeps the default DDPM
-path, while `DDPMModel.sample(..., scheduler="ddim")` is the live fast-path
-entry point when you want fewer denoising steps.
+Use the retained family owner directly. `sample(...)` runs the default DDPM
+path, and `DDPMModel.sample(..., scheduler="ddim")` takes fewer denoising
+steps.
 
 ```python
 def sample_ddpm(ddpm: DDPMModel) -> tuple[jax.Array, jax.Array]:
-    full_schedule = ddpm.generate(4)
+    full_schedule = ddpm.sample(4)
     fast_schedule = ddpm.sample(4, scheduler="ddim", steps=50)
     return full_schedule, fast_schedule
 ```

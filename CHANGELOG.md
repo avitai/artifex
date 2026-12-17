@@ -337,6 +337,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `n_samples`, as the other models do. `StyleGAN3Generator.sample` takes `truncation_psi` and
   `truncation_cutoff` and refuses any other option. It passed every other option on to the
   generator's forward pass, so `sample(n_samples=3)` raised `TypeError` there.
+- Diffusion models draw samples through `sample` alone. `DiffusionModel.generate`,
+  `DDIMModel.generate`, `GuidedDiffusionModel.generate`, `DiTModel.generate` and
+  `AudioDiffusionModel.generate` are now `sample`. `DDPMModel.sample` and `DDIMModel.sample` take
+  `sample(n_samples=1, *, rngs=None, shape=None, scheduler=..., steps=None)`: `DDPMModel.sample`
+  no longer takes a full shape as its first argument, and `scheduler` and `steps` are keyword-only.
+  `AudioDiffusionModel.sample` takes `rngs`.
 - `VQVAEConfig` requires `embedding_dim` and refuses one that does not divide the latent dimension.
   Such a model failed at most batch sizes, and at the others a code could span two inputs. The
   default of 64 was valid only for some encoders.
@@ -371,6 +377,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   missed the target: with the exact score of a point mass and noise from 0.01 to 50, the final
   standard deviation was 0.0055 where the reverse process ends at 0.01. The steps run in one
   `jax.lax.scan` through `sde_sampling` instead of an unrolled Python loop.
+- `DDIMModel.sample(scheduler="ddpm")` ran DDIM. It now runs the ancestral sampler.
+- `AudioDiffusionModel` dropped the `rngs` passed to its sampler and drew from its stored streams, so
+  the same `rngs` gave different audio. `sample` draws from the `rngs` it is given.
 - Preserve the leading batch axis on 3D batch-of-1 inputs in `CrossModalAttention.__call__`
   (squeezing only when the input query was unbatched 2D), resolving its `rows_independent`
   NNX conformance failure.

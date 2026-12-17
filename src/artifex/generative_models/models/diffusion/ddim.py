@@ -175,63 +175,43 @@ class DDIMModel(DDPMModel):
         (_, x_final, _), _ = jax.lax.scan(scan_step, (mut_state, x_init, key), (timesteps, t_prevs))
         return x_final
 
-    def generate(
+    def sample(
         self,
         n_samples: int = 1,
         *,
-        shape: tuple[int, ...] | None = None,
         rngs: nnx.Rngs | None = None,
+        shape: tuple[int, ...] | None = None,
+        scheduler: str = "ddim",
+        steps: int | None = None,
     ) -> jax.Array:
-        """Generate samples using the retained DDIM fast-sampling path.
+        """Draw samples with DDIM (the default) or with DDPM's ancestral sampler.
 
         Args:
-            n_samples: Number of samples to generate
-            shape: Optional sample shape override; must match the configured shape
+            n_samples: Number of samples to draw
             rngs: Optional RNG streams overriding the model-owned RNGs
+            shape: Shape of one sample; DDIM takes only the configured shape
+            scheduler: ``"ddim"`` for DDIM with the configured ``eta``, or ``"ddpm"`` for the
+                ancestral sampler, one step per timestep
+            steps: Number of DDIM steps (the configured number if None); the ancestral
+                sampler does not read it
 
         Returns:
-            Generated samples
+            Samples of shape ``(n_samples, *shape)``
+
+        Raises:
+            ValueError: If DDIM is given a shape other than the configured one
         """
+        if scheduler != "ddim":
+            return super().sample(
+                n_samples, rngs=rngs, shape=shape, scheduler=scheduler, steps=steps
+            )
         configured_shape = self._get_sample_shape()
         if shape is not None and tuple(shape) != tuple(configured_shape):
             raise ValueError(
-                "DDIMModel.generate(...) only supports the configured sample shape; "
+                "DDIMModel.sample(...) with DDIM takes only the configured sample shape; "
                 f"expected {configured_shape}, got {shape}"
             )
-
-        return self.ddim_sample(
-            n_samples,
-            steps=self.ddim_steps,
-            eta=self.eta,
-            rngs=rngs,
-        )
-
-    def sample(
-        self,
-        n_samples: int,
-        scheduler: str = "ddim",
-        steps: int | None = None,
-        *,
-        rngs: nnx.Rngs | None = None,
-    ) -> jax.Array:
-        """Sample from the model.
-
-        Args:
-            n_samples: Number of samples to generate
-            scheduler: Sampling scheduler ("ddim" or "ddpm")
-            steps: Number of sampling steps
-            rngs: Optional RNG streams overriding the model-owned RNGs
-
-        Returns:
-            Generated samples
-        """
-        if scheduler == "ddim":
-            return self.ddim_sample(n_samples, steps=steps, rngs=rngs)
-        elif scheduler == "ddpm":
-            # Use parent DDPM sampling
-            return super().sample(n_samples, scheduler="ddpm", steps=steps, rngs=rngs)
-        else:
-            raise ValueError(f"Unknown scheduler: {scheduler}")
+        return self.ddim_sample(n_samples, steps=steps, rngs=rngs)
 
     def ddim_reverse(self, x0: jax.Array, ddim_steps: int) -> jax.Array:
         """DDIM reverse process (encoding) from x_0 to noise.

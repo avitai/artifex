@@ -238,26 +238,29 @@ class GuidedDiffusionModel(DiffusionModel):
         else:
             raise ValueError(f"Unknown guidance type: {type(self.guidance)}")
 
-    def generate(
+    def sample(
         self,
         n_samples: int = 1,
         *,
         rngs: nnx.Rngs | None = None,
-        conditioning: Any | None = None,
         shape: tuple[int, ...] | None = None,
+        conditioning: Any | None = None,
         **kwargs: Any,
     ) -> jax.Array:
-        """Generate samples with guidance.
+        """Draw samples with the ancestral sampler, guiding each step.
+
+        The configuration's ``x0_projection``, if set, projects the estimate of the clean
+        signal at each step.
 
         Args:
-            n_samples: Number of samples to generate
+            n_samples: Number of samples to draw
             rngs: Random number generators
-            conditioning: Conditioning information for guided generation
-            shape: Sample shape
-            **kwargs: Additional keyword arguments
+            shape: Shape of one sample (the configured input shape if None)
+            conditioning: Conditioning information for guided sampling
+            **kwargs: Keyword arguments of ``guided_sample_step``
 
         Returns:
-            Generated samples
+            Samples of shape ``(n_samples, *shape)``
         """
         # Determine shape of samples
         if shape is None:

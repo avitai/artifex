@@ -415,12 +415,13 @@ class DiffusionTestUtils:
         return x0_pred
 
     @staticmethod
-    def test_sampling_consistency(model, shape, num_samples=2, tolerance=1e-2):
+    def test_sampling_consistency(model, n_samples, sample_shape, num_samples=2, tolerance=1e-2):
         """Test that sampling produces diverse but valid outputs.
 
         Args:
             model: Diffusion model instance
-            shape: Shape of samples to generate
+            n_samples: Number of samples drawn by each ``model.sample`` call
+            sample_shape: Shape of one sample
             num_samples: Number of samples to generate
             tolerance: Tolerance for diversity check
 
@@ -430,20 +431,11 @@ class DiffusionTestUtils:
         Raises:
             AssertionError: If sampling is invalid
         """
-        if not hasattr(model, "sample"):
-            pytest.skip("Model doesn't support sampling")
-
         samples = []
         for i in range(num_samples):
-            # Use different keys for each sample
-            if hasattr(model, "sample"):
-                # RNGs are stored at init time per NNX best practices
-                # Each sample call uses the model's internal RNG state
-                sample = model.sample(shape)
-            else:
-                pytest.skip("Model doesn't have sample method")
-
-            assert sample.shape == shape, f"Sample {i} has wrong shape"
+            # Each call draws from the model's own RNG streams, so calls differ.
+            sample = model.sample(n_samples)
+            assert sample.shape == (n_samples, *sample_shape), f"Sample {i} has wrong shape"
             assert jnp.all(jnp.isfinite(sample)), f"Sample {i} contains non-finite values"
             samples.append(sample)
 

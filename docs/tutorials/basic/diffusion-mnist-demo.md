@@ -115,7 +115,7 @@ Generate samples using the full 1000-step process:
 
 ```python
 samples_ddpm = model.sample(
-    n_samples_or_shape=8,
+    n_samples=8,
     scheduler="ddpm",  # Use DDPM scheduler
     rngs=rngs,
 )
@@ -134,7 +134,7 @@ Generate samples with only 50 steps:
 
 ```python
 samples_ddim = model.sample(
-    n_samples_or_shape=8,
+    n_samples=8,
     scheduler="ddim",  # Use DDIM scheduler
     steps=50,          # Only 50 steps!
     rngs=rngs,
@@ -385,7 +385,7 @@ python -c "from importlib.metadata import version; print(version('avitai-artifex
 **Solutions:**
 
 1. Use a GPU if one is available
-2. Reduce number of samples: `n_samples_or_shape=4`
+2. Reduce number of samples: `n_samples=4`
 3. Use DDIM with fewer steps: `steps=20`
 4. Reduce noise steps in config: `noise_steps=100`
 
@@ -397,7 +397,7 @@ python -c "from importlib.metadata import version; print(version('avitai-artifex
 
 ```python
 # Reduce batch size
-n_samples_or_shape=4  # Instead of 8
+n_samples=4  # Instead of 8
 
 # Use CPU instead
 # JAX will automatically fallback to CPU

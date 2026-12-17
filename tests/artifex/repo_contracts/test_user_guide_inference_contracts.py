@@ -92,7 +92,7 @@ def test_sampling_guide_uses_live_family_sampling_exports_only() -> None:
         'scheduler="ddim"',
         "vae.sample(",
         "gan.generate(",
-        "ddpm.generate(",
+        "ddpm.sample(",
         "flow.sample(",
         "flow.log_prob(",
     ]:
