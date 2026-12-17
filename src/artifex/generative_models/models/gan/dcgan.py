@@ -227,7 +227,7 @@ class DCGANDiscriminator(Discriminator):
             x: Input samples of shape (batch_size, channels, height, width)
 
         Returns:
-            Discrimination scores of shape (batch_size, output_dim)
+            Logits of shape (batch_size, output_dim): positive for samples it takes as real.
         """
         # Reshape input to NHWC format expected by Flax
         x = jnp.transpose(x, (0, 2, 3, 1))
@@ -247,12 +247,7 @@ class DCGANDiscriminator(Discriminator):
 
         # Flatten and apply final linear layer
         x = jnp.reshape(x, (x.shape[0], -1))
-        x = self.final_linear(x)
-
-        # Apply sigmoid activation for [0,1] range
-        x = nnx.sigmoid(x)
-
-        return x
+        return self.final_linear(x)
 
 
 class DCGAN(GAN):

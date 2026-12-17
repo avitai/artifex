@@ -197,9 +197,6 @@ class TestDiscriminator:
         # Check output shape (should be batch_size x 1)
         assert output.shape == (input_data.shape[0], 1)
 
-        # Check output range (should be between 0 and 1 due to sigmoid)
-        assert jnp.all((output >= 0.0) & (output <= 1.0))
-
     def test_removed_spectral_norm_surface(self):
         """Test that the dead spectral-norm config surface is removed."""
         with pytest.raises(TypeError, match="use_spectral_norm"):
@@ -477,7 +474,6 @@ class TestDiscriminatorJIT:
         output = jit_discriminate(discriminator, input_data, nnx.Rngs(dropout=3))
 
         assert output.shape == (input_data.shape[0], 1)
-        assert jnp.all((output >= 0.0) & (output <= 1.0))
 
 
 class TestGANJIT:

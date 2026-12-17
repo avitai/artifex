@@ -14,6 +14,7 @@ from artifex.generative_models.core.configuration.network_configs import (
     ConditionalGeneratorConfig,
 )
 from artifex.generative_models.core.layers import get_activation_function
+from artifex.generative_models.core.losses import adversarial
 from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.gan.base import Discriminator, Generator
 
@@ -332,7 +333,7 @@ class ConditionalDiscriminator(Discriminator):
             rngs: Dropout keys for this call; required to train with dropout.
 
         Returns:
-            Discrimination scores of shape (batch_size,).
+            Logits of shape (batch_size,): positive for samples it takes as real.
         """
         if x.ndim != 4:
             raise ValueError(f"Expected input tensor 'x' to have 4 dimensions, but got {x.ndim}.")
@@ -517,11 +518,7 @@ class ConditionalGAN(nnx.Module):
         real_validity = self.discriminator(real_samples, real_labels, rngs=rngs)
         fake_validity = self.discriminator(fake_samples, fake_labels, rngs=rngs)
 
-        # Standard GAN discriminator loss
-        real_loss = -jnp.mean(jnp.log(nnx.sigmoid(real_validity) + 1e-12))
-        fake_loss = -jnp.mean(jnp.log(1 - nnx.sigmoid(fake_validity) + 1e-12))
-
-        return real_loss + fake_loss
+        return adversarial.vanilla_discriminator_loss(real_validity, fake_validity)
 
     def generator_loss(
         self, fake_samples: jax.Array, fake_labels: jax.Array, *, rngs: nnx.Rngs | None = None
@@ -539,7 +536,4 @@ class ConditionalGAN(nnx.Module):
         # Get discriminator output for fake samples with their labels
         fake_validity = self.discriminator(fake_samples, fake_labels, rngs=rngs)
 
-        # Standard GAN generator loss (fool the discriminator)
-        gen_loss = -jnp.mean(jnp.log(nnx.sigmoid(fake_validity) + 1e-12))
-
-        return gen_loss
+        return adversarial.vanilla_generator_loss(fake_validity)
