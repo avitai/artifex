@@ -121,7 +121,7 @@ class TestInstanceofBenchmarkProtocol:
         """A minimal BenchmarkBase subclass satisfies BenchmarkProtocol."""
         config = EvaluationConfig(
             name="test",
-            metrics=["accuracy"],
+            metrics=("accuracy",),
             metric_params={},
             eval_batch_size=4,
         )
@@ -198,7 +198,7 @@ class TestBenchmarkBaseLifecycle:
         """BenchmarkBase.setup() does not raise."""
         config = EvaluationConfig(
             name="test",
-            metrics=["m"],
+            metrics=("m",),
             metric_params={},
             eval_batch_size=4,
         )
@@ -209,7 +209,7 @@ class TestBenchmarkBaseLifecycle:
         """BenchmarkBase.teardown() does not raise."""
         config = EvaluationConfig(
             name="test",
-            metrics=["m"],
+            metrics=("m",),
             metric_params={},
             eval_batch_size=4,
         )
@@ -220,7 +220,7 @@ class TestBenchmarkBaseLifecycle:
         """BenchmarkBase.run_training() returns dict."""
         config = EvaluationConfig(
             name="test",
-            metrics=["m"],
+            metrics=("m",),
             metric_params={},
             eval_batch_size=4,
         )
@@ -233,7 +233,7 @@ class TestBenchmarkBaseLifecycle:
         """BenchmarkBase.get_performance_targets() returns dict."""
         config = EvaluationConfig(
             name="test",
-            metrics=["m"],
+            metrics=("m",),
             metric_params={},
             eval_batch_size=4,
         )

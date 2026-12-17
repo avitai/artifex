@@ -655,7 +655,7 @@ def _make_style_config(name: str, *, higher_is_better: bool = True) -> Evaluatio
         params["mock_implementation"] = True
     return EvaluationConfig(
         name=name,
-        metrics=[name],
+        metrics=(name,),
         metric_params={name: params},
         eval_batch_size=4,
         metadata={"demo_mode": True},

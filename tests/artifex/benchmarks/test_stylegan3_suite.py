@@ -57,7 +57,7 @@ def _metric_config(name: str, *, higher_is_better: bool = True) -> EvaluationCon
         params["mock_implementation"] = True
     return EvaluationConfig(
         name=name,
-        metrics=[name],
+        metrics=(name,),
         metric_params={name: params},
         eval_batch_size=4,
         metadata={"demo_mode": True},
@@ -424,7 +424,7 @@ class TestStyleGANMetrics:
 
         _cfg = EvaluationConfig(
             name="stylegan3_test",
-            metrics=["fid"],
+            metrics=("fid",),
             eval_batch_size=4,
             metadata={"demo_mode": True},
         )

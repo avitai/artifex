@@ -38,7 +38,7 @@ class TestAudioMetricsUnifiedConfig:
         # Should only accept EvaluationConfig
         config = EvaluationConfig(
             name="spectral_metric",
-            metrics=["spectral"],
+            metrics=("spectral",),
             metric_params={
                 "spectral": {
                     "n_fft": 1024,
@@ -65,7 +65,7 @@ class TestAudioMetricsUnifiedConfig:
 
         config = EvaluationConfig(
             name="spectral_test",
-            metrics=["spectral"],
+            metrics=("spectral",),
             metric_params={
                 "spectral": {
                     "n_fft": 512,
@@ -90,7 +90,7 @@ class TestAudioMetricsUnifiedConfig:
 
         config = EvaluationConfig(
             name="mcd_metric",
-            metrics=["mcd"],
+            metrics=("mcd",),
             metric_params={
                 "mcd": {
                     "n_mels": 80,
@@ -134,7 +134,7 @@ class TestAudioMetricsUnifiedConfig:
         from artifex.benchmarks.metrics.core import MetricBase
 
         config = EvaluationConfig(
-            name="test_inheritance", metrics=["spectral"], metric_params={"spectral": {}}
+            name="test_inheritance", metrics=("spectral",), metric_params={"spectral": {}}
         )
 
         spectral = SpectralMetric(rngs=rngs, config=config)
@@ -150,7 +150,7 @@ class TestAudioMetricsUnifiedConfig:
         from artifex.benchmarks.metrics.audio import SpectralMetric
 
         config = EvaluationConfig(
-            name="validation_test", metrics=["spectral"], metric_params={"spectral": {}}
+            name="validation_test", metrics=("spectral",), metric_params={"spectral": {}}
         )
 
         metric = SpectralMetric(rngs=rngs, config=config)

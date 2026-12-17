@@ -104,7 +104,7 @@ class MultiBetaVAEBenchmark(Benchmark):
         # Initialize metrics with proper configurations
         mig_config = EvaluationConfig(
             name="mig_metric",
-            metrics=["mig"],
+            metrics=("mig",),
             metric_params={"mig": {"higher_is_better": True}},
             eval_batch_size=batch_size,
         )
@@ -112,7 +112,7 @@ class MultiBetaVAEBenchmark(Benchmark):
 
         sap_config = EvaluationConfig(
             name="sap_metric",
-            metrics=["sap"],
+            metrics=("sap",),
             metric_params={"sap": {"higher_is_better": True}},
             eval_batch_size=batch_size,
         )
@@ -120,7 +120,7 @@ class MultiBetaVAEBenchmark(Benchmark):
 
         dci_config = EvaluationConfig(
             name="dci_metric",
-            metrics=["dci"],
+            metrics=("dci",),
             metric_params={"dci": {"higher_is_better": True}},
             eval_batch_size=batch_size,
         )
@@ -128,7 +128,7 @@ class MultiBetaVAEBenchmark(Benchmark):
 
         fid_config = EvaluationConfig(
             name="fid_metric",
-            metrics=["fid"],
+            metrics=("fid",),
             metric_params={
                 "fid": {
                     "higher_is_better": False,
@@ -142,7 +142,7 @@ class MultiBetaVAEBenchmark(Benchmark):
 
         lpips_config = EvaluationConfig(
             name="lpips_metric",
-            metrics=["lpips"],
+            metrics=("lpips",),
             metric_params={
                 "lpips": {
                     "higher_is_better": False,
@@ -156,7 +156,7 @@ class MultiBetaVAEBenchmark(Benchmark):
 
         ssim_config = EvaluationConfig(
             name="ssim_metric",
-            metrics=["ssim"],
+            metrics=("ssim",),
             metric_params={"ssim": {"higher_is_better": True}},
             eval_batch_size=batch_size,
         )

@@ -467,7 +467,7 @@ def create_point_cloud_metric(
 
     config = EvaluationConfig(
         name=config_name,
-        metrics=["point_cloud"],
+        metrics=("point_cloud",),
         metric_params={
             "point_cloud": {
                 "higher_is_better": True,

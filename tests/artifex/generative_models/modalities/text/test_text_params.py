@@ -6,6 +6,7 @@ from flax import nnx
 
 from artifex.generative_models.core.configuration import ModalityConfig
 from artifex.generative_models.modalities.text.base import (
+    create_default_text_modality_config,
     create_default_text_params,
     resolve_text_params,
     TextModality,
@@ -97,3 +98,10 @@ def test_diversity_metrics_count_tokens_without_padding():
         "unique_sequences": 3,
         "total_sequences": 4,
     }
+
+
+def test_default_config_survives_a_round_trip() -> None:
+    """Loading the saved default config gives back an equal config."""
+    config = create_default_text_modality_config()
+
+    assert ModalityConfig.from_dict(config.to_dict()) == config

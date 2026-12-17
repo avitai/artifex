@@ -68,7 +68,7 @@ class TestShapeNetDatasetWithDataConfig:
 
     def test_shapenet_rejects_evaluation_configuration(self, rngs, tmp_path):
         """Test that ShapeNetDataset rejects EvaluationConfig."""
-        config = EvaluationConfig(name="eval_config", metrics=["mse"], eval_batch_size=32)
+        config = EvaluationConfig(name="eval_config", metrics=("mse",), eval_batch_size=32)
 
         with pytest.raises(TypeError, match="config must be DataConfig"):
             ShapeNetDataset(data_path=tmp_path, config=config, rngs=rngs)

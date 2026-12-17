@@ -37,7 +37,7 @@ def valid_eval_config():
     """Valid EvaluationConfig for testing."""
     return EvaluationConfig(
         name="test_evaluation",
-        metrics=["fid", "is_score", "mse"],
+        metrics=("fid", "is_score", "mse"),
         metric_params={
             "fid": {"n_features": 2048},
             "is_score": {"splits": 10},
@@ -202,7 +202,7 @@ class TestEvaluationProtocolsUnifiedConfig:
         evaluator = MockEvaluator(config=valid_eval_config, model=test_model, rngs=rngs)
 
         # Should be able to access evaluation config attributes
-        assert evaluator.config.metrics == ["fid", "is_score", "mse"]
+        assert evaluator.config.metrics == ("fid", "is_score", "mse")
         assert evaluator.config.eval_batch_size == 64
         assert evaluator.config.num_eval_samples == 1000
         assert evaluator.config.save_predictions is True
@@ -259,7 +259,7 @@ class TestEvaluationProtocolsUnifiedConfig:
         # Test with minimal valid config
         minimal_config = EvaluationConfig(
             name="minimal",
-            metrics=["accuracy"],
+            metrics=("accuracy",),
         )
 
         evaluator = MockEvaluator(config=minimal_config, model=test_model, rngs=rngs)
@@ -269,7 +269,7 @@ class TestEvaluationProtocolsUnifiedConfig:
         """Test that metric parameters are properly accessible."""
         config = EvaluationConfig(
             name="test",
-            metrics=["fid", "is_score"],
+            metrics=("fid", "is_score"),
             metric_params={
                 "fid": {"n_features": 2048, "device": "cuda"},
                 "is_score": {"splits": 10, "normalize": True},

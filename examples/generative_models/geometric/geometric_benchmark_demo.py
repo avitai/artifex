@@ -1086,13 +1086,13 @@ def main():
         "model_config": demo_config["model"],
         "eval_config": EvaluationConfig(
             name="geometric_benchmark_demo_eval",
-            metrics=[
+            metrics=(
                 "1nn_accuracy",
                 "coverage",
                 "chamfer_distance",
                 "geometric_fidelity",
                 "earth_movers_distance",
-            ],
+            ),
             metric_params={"point_cloud": {"higher_is_better": True}},
             eval_batch_size=8,
         ),
