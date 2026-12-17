@@ -216,6 +216,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The audio extensions run under `jit`, `grad` and `vmap` and take a batch in every method but
   `segment_by_energy`. `AudioSpectralConfig` gained `window_type`.
+- **`core.configuration`, `artifex.configs` and `factory` import their exports.** A type
+  checker now sees the real types instead of `Any`. The exported names are unchanged, and the
+  two configuration packages still load no JAX.
 
 ### Fixed
 

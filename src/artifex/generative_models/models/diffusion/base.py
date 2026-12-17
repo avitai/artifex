@@ -11,6 +11,7 @@ from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import DiffusionConfig
 from artifex.generative_models.core.configuration.diffusion_config import (
+    DiffusionPredictionType,
     VALID_DIFFUSION_LOSS_TYPES,
     VALID_DIFFUSION_PREDICTION_TYPES,
 )
@@ -146,7 +147,7 @@ class DiffusionModel(GenerativeModel):
                 f"Valid options are: {sorted(DIFFUSION_LOSSES)}"
             )
 
-        self.prediction_type = config.prediction_type
+        self.prediction_type: DiffusionPredictionType = config.prediction_type
         if self.prediction_type not in VALID_DIFFUSION_PREDICTION_TYPES:
             raise ValueError(
                 f"Unsupported diffusion prediction_type '{self.prediction_type}'. "
