@@ -60,6 +60,30 @@ class NNXModelWithPredict(nnx.Module):
         return self.predict(x, rngs=rngs)
 
 
+class _CountedAsNSamples(nnx.Module):
+    """A model whose methods call the count ``n_samples``, as the model families do."""
+
+    def generate(self, n_samples: int = 1, *, rngs: nnx.Rngs) -> jax.Array:
+        """Draw ``n_samples`` samples."""
+        return jax.random.normal(rngs.sample(), (n_samples, 2))
+
+
+class _SampledAsNSamples(_CountedAsNSamples):
+    """The same model with ``sample``, which the adapter prefers."""
+
+    def sample(self, n_samples: int = 1, *, rngs: nnx.Rngs) -> jax.Array:
+        """Draw ``n_samples`` samples."""
+        return self.generate(n_samples, rngs=rngs)
+
+
+@pytest.mark.parametrize("model_type", [_CountedAsNSamples, _SampledAsNSamples])
+def test_the_count_reaches_a_model_that_calls_it_n_samples(model_type: type) -> None:
+    """The adapter passes the count by position, which every model family accepts."""
+    adapter = NNXGenerativeModelAdapter(model_type())
+
+    assert adapter.sample(batch_size=3, rngs=nnx.Rngs(sample=0)).shape == (3, 2)
+
+
 class TestNNXGenerativeModelAdapter:
     """Tests for the NNXGenerativeModelAdapter."""
 
