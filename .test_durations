@@ -4261,7 +4261,6 @@
   "tests/artifex/generative_models/training/test_trainer_scheduler_integration.py::TestTrainerSchedulerCorrectness::test_trainer_schedule_matches_factory_cyclic": 0.001,
   "tests/artifex/generative_models/training/test_trainer_scheduler_integration.py::TestTrainerSchedulerCorrectness::test_trainer_schedule_matches_factory_one_cycle": 0.226,
   "tests/artifex/generative_models/training/test_trainer_scheduler_integration.py::TestTrainerSchedulerCorrectness::test_trainer_schedule_matches_factory_polynomial": 0.142,
-  "tests/artifex/generative_models/training/test_trainer_scheduler_integration.py::TestTrainerSchedulerIntegration::test_trainer_training_works_with_all_schedulers": 0.555,
   "tests/artifex/generative_models/training/test_trainer_scheduler_integration.py::TestTrainerSchedulerIntegration::test_trainer_uses_constant_scheduler": 0.006,
   "tests/artifex/generative_models/training/test_trainer_scheduler_integration.py::TestTrainerSchedulerIntegration::test_trainer_uses_cosine_scheduler": 0.078,
   "tests/artifex/generative_models/training/test_trainer_scheduler_integration.py::TestTrainerSchedulerIntegration::test_trainer_uses_cyclic_scheduler": 0.031,

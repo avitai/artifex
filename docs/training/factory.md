@@ -45,7 +45,23 @@ scheduler = create_scheduler(
 )
 ```
 
-Supported scheduler types today: `constant`, `linear`, `cosine`, `exponential`, `polynomial`, `step`, `multistep`, `cyclic`, `one_cycle`, and `none`.
+| `scheduler_type` | Learning rate | Settings |
+| --- | --- | --- |
+| `constant`, `none` | The base rate | |
+| `linear` | Falls in a straight line | `total_steps` |
+| `polynomial` | Falls with the remaining fraction of the run raised to `power` | `total_steps`, `power` |
+| `cosine` | Falls along half a cosine period | `cycle_length` |
+| `exponential` | Is multiplied by `decay_rate` over every `decay_steps` steps, smoothly | `decay_steps`, `decay_rate` |
+| `step` | Is multiplied by `gamma` at once, every `step_size` steps | `step_size`, `gamma` |
+| `multistep` | Is multiplied by `gamma` at each milestone | `milestones`, `gamma` |
+| `cyclic` | Rises and falls in a straight line, once per cycle | `cycle_length` |
+| `one_cycle` | Rises for 30% of the run, falls along a cosine for 60%, then falls to a tenth of the lowest rate | `total_steps` |
+
+`min_lr_ratio` sets the lowest rate as a fraction of the base rate. `constant` ignores it.
+
+With `warmup_steps`, the rate first rises in a straight line from zero to the base rate, and the schedule starts after it. `total_steps`, `milestones` and the cosine schedule's `cycle_length` count from the start of the run, so they include the warmup. `cyclic` and `one_cycle` start at the lowest rate and rise by themselves, so they refuse `warmup_steps`.
+
+The `Trainer` fills in `total_steps`, or the cosine schedule's `cycle_length`, from the length of the run when you leave it out.
 
 ## Shared Trainer Integration
 

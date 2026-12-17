@@ -380,9 +380,9 @@
     },
     "src/artifex/generative_models/extensions/protein/constraints.py:function:calculate_dihedral_angles": {
       "complexity": 14,
-      "endline": 1149,
+      "endline": 1144,
       "kind": "function",
-      "lineno": 1048,
+      "lineno": 1043,
       "path": "src/artifex/generative_models/extensions/protein/constraints.py",
       "qualname": "calculate_dihedral_angles",
       "rank": "C"
@@ -585,20 +585,11 @@
       "qualname": "ProgressBarCallback.on_batch_end",
       "rank": "C"
     },
-    "src/artifex/generative_models/training/schedulers/factory.py:function:create_scheduler": {
-      "complexity": 21,
-      "endline": 178,
-      "kind": "function",
-      "lineno": 8,
-      "path": "src/artifex/generative_models/training/schedulers/factory.py",
-      "qualname": "create_scheduler",
-      "rank": "D"
-    },
     "src/artifex/generative_models/training/trainer.py:method:Trainer.train": {
       "complexity": 16,
-      "endline": 578,
+      "endline": 595,
       "kind": "method",
-      "lineno": 473,
+      "lineno": 490,
       "path": "src/artifex/generative_models/training/trainer.py",
       "qualname": "Trainer.train",
       "rank": "C"

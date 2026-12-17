@@ -931,15 +931,6 @@
     "src/artifex/generative_models/training/rl/types.py": {
       "PLR0913": 1
     },
-    "src/artifex/generative_models/training/schedulers/factory.py": {
-      "ANN001": 1,
-      "ANN202": 1,
-      "C901": 1,
-      "PLR0911": 1,
-      "PLR0912": 1,
-      "PLR1714": 1,
-      "RET505": 4
-    },
     "src/artifex/generative_models/training/trainer.py": {
       "ANN204": 1,
       "C901": 1,

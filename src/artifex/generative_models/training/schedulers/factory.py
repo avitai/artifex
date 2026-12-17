@@ -1,178 +1,198 @@
-"""Learning rate scheduler factory for unified configuration."""
+"""Learning rate schedules built from ``SchedulerConfig``."""
 
+from collections.abc import Callable
+
+import jax.numpy as jnp
 import optax
+from jax.typing import ArrayLike
 
 from artifex.generative_models.core.configuration import SchedulerConfig
+from artifex.generative_models.core.configuration.scheduler_config import SCHEDULE_HORIZON_FIELDS
+
+
+def _horizon(config: SchedulerConfig) -> int:
+    """Read the step of the run at which the schedule ends.
+
+    Args:
+        config: Configuration of a schedule that ends.
+
+    Returns:
+        The step, counted from the start of the run.
+
+    Raises:
+        ValueError: If the configuration does not set it.
+    """
+    field = SCHEDULE_HORIZON_FIELDS[config.scheduler_type]
+    horizon = getattr(config, field)
+    if horizon is None:
+        raise ValueError(f"{field} must be specified for {config.scheduler_type} scheduler")
+    return horizon
+
+
+def _no_less_than(schedule: optax.Schedule, lowest: float) -> optax.Schedule:
+    """Stop a falling schedule at its lowest rate.
+
+    ``optax.exponential_decay`` has an ``end_value`` for this, but reads it as an upper bound
+    when the decay rate is 1.
+    """
+
+    def bounded(count: ArrayLike) -> ArrayLike:
+        return jnp.maximum(schedule(count), lowest)
+
+    return bounded
+
+
+def _constant(config: SchedulerConfig, base_lr: float) -> optax.Schedule:
+    """The base rate at every step."""
+    del config
+    return optax.constant_schedule(base_lr)
+
+
+def _linear(config: SchedulerConfig, base_lr: float) -> optax.Schedule:
+    """A straight line down to the lowest rate."""
+    return optax.linear_schedule(
+        init_value=base_lr,
+        end_value=base_lr * config.min_lr_ratio,
+        transition_steps=_horizon(config) - config.warmup_steps,
+    )
+
+
+def _polynomial(config: SchedulerConfig, base_lr: float) -> optax.Schedule:
+    """The remaining fraction of the run, raised to ``power``."""
+    return optax.polynomial_schedule(
+        init_value=base_lr,
+        end_value=base_lr * config.min_lr_ratio,
+        power=config.power,
+        transition_steps=_horizon(config) - config.warmup_steps,
+    )
+
+
+def _cosine(config: SchedulerConfig, base_lr: float) -> optax.Schedule:
+    """Half a cosine period down to the lowest rate."""
+    return optax.cosine_decay_schedule(
+        init_value=base_lr,
+        decay_steps=_horizon(config) - config.warmup_steps,
+        alpha=config.min_lr_ratio,
+    )
+
+
+def _exponential(config: SchedulerConfig, base_lr: float) -> optax.Schedule:
+    """``decay_rate`` raised to the number of ``decay_steps`` passed, whole or not."""
+    decay = optax.exponential_decay(
+        init_value=base_lr,
+        transition_steps=config.decay_steps,
+        decay_rate=config.decay_rate,
+    )
+    return _no_less_than(decay, base_lr * config.min_lr_ratio)
+
+
+def _step(config: SchedulerConfig, base_lr: float) -> optax.Schedule:
+    """A drop by ``gamma`` every ``step_size`` steps."""
+    decay = optax.exponential_decay(
+        init_value=base_lr,
+        transition_steps=config.step_size,
+        decay_rate=config.gamma,
+        staircase=True,
+    )
+    return _no_less_than(decay, base_lr * config.min_lr_ratio)
+
+
+def _multistep(config: SchedulerConfig, base_lr: float) -> optax.Schedule:
+    """A drop by ``gamma`` at each milestone, counted from the start of the run.
+
+    Args:
+        config: Scheduler configuration.
+        base_lr: Highest learning rate.
+
+    Returns:
+        A function from the step count to the learning rate.
+
+    Raises:
+        ValueError: If the configuration has no milestones.
+    """
+    if not config.milestones:
+        raise ValueError("milestones must be specified for multistep scheduler")
+    decay = optax.piecewise_constant_schedule(
+        init_value=base_lr,
+        boundaries_and_scales={
+            milestone - config.warmup_steps: config.gamma for milestone in config.milestones
+        },
+    )
+    return _no_less_than(decay, base_lr * config.min_lr_ratio)
+
+
+def _cyclic(config: SchedulerConfig, base_lr: float) -> optax.Schedule:
+    """The triangular policy of Smith (2017), https://arxiv.org/abs/1506.01186.
+
+    Args:
+        config: Scheduler configuration.
+        base_lr: Highest learning rate.
+
+    Returns:
+        A function from the step count to the learning rate.
+
+    Raises:
+        ValueError: If the configuration has no cycle length.
+    """
+    if config.cycle_length is None:
+        raise ValueError("cycle_length must be specified for cyclic scheduler")
+    cycle_length = config.cycle_length
+    lowest = base_lr * config.min_lr_ratio
+
+    def schedule(count: ArrayLike) -> ArrayLike:
+        position = jnp.asarray(count) % cycle_length / cycle_length
+        return lowest + (base_lr - lowest) * (1.0 - jnp.abs(2.0 * position - 1.0))
+
+    return schedule
+
+
+def _one_cycle(config: SchedulerConfig, base_lr: float) -> optax.Schedule:
+    """A linear rise (30% of the run), a cosine fall (60%) and a last linear fall."""
+    total_steps = _horizon(config)
+    rise = int(0.3 * total_steps)
+    fall = int(0.6 * total_steps)
+    lowest = base_lr * config.min_lr_ratio
+    return optax.join_schedules(
+        schedules=[
+            optax.linear_schedule(lowest, base_lr, rise),
+            optax.cosine_decay_schedule(base_lr, fall, alpha=config.min_lr_ratio),
+            optax.linear_schedule(lowest, 0.1 * lowest, total_steps - rise - fall),
+        ],
+        boundaries=[rise, rise + fall],
+    )
+
+
+_BUILDERS: dict[str, Callable[[SchedulerConfig, float], optax.Schedule]] = {
+    "constant": _constant,
+    "none": _constant,
+    "linear": _linear,
+    "cosine": _cosine,
+    "exponential": _exponential,
+    "polynomial": _polynomial,
+    "step": _step,
+    "multistep": _multistep,
+    "cyclic": _cyclic,
+    "one_cycle": _one_cycle,
+}
 
 
 def create_scheduler(scheduler_config: SchedulerConfig, base_lr: float) -> optax.Schedule:
-    """Create learning rate scheduler from SchedulerConfig.
+    """Create the learning rate schedule of a configuration.
+
+    With ``warmup_steps``, the rate first rises linearly from zero to ``base_lr`` and the
+    configured schedule starts after it. ``total_steps``, ``cycle_length`` of the cosine schedule
+    and ``milestones`` count from the start of the run, so they include the warmup.
 
     Args:
-        scheduler_config: Scheduler configuration
-        base_lr: Base learning rate
+        scheduler_config: Scheduler configuration.
+        base_lr: Highest learning rate.
 
     Returns:
-        Optax learning rate schedule
+        A function from the step count to the learning rate.
     """
-    if scheduler_config.scheduler_type == "constant" or scheduler_config.scheduler_type == "none":
-        return optax.constant_schedule(base_lr)
-
-    elif scheduler_config.scheduler_type == "linear":
-        if scheduler_config.total_steps is None:
-            raise ValueError("total_steps must be specified for linear scheduler")
-
-        if scheduler_config.warmup_steps > 0:
-            return optax.join_schedules(
-                schedules=[
-                    optax.linear_schedule(
-                        init_value=0.0,
-                        end_value=base_lr,
-                        transition_steps=scheduler_config.warmup_steps,
-                    ),
-                    optax.linear_schedule(
-                        init_value=base_lr,
-                        end_value=base_lr * scheduler_config.min_lr_ratio,
-                        transition_steps=scheduler_config.total_steps
-                        - scheduler_config.warmup_steps,
-                    ),
-                ],
-                boundaries=[scheduler_config.warmup_steps],
-            )
-        else:
-            return optax.linear_schedule(
-                init_value=base_lr,
-                end_value=base_lr * scheduler_config.min_lr_ratio,
-                transition_steps=scheduler_config.total_steps,
-            )
-
-    elif scheduler_config.scheduler_type == "cosine":
-        decay_steps = scheduler_config.cycle_length
-        if decay_steps is None:
-            raise ValueError("cycle_length must be specified for cosine scheduler")
-
-        if scheduler_config.warmup_steps > 0:
-            return optax.join_schedules(
-                schedules=[
-                    optax.linear_schedule(
-                        init_value=0.0,
-                        end_value=base_lr,
-                        transition_steps=scheduler_config.warmup_steps,
-                    ),
-                    optax.cosine_decay_schedule(
-                        init_value=base_lr,
-                        decay_steps=decay_steps - scheduler_config.warmup_steps,
-                        alpha=scheduler_config.min_lr_ratio,
-                    ),
-                ],
-                boundaries=[scheduler_config.warmup_steps],
-            )
-        else:
-            return optax.cosine_decay_schedule(
-                init_value=base_lr,
-                decay_steps=decay_steps,
-                alpha=scheduler_config.min_lr_ratio,
-            )
-
-    elif scheduler_config.scheduler_type == "exponential":
-        return optax.exponential_decay(
-            init_value=base_lr,
-            transition_steps=scheduler_config.decay_steps,
-            decay_rate=scheduler_config.decay_rate,
-        )
-
-    elif scheduler_config.scheduler_type == "polynomial":
-        if scheduler_config.total_steps is None:
-            raise ValueError("total_steps must be specified for polynomial scheduler")
-
-        return optax.polynomial_schedule(
-            init_value=base_lr,
-            end_value=base_lr * scheduler_config.min_lr_ratio,
-            power=1.0,  # Linear by default
-            transition_steps=scheduler_config.total_steps,
-        )
-
-    elif scheduler_config.scheduler_type == "step":
-        # Create boundaries for step scheduler
-        boundaries_and_scales = {}
-        for i in range(1, 20):  # Support up to 20 steps
-            step_boundary = scheduler_config.step_size * i
-            boundaries_and_scales[step_boundary] = scheduler_config.gamma
-
-        return optax.piecewise_constant_schedule(
-            init_value=base_lr,
-            boundaries_and_scales=boundaries_and_scales,
-        )
-
-    elif scheduler_config.scheduler_type == "multistep":
-        if not scheduler_config.milestones:
-            raise ValueError("milestones must be specified for multistep scheduler")
-
-        boundaries_and_scales = {
-            milestone: scheduler_config.gamma for milestone in sorted(scheduler_config.milestones)
-        }
-
-        return optax.piecewise_constant_schedule(
-            init_value=base_lr,
-            boundaries_and_scales=boundaries_and_scales,
-        )
-
-    elif scheduler_config.scheduler_type == "cyclic":
-        # Simple cyclic schedule with triangular shape
-        if scheduler_config.cycle_length is None:
-            raise ValueError("cycle_length must be specified for cyclic scheduler")
-
-        # Use a triangular wave pattern
-        def cyclic_schedule(count):
-            cycle_position = count % scheduler_config.cycle_length
-            cycle_ratio = cycle_position / scheduler_config.cycle_length
-
-            if cycle_ratio < 0.5:
-                # Ascending phase
-                return base_lr * scheduler_config.min_lr_ratio + (
-                    base_lr - base_lr * scheduler_config.min_lr_ratio
-                ) * (2 * cycle_ratio)
-            else:
-                # Descending phase
-                return base_lr - (base_lr - base_lr * scheduler_config.min_lr_ratio) * (
-                    2 * (cycle_ratio - 0.5)
-                )
-
-        return cyclic_schedule
-
-    elif scheduler_config.scheduler_type == "one_cycle":
-        # One cycle policy
-        if scheduler_config.total_steps is None:
-            raise ValueError("total_steps must be specified for one_cycle scheduler")
-
-        # Split into 3 phases: warmup (30%), annealing (60%), cooldown (10%)
-        warmup_steps = int(0.3 * scheduler_config.total_steps)
-        annealing_steps = int(0.6 * scheduler_config.total_steps)
-        cooldown_steps = scheduler_config.total_steps - warmup_steps - annealing_steps
-
-        return optax.join_schedules(
-            schedules=[
-                # Warmup phase
-                optax.linear_schedule(
-                    init_value=base_lr * scheduler_config.min_lr_ratio,
-                    end_value=base_lr,
-                    transition_steps=warmup_steps,
-                ),
-                # Annealing phase
-                optax.cosine_decay_schedule(
-                    init_value=base_lr,
-                    decay_steps=annealing_steps,
-                    alpha=scheduler_config.min_lr_ratio,
-                ),
-                # Cooldown phase
-                optax.linear_schedule(
-                    init_value=base_lr * scheduler_config.min_lr_ratio,
-                    end_value=base_lr * scheduler_config.min_lr_ratio * 0.1,
-                    transition_steps=cooldown_steps,
-                ),
-            ],
-            boundaries=[warmup_steps, warmup_steps + annealing_steps],
-        )
-
-    else:
-        raise ValueError(f"Unknown scheduler type: {scheduler_config.scheduler_type}")
+    schedule = _BUILDERS[scheduler_config.scheduler_type](scheduler_config, base_lr)
+    warmup_steps = scheduler_config.warmup_steps
+    if warmup_steps == 0:
+        return schedule
+    warmup = optax.linear_schedule(0.0, base_lr, warmup_steps)
+    return optax.join_schedules([warmup, schedule], boundaries=[warmup_steps])
