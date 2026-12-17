@@ -11,6 +11,7 @@ import jax.numpy as jnp
 from flax import nnx
 
 from artifex.generative_models.core.configuration import ModalityConfig
+from artifex.generative_models.modalities.text.base import resolve_text_params
 
 
 class TextProcessor(nnx.Module):
@@ -33,17 +34,15 @@ class TextProcessor(nnx.Module):
         self.rngs = rngs
 
         # Extract text-specific parameters from config metadata
-        text_params = (
-            self.config.metadata.get("text_params", {}) if hasattr(self.config, "metadata") else {}
-        )
-        self.vocab_size = text_params.get("vocab_size", 10000)
-        self.max_length = text_params.get("max_length", 512)
-        self.pad_token_id = text_params.get("pad_token_id", 0)
-        self.unk_token_id = text_params.get("unk_token_id", 1)
-        self.bos_token_id = text_params.get("bos_token_id", 2)
-        self.eos_token_id = text_params.get("eos_token_id", 3)
-        self.case_sensitive = text_params.get("case_sensitive", False)
-        self.handle_oov = text_params.get("handle_oov", "unk")
+        text_params = resolve_text_params(self.config)
+        self.vocab_size = text_params["vocab_size"]
+        self.max_length = text_params["max_length"]
+        self.pad_token_id = text_params["pad_token_id"]
+        self.unk_token_id = text_params["unk_token_id"]
+        self.bos_token_id = text_params["bos_token_id"]
+        self.eos_token_id = text_params["eos_token_id"]
+        self.case_sensitive = text_params["case_sensitive"]
+        self.handle_oov = text_params["handle_oov"]
 
     def process_sequences(
         self,
@@ -152,17 +151,15 @@ class TokenizationProcessor(nnx.Module):
         self.rngs = rngs
 
         # Extract text-specific parameters from config metadata
-        text_params = (
-            self.config.metadata.get("text_params", {}) if hasattr(self.config, "metadata") else {}
-        )
-        self.vocab_size = text_params.get("vocab_size", 10000)
-        self.max_length = text_params.get("max_length", 512)
-        self.pad_token_id = text_params.get("pad_token_id", 0)
-        self.unk_token_id = text_params.get("unk_token_id", 1)
-        self.bos_token_id = text_params.get("bos_token_id", 2)
-        self.eos_token_id = text_params.get("eos_token_id", 3)
-        self.case_sensitive = text_params.get("case_sensitive", False)
-        self.handle_oov = text_params.get("handle_oov", "unk")
+        text_params = resolve_text_params(self.config)
+        self.vocab_size = text_params["vocab_size"]
+        self.max_length = text_params["max_length"]
+        self.pad_token_id = text_params["pad_token_id"]
+        self.unk_token_id = text_params["unk_token_id"]
+        self.bos_token_id = text_params["bos_token_id"]
+        self.eos_token_id = text_params["eos_token_id"]
+        self.case_sensitive = text_params["case_sensitive"]
+        self.handle_oov = text_params["handle_oov"]
 
         self._build_vocab()
 
@@ -373,10 +370,8 @@ class PositionEncodingProcessor(nnx.Module):
         self.encoding_type = encoding_type
 
         # Extract text-specific parameters from config metadata
-        text_params = (
-            self.config.metadata.get("text_params", {}) if hasattr(self.config, "metadata") else {}
-        )
-        self.max_length = text_params.get("max_length", 512)
+        text_params = resolve_text_params(self.config)
+        self.max_length = text_params["max_length"]
 
         if encoding_type == "sinusoidal":
             self.pos_encoding = self._create_sinusoidal_encoding()
@@ -475,14 +470,12 @@ class SequenceAugmentationProcessor(nnx.Module):
         self.rngs = rngs
 
         # Extract text-specific parameters from config metadata
-        text_params = (
-            self.config.metadata.get("text_params", {}) if hasattr(self.config, "metadata") else {}
-        )
-        self.vocab_size = text_params.get("vocab_size", 10000)
-        self.pad_token_id = text_params.get("pad_token_id", 0)
-        self.unk_token_id = text_params.get("unk_token_id", 1)
-        self.bos_token_id = text_params.get("bos_token_id", 2)
-        self.eos_token_id = text_params.get("eos_token_id", 3)
+        text_params = resolve_text_params(self.config)
+        self.vocab_size = text_params["vocab_size"]
+        self.pad_token_id = text_params["pad_token_id"]
+        self.unk_token_id = text_params["unk_token_id"]
+        self.bos_token_id = text_params["bos_token_id"]
+        self.eos_token_id = text_params["eos_token_id"]
 
         if dropout_rate > 0:
             self.dropout = nnx.Dropout(rate=dropout_rate)
