@@ -110,11 +110,15 @@ class EBM(EnergyBasedModel):
         *,
         rngs: nnx.Rngs | None = None,
     ) -> dict[str, Any]:
-        """Perform one training step with persistent contrastive divergence.
+        """Compute the losses of a batch with persistent contrastive divergence.
+
+        The chains start from the sample buffer and their end points go back into it. The
+        parameters do not change: an update takes the gradient of
+        ``contrastive_divergence_loss`` with the samples held constant.
 
         Args:
             batch: Training batch
-            rngs: Dropout keys for the loss; required to train with dropout.
+            rngs: Dropout keys for the loss; required for a network with dropout.
                 The MCMC chains draw from the model's ``noise`` and ``sample`` streams.
 
         Returns:

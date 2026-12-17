@@ -4,7 +4,7 @@ Complete guide to building, training, and using Energy-Based Models with Artifex
 
 ## Overview
 
-This guide covers practical usage of EBMs in Artifex, from basic setup to advanced techniques. You'll learn how to:
+This guide shows how to configure, train and sample EBMs in Artifex:
 
 <div class="grid cards" markdown>
 
@@ -18,19 +18,19 @@ This guide covers practical usage of EBMs in Artifex, from basic setup to advanc
 
     ---
 
-    Train with persistent contrastive divergence and monitor stability
+    Train with persistent contrastive divergence and check the sampler
 
 - :material-creation: **Generate Samples**
 
     ---
 
-    Sample using Langevin dynamics and MCMC methods
+    Sample using Langevin dynamics
 
 - :material-tune: **Tune & Debug**
 
     ---
 
-    Optimize hyperparameters and troubleshoot common issues
+    Choose the sampler settings and find common problems
 
 </div>
 
@@ -50,7 +50,7 @@ from artifex.generative_models.models.energy import create_mnist_ebm
 # Initialize RNGs
 rngs = nnx.Rngs(0)
 
-# Create EBM optimized for MNIST-like data
+# Create an EBM for images of shape (28, 28, 1)
 model = create_mnist_ebm(rngs=rngs)
 
 # Compute energy for a batch of images
@@ -60,8 +60,7 @@ output = model(batch)
 print(f"Energy values: {output['energy']}")
 print(f"Score shape: {output['score'].shape}")
 
-# Generate samples using MCMC
-model.eval()  # Set to evaluation mode
+# Run the sampling chain (the model is not trained yet, so the samples are noise)
 samples = model.generate(n_samples=4, shape=(28, 28, 1))
 print(f"Generated samples shape: {samples.shape}")
 ```
@@ -91,7 +90,7 @@ energy_config = EnergyNetworkConfig(
 mcmc_config = MCMCConfig(
     name="langevin",
     n_steps=60,           # Number of MCMC steps
-    step_size=0.01,
+    step_size=10.0,       # See "Choosing the Sampler Settings"
     noise_scale=0.005,
 )
 
@@ -147,8 +146,9 @@ energy_config = EnergyNetworkConfig(
 mcmc_config = MCMCConfig(
     name="mcmc",
     n_steps=60,
-    step_size=0.01,
-    noise_scale=0.005,
+    step_size=0.005,
+    noise_scale=0.1,
+    clip_value=100.0,
 )
 
 # Sample buffer configuration
@@ -160,7 +160,7 @@ buffer_config = SampleBufferConfig(
 # Create EBM config
 config = EBMConfig(
     name="tabular_ebm",
-    input_dim=784,  # Flattened input
+    input_dim=16,  # Number of features, scaled to [-1, 1]
     energy_network=energy_config,
     mcmc=mcmc_config,
     sample_buffer=buffer_config,
@@ -181,13 +181,15 @@ model = EBM(config, rngs=rngs)
 | `EnergyNetworkConfig` | `use_bias` | `True` | Whether the linear maps have a bias |
 | `EnergyNetworkConfig` | `use_residual` | `False` | Whether each hidden layer adds its input to its output |
 | `EnergyNetworkConfig` | `batch_norm` | `False` | Whether to normalize hidden layers over the batch |
-| `EnergyNetworkConfig` | `dropout_rate` | 0.0 | Dropout rate; above 0, pass keys with `model.train_step(batch, rngs=nnx.Rngs(dropout=seed))` |
+| `EnergyNetworkConfig` | `dropout_rate` | 0.0 | Dropout rate; above 0, pass keys with `model.contrastive_divergence_loss(real, fake, rngs=nnx.Rngs(dropout=seed))` |
 | `MCMCConfig` | `n_steps` | 60 | Number of Langevin dynamics steps |
-| `MCMCConfig` | `step_size` | 0.01 | Step size for gradient descent |
-| `MCMCConfig` | `noise_scale` | 0.005 | Noise scale for exploration |
+| `MCMCConfig` | `step_size` | 0.01 | Factor of the energy gradient in a step |
+| `MCMCConfig` | `noise_scale` | 0.005 | Standard deviation of the noise in a step |
+| `MCMCConfig` | `clip_value` | 0.03 | Largest magnitude of each gradient entry in a step |
+| `MCMCConfig` | `temperature` | 1.0 | Divides the energy during sampling |
 | `SampleBufferConfig` | `capacity` | 8192 | Maximum samples in replay buffer |
-| `SampleBufferConfig` | `reinit_prob` | 0.05 | Probability to reinitialize from scratch |
-| `EBMConfig` | `alpha` | 0.01 | Regularization strength |
+| `SampleBufferConfig` | `reinit_prob` | 0.05 | Probability that a chain starts from noise |
+| `EBMConfig` | `alpha` | 0.01 | Weight of the squared energies in the loss |
 
 ### 2. CNN Energy Function (for Images)
 
@@ -212,9 +214,9 @@ energy_config = EnergyNetworkConfig(
 
 mcmc_config = MCMCConfig(
     name="mcmc",
-    n_steps=100,
-    step_size=0.005,
-    noise_scale=0.001,
+    n_steps=60,
+    step_size=10.0,
+    noise_scale=0.005,
 )
 
 buffer_config = SampleBufferConfig(
@@ -229,7 +231,7 @@ config = DeepEBMConfig(
     energy_network=energy_config,
     mcmc=mcmc_config,
     sample_buffer=buffer_config,
-    alpha=0.001,
+    alpha=0.01,
 )
 
 rngs = nnx.Rngs(params=0, noise=1, sample=2)
@@ -238,7 +240,7 @@ model = DeepEBM(config, rngs=rngs)
 
 ### 3. Deep EBM (Complex Data)
 
-For complex datasets requiring deeper architectures:
+The same model with residual blocks and more layers:
 
 ```python
 from artifex.generative_models.core.configuration.energy_config import (
@@ -259,9 +261,9 @@ energy_config = EnergyNetworkConfig(
 
 mcmc_config = MCMCConfig(
     name="mcmc",
-    n_steps=100,
-    step_size=0.005,
-    noise_scale=0.001,
+    n_steps=60,
+    step_size=10.0,
+    noise_scale=0.005,
 )
 
 buffer_config = SampleBufferConfig(
@@ -275,7 +277,7 @@ config = DeepEBMConfig(
     energy_network=energy_config,
     mcmc=mcmc_config,
     sample_buffer=buffer_config,
-    alpha=0.001,
+    alpha=0.01,
 )
 
 rngs = nnx.Rngs(params=0, noise=1, sample=2)
@@ -284,9 +286,8 @@ model = DeepEBM(config, rngs=rngs)
 
 **Deep EBM Features:**
 
-- **Residual connections**: Enable deeper networks (10+ layers)
-- **Group normalization**: Keeps CNN energy blocks stable during sampling
-- **GroupNorm**: Better than BatchNorm for MCMC sampling
+- **Residual connections**: `use_residual=True` adds the input of each block to its output
+- **Normalization**: the convolutional blocks use group normalization, or batch normalization with `batch_norm=True`. Group normalization keeps the energy of a sample independent of the rest of the batch
 
 ---
 
@@ -294,108 +295,130 @@ model = DeepEBM(config, rngs=rngs)
 
 ### Basic Training Loop
 
+Each update needs samples from the current model. Persistent contrastive divergence takes the starting points of its chains from the model's sample buffer, runs the chains, and puts the end points back. The example learns a density in two dimensions, so that the result can be checked:
+
 ```python
+import jax
+import jax.numpy as jnp
 import optax
 from flax import nnx
-from artifex.generative_models.training.trainers import (
-    EnergyTrainer,
-    EnergyTrainingConfig,
+
+from artifex.generative_models.core.configuration.energy_config import (
+    EBMConfig,
+    EnergyNetworkConfig,
+    MCMCConfig,
+    SampleBufferConfig,
 )
+from artifex.generative_models.core.sampling.inference import inference_view
+from artifex.generative_models.models.energy import EBM, langevin_dynamics
 
-# Training configuration
-train_config = EnergyTrainingConfig(
-    training_method="pcd",       # Persistent Contrastive Divergence
-    mcmc_sampler="langevin",
-    mcmc_steps=20,
-    step_size=0.01,
-    noise_scale=0.005,
-    replay_buffer_size=10000,
-    replay_buffer_init_prob=0.95,
+
+def two_clusters(key, n):
+    """Draw points from two Gaussians centred at (-0.5, 0) and (0.5, 0)."""
+    side_key, noise_key = jax.random.split(key)
+    side = jax.random.bernoulli(side_key, 0.5, (n,))
+    centres = jnp.stack([jnp.where(side, 0.5, -0.5), jnp.zeros(n)], axis=1)
+    return centres + 0.15 * jax.random.normal(noise_key, (n, 2))
+
+
+@nnx.jit
+def update(model, optimizer, real, start, key):
+    """Run the chains from start, then take one optimizer step."""
+    fake = langevin_dynamics(
+        inference_view(model).energy,
+        start,
+        n_steps=model.mcmc.n_steps,
+        step_size=model.mcmc.step_size,
+        noise_scale=model.mcmc.noise_scale,
+        grad_clip=model.mcmc.clip_value,
+        key=key,
+    )
+
+    def loss_fn(model):
+        losses = model.contrastive_divergence_loss(real, fake, alpha=0.01)
+        return losses["total_loss"], losses
+
+    (_, losses), gradients = nnx.value_and_grad(loss_fn, has_aux=True)(model)
+    optimizer.update(model, gradients)
+    return losses, fake
+
+
+def train(model, optimizer, batches, key):
+    """Update the model on every batch and return the energy gap of each update."""
+    gaps = []
+    for real in batches:
+        key, start_key, chain_key = jax.random.split(key, 3)
+        start = model.sample_buffer.sample_initial(real.shape[0], real.shape[1:], key=start_key)
+        losses, fake = update(model, optimizer, real, start, chain_key)
+        model.sample_buffer.update_buffer(fake)
+        gaps.append(losses["fake_energy_mean"] - losses["real_energy_mean"])
+    return jnp.stack(gaps)
+
+
+model = EBM(
+    EBMConfig(
+        name="two_clusters",
+        input_dim=2,
+        energy_network=EnergyNetworkConfig(
+            name="energy", hidden_dims=(64, 64), activation="silu", network_type="mlp"
+        ),
+        mcmc=MCMCConfig(
+            name="mcmc", n_steps=60, step_size=0.005, noise_scale=0.1, clip_value=100.0
+        ),
+        sample_buffer=SampleBufferConfig(name="buffer", capacity=2048),
+    ),
+    rngs=nnx.Rngs(params=0, noise=1, sample=2),
 )
+optimizer = nnx.Optimizer(model, optax.adam(1e-3), wrt=nnx.Param)
 
-# Create trainer, optimizer, and RNG key
-trainer = EnergyTrainer(train_config)
-optimizer = nnx.Optimizer(model, optax.adam(1e-4))
-rng = jax.random.key(42)
-
-# Training loop
-for epoch in range(100):
-    for batch in train_loader:
-        rng, step_rng = jax.random.split(rng)
-        loss, metrics = trainer.train_step(model, optimizer, batch, step_rng)
+data_keys = jax.random.split(jax.random.key(1), 1000)
+gaps = train(model, optimizer, (two_clusters(key, 128) for key in data_keys), jax.random.key(2))
 ```
 
-### Training with Monitoring
+The chains run inside the compiled update. The buffer is a Python object, so it is read and written outside. `contrastive_divergence_loss` returns $\mathbb{E}[E(x_\text{data})] - \mathbb{E}[E(x_\text{gen})]$ plus `alpha` times the mean squared energies.
 
-Monitor key metrics during training:
+`model.train_step(batch)` computes the same losses and fills the buffer, but it does not change the parameters. Use it to look at a batch, not to train.
+
+### Checking the Result
+
+In two dimensions the density can be normalized on a grid and compared with the true one:
 
 ```python
-def train_step_with_monitoring(model, batch):
-    """Training step with detailed monitoring using model.train_step()."""
-    loss_dict = model.train_step(batch)
+axis = jnp.linspace(-1.0, 1.0, 81)
+grid = jnp.stack(jnp.meshgrid(axis, axis), axis=-1).reshape(-1, 2)
+log_model = jax.nn.log_softmax(-model.energy(grid))
 
-    # Log metrics (keys from contrastive_divergence_loss)
-    print(f"Step metrics:")
-    print(f"  Loss: {loss_dict['total_loss']:.4f}")
-    print(f"  Real energy: {loss_dict['real_energy_mean']:.4f}")
-    print(f"  Fake energy: {loss_dict['fake_energy_mean']:.4f}")
+centres = jnp.array([[-0.5, 0.0], [0.5, 0.0]])
+squared_distance = ((grid[:, None] - centres) ** 2).sum(axis=-1)
+log_data = jax.nn.log_softmax(jax.nn.logsumexp(-squared_distance / (2 * 0.15**2), axis=1))
 
-    # Compute energy gap
-    energy_gap = float(loss_dict['fake_energy_mean'] - loss_dict['real_energy_mean'])
-    print(f"  Energy gap: {energy_gap:.4f}")
-
-    # Check for issues
-    if energy_gap < 0:
-        print("WARNING: Negative energy gap - real data has higher energy!")
-
-    if abs(float(loss_dict['real_energy_mean'])) > 100:
-        print("WARNING: Energy explosion detected!")
-
-    return loss_dict
-
-# Training loop
-for epoch in range(num_epochs):
-    for batch in train_loader:
-        loss_dict = train_step_with_monitoring(model, batch)
+divergence = float(jnp.sum(jnp.exp(log_data) * (log_data - log_model)))
+print(f"KL divergence from the data to the model: {divergence:.2f}")
+print(f"Mean energy gap over the last 100 updates: {float(gaps[-100:].mean()):.2f}")
 ```
 
-### Hyperparameter Guidelines
+A uniform density has a divergence of 1.68 here. The trained model reaches about 0.05.
 
-**MCMC Sampling:**
+### Monitoring the Energy Gap
 
-```python
-# Quick sampling (less accurate)
-quick_config = {
-    "mcmc_steps": 20,
-    "mcmc_step_size": 0.02,
-    "mcmc_noise_scale": 0.01,
-}
+The energy gap is the mean energy of the samples minus the mean energy of the data. In a healthy run it **oscillates around zero**, and a batch with a negative gap is normal ([Nijkamp et al., 2020](https://arxiv.org/abs/1903.12370)). A gap that stays large or keeps growing means that the chains do not follow the model: the loss then falls because the samples have high energy, not because the model fits the data.
 
-# Standard sampling (balanced)
-standard_config = {
-    "mcmc_steps": 60,
-    "mcmc_step_size": 0.01,
-    "mcmc_noise_scale": 0.005,
-}
+### Choosing the Sampler Settings
 
-# High-quality sampling (slower)
-quality_config = {
-    "mcmc_steps": 200,
-    "mcmc_step_size": 0.005,
-    "mcmc_noise_scale": 0.001,
-}
-```
+A step of `langevin_dynamics` adds noise of standard deviation `noise_scale`, then moves each entry against its energy gradient by `step_size` times the gradient. The gradient entry is first limited to `grad_clip`, which is `clip_value` in `MCMCConfig`. Three checks follow from this:
 
-**Learning Rates:**
+1. **The temperature.** For small steps the chain samples $e^{-E(x)/T}$ with $T$ = `noise_scale ** 2 / (2 * step_size)`. To sample the model's own distribution, set `step_size = noise_scale ** 2 / 2` and leave `temperature` at 1.
+2. **The limit.** `clip_value` has to be larger than the gradients of the energy, or the chain samples another distribution.
+3. **The move.** One step moves an entry by at most `step_size * clip_value`. When this is much smaller than `noise_scale`, the chain is close to a random walk.
 
-```python
-# EBMs typically need lower learning rates than supervised models
-learning_rates = {
-    "small_model": 1e-4,
-    "medium_model": 5e-5,
-    "large_model": 1e-5,
-}
-```
+The defaults, `step_size=0.01`, `noise_scale=0.005` and `clip_value=0.03`, fail the third check: the largest move is 0.0003. On the two clusters above, with the other settings unchanged and one run each, they give:
+
+| Setting | `step_size` | `noise_scale` | `clip_value` | KL divergence | Mean gap, last 100 of 1,000 updates |
+|---------|-------------|---------------|--------------|---------------|-------------------------------------|
+| Matched step | 0.005 | 0.1 | 100 | 0.05 | 0.06 |
+| Defaults | 0.01 | 0.005 | 0.03 | 4.26 | 18.2 |
+
+For **images**, a matched step with little noise is very short, so published models use a larger step and accept a lower temperature. The `step_size=10.0` with `noise_scale=0.005` and a limit of 0.03 in the image configurations above comes from the [UvA tutorial on deep energy models](https://uvadlc-notebooks.readthedocs.io/en/latest/tutorial_notebooks/tutorial8/Deep_Energy_Models.html), which trains on MNIST. Such a model gives samples, but its energies are not a calibrated log-density. The [theory page](../concepts/ebm-explained.md#hyperparameter-guidelines) lists the settings of other papers.
 
 ---
 
@@ -407,66 +430,26 @@ learning_rates = {
 configured value for that call; `grad_clip` is the option for `clip_value`.
 
 ```python
-# Generate samples using Langevin dynamics MCMC
-n_samples = 16
 samples = model.generate(
-    n_samples=n_samples,
-    shape=(784,),         # Shape of each sample (must match input_dim for MLP)
-    n_steps=100,          # More steps = better quality
+    n_samples=1000,
+    shape=(2,),           # Shape of each sample, without the batch dimension
+    n_steps=1000,
     rngs=nnx.Rngs(0),     # Keys for this draw; the model's own when omitted
-    step_size=0.01,
-    noise_scale=0.005,
 )
 
 print(f"Generated samples shape: {samples.shape}")
+print(f"Share of samples in the left cluster: {float((samples[:, 0] < 0).mean()):.2f}")
 ```
 
-### Sampling with Different Configurations
+The chains start from uniform noise, so they need more steps than the chains of training, which continue from the buffer. Sampling uses the model in inference mode and leaves its own mode as it is.
+
+More steps help only when the chain samples the right distribution. Change `step_size` and `noise_scale` together, as described in [Choosing the Sampler Settings](#choosing-the-sampler-settings).
+
+### Sampling from the Buffer
 
 ```python
-# Quick sampling (fewer steps, larger step size)
-quick_samples = model.generate(
-    n_samples=16,
-    shape=(784,),
-    n_steps=30,
-    step_size=0.02,
-    noise_scale=0.01,
-)
-
-# High-quality sampling (more steps, smaller step size)
-hq_samples = model.generate(
-    n_samples=16,
-    shape=(784,),
-    n_steps=200,
-    step_size=0.005,
-    noise_scale=0.001,
-)
-
-# Sample from the replay buffer (returns buffered MCMC samples)
+# Samples that the training chains left in the buffer
 buffer_samples = model.sample_from_buffer(n_samples=16)
-```
-
-### Using the EnergyTrainer for Generation
-
-The `EnergyTrainer` also provides a `generate_samples` method for MCMC-based generation:
-
-```python
-from artifex.generative_models.training.trainers import (
-    EnergyTrainer,
-    EnergyTrainingConfig,
-)
-
-trainer = EnergyTrainer(EnergyTrainingConfig(mcmc_steps=20, step_size=0.01))
-rng = jax.random.key(0)
-
-# Generate samples via the trainer's MCMC chain
-samples = trainer.generate_samples(
-    model=model,
-    batch_size=16,
-    key=rng,
-    shape=(784,),       # Shape of each sample
-    num_steps=200,      # Defaults to 10x config mcmc_steps if None
-)
 ```
 
 ---
@@ -475,32 +458,22 @@ samples = trainer.generate_samples(
 
 ### 1. Sample Buffer Management
 
-The sample buffer is critical for stable training:
-
 ```python
-# Access buffer statistics
-buffer_size = model.sample_buffer.num_samples
-print(f"Buffer contains {buffer_size} retained samples")
+print(f"The buffer holds {model.sample_buffer.num_samples} samples")
 
-# Manually populate buffer by running train steps
-# The train_step method automatically updates the sample buffer
-for batch in train_loader:
-    loss_dict = model.train_step(batch)
-    # Samples are automatically added to the buffer during training
-
-# Clear buffer (for reinitialization)
+# Start again from noise, for example after a change of the sampler settings
 model.sample_buffer.clear()
 ```
 
 ### 2. Energy Landscape Visualization
 
-Visualize the energy landscape:
+For two-dimensional data:
 
 ```python
 import matplotlib.pyplot as plt
 
-def visualize_energy_landscape(model, data_range=(-3, 3), resolution=100):
-    """Visualize 2D energy landscape."""
+def visualize_energy_landscape(model, data_range=(-1, 1), resolution=100):
+    """Plot the energy on a square grid."""
     x = jnp.linspace(data_range[0], data_range[1], resolution)
     y = jnp.linspace(data_range[0], data_range[1], resolution)
     X, Y = jnp.meshgrid(x, y)
@@ -519,46 +492,41 @@ def visualize_energy_landscape(model, data_range=(-3, 3), resolution=100):
     plt.ylabel('x2')
     plt.show()
 
-# For 2D data
 visualize_energy_landscape(model)
 ```
 
-### 3. Annealed Importance Sampling
+### 3. Annealed Langevin Sampling
 
-For better sampling quality:
+A chain that starts at a high temperature crosses between modes more easily. Lowering the temperature to 1 then brings it to the model's distribution:
 
 ```python
-def annealed_sampling(model, n_samples, sample_shape, n_steps=1000, *, key):
-    """Annealed importance sampling for high-quality samples."""
-    # Start with high temperature
-    temperatures = jnp.linspace(10.0, 1.0, n_steps)
+from functools import partial
 
-    # Initialize samples
-    key, init_key = jax.random.split(key)
-    samples = jax.random.normal(init_key, (n_samples, *sample_shape))
 
-    for i, temp in enumerate(temperatures):
-        key, step_key = jax.random.split(key)
+@partial(nnx.jit, static_argnames=("n_samples", "shape", "n_steps"))
+def annealed_sampling(model, *, n_samples, shape, n_steps, step_size, key):
+    """Run Langevin dynamics while the temperature falls from 10 to 1."""
+    start_key, chain_key = jax.random.split(key)
+    energy_gradient = jax.grad(lambda x: model.energy(x).sum())
 
-        # Compute energy gradient
-        energy_grad = jax.grad(lambda x: jnp.sum(model.energy(x)))(samples)
+    def step(samples, inputs):
+        temperature, step_key = inputs
+        noise = jax.random.normal(step_key, samples.shape)
+        samples = samples - step_size * energy_gradient(samples)
+        return samples + jnp.sqrt(2 * step_size * temperature) * noise, None
 
-        # Langevin step with temperature
-        step_size = 0.01 * temp
-        noise_scale = jnp.sqrt(2 * step_size * temp)
-
-        samples = samples - step_size * energy_grad
-        samples = samples + noise_scale * jax.random.normal(
-            step_key, samples.shape
-        )
-
+    start = jax.random.uniform(start_key, (n_samples, *shape), minval=-1.0, maxval=1.0)
+    schedule = (jnp.geomspace(10.0, 1.0, n_steps), jax.random.split(chain_key, n_steps))
+    samples, _ = jax.lax.scan(step, start, schedule)
     return samples
 
-# Use annealed sampling (pass sample shape explicitly)
-high_quality_samples = annealed_sampling(
-    model, n_samples=16, sample_shape=(784,), key=jax.random.key(0)
+
+annealed_samples = annealed_sampling(
+    model, n_samples=16, shape=(2,), n_steps=1000, step_size=0.005, key=jax.random.key(0)
 )
 ```
+
+This draws samples. It is not annealed importance sampling, which estimates the normalizing constant.
 
 ---
 
@@ -566,151 +534,46 @@ high_quality_samples = annealed_sampling(
 
 ### Common Issues and Solutions
 
-<div class="grid cards" markdown>
+Check the chains first. Most problems of contrastive training come from samples that do not follow the model.
 
-- :material-alert: **Energy Explosion**
+| Symptom | Check | Then try |
+|---------|-------|----------|
+| Energies grow without bound, NaN losses | Whether the gap stays far from zero: the chains do not reach low energies | Other sampler settings, a larger `alpha`, a smaller learning rate |
+| Samples look like noise | `step_size * clip_value` against `noise_scale` | A larger step or limit, more steps |
+| All samples look similar | How many chains start from noise | A larger `reinit_prob`, longer chains |
+| Sudden divergence after a stable phase | The energies of data and samples just before it | A smaller learning rate, clipping of the parameter gradients with `optax.clip_by_global_norm` |
 
-    ---
-
-    **Symptoms**: Energy values grow unbounded, NaN losses
-
-    **Solutions**:
-  - Reduce learning rate (try 1e-5)
-  - Add/increase regularization (alpha=0.01 to 0.1)
-  - Use stronger regularization or smaller learning rates
-  - Clip gradients: `max_grad_norm=1.0`
-
-    ```python
-    import dataclasses
-
-    # Use a higher alpha
-    config = dataclasses.replace(config, alpha=0.1)
-    ```
-
-- :material-alert: **Poor Sample Quality**
-
-    ---
-
-    **Symptoms**: Samples look like noise or blurry
-
-    **Solutions**:
-  - Increase MCMC steps (60 → 100+)
-  - Better step size tuning
-  - Larger buffer capacity
-  - Deeper energy function
-
-    ```python
-    import dataclasses
-
-    # Increase MCMC steps and buffer capacity in config
-    config = dataclasses.replace(
-        config,
-        mcmc=dataclasses.replace(config.mcmc, n_steps=100),
-        sample_buffer=dataclasses.replace(config.sample_buffer, capacity=16384),
-    )
-    ```
-
-- :material-alert: **Mode Collapse**
-
-    ---
-
-    **Symptoms**: All samples look similar
-
-    **Solutions**:
-  - Increase buffer reinit probability
-  - Use data augmentation
-  - Longer MCMC chains
-  - Larger buffer
-
-    ```python
-    # Increase reinit probability in the sample buffer config
-    buffer_config = SampleBufferConfig(name="buffer", capacity=8192, reinit_prob=0.1)
-    ```
-
-- :material-alert: **Training Instability**
-
-    ---
-
-    **Symptoms**: Oscillating losses, sudden divergence
-
-    **Solutions**:
-  - Lower learning rate
-  - Use persistent buffer
-  - Add gradient clipping
-  - Monitor energy gap
-
-    ```python
-    # Use PCD training method for persistent buffer
-    train_config = EnergyTrainingConfig(training_method="pcd", ...)
-    trainer = EnergyTrainer(train_config)
-    ```
-
-</div>
-
-### Debugging Checklist
+### Checking a Model
 
 ```python
-def diagnose_ebm(model, batch, sample_shape):
-    """Diagnostic checks for EBM training.
-
-    Args:
-        model: Trained EBM or DeepEBM instance
-        batch: A batch dict with 'image' or 'data' key
-        sample_shape: Shape of each sample (e.g. (784,) or (28, 28, 1))
-    """
-    # Extract data from batch
-    real_data = batch.get('image', batch.get('data'))
-
-    # 1. Check energy values
-    real_energy = model.energy(real_data).mean()
-    print(f"Real data energy: {real_energy:.3f}")
-
-    # Generate samples
-    model.eval()
-    fake_samples = model.generate(n_samples=16, shape=sample_shape, n_steps=100)
-    fake_energy = model.energy(fake_samples).mean()
-    print(f"Generated samples energy: {fake_energy:.3f}")
-
-    # Energy gap should be positive
-    gap = fake_energy - real_energy
-    print(f"Energy gap: {gap:.3f}")
-
-    # 2. Check MCMC convergence
-    init_samples = jax.random.uniform(jax.random.key(0), (16, *sample_shape), minval=-1.0, maxval=1.0)
-    init_energy = model.energy(init_samples).mean()
-
-    # Use generate() to run MCMC from random init
-    final_samples = model.generate(
-        n_samples=16,
-        shape=sample_shape,
-        n_steps=100,
-        step_size=0.01,
-        noise_scale=0.005,
+def diagnose(model, real, *, n_steps, key):
+    """Return the energies of the data, of noise, and of chains started from that noise."""
+    start_key, chain_key = jax.random.split(key)
+    start = jax.random.uniform(start_key, real.shape, minval=-1.0, maxval=1.0)
+    samples = langevin_dynamics(
+        inference_view(model).energy,
+        start,
+        n_steps=n_steps,
+        step_size=model.mcmc.step_size,
+        noise_scale=model.mcmc.noise_scale,
+        grad_clip=model.mcmc.clip_value,
+        key=chain_key,
     )
-    final_energy = model.energy(final_samples).mean()
-
-    energy_decrease = init_energy - final_energy
-    print(f"MCMC energy decrease: {energy_decrease:.3f}")
-
-    # 3. Check buffer health
-    buffer_size = model.sample_buffer.num_samples
-    print(f"Buffer samples: {buffer_size}/{model.sample_buffer.capacity}")
-
-    # 4. Check sample validity
-    sample_min, sample_max = float(fake_samples.min()), float(fake_samples.max())
-    print(f"Sample range: [{sample_min:.3f}, {sample_max:.3f}]")
-
     return {
-        "real_energy": real_energy,
-        "fake_energy": fake_energy,
-        "energy_gap": gap,
-        "mcmc_decrease": energy_decrease,
-        "buffer_usage": buffer_size / model.sample_buffer.capacity,
+        "data energy": float(model.energy(real).mean()),
+        "noise energy": float(model.energy(start).mean()),
+        "sample energy": float(model.energy(samples).mean()),
     }
 
-# Run diagnostics
-diagnostics = diagnose_ebm(model, batch, sample_shape=(784,))
+
+diagnostics = diagnose(
+    model, two_clusters(jax.random.key(3), 256), n_steps=1000, key=jax.random.key(4)
+)
+for name, energy in diagnostics.items():
+    print(f"{name}: {energy:.2f}")
 ```
+
+For a trained model the sample energy is close to the data energy, and both are below the energy of noise. A sample energy near the noise energy means that the chains hardly move.
 
 ---
 
@@ -718,190 +581,88 @@ diagnostics = diagnose_ebm(model, batch, sample_shape=(784,))
 
 ### 1. Start Simple
 
+Start with data whose density is known, such as the two clusters above, and check the sampler there. The factory functions build a model in one call:
+
 ```python
-# Begin with a small model and simple data using the factory function
 from artifex.generative_models.models.energy import create_simple_ebm
 
-rngs = nnx.Rngs(params=0, noise=1, sample=2)
-model = create_simple_ebm(
-    input_dim=2,  # 2D for visualization
-    rngs=rngs,
+simple_model = create_simple_ebm(
+    input_dim=2,
+    rngs=nnx.Rngs(params=0, noise=1, sample=2),
     hidden_dims=(64, 64),
-    activation="relu",
-    mcmc_steps=30,
-    step_size=0.02,
-    sample_buffer_capacity=1024,
+    activation="silu",
+    mcmc_steps=60,
+    step_size=0.005,
+    noise_scale=0.1,
 )
 ```
 
 `create_simple_ebm`, `create_mnist_ebm` and `create_cifar_ebm` take the settings of
 `EnergyModelSettings`: `hidden_dims`, `activation`, `use_residual`, `dropout_rate`, `mcmc_steps`,
 `step_size`, `noise_scale`, `sample_buffer_capacity`, `reinit_prob` and `alpha`. Any other name
-raises `TypeError`.
+raises `TypeError`. The limit on the gradient, `clip_value`, is set through `MCMCConfig`.
 
 ### 2. Gradually Increase Complexity
 
 ```python
 from artifex.generative_models.models.energy import create_mnist_ebm, create_cifar_ebm
 
-# Once stable, increase capacity (MNIST-like data)
+# Images of shape (28, 28, 1)
 medium_model = create_mnist_ebm(
     rngs=rngs,
     hidden_dims=(128, 256),
     mcmc_steps=60,
+    step_size=10.0,
     sample_buffer_capacity=4096,
 )
 
-# For complex data (CIFAR-like images with residual blocks)
+# Images of shape (32, 32, 3), with residual blocks
 complex_model = create_cifar_ebm(
     rngs=rngs,
     hidden_dims=(64, 128, 256, 512),
     use_residual=True,
-    mcmc_steps=100,
-    sample_buffer_capacity=8192,
-)
-```
-
-### 3. Monitor Training Carefully
-
-```python
-# Log detailed metrics
-def detailed_training_step(model, batch, step, sample_shape):
-    loss_dict = model.train_step(batch)
-
-    if step % 100 == 0:
-        # Detailed logging (keys from contrastive_divergence_loss)
-        print(f"\nStep {step}:")
-        print(f"  Loss: {loss_dict['total_loss']:.4f}")
-        print(f"  Real energy: {loss_dict['real_energy_mean']:.4f}")
-        print(f"  Fake energy: {loss_dict['fake_energy_mean']:.4f}")
-        gap = float(loss_dict['fake_energy_mean'] - loss_dict['real_energy_mean'])
-        print(f"  Gap: {gap:.4f}")
-
-        # Generate samples for visual inspection
-        if step % 1000 == 0:
-            model.eval()
-            samples = model.generate(n_samples=64, shape=sample_shape)
-            model.train()
-            visualize_samples(samples, f"step_{step}.png")
-
-    return loss_dict
-```
-
-### 4. Use Proper Preprocessing
-
-```python
-def preprocess_for_ebm(images, *, key=None):
-    """Proper preprocessing for image EBMs."""
-    # Normalize to [-1, 1]
-    images = (images - 127.5) / 127.5
-
-    # Add small noise during training: pass a key
-    if key is not None:
-        noise = jax.random.normal(key, images.shape) * 0.005
-        images = images + noise
-        images = jnp.clip(images, -1.0, 1.0)
-
-    return images
-```
-
----
-
-## Performance Optimization
-
-### GPU Acceleration
-
-```python
-# EBMs benefit significantly from GPU
-import jax
-
-device = jax.devices()[0]
-print(f"Using device: {device}")
-
-# Move data to GPU
-batch_gpu = jax.device_put(batch, device)
-```
-
-### Batch Size Tuning
-
-```python
-# Larger batches = more stable gradients
-# But: limited by GPU memory
-
-batch_sizes = {
-    "small_model": 256,
-    "medium_model": 128,
-    "large_model": 64,
-}
-```
-
-### JIT Compilation
-
-```python
-# Use nnx.jit with the EnergyTrainer for JIT-compiled training
-from artifex.generative_models.training.trainers import EnergyTrainer, EnergyTrainingConfig
-
-trainer = EnergyTrainer(EnergyTrainingConfig(training_method="pcd"))
-jit_step = nnx.jit(trainer.train_step)
-
-# Much faster after first call
-rng = jax.random.key(0)
-rng, step_rng = jax.random.split(rng)
-loss, metrics = jit_step(model, optimizer, batch, step_rng)
-```
-
----
-
-## Example: Complete MNIST Training
-
-```python
-import jax
-import jax.numpy as jnp
-from flax import nnx
-from artifex.generative_models.models.energy import create_mnist_ebm
-
-# Create model using factory function
-rngs = nnx.Rngs(params=0, noise=1, sample=2)
-model = create_mnist_ebm(
-    rngs=rngs,
-    hidden_dims=(128, 256, 512),
-    activation="silu",
     mcmc_steps=60,
-    step_size=0.01,
-    noise_scale=0.005,
+    step_size=10.0,
     sample_buffer_capacity=8192,
-    alpha=0.01,
 )
-
-# Preprocessing: normalize images to [-1, 1]
-def preprocess(images):
-    images = jnp.array(images, dtype=jnp.float32) / 255.0
-    images = (images - 0.5) / 0.5  # Normalize to [-1, 1]
-    return {"image": images}
-
-# Training loop using model.train_step()
-num_epochs = 50
-for epoch in range(num_epochs):
-    print(f"\nEpoch {epoch+1}/{num_epochs}")
-
-    for step, batch in enumerate(train_loader):
-        batch = preprocess(batch)
-        loss_dict = model.train_step(batch)
-
-        if step % 100 == 0:
-            gap = float(loss_dict['fake_energy_mean'] - loss_dict['real_energy_mean'])
-            print(f"  Step {step}: Loss={loss_dict['total_loss']:.4f}, "
-                  f"Gap={gap:.4f}")
-
-    # Generate samples
-    if (epoch + 1) % 10 == 0:
-        model.eval()
-        samples = model.generate(n_samples=64, shape=(28, 28, 1))
-        model.train()
-        save_image_grid(samples, f"epoch_{epoch+1}.png")
-
-print("Training complete!")
 ```
+
+### 3. Scale the Data to the Sampler's Range
+
+The chains are clipped to $[-1, 1]$, so the data has to lie in the same range. Training on images often adds the sampler's noise to the data as well, so that noise alone does not tell data and samples apart:
+
+```python
+def preprocess(images, *, key=None):
+    """Scale uint8 images to [-1, 1] and, with a key, add the sampler's noise."""
+    images = images.astype(jnp.float32) / 127.5 - 1.0
+    if key is None:
+        return images
+    noise = 0.005 * jax.random.normal(key, images.shape)
+    return jnp.clip(images + noise, -1.0, 1.0)
+```
+
+---
+
+## Training on Images
+
+The `train` function above takes any EBM and any batches of the right shape. `image_batches` stands for your own iterator over uint8 images of shape `(batch, 28, 28, 1)`:
+
+```text
+image_model = create_mnist_ebm(
+    rngs=nnx.Rngs(params=0, noise=1, sample=2),
+    step_size=10.0,
+    noise_scale=0.005,
+)
+optimizer = nnx.Optimizer(image_model, optax.adam(1e-4), wrt=nnx.Param)
+
+noise_keys = jax.random.split(jax.random.key(0), num_batches)
+batches = (preprocess(images, key=key) for images, key in zip(image_batches, noise_keys))
+gaps = train(image_model, optimizer, batches, jax.random.key(1))
+
+samples = image_model.generate(n_samples=64, shape=(28, 28, 1), n_steps=256)
+```
+
+Look at the samples during training as well as the gap. No single number shows how good they are.
 
 ---
 
@@ -916,22 +677,9 @@ print("Training complete!")
 
 ## Summary
 
-**Key Takeaways:**
-
-- EBMs learn by assigning low energy to data, high energy to non-data
-- Persistent Contrastive Divergence (PCD) with MCMC sampling is the standard training method
-- Sample buffer management is critical for stable training
-- Monitor energy gap: fake_energy should be > real_energy
-- Start simple, increase complexity gradually
-- Use regularization, gradient clipping, and careful monitoring for stability
-
-**Recommended Workflow:**
-
-1. Start with simple 2D data to verify training works
-2. Use MLP energy for tabular, CNN for images
-3. Monitor energy gap and buffer health
-4. Tune MCMC steps and step size for your data
-5. Use DeepEBM for complex distributions
-6. Visualize samples frequently during training
+- An EBM gives data a low energy and everything else a higher one.
+- Each training update needs samples of the current model. The chains that draw them decide whether training works.
+- Set `step_size`, `noise_scale` and `clip_value` together, and test them on a density you know.
+- The energy gap should oscillate around zero. A large or growing gap is a problem of the sampler.
 
 For theoretical understanding, see the [EBM Explained guide](../concepts/ebm-explained.md).

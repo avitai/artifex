@@ -2,7 +2,8 @@
 
 Contracts about import side effects, lazy exports, scripts and process configuration run in a
 fresh interpreter through ``substrax.testing.run_python``, which starts it on the CPU backend
-without the JAX settings exported in the developer's shell.
+without the JAX settings exported in the developer's shell. Figures are drawn off screen, so a
+program that calls ``plt.show()`` does not open a window and wait for someone to close it.
 """
 
 from __future__ import annotations
@@ -43,7 +44,13 @@ def run_repo_python(
     Returns:
         The child's exit code, output and duration; a non-zero exit is returned, not raised.
     """
-    return run_python(program, *args, timeout=CHILD_TIMEOUT_SECONDS, cwd=cwd or REPO_ROOT, env=env)
+    return run_python(
+        program,
+        *args,
+        timeout=CHILD_TIMEOUT_SECONDS,
+        cwd=cwd or REPO_ROOT,
+        env={"MPLBACKEND": "Agg", **(env or {})},
+    )
 
 
 def run_repo_json(code: str) -> Any:

@@ -192,7 +192,7 @@ class EnergyBasedModel(GenerativeModel):
         """Compute contrastive divergence loss.
 
         The loss consists of:
-        1. Contrastive divergence: E(fake) - E(real)
+        1. Contrastive divergence: E(real) - E(fake)
         2. Regularization: α * (E(real)² + E(fake)²)
 
         Args:

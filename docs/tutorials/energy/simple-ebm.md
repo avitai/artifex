@@ -4,7 +4,7 @@
 
 ## Overview
 
-This complete example demonstrates Energy-Based Models (EBMs) with MCMC sampling. It covers the fundamentals of energy functions, Langevin dynamics sampling, and contrastive divergence training, including advanced techniques like persistent contrastive divergence and deep EBM architectures.
+This example shows the parts of an Energy-Based Model (EBM): energy functions, Langevin dynamics, the contrastive divergence loss, the sample buffer of persistent contrastive divergence, and a deep convolutional energy function. It does not train a model to convergence. For a training loop see the [EBM guide](../../user-guide/models/ebm-guide.md#training-ebms).
 
 ## What You'll Learn
 
@@ -59,9 +59,9 @@ Where:
 
 Sampling from the model using Langevin dynamics:
 
-$$x_{t+1} = x_t - \frac{\epsilon}{2} \nabla_x E(x_t) + \sqrt{\epsilon} \cdot \text{noise}$$
+$$x_{t+1} = x_t - \eta \nabla_x E(x_t) + \sigma \cdot \text{noise}$$
 
-Where $\epsilon$ is the step size and noise is Gaussian.
+Where $\eta$ is `step_size`, $\sigma$ is `noise_scale` and the noise is Gaussian. With $\eta = \sigma^2 / 2$ and small steps, the samples follow the model's own distribution.
 
 ### Contrastive Divergence Loss
 
@@ -76,7 +76,7 @@ The goal is to:
 
 ### Persistent Contrastive Divergence
 
-An improved version of CD that maintains a buffer of persistent samples across training iterations, leading to better gradient estimates.
+A version of CD that keeps the end points of its chains in a buffer and continues from them in the next iteration, so the chains run for more steps in total.
 
 ## Code Structure
 
@@ -86,8 +86,8 @@ The example demonstrates 9 major sections:
 2. **Energy Computation**: Computing and interpreting energy values
 3. **MCMC Sampling**: Generating samples using Langevin dynamics
 4. **Configuration System**: Declarative model creation
-5. **Contrastive Divergence**: Training with CD loss
-6. **Persistent CD**: Advanced training with sample buffers
+5. **Contrastive Divergence**: Computing the CD loss
+6. **Persistent CD**: Drawing samples with a buffer
 7. **Deep EBM**: Complex architectures with residual connections
 8. **Visualization**: Analyzing samples and energy landscapes
 9. **Summary**: Key takeaways and experiments
@@ -137,29 +137,22 @@ samples = langevin_dynamics(
 ### Contrastive Divergence Training
 
 ```python
-# EBM uses built-in loss_fn for contrastive divergence training
-# The loss is computed during the forward pass with MCMC samples
+# Samples from the model, started from noise
+real_data = jax.random.uniform(jax.random.key(1), (16, 28, 28, 1), minval=-1.0, maxval=1.0)
 
-# Forward pass on real data
-real_data = data_batch  # Your training data
-outputs = ebm(real_data)
+# The loss and its parts
+losses = ebm.contrastive_divergence_loss(real_data, samples, alpha=0.01)
 
-# Compute CD loss using model's loss_fn (handles MCMC internally)
-loss_dict = ebm.loss_fn(x=real_data, outputs=outputs)
-
-print(f"CD Loss: {loss_dict['total_loss']:.4f}")
-print(f"Real Energy: {loss_dict['real_energy_mean']:.4f}")
-print(f"Fake Energy: {loss_dict['fake_energy_mean']:.4f}")
-print(f"Real Energy: {loss_dict['real_energy_mean']:.4f}")
-print(f"Fake Energy: {loss_dict['fake_energy_mean']:.4f}")
+print(f"Total loss: {losses['total_loss']:.4f}")
+print(f"Real energy: {losses['real_energy_mean']:.4f}")
+print(f"Fake energy: {losses['fake_energy_mean']:.4f}")
 ```
+
+Training takes the gradient of `total_loss` with respect to the parameters, with the samples held constant.
 
 ### Persistent Contrastive Divergence
 
 ```python
-# Persistent CD is handled through EBM configuration
-# Configure with sample buffer when creating the model
-
 from artifex.generative_models.core.configuration.energy_config import (
     EBMConfig,
     EnergyNetworkConfig,
@@ -172,7 +165,7 @@ from artifex.generative_models.models.energy import EBM
 buffer_config = SampleBufferConfig(
     name="buffer",
     capacity=10000,
-    reinit_prob=0.05,  # Probability to reinitialize from noise
+    reinit_prob=0.05,  # Probability that a chain starts from noise
 )
 
 # Full EBM config with sample buffer
@@ -185,17 +178,18 @@ config = EBMConfig(
         activation="swish",
     ),
     mcmc=MCMCConfig(name="mcmc", n_steps=60, step_size=0.01),
-    sample_buffer=buffer_config,  # Enable persistent CD
+    sample_buffer=buffer_config,
 )
 
-# Create model - buffer is managed internally
 ebm_pcd = EBM(config, rngs=nnx.Rngs(0))
 
-# Training uses persistent samples automatically
-batch = {"data": real_data}
-loss_dict = ebm_pcd.train_step(batch)
-print(loss_dict["total_loss"])
+# Compute the losses of a batch; the chains start from the buffer and end in it
+batch = {"data": real_data.reshape(16, -1)}
+losses = ebm_pcd.train_step(batch)
+print(losses["total_loss"])
 ```
+
+`train_step` returns the losses and fills the buffer. It does not change the parameters: the [EBM guide](../../user-guide/models/ebm-guide.md#basic-training-loop) shows the optimizer step.
 
 ### Deep EBM Architecture
 
@@ -243,7 +237,7 @@ deep_config = DeepEBMConfig(
 )
 
 # Create model
-deep_ebm = DeepEBM(config=deep_config, rngs=rngs)
+deep_ebm = DeepEBM(config=deep_config, rngs=nnx.Rngs(0))
 ```
 
 ## Features Demonstrated
@@ -253,21 +247,19 @@ deep_ebm = DeepEBM(config=deep_config, rngs=rngs)
 - MLP-based energy functions
 - CNN-based energy functions
 - Deep architectures with residual connections
-- Group normalization for stable CNN energy blocks
+- Group normalization in the convolutional blocks
 
 ### MCMC Sampling
 
 - Langevin dynamics implementation
 - Step size tuning
 - Temperature control
-- Burn-in periods
+- Chain length
 
 ### Training Techniques
 
-- Standard contrastive divergence
-- Persistent contrastive divergence
-- Sample buffer management
-- Gradient estimation
+- The contrastive divergence loss
+- The sample buffer of persistent contrastive divergence
 
 ### Advanced Architectures
 
@@ -289,7 +281,7 @@ deep_ebm = DeepEBM(config=deep_config, rngs=rngs)
 
 After understanding this example:
 
-1. **Training Loop**: Implement full training on real datasets (MNIST, CIFAR-10)
+1. **Training Loop**: Train on data of a known density with the [EBM guide](../../user-guide/models/ebm-guide.md#basic-training-loop), then on images
 2. **Score Matching**: Explore score matching as an alternative to CD
 3. **Conditional Generation**: Add class or attribute conditioning
 4. **Energy Landscape Analysis**: Visualize and analyze learned energy functions
@@ -297,26 +289,20 @@ After understanding this example:
 
 ## Troubleshooting
 
-### MCMC Not Converging
+### Samples Look Like Noise
 
-- Increase number of sampling steps
-- Reduce step size
-- Add noise annealing schedule
-- Check energy function gradients
+- Compare the largest move of a step, `step_size * grad_clip`, with `noise_scale`. At the defaults it is 0.0003 against 0.005, so the chain is close to a random walk
+- See [Choosing the Sampler Settings](../../user-guide/models/ebm-guide.md#choosing-the-sampler-settings)
 
 ### Training Instability
 
-- Increase alpha regularization or reduce learning rate
-- Reduce learning rate
-- Increase batch size
-- Use persistent CD with larger buffer
+- Check that the energy gap oscillates around zero. A large or growing gap is a problem of the sampler
+- Then reduce the learning rate or increase `alpha`
 
 ### Slow Sampling
 
-- Use GPU acceleration
-- Reduce number of MCMC steps
-- Use persistent buffers to start from better initializations
-- Consider faster sampling methods (e.g., HMC)
+- Compile the chain, for example inside an `nnx.jit` update
+- Start chains from the buffer, so that fewer steps are needed
 
 ### Memory Issues
 
@@ -333,5 +319,5 @@ After understanding this example:
 
 ## Related Examples
 
-- [BlackJAX Sampling](../../core/mcmc.md) - Advanced MCMC methods
+- [MCMC Sampling](../../core/mcmc.md) - The samplers of `core.sampling`
 - [DiT Demo](../diffusion/dit-demo.md) - Transformer-based generation
