@@ -19,7 +19,7 @@ References:
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -29,7 +29,12 @@ from flax import nnx
 
 from artifex.generative_models.core.sampling.inference import run_in_inference_mode
 from artifex.generative_models.core.sampling.tokens import decode_tokens, sample_token
-from artifex.generative_models.training.objective import LossFn
+from artifex.generative_models.extensions.base import (
+    add_extension_losses,
+    Extension,
+    extension_losses,
+)
+from artifex.generative_models.training.objective import objective_value_and_grad
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,7 +155,7 @@ def _decode(
     )
 
 
-class AutoregressiveTrainer:
+class AutoregressiveTrainer(nnx.Module):
     """Autoregressive model trainer with teacher forcing and scheduled sampling.
 
     This trainer provides a JIT-compatible interface for sequence-to-sequence
@@ -194,11 +199,13 @@ class AutoregressiveTrainer:
     Example (JIT-compiled):
         ```python
         trainer = AutoregressiveTrainer(config)
-        jit_step = nnx.jit(trainer.train_step)
+        jit_step = nnx.jit(AutoregressiveTrainer.train_step)
 
         for step, batch in enumerate(data):
             rng, step_rng = jax.random.split(rng)
-            loss, metrics = jit_step(model, optimizer, batch, step=step, key=step_rng)
+            loss, metrics = jit_step(
+                trainer, model, optimizer, batch, step=step, key=step_rng
+            )
         ```
 
     Note:
@@ -207,20 +214,25 @@ class AutoregressiveTrainer:
         this package do. ``mask`` is the boolean padding mask (batch, seq_length), or None
         without a ``pad_token_id``; the causal rule is the model's own. ``rngs`` holds the
         step's ``dropout`` key, or is None without a key.
-    """
 
-    __slots__ = ("config",)
+    An extension with a loss adds its weighted term, reported under its name. One with
+    trained parameters is assigned to the model too, before the optimizer is built.
+    """
 
     def __init__(
         self,
         config: AutoregressiveTrainingConfig | None = None,
+        *,
+        extensions: Mapping[str, Extension] | None = None,
     ) -> None:
         """Initialize autoregressive trainer.
 
         Args:
             config: Training configuration.
+            extensions: Extensions by name, whose losses are added to the cross-entropy.
         """
         self.config = config or AutoregressiveTrainingConfig()
+        self.extensions = nnx.Dict(extensions or {})
 
     def get_teacher_forcing_prob(self, step: int | jax.Array) -> jax.Array:
         """Compute teacher forcing probability for scheduled sampling.
@@ -298,13 +310,14 @@ class AutoregressiveTrainer:
     ) -> tuple[jax.Array, dict[str, Any]]:
         """Compute autoregressive training loss.
 
-        Standard next-token prediction with optional scheduled sampling.
+        Standard next-token prediction with optional scheduled sampling, plus the
+        extensions' losses.
 
         Args:
             model: Autoregressive model.
             batch: Batch dict with "input_ids" and optionally "labels", where the label at
                 ``t`` is the token that the model predicts after reading input ``t``.
-            step: Current training step (for scheduled sampling).
+            step: Current training step (for scheduled sampling and scheduled weights).
             key: PRNG key of the step, for dropout and for the tokens drawn from the model.
 
         Returns:
@@ -330,13 +343,14 @@ class AutoregressiveTrainer:
 
         tf_prob = self.get_teacher_forcing_prob(step)
         if self.config.use_teacher_forcing and self.config.scheduled_sampling == "none":
-            logits = _model_outputs(model, input_ids, self.config.pad_token_id, key)["logits"]
+            outputs = _model_outputs(model, input_ids, self.config.pad_token_id, key)
         else:
             if key is None:
                 raise ValueError("training on tokens drawn from the model needs a random key")
             draw_key, key = jax.random.split(key)
             input_ids = self._replace_inputs(model, input_ids, tf_prob, draw_key)
-            logits = _model_outputs(model, input_ids, self.config.pad_token_id, key)["logits"]
+            outputs = _model_outputs(model, input_ids, self.config.pad_token_id, key)
+        logits = outputs["logits"]
 
         # Compute loss
         log_probs = nnx.log_softmax(logits, axis=-1)
@@ -370,7 +384,9 @@ class AutoregressiveTrainer:
             "num_tokens": num_valid,
         }
 
-        return loss, metrics
+        return add_extension_losses(
+            loss, metrics, extension_losses(self.extensions, batch, outputs, step=step)
+        )
 
     def _replace_inputs(
         self,
@@ -416,9 +432,9 @@ class AutoregressiveTrainer:
     ) -> tuple[jax.Array, dict[str, Any]]:
         """Execute a single training step.
 
-        This method can be wrapped with nnx.jit for performance:
-            jit_step = nnx.jit(trainer.train_step)
-            loss, metrics = jit_step(model, optimizer, batch, step=step, key=key)
+        Compile it with the trainer as an argument:
+            jit_step = nnx.jit(AutoregressiveTrainer.train_step)
+            loss, metrics = jit_step(trainer, model, optimizer, batch, step=step, key=key)
 
         Args:
             model: Autoregressive model to train.
@@ -430,28 +446,21 @@ class AutoregressiveTrainer:
         Returns:
             Tuple of (loss, metrics_dict).
         """
-
-        def loss_fn(m: nnx.Module) -> tuple[jax.Array, dict[str, Any]]:
-            return self.compute_loss(m, batch, step, key)
-
-        (loss, metrics), grads = nnx.value_and_grad(loss_fn, has_aux=True)(model)
+        (loss, metrics), grads = objective_value_and_grad(
+            model, AutoregressiveObjective(self), batch, key, step
+        )
         optimizer.update(model, grads)
 
         return loss, metrics
 
-    def create_loss_fn(self) -> LossFn:
+    def create_loss_fn(self) -> AutoregressiveObjective:
         """Create the objective for the generic Trainer and the epoch loops.
 
         Returns:
-            The objective, called as ``(model, batch, rng, step) -> (loss, metrics)``.
+            The objective, a module that is called as
+            ``(model, batch, rng, step) -> (loss, metrics)`` and holds this trainer.
         """
-
-        def loss_fn(
-            model: nnx.Module, batch: dict[str, Any], rng: jax.Array, step: jax.Array
-        ) -> tuple[jax.Array, dict[str, Any]]:
-            return self.compute_loss(model, batch, step, rng)
-
-        return loss_fn
+        return AutoregressiveObjective(self)
 
     def generate(
         self,
@@ -496,3 +505,35 @@ class AutoregressiveTrainer:
             eos_token_id=eos_token_id,
             pad_token_id=0 if pad_token_id is None else pad_token_id,
         )
+
+
+class AutoregressiveObjective(nnx.Module):
+    """The loss of an ``AutoregressiveTrainer`` as a step-aware objective."""
+
+    def __init__(self, trainer: AutoregressiveTrainer) -> None:
+        """Hold the trainer whose loss this is.
+
+        Args:
+            trainer: The trainer.
+        """
+        self.trainer = trainer
+
+    def __call__(
+        self,
+        model: nnx.Module,
+        batch: dict[str, Any],
+        rng: jax.Array | None,
+        step: int | jax.Array,
+    ) -> tuple[jax.Array, dict[str, Any]]:
+        """Compute the loss.
+
+        Args:
+            model: Autoregressive model.
+            batch: Batch dict with "input_ids" and optionally "labels".
+            rng: Random key of the step (see ``AutoregressiveTrainer.compute_loss``).
+            step: Current training step.
+
+        Returns:
+            Tuple of (loss, metrics_dict).
+        """
+        return self.trainer.compute_loss(model, batch, step, rng)

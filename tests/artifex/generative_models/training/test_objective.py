@@ -23,6 +23,8 @@ from artifex.generative_models.core.configuration import (
 from artifex.generative_models.extensions.base import Extension, LossExtension
 from artifex.generative_models.training import train_epoch_staged, train_epoch_streaming, Trainer
 from artifex.generative_models.training.trainers import (
+    AutoregressiveTrainer,
+    AutoregressiveTrainingConfig,
     VAETrainer,
     VAETrainingConfig,
 )
@@ -30,6 +32,7 @@ from artifex.generative_models.training.trainers import (
 
 LEARNING_RATE = 0.1
 IMAGES = jax.random.normal(jax.random.key(3), (12, 4))
+TOKENS = jax.random.randint(jax.random.key(4), (12, 6), 0, 5)
 
 
 class TinyVAE(nnx.Module):
@@ -46,8 +49,28 @@ class TinyVAE(nnx.Module):
         return {"reconstructed": self.decoder(mean), "mean": mean, "log_var": log_var}
 
 
+class TinyLanguageModel(nnx.Module):
+    """A per-token model that returns the family's output dictionary."""
+
+    def __init__(self, *, rngs: nnx.Rngs) -> None:
+        """Build the embedding and the output layer."""
+        self.embed = nnx.Embed(5, 8, rngs=rngs)
+        self.output = nnx.Linear(8, 5, rngs=rngs)
+
+    def __call__(
+        self,
+        x: jax.Array,
+        *,
+        mask: jax.Array | None = None,
+        rngs: nnx.Rngs | None = None,
+    ) -> dict[str, jax.Array]:
+        """Return the logits."""
+        del mask, rngs
+        return {"logits": self.output(self.embed(x))}
+
+
 def _scale_of(outputs: dict[str, jax.Array]) -> jax.Array:
-    return jnp.mean(jnp.square(outputs["reconstructed"]))
+    return jnp.mean(jnp.square(outputs["logits" if "logits" in outputs else "reconstructed"]))
 
 
 class CountingTerm(LossExtension):
@@ -108,6 +131,10 @@ def _vae(extensions: dict[str, Extension] | None = None) -> VAETrainer:
     return VAETrainer(VAETrainingConfig(kl_annealing="none"), extensions=extensions)
 
 
+def _autoregressive(extensions: dict[str, Extension] | None = None) -> AutoregressiveTrainer:
+    return AutoregressiveTrainer(AutoregressiveTrainingConfig(), extensions=extensions)
+
+
 def _trainer(model: nnx.Module, loss_fn: Callable, **arguments: Any) -> Trainer:
     optimizer = arguments.pop("optimizer", None) or OptimizerConfig(
         name="sgd", optimizer_type="sgd", learning_rate=LEARNING_RATE
@@ -138,6 +165,7 @@ def _assert_same(left: list[np.ndarray], right: list[np.ndarray]) -> None:
 
 FAMILIES = {
     "vae": (TinyVAE, _vae, {"image": IMAGES[:4]}),
+    "autoregressive": (TinyLanguageModel, _autoregressive, {"input_ids": TOKENS[:4]}),
 }
 
 
@@ -190,7 +218,7 @@ class TestGenericTrainer:
     def test_a_learned_parameter_the_model_holds_is_trained(self, family) -> None:
         model, build, batch = family
         term = _learned()
-        scale = float(_scale_of(model(batch["image"])))
+        scale = float(_scale_of(model(batch["image"] if "image" in batch else TOKENS[:4, :-1])))
         model.extensions = nnx.Dict({"learned": term})
         _trainer(model, build({"learned": term}).create_loss_fn()).train_step(batch)
         # d/ds [exp(-s) * scale + s] at s = 0 is 1 - scale. The compiled and the eager mean
