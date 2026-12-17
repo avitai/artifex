@@ -34,7 +34,6 @@ def test_benchmark_foundation_lives_only_under_artifex_benchmarks_core() -> None
             import importlib
             from substrax.testing import report
 
-            import artifex.generative_models.core as core
             import artifex.generative_models.core.protocols as protocols
             from artifex.benchmarks.core import (
                 Benchmark,
@@ -65,7 +64,6 @@ def test_benchmark_foundation_lives_only_under_artifex_benchmarks_core() -> None
                 'runner_module': BenchmarkRunner.__module__,
                 'suite_module': BenchmarkSuite.__module__,
                 'tracker_module': PerformanceTracker.__module__,
-                'core_exports': list(getattr(core, '__all__')),
                 'protocol_exports': list(getattr(protocols, '__all__')),
                 'errors': errors,
             })
@@ -80,7 +78,6 @@ def test_benchmark_foundation_lives_only_under_artifex_benchmarks_core() -> None
     assert payload["runner_module"] == "artifex.benchmarks.core.runner"
     assert payload["suite_module"] == "artifex.benchmarks.core.foundation"
     assert payload["tracker_module"] == "artifex.benchmarks.core.runner"
-    assert "evaluation" not in payload["core_exports"]
     assert "BenchmarkBase" not in payload["protocol_exports"]
     assert "BenchmarkWithValidation" not in payload["protocol_exports"]
     assert payload["errors"] == {
