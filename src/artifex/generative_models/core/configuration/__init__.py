@@ -1,180 +1,270 @@
-"""Lazy public surface for typed Artifex configuration models.
+"""Typed Artifex configuration models.
 
-This package exposes the supported frozen dataclass config types without
-eagerly importing the full configuration tree. Internal foundations such as
-``ConfigDocument`` and validation helpers stay in their concrete modules.
+Internal foundations such as ``ConfigDocument`` and the validation helpers stay in their
+own modules.
 """
 
-from importlib import import_module
-from typing import Any
+from artifex.generative_models.core.configuration.autoregressive_config import (
+    AutoregressiveConfig,
+    PixelCNNConfig,
+    TransformerConfig,
+    TransformerNetworkConfig,
+    WaveNetConfig,
+)
+from artifex.generative_models.core.configuration.backbone_config import (
+    BackboneConfig,
+    BackboneTypeLiteral,
+    DiTBackboneConfig,
+    UNet1DBackboneConfig,
+    UNet2DConditionBackboneConfig,
+    UNetBackboneConfig,
+)
+from artifex.generative_models.core.configuration.base_dataclass import BaseConfig
+from artifex.generative_models.core.configuration.base_network import BaseNetworkConfig
+from artifex.generative_models.core.configuration.data_config import DataConfig
+from artifex.generative_models.core.configuration.diffusion_config import (
+    DDIMConfig,
+    DDPMConfig,
+    DiffusionConfig,
+    DiTConfig,
+    LatentDiffusionConfig,
+    NoiseScheduleConfig,
+    ScoreDiffusionConfig,
+    StableDiffusionConfig,
+)
+from artifex.generative_models.core.configuration.distributed_config import (
+    DistributedBackend,
+    DistributedConfig,
+)
+from artifex.generative_models.core.configuration.energy_config import (
+    DeepEBMConfig,
+    EBMConfig,
+    EnergyNetworkConfig,
+    MCMCConfig,
+    SampleBufferConfig,
+)
+from artifex.generative_models.core.configuration.evaluation_config import EvaluationConfig
+from artifex.generative_models.core.configuration.experiment_config import (
+    ExperimentConfig,
+    ExperimentTemplateConfig,
+    ExperimentTemplateOverrides,
+)
+from artifex.generative_models.core.configuration.extension_config import (
+    ArchitectureExtensionConfig,
+    AudioSpectralConfig,
+    AudioTemporalConfig,
+    AugmentationExtensionConfig,
+    BoxConstraintConfig,
+    CallbackExtensionConfig,
+    ClassifierFreeGuidanceConfig,
+    ConstrainedSamplingConfig,
+    ConstraintExtensionConfig,
+    EvaluationExtensionConfig,
+    ExtensionConfig,
+    ExtensionPipelineConfig,
+    FlatBottomConstraintConfig,
+    ImageAugmentationConfig,
+    LossExtensionConfig,
+    ModalityExtensionConfig,
+    PotentialGuidanceConfig,
+    ProteinDihedralConfig,
+    ProteinExtensionConfig,
+    ProteinExtensionsConfig,
+    ProteinMixinConfig,
+    SamplingExtensionConfig,
+    TextEmbeddingConfig,
+)
+from artifex.generative_models.core.configuration.flow_config import (
+    ConditionalFlowConfig,
+    CouplingNetworkConfig,
+    FlowConfig,
+    FlowMatchingConfig,
+    GlowConfig,
+    IAFConfig,
+    MAFConfig,
+    NeuralSplineConfig,
+    RealNVPConfig,
+)
+from artifex.generative_models.core.configuration.gan_config import (
+    ConditionalGANConfig,
+    CycleGANConfig,
+    DCGANConfig,
+    GANConfig,
+    LSGANConfig,
+    WGANConfig,
+)
+from artifex.generative_models.core.configuration.geometric_config import (
+    GeometricConfig,
+    GraphConfig,
+    GraphNetworkConfig,
+    MeshConfig,
+    MeshNetworkConfig,
+    PointCloudConfig,
+    PointCloudNetworkConfig,
+    ProteinGraphConfig,
+    ProteinPointCloudConfig,
+    VoxelConfig,
+    VoxelNetworkConfig,
+)
+from artifex.generative_models.core.configuration.hyperparam_config import (
+    CategoricalDistribution,
+    ChoiceDistribution,
+    HyperparamSearchConfig,
+    LogUniformDistribution,
+    ParameterDistribution,
+    SearchType,
+    UniformDistribution,
+)
+from artifex.generative_models.core.configuration.inference_config import (
+    DiffusionInferenceConfig,
+    InferenceConfig,
+    ProteinDiffusionInferenceConfig,
+)
+from artifex.generative_models.core.configuration.modality_config import (
+    AudioModalityConfig,
+    AudioRepresentation,
+    BaseModalityConfig,
+    ModalityConfig,
+)
+from artifex.generative_models.core.configuration.network_configs import (
+    ConditionalDiscriminatorConfig,
+    ConditionalGeneratorConfig,
+    ConditionalParams,
+    ConvDiscriminatorConfig,
+    ConvGeneratorConfig,
+    CycleGANGeneratorConfig,
+    DecoderConfig,
+    DiscriminatorConfig,
+    EncoderConfig,
+    GeneratorConfig,
+    PatchGANDiscriminatorConfig,
+)
+from artifex.generative_models.core.configuration.optimizer_config import OptimizerConfig
+from artifex.generative_models.core.configuration.scheduler_config import SchedulerConfig
+from artifex.generative_models.core.configuration.training_config import TrainingConfig
+from artifex.generative_models.core.configuration.vae_config import (
+    BetaVAEConfig,
+    BetaVAEWithCapacityConfig,
+    ConditionalVAEConfig,
+    VAEConfig,
+    VQVAEConfig,
+)
 
 
-_EXPORT_GROUPS: dict[str, tuple[str, ...]] = {
-    "artifex.generative_models.core.configuration.autoregressive_config": (
-        "AutoregressiveConfig",
-        "PixelCNNConfig",
-        "TransformerConfig",
-        "TransformerNetworkConfig",
-        "WaveNetConfig",
-    ),
-    "artifex.generative_models.core.configuration.backbone_config": (
-        "BackboneConfig",
-        "BackboneTypeLiteral",
-        "DiTBackboneConfig",
-        "UNet1DBackboneConfig",
-        "UNet2DConditionBackboneConfig",
-        "UNetBackboneConfig",
-    ),
-    "artifex.generative_models.core.configuration.base_dataclass": ("BaseConfig",),
-    "artifex.generative_models.core.configuration.base_network": ("BaseNetworkConfig",),
-    "artifex.generative_models.core.configuration.data_config": ("DataConfig",),
-    "artifex.generative_models.core.configuration.diffusion_config": (
-        "DDIMConfig",
-        "DDPMConfig",
-        "DiffusionConfig",
-        "DiTConfig",
-        "LatentDiffusionConfig",
-        "NoiseScheduleConfig",
-        "ScoreDiffusionConfig",
-        "StableDiffusionConfig",
-    ),
-    "artifex.generative_models.core.configuration.distributed_config": (
-        "DistributedBackend",
-        "DistributedConfig",
-    ),
-    "artifex.generative_models.core.configuration.energy_config": (
-        "DeepEBMConfig",
-        "EBMConfig",
-        "EnergyNetworkConfig",
-        "MCMCConfig",
-        "SampleBufferConfig",
-    ),
-    "artifex.generative_models.core.configuration.evaluation_config": ("EvaluationConfig",),
-    "artifex.generative_models.core.configuration.experiment_config": (
-        "ExperimentConfig",
-        "ExperimentTemplateConfig",
-        "ExperimentTemplateOverrides",
-    ),
-    "artifex.generative_models.core.configuration.extension_config": (
-        "ArchitectureExtensionConfig",
-        "AudioSpectralConfig",
-        "AudioTemporalConfig",
-        "AugmentationExtensionConfig",
-        "BoxConstraintConfig",
-        "CallbackExtensionConfig",
-        "ClassifierFreeGuidanceConfig",
-        "ConstrainedSamplingConfig",
-        "ConstraintExtensionConfig",
-        "EvaluationExtensionConfig",
-        "ExtensionConfig",
-        "ExtensionPipelineConfig",
-        "FlatBottomConstraintConfig",
-        "ImageAugmentationConfig",
-        "LossExtensionConfig",
-        "ModalityExtensionConfig",
-        "PotentialGuidanceConfig",
-        "ProteinDihedralConfig",
-        "ProteinExtensionConfig",
-        "ProteinExtensionsConfig",
-        "ProteinMixinConfig",
-        "SamplingExtensionConfig",
-        "TextEmbeddingConfig",
-    ),
-    "artifex.generative_models.core.configuration.flow_config": (
-        "CouplingNetworkConfig",
-        "FlowConfig",
-        "FlowMatchingConfig",
-        "ConditionalFlowConfig",
-        "GlowConfig",
-        "IAFConfig",
-        "MAFConfig",
-        "NeuralSplineConfig",
-        "RealNVPConfig",
-    ),
-    "artifex.generative_models.core.configuration.gan_config": (
-        "ConditionalGANConfig",
-        "CycleGANConfig",
-        "DCGANConfig",
-        "GANConfig",
-        "LSGANConfig",
-        "WGANConfig",
-    ),
-    "artifex.generative_models.core.configuration.geometric_config": (
-        "GeometricConfig",
-        "GraphConfig",
-        "GraphNetworkConfig",
-        "MeshConfig",
-        "MeshNetworkConfig",
-        "PointCloudConfig",
-        "PointCloudNetworkConfig",
-        "ProteinGraphConfig",
-        "ProteinPointCloudConfig",
-        "VoxelConfig",
-        "VoxelNetworkConfig",
-    ),
-    "artifex.generative_models.core.configuration.hyperparam_config": (
-        "CategoricalDistribution",
-        "ChoiceDistribution",
-        "HyperparamSearchConfig",
-        "LogUniformDistribution",
-        "ParameterDistribution",
-        "SearchType",
-        "UniformDistribution",
-    ),
-    "artifex.generative_models.core.configuration.inference_config": (
-        "DiffusionInferenceConfig",
-        "InferenceConfig",
-        "ProteinDiffusionInferenceConfig",
-    ),
-    "artifex.generative_models.core.configuration.modality_config": (
-        "AudioModalityConfig",
-        "AudioRepresentation",
-        "BaseModalityConfig",
-        "ModalityConfig",
-    ),
-    "artifex.generative_models.core.configuration.network_configs": (
-        "ConditionalDiscriminatorConfig",
-        "ConditionalGeneratorConfig",
-        "ConditionalParams",
-        "ConvDiscriminatorConfig",
-        "ConvGeneratorConfig",
-        "CycleGANGeneratorConfig",
-        "DecoderConfig",
-        "DiscriminatorConfig",
-        "EncoderConfig",
-        "GeneratorConfig",
-        "PatchGANDiscriminatorConfig",
-    ),
-    "artifex.generative_models.core.configuration.optimizer_config": ("OptimizerConfig",),
-    "artifex.generative_models.core.configuration.scheduler_config": ("SchedulerConfig",),
-    "artifex.generative_models.core.configuration.training_config": ("TrainingConfig",),
-    "artifex.generative_models.core.configuration.vae_config": (
-        "BetaVAEConfig",
-        "BetaVAEWithCapacityConfig",
-        "ConditionalVAEConfig",
-        "VAEConfig",
-        "VQVAEConfig",
-    ),
-}
-
-_MODULE_BY_EXPORT = {
-    export_name: module_path
-    for module_path, export_names in _EXPORT_GROUPS.items()
-    for export_name in export_names
-}
-
-__all__ = list(_MODULE_BY_EXPORT)  # pyright: ignore[reportUnsupportedDunderAll]
-
-
-def __getattr__(name: str) -> Any:
-    """Load exported config symbols lazily on first attribute access."""
-    try:
-        module_path = _MODULE_BY_EXPORT[name]
-    except KeyError as exc:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}") from exc
-    return getattr(import_module(module_path), name)
-
-
-def __dir__() -> list[str]:
-    """Keep introspection aligned with the supported configuration surface."""
-    return sorted(__all__)
+__all__ = [
+    "ArchitectureExtensionConfig",
+    "AudioModalityConfig",
+    "AudioRepresentation",
+    "AudioSpectralConfig",
+    "AudioTemporalConfig",
+    "AugmentationExtensionConfig",
+    "AutoregressiveConfig",
+    "BackboneConfig",
+    "BackboneTypeLiteral",
+    "BaseConfig",
+    "BaseModalityConfig",
+    "BaseNetworkConfig",
+    "BetaVAEConfig",
+    "BetaVAEWithCapacityConfig",
+    "BoxConstraintConfig",
+    "CallbackExtensionConfig",
+    "CategoricalDistribution",
+    "ChoiceDistribution",
+    "ClassifierFreeGuidanceConfig",
+    "ConditionalDiscriminatorConfig",
+    "ConditionalFlowConfig",
+    "ConditionalGANConfig",
+    "ConditionalGeneratorConfig",
+    "ConditionalParams",
+    "ConditionalVAEConfig",
+    "ConstrainedSamplingConfig",
+    "ConstraintExtensionConfig",
+    "ConvDiscriminatorConfig",
+    "ConvGeneratorConfig",
+    "CouplingNetworkConfig",
+    "CycleGANConfig",
+    "CycleGANGeneratorConfig",
+    "DCGANConfig",
+    "DDIMConfig",
+    "DDPMConfig",
+    "DataConfig",
+    "DecoderConfig",
+    "DeepEBMConfig",
+    "DiTBackboneConfig",
+    "DiTConfig",
+    "DiffusionConfig",
+    "DiffusionInferenceConfig",
+    "DiscriminatorConfig",
+    "DistributedBackend",
+    "DistributedConfig",
+    "EBMConfig",
+    "EncoderConfig",
+    "EnergyNetworkConfig",
+    "EvaluationConfig",
+    "EvaluationExtensionConfig",
+    "ExperimentConfig",
+    "ExperimentTemplateConfig",
+    "ExperimentTemplateOverrides",
+    "ExtensionConfig",
+    "ExtensionPipelineConfig",
+    "FlatBottomConstraintConfig",
+    "FlowConfig",
+    "FlowMatchingConfig",
+    "GANConfig",
+    "GeneratorConfig",
+    "GeometricConfig",
+    "GlowConfig",
+    "GraphConfig",
+    "GraphNetworkConfig",
+    "HyperparamSearchConfig",
+    "IAFConfig",
+    "ImageAugmentationConfig",
+    "InferenceConfig",
+    "LSGANConfig",
+    "LatentDiffusionConfig",
+    "LogUniformDistribution",
+    "LossExtensionConfig",
+    "MAFConfig",
+    "MCMCConfig",
+    "MeshConfig",
+    "MeshNetworkConfig",
+    "ModalityConfig",
+    "ModalityExtensionConfig",
+    "NeuralSplineConfig",
+    "NoiseScheduleConfig",
+    "OptimizerConfig",
+    "ParameterDistribution",
+    "PatchGANDiscriminatorConfig",
+    "PixelCNNConfig",
+    "PointCloudConfig",
+    "PointCloudNetworkConfig",
+    "PotentialGuidanceConfig",
+    "ProteinDiffusionInferenceConfig",
+    "ProteinDihedralConfig",
+    "ProteinExtensionConfig",
+    "ProteinExtensionsConfig",
+    "ProteinGraphConfig",
+    "ProteinMixinConfig",
+    "ProteinPointCloudConfig",
+    "RealNVPConfig",
+    "SampleBufferConfig",
+    "SamplingExtensionConfig",
+    "SchedulerConfig",
+    "ScoreDiffusionConfig",
+    "SearchType",
+    "StableDiffusionConfig",
+    "TextEmbeddingConfig",
+    "TrainingConfig",
+    "TransformerConfig",
+    "TransformerNetworkConfig",
+    "UNet1DBackboneConfig",
+    "UNet2DConditionBackboneConfig",
+    "UNetBackboneConfig",
+    "UniformDistribution",
+    "VAEConfig",
+    "VQVAEConfig",
+    "VoxelConfig",
+    "VoxelNetworkConfig",
+    "WGANConfig",
+    "WaveNetConfig",
+]

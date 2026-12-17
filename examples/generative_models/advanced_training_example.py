@@ -211,7 +211,7 @@ def main() -> dict[str, float]:
     rates = {
         "lr_start": float(jnp.asarray(schedule(0))),
         "lr_warmup_end": float(jnp.asarray(schedule(scheduler_config.warmup_steps))),
-        "lr_cycle_end": float(jnp.asarray(schedule(scheduler_config.cycle_length))),
+        "lr_cycle_end": float(jnp.asarray(schedule(STEPS))),
     }
     print(f"learning rate at steps 0, 30, 300: {rates}")
     print(f"closed form: 0, {PEAK_LEARNING_RATE}, {PEAK_LEARNING_RATE * 0.1:.6g}")

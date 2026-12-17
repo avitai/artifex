@@ -1,6 +1,6 @@
 # Training a Classifier from Artifex's Optimizer and Scheduler Configs
 
-> Ran in 3.7 s on 1 cpu (python 3.12.14, jax 0.11.1, substrax 0.1.37, avitai-artifex 0.1.15), from [`examples/generative_models/advanced_training_example.py`](https://github.com/avitai/artifex/blob/main/examples/generative_models/advanced_training_example.py) ([notebook](https://github.com/avitai/artifex/blob/main/examples/generative_models/advanced_training_example.ipynb)). Run it from the repository root:
+> Ran in 3.9 s on 1 cpu (python 3.12.14, jax 0.11.1, substrax 0.1.45, avitai-artifex 0.1.22), from [`examples/generative_models/advanced_training_example.py`](https://github.com/avitai/artifex/blob/main/examples/generative_models/advanced_training_example.py) ([notebook](https://github.com/avitai/artifex/blob/main/examples/generative_models/advanced_training_example.ipynb)). Run it from the repository root:
 
 ```bash
 source ./activate.sh
@@ -199,7 +199,7 @@ def main() -> dict[str, float]:
     rates = {
         "lr_start": float(jnp.asarray(schedule(0))),
         "lr_warmup_end": float(jnp.asarray(schedule(scheduler_config.warmup_steps))),
-        "lr_cycle_end": float(jnp.asarray(schedule(scheduler_config.cycle_length))),
+        "lr_cycle_end": float(jnp.asarray(schedule(STEPS))),
     }
     print(f"learning rate at steps 0, 30, 300: {rates}")
     print(f"closed form: 0, {PEAK_LEARNING_RATE}, {PEAK_LEARNING_RATE * 0.1:.6g}")
@@ -262,4 +262,4 @@ decay. Solution: use `optimizer_type="adamw"`, or set `weight_decay=0.0`.
 - Raise `gradient_clip_norm` to 10 and watch the early loss curve.
 - Change `scheduler_type` to `"linear"` with `total_steps=STEPS`.
 
-<!-- substrax-notebooks: {"page": {"body": "c035ace4511cdb4b2233030b03d0b875bd568892ce8f28a12466ad399a330b6f", "figures": {}, "record": "01f0edccf4c620ebbe9d046b0192c48cb003d5a2759431ef99353530eb90c67e"}, "provenance": {"device": "1 cpu", "outputs": [[], [], [], [], [], ["text"]], "seconds": 3.7, "sha256": "447a5cd82a7a57be5a0a346a43f53c84f6f8b4c134cfa4029838ac7bde83c7e9", "source": "examples/generative_models/advanced_training_example.py", "versions": {"avitai-artifex": "0.1.15", "jax": "0.11.1", "python": "3.12.14", "substrax": "0.1.37"}}} -->
+<!-- substrax-notebooks: {"page": {"body": "6c252a8d9cb38e818cdfccdfc5c4cf6432e32ad58690e8c2efd782dc3cb3fc6d", "figures": {}, "record": "849c89bbfa1e2f26b136c5549f43fb4fd956dc75c5cb58a24fb1b958f1ac32f4"}, "provenance": {"device": "1 cpu", "outputs": [[], [], [], [], [], ["text"]], "seconds": 3.9, "sha256": "cb86b4447b2cc7c26d3a6ab3a3cafddfcb03b54c17ce837a465201ca18938507", "source": "examples/generative_models/advanced_training_example.py", "versions": {"avitai-artifex": "0.1.22", "jax": "0.11.1", "python": "3.12.14", "substrax": "0.1.45"}}} -->
