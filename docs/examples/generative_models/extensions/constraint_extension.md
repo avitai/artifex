@@ -1,6 +1,6 @@
 # Keeping a Model's Output Inside Known Bounds
 
-> Ran in 5.2 s on 1 cpu (python 3.12.14, jax 0.11.1, substrax 0.1.45, avitai-artifex 0.1.22), from [`examples/generative_models/extensions/constraint_extension.py`](https://github.com/avitai/artifex/blob/main/examples/generative_models/extensions/constraint_extension.py) ([notebook](https://github.com/avitai/artifex/blob/main/examples/generative_models/extensions/constraint_extension.ipynb)). Run it from the repository root:
+> Ran in 4.9 s on 1 cpu (python 3.12.14, jax 0.11.1, substrax 0.1.45, avitai-artifex 0.1.22), from [`examples/generative_models/extensions/constraint_extension.py`](https://github.com/avitai/artifex/blob/main/examples/generative_models/extensions/constraint_extension.py) ([notebook](https://github.com/avitai/artifex/blob/main/examples/generative_models/extensions/constraint_extension.ipynb)). Run it from the repository root:
 
 ```bash
 source ./activate.sh
@@ -123,10 +123,10 @@ def train(measurements: jax.Array, extensions_config: dict[str, BoxConstraintCon
     Returns:
         The reconstructions, shaped like the measurements.
     """
-    model, extensions = create_model_with_extensions(
+    model, _ = create_model_with_extensions(
         vae_config, extensions_config=extensions_config, rngs=nnx.Rngs(0, sample=1)
     )
-    trainer = VAETrainer(VAETrainingConfig(kl_annealing="none", beta=1e-3), extensions=extensions)
+    trainer = VAETrainer(VAETrainingConfig(kl_annealing="none", beta=1e-3))
     optimizer = nnx.Optimizer(model, optax.adam(3e-3), wrt=nnx.Param)
     train_step = nnx.jit(VAETrainer.train_step)
     for step in range(STEPS):
@@ -206,4 +206,4 @@ the reconstruction loss. Solution: raise `weight`, or use `project()` where the 
 - Set only `upper`, which leaves the other side free.
 - Use `FlatBottomConstraintConfig` with a `tolerance` that allows a small excess at no cost.
 
-<!-- substrax-notebooks: {"page": {"body": "d0600db598ccf4c7d74845faabc2e029c29bf22598d081fe8b8093f44fb5caf2", "figures": {}, "record": "7c4ac69b716a0f139ee5ce43e49b187e54383e556e03ac49390646fac5ed4267"}, "provenance": {"device": "1 cpu", "outputs": [[], [], [], [], ["text"]], "seconds": 5.2, "sha256": "97a44c1a94fe4d7dd10c947549e95c0e7ad40faf02895171502963f0da79c390", "source": "examples/generative_models/extensions/constraint_extension.py", "versions": {"avitai-artifex": "0.1.22", "jax": "0.11.1", "python": "3.12.14", "substrax": "0.1.45"}}} -->
+<!-- substrax-notebooks: {"page": {"body": "e0be24f5fb368f6e0c677277dbbdc54a832774c6cb22e3fd5e36f50c56f9c86a", "figures": {}, "record": "d93f97cc77d3cb13d43be4e5c52846b92c7067aa3d62b310a372daf42cca8259"}, "provenance": {"device": "1 cpu", "outputs": [[], [], [], [], ["text"]], "seconds": 4.9, "sha256": "dc911fe89b505c18926a1fd0a2b5313d0c56e25c2e2fd2696f326f95982becd0", "source": "examples/generative_models/extensions/constraint_extension.py", "versions": {"avitai-artifex": "0.1.22", "jax": "0.11.1", "python": "3.12.14", "substrax": "0.1.45"}}} -->

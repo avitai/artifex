@@ -22,6 +22,7 @@ from artifex.generative_models.extensions.base.extensions import (
 from artifex.generative_models.extensions.base.losses import (
     add_extension_losses,
     extension_losses,
+    model_extensions,
 )
 
 
@@ -40,6 +41,7 @@ __all__ = [
     "LossExtension",
     "add_extension_losses",
     "extension_losses",
+    "model_extensions",
     "EvaluationExtension",
     "CallbackExtension",
     "ModalityExtension",

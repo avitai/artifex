@@ -6,8 +6,12 @@ extension with either. Its state has to enter and leave a compiled step as the m
 so the functions here take the model and the objective together.
 
 The gradient is taken with respect to the model's parameters only. A loss term with trained
-parameters is therefore one object that the model and the objective both hold, and a network
-only the objective holds, such as a reference model, stays fixed.
+parameters is therefore held by the model, in ``model.extensions``, and the objective reads it
+through the model it is called with. The objective holds only state that the model does not:
+a network only the objective holds, such as a reference model, stays fixed. A Variable both
+held would reach a transform twice: Flax's tree mode refuses that for any two arguments, and its
+graph mode when the two get different prefixes, such as vmap axes. ``require_separate_state``
+refuses it up front, so the model and the objective go through any transform as two arguments.
 """
 
 from collections.abc import Callable
@@ -28,15 +32,15 @@ _P = ParamSpec("_P")
 
 
 class _ModelAndObjective(nnx.Module):
-    """The model and the objective as one argument, so a Variable both hold stays one."""
+    """The model and the objective as one argument of the gradient."""
 
     def __init__(self, model: nnx.Module, objective: nnx.Module | None) -> None:
         self.model = model
         self.objective = objective
 
 
-# The trained part of the pair. Attributes are visited in name order, so a parameter that the
-# model and the objective share has its path under ``model``.
+# The trained part of the pair: the model's parameters, not those of a network the objective
+# holds fixed.
 _MODEL_PARAMETERS = nnx.All(nnx.Param, lambda path, _: path[0] == "model")
 
 
@@ -52,43 +56,53 @@ def objective_module(loss_fn: Callable[..., Any]) -> nnx.Module | None:
     return loss_fn if isinstance(loss_fn, nnx.Module) else None
 
 
-def _parameters(node: nnx.Module) -> dict[int, str]:
-    """Return the path of each parameter below ``node``, by the identity of its Variable."""
+def _variables(node: nnx.Module, kind: type[nnx.Variable] = nnx.Variable) -> dict[int, str]:
+    """Return the path of each Variable of ``kind`` below ``node``, by its identity."""
     return {
         id(value): ".".join(str(part) for part in path)
         for path, value in nnx.iter_graph(node)
-        if isinstance(value, nnx.Param)
+        if isinstance(value, kind)
     }
 
 
-def require_trained_extensions(model: nnx.Module, loss_fn: Callable[..., Any]) -> None:
-    """Refuse an extension of the objective whose parameters no optimizer would update.
+_READ_THROUGH_THE_MODEL = (
+    "Assign the extension to the model before creating the optimizer, for example "
+    "`model.extensions = nnx.Dict({...})`, and read it in the objective through the model it "
+    "is called with, `model.extensions[name]`."
+)
+
+
+def require_separate_state(model: nnx.Module, loss_fn: Callable[..., Any]) -> None:
+    """Refuse an objective that holds the model's state or an extension with parameters.
 
     Args:
         model: The model that is trained.
         loss_fn: The objective.
 
     Raises:
-        ValueError: If an extension in the objective holds an ``nnx.Param`` that the model
-            does not hold.
+        ValueError: If the objective holds a Variable that the model holds, or an extension
+            that holds an ``nnx.Param``, which no optimizer of the model would update.
     """
     objective = objective_module(loss_fn)
     if objective is None:
         return
-    trained = _parameters(model)
+    held_by_model = _variables(model)
+    for identity, path in _variables(objective).items():
+        if identity in held_by_model:
+            raise ValueError(
+                f"the objective holds {path!r}, which the model holds as "
+                f"{held_by_model[identity]!r}. {_READ_THROUGH_THE_MODEL}"
+            )
     for _, module in nnx.iter_modules(objective):
         if not isinstance(module, Extension):
             continue
-        for identity, path in _parameters(module).items():
-            if identity not in trained:
-                raise ValueError(
-                    f"extension {module.config.name!r} holds the parameter {path!r}, which "
-                    "would not be trained because the model does not hold it. Assign the "
-                    "extension to the model before creating the optimizer, for example "
-                    "`model.extensions = nnx.Dict({...})`. To keep it fixed, hold a value as "
-                    "an nnx.Variable and a network as the two parts of nnx.split, its state "
-                    "through nnx.as_pure."
-                )
+        for path in _variables(module, nnx.Param).values():
+            raise ValueError(
+                f"extension {module.config.name!r} holds the parameter {path!r}, which would "
+                f"not be trained because the model does not hold it. {_READ_THROUGH_THE_MODEL} "
+                "To keep it fixed, hold a value as an nnx.Variable and a network as the two "
+                "parts of nnx.split, its state through nnx.as_pure."
+            )
 
 
 def objective_value_and_grad(
@@ -112,7 +126,7 @@ def objective_value_and_grad(
     Returns:
         ``((loss, metrics), gradients)``, the gradients as the state of the model.
     """
-    require_trained_extensions(model, loss_fn)
+    require_separate_state(model, loss_fn)
 
     pair = _ModelAndObjective(model, objective_module(loss_fn))
     graphdef, trained, rest = nnx.split(pair, _MODEL_PARAMETERS, ...)
@@ -152,15 +166,14 @@ def evaluate_objective(
     return objective(pair.model, *args, **kwargs)
 
 
-def objective_state(model: nnx.Module, loss_fn: Callable[..., Any]) -> nnx.State:
-    """Return the state that the objective holds and the model does not.
+def objective_state(loss_fn: Callable[..., Any]) -> nnx.State:
+    """Return the state the objective holds, which no model holds (see ``require_separate_state``).
 
     Args:
-        model: The model.
         loss_fn: The objective.
 
     Returns:
-        The state, empty when the objective holds none of its own.
+        The state, empty for a plain function or a module that holds none.
     """
-    state = nnx.state(_ModelAndObjective(model, objective_module(loss_fn)))
-    return state.get("objective", nnx.State({}))
+    objective = objective_module(loss_fn)
+    return nnx.State({}) if objective is None else nnx.state(objective)

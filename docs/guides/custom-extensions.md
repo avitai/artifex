@@ -33,16 +33,21 @@ Four rules apply to `loss_fn`:
 - Its value and its gradient are finite for every input. Guard a division by zero, and a square
   root at zero, where the gradient is infinite.
 
-A hand-written objective adds the terms with two functions:
+A hand-written objective reads the terms from the model it is called with, and adds them with two
+functions:
 
 ```python
-from artifex.generative_models.extensions import add_extension_losses, extension_losses
+from artifex.generative_models.extensions import (
+    add_extension_losses,
+    extension_losses,
+    model_extensions,
+)
 
 
-def objective(model, batch, rng, step, extensions):
+def objective(model, batch, rng, step):
     outputs = model(batch["data"])
     base = jnp.mean((outputs["reconstructed"] - batch["data"]) ** 2)
-    terms = extension_losses(extensions, batch, outputs, step=step)
+    terms = extension_losses(model_extensions(model), batch, outputs, step=step)
     return add_extension_losses(base, {}, terms)
 ```
 

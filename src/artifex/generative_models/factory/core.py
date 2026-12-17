@@ -50,7 +50,11 @@ from artifex.generative_models.core.configuration.vae_config import (
     VAEConfig,
     VQVAEConfig,
 )
-from artifex.generative_models.extensions.base import Extension, LossExtension
+from artifex.generative_models.extensions.base import (
+    Extension,
+    LossExtension,
+    model_extensions,
+)
 from artifex.generative_models.extensions.registry import get_extensions_registry
 from artifex.generative_models.factory.builders.autoregressive import AutoregressiveBuilder
 from artifex.generative_models.factory.builders.diffusion import DiffusionBuilder
@@ -280,8 +284,8 @@ def create_model_with_extensions(
     """Create a model and its extensions from configuration.
 
     The loss and model extensions are assigned to ``model.extensions``, so an optimizer
-    built afterwards trains their parameters and a checkpoint of the model holds their
-    state. Give the returned extensions to the objective, which adds their losses.
+    built afterwards trains their parameters, a checkpoint of the model holds their state,
+    and a family objective reads their losses there.
 
     Args:
         config: Dataclass model configuration (DDPMConfig, VAEConfig, etc.)
@@ -305,7 +309,7 @@ def create_model_with_extensions(
         >>> model, extensions = create_model_with_extensions(
         ...     config, extensions_config={"box_constraint": box_config}, rngs=rngs
         ... )
-        >>> vae = VAETrainer(VAETrainingConfig(), extensions=extensions)
+        >>> vae = VAETrainer(VAETrainingConfig())
         >>> trainer = Trainer(model, training_config, loss_fn=vae.create_loss_fn())
     """
     model = _get_default_factory().create(config, modality=modality, rngs=rngs, **kwargs)
@@ -324,7 +328,7 @@ def _assign_to_model(model: Any, extensions: dict[str, Extension]) -> None:
     owned = {name: ext for name, ext in extensions.items() if isinstance(ext, LossExtension)}
     if not owned:
         return
-    present = dict(getattr(model, "extensions", {}))
+    present = dict(model_extensions(model))
     taken = sorted(owned.keys() & present.keys())
     if taken:
         raise ValueError(f"the model already has extensions named {taken}")

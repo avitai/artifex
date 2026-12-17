@@ -54,7 +54,7 @@ Trainer(
 | `logger` | `Logger \| None` | Optional general logger. |
 | `log_callback` | `Callable \| None` | Optional callback for train/validation metric emission. |
 | `callbacks` | `CallbackList \| None` | Optional training lifecycle callbacks. |
-| `extensions` | `dict[str, Extension] \| None` | Optional extensions that contribute losses or hooks. |
+| `extensions` | `dict[str, Extension] \| None` | Extensions that only hold state, saved in checkpoints. A loss or model extension belongs in `model.extensions`, a callback in `callbacks`. |
 
 ### Example
 
@@ -89,8 +89,7 @@ Returns a metrics dictionary containing at least:
 The method:
 
 - splits RNG state
-- evaluates the explicit objective
-- adds enabled extension losses
+- evaluates the explicit objective, which adds the losses of the extensions in `model.extensions`
 - computes gradients with `nnx.value_and_grad`
 - updates parameters through the configured optimizer
 - emits callback and logging hooks
@@ -203,8 +202,9 @@ def checkpoint_state() -> dict[str, Any]
 ```
 
 The items are `model`, `optimizer`, `rng` and `extensions`, as `save_checkpoint`
-writes them. `extensions` holds the state of `Trainer(extensions=...)` and, in its
-entry `objective`, the state that only the objective holds. The outer dictionary is
+writes them. The extensions in `model.extensions` are part of `model`. `extensions`
+holds the state of `Trainer(extensions=...)` and, in its entry `objective`, the
+state that only the objective holds. The outer dictionary is
 new on every call, but the `model` and `extensions` entries are live `nnx.State`
 views whose Variables belong to the trainer: assigning to a leaf changes the
 trainer. Copy the leaves first when you need a detached snapshot:

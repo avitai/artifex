@@ -19,7 +19,7 @@ References:
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -31,8 +31,8 @@ from artifex.generative_models.core.sampling.inference import run_in_inference_m
 from artifex.generative_models.core.sampling.tokens import decode_tokens, sample_token
 from artifex.generative_models.extensions.base import (
     add_extension_losses,
-    Extension,
     extension_losses,
+    model_extensions,
 )
 from artifex.generative_models.training.objective import objective_value_and_grad
 
@@ -215,24 +215,17 @@ class AutoregressiveTrainer(nnx.Module):
         without a ``pad_token_id``; the causal rule is the model's own. ``rngs`` holds the
         step's ``dropout`` key, or is None without a key.
 
-    An extension with a loss adds its weighted term, reported under its name. One with
-    trained parameters is assigned to the model too, before the optimizer is built.
+    Each extension with a loss in ``model.extensions`` adds its weighted term, reported under
+    its name. The model holds the extensions, so the optimizer trains their parameters.
     """
 
-    def __init__(
-        self,
-        config: AutoregressiveTrainingConfig | None = None,
-        *,
-        extensions: Mapping[str, Extension] | None = None,
-    ) -> None:
+    def __init__(self, config: AutoregressiveTrainingConfig | None = None) -> None:
         """Initialize autoregressive trainer.
 
         Args:
             config: Training configuration.
-            extensions: Extensions by name, whose losses are added to the cross-entropy.
         """
         self.config = config or AutoregressiveTrainingConfig()
-        self.extensions = nnx.Dict(extensions or {})
 
     def get_teacher_forcing_prob(self, step: int | jax.Array) -> jax.Array:
         """Compute teacher forcing probability for scheduled sampling.
@@ -385,7 +378,7 @@ class AutoregressiveTrainer(nnx.Module):
         }
 
         return add_extension_losses(
-            loss, metrics, extension_losses(self.extensions, batch, outputs, step=step)
+            loss, metrics, extension_losses(model_extensions(model), batch, outputs, step=step)
         )
 
     def _replace_inputs(

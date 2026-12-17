@@ -154,8 +154,8 @@ def make_curves(key: jax.Array, count: int) -> jax.Array:
 
 ### Step 4: Train with the term
 
-`create_model_with_extensions` returns the model and the extensions. The trainer takes the
-extensions, and the compiled step takes the trainer.
+`create_model_with_extensions` assigns the extensions to `model.extensions`. The trainer reads
+their losses there, and the compiled step takes the trainer.
 
 
 ```python
@@ -169,10 +169,10 @@ def train(curves: jax.Array, extensions_config: dict[str, ExtensionConfig]) -> d
     Returns:
         The metrics of the last step and the roughness of the reconstructions.
     """
-    model, extensions = create_model_with_extensions(
+    model, _ = create_model_with_extensions(
         vae_config, extensions_config=extensions_config, rngs=nnx.Rngs(0, sample=1)
     )
-    trainer = VAETrainer(VAETrainingConfig(kl_annealing="none", beta=1e-3), extensions=extensions)
+    trainer = VAETrainer(VAETrainingConfig(kl_annealing="none", beta=1e-3))
     optimizer = nnx.Optimizer(model, optax.adam(3e-3), wrt=nnx.Param)
     train_step = nnx.jit(VAETrainer.train_step)
 
@@ -236,11 +236,13 @@ if __name__ == "__main__":
 Symptom: the factory refuses the configuration. Cause: the module that registers the extension was
 not imported. Solution: import it before building the model.
 
-### `ValueError` saying the model does not hold a parameter
+### `ValueError` saying the parameter would not be trained
 
-Symptom: the step refuses an extension that has an `nnx.Param`. Cause: the extension was built by
-hand and only the trainer has it, so no optimizer would train the parameter. Solution: assign it
-to the model first, `model.extensions = nnx.Dict({"name": extension})`. The factory does this.
+Symptom: the step refuses an objective that holds an extension with an `nnx.Param`. Cause: the
+extension was built by hand and given to the objective, so no optimizer of the model would train
+the parameter. Solution: assign it to the model before building the optimizer,
+`model.extensions = nnx.Dict({"name": extension})`, and let the objective read it there. The
+factory does this.
 
 ## Next Steps
 
@@ -253,4 +255,4 @@ to the model first, `model.extensions = nnx.Dict({"name": extension})`. The fact
 - Raise the weight and watch the reconstructions flatten.
 - Penalise second differences, so that straight slopes cost nothing.
 
-<!-- substrax-notebooks: {"page": {"body": "095b99f5cbf08850301461aa4163e1c301307819aeddda808c69eebd0e399968", "figures": {}, "record": "1485b774217f4224d977ff336647bebc5d949ae620064c05b8d7c27e63a9e546"}, "provenance": {"device": "1 cpu", "outputs": [[], [], [], [], [], ["text"]], "seconds": 4.9, "sha256": "485210624d1e58c603b1877d919c9d9d476187cdd6250165937604c8488c34b4", "source": "examples/generative_models/extensions/custom_loss_extension.py", "versions": {"avitai-artifex": "0.1.22", "jax": "0.11.1", "python": "3.12.14", "substrax": "0.1.45"}}} -->
+<!-- substrax-notebooks: {"page": {"body": "0b7d10a4b84053f8e4b99283b593df80ca5ca4e84a61132301e863c1ce029617", "figures": {}, "record": "b1dff74d7a77876e29aeb97b88968b36bc7f186a563b573232bd0a7735fce7ab"}, "provenance": {"device": "1 cpu", "outputs": [[], [], [], [], [], ["text"]], "seconds": 4.9, "sha256": "cdeb218edf3d738c4cae9a0cd1404b1a07a65526bd5b42778bad1623636b06e5", "source": "examples/generative_models/extensions/custom_loss_extension.py", "versions": {"avitai-artifex": "0.1.22", "jax": "0.11.1", "python": "3.12.14", "substrax": "0.1.45"}}} -->
