@@ -247,10 +247,6 @@ class FIDMetric(MetricBase):
             raise ValueError("Both inputs must be jax.Array")
         if len(real_data.shape) != 4 or len(generated_data.shape) != 4:
             raise ValueError("Images must be 4D (batch, height, width, channels)")
-        if real_data.shape[-1] != 3 or generated_data.shape[-1] != 3:
-            raise ValueError("Images must have 3 channels (RGB)")
-        if real_data.shape[0] != generated_data.shape[0]:
-            raise ValueError("Batch sizes must match")
 
 
 class MockInceptionModel:
@@ -441,15 +437,6 @@ class SSIMMetric(MetricBase):
             rngs: NNX Rngs for stochastic operations
             config: Evaluation configuration (must be EvaluationConfig)
         """
-        _init_metric_from_config(
-            self,
-            config=config,
-            rngs=rngs,
-            metric_key="ssim",
-            modality="image",
-            higher_is_better=True,
-        )
-
         self.metric_name = "ssim_score"
 
         # SSIM parameters from config
@@ -510,8 +497,8 @@ class SSIMMetric(MetricBase):
             raise ValueError("Both inputs must be jax.Array")
         if real_data.shape != generated_data.shape:
             raise ValueError("Input shapes must match")
-        if len(real_data.shape) != 4 or real_data.shape[-1] != 3:
-            raise ValueError("Images must be 4D with 3 channels")
+        if len(real_data.shape) != 4:
+            raise ValueError("Images must be 4D (batch, height, width, channels)")
 
 
 class ISMetric(MetricBase):
@@ -611,8 +598,6 @@ class ISMetric(MetricBase):
             raise ValueError("Generated data must be jax.Array")
         if len(generated_data.shape) != 4:
             raise ValueError("Images must be 4D (batch, height, width, channels)")
-        if generated_data.shape[-1] != 3:
-            raise ValueError("Images must have 3 channels (RGB)")
 
 
 # Factory functions for creating metrics with unified configuration

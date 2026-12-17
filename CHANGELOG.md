@@ -295,6 +295,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SchedulerConfig` refuses `warmup_steps` on the `cyclic` and `one_cycle` schedules, which start at
   their lowest rate and rise, and a warmup that reaches `total_steps`, the cosine schedule's
   `cycle_length` or a milestone. Such a warmup was ignored or failed in optax.
+- `MetricBase.__call__` takes `real_data` and `generated_data` and raises the `ValueError` of
+  `validate_inputs` for inputs that the metric does not accept.
 
 ### Changed
 
@@ -504,6 +506,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `exponential`, `polynomial`, `step` and `multistep` schedules, and `min_lr_ratio` to
   `exponential`, `step` and `multistep`, which ignored them. `SchedulerConfig.power` sets the
   exponent of the `polynomial` schedule, which was always linear.
+- Metrics: calling a metric runs its `validate_inputs` first, which nothing called before.
+  `FIDMetric` accepts sets of different sizes, `FIDMetric` and `ISMetric` any number of channels
+  that the feature network takes, and `SSIMMetric` images of any number of channels.
 
 ### Removed
 
