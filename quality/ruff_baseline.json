@@ -165,14 +165,10 @@
       "ANN001": 8,
       "ANN201": 1,
       "C901": 1,
-      "PLR0911": 2,
+      "PLR0911": 1,
       "PLR0912": 1,
       "PTH123": 1,
       "T201": 34
-    },
-    "src/artifex/generative_models/core/configuration/base_dataclass.py": {
-      "PTH123": 2,
-      "RET505": 1
     },
     "src/artifex/generative_models/core/configuration/distributed_config.py": {
       "C901": 1

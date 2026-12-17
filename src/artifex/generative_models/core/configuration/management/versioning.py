@@ -7,7 +7,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from artifex.generative_models.core.configuration.base_dataclass import ConfigDocument
+from artifex.generative_models.core.configuration.base_dataclass import (
+    ConfigDocument,
+    to_plain_data,
+)
 
 
 def _coerce_datetime(value: datetime | str | int | float | None) -> datetime:
@@ -48,13 +51,8 @@ def compute_config_hash(config: dict[str, Any] | ConfigDocument) -> str:
     Returns:
         Hex digest of the configuration hash
     """
-    if isinstance(config, ConfigDocument):
-        config_dict = config.to_dict()
-    else:
-        config_dict = config
-
     # Remove non-deterministic fields like timestamps
-    clean_dict = _clean_config_for_hash(config_dict)
+    clean_dict = _clean_config_for_hash(to_plain_data(config))
 
     # Convert to a deterministic string representation
     config_str = json.dumps(clean_dict, sort_keys=True)
@@ -151,10 +149,6 @@ class ConfigVersion:
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
-        config_dict = (
-            self.config.to_dict() if isinstance(self.config, ConfigDocument) else self.config
-        )
-
         return {
             "version": self.version,
             # Add version_id for test compatibility
@@ -166,7 +160,7 @@ class ConfigVersion:
             # Use 'hash' key for tests
             "hash": self.config_hash,
             "description": self.description,
-            "config": config_dict,
+            "config": to_plain_data(self.config),
         }
 
     def save(self, config_dir: str | Path) -> Path:

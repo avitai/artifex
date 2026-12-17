@@ -30,6 +30,28 @@ def _path_type_hook(value: Any) -> Path:
     return value
 
 
+def to_plain_data(value: Any) -> Any:
+    """Turn a config into the lists, mappings and scalars that YAML and JSON can hold.
+
+    Args:
+        value: A config, or any value found inside one
+
+    Returns:
+        The same content, with an enum written as its value and a path as its text
+    """
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return to_plain_data(dataclasses.asdict(value))
+    if isinstance(value, dict):
+        return {key: to_plain_data(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [to_plain_data(item) for item in value]
+    if isinstance(value, enum.Enum):
+        return value.value
+    if isinstance(value, Path):
+        return str(value)
+    return value
+
+
 TConfigDocument = TypeVar("TConfigDocument", bound="ConfigDocument")
 
 
@@ -76,34 +98,14 @@ class ConfigDocument:
         if not path.exists():
             raise FileNotFoundError(f"Configuration file not found: {path}")
 
-        with open(path) as f:
-            data = yaml.safe_load(f)
-
-        return cls.from_dict(data)
+        return cls.from_dict(yaml.safe_load(path.read_text(encoding="utf-8")))
 
     def to_yaml(self, path: Path | str) -> None:
         """Save a typed config document to YAML."""
+        text = yaml.safe_dump(to_plain_data(self), default_flow_style=False, sort_keys=False)
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-
-        data = self.to_dict()
-        data = self._prepare_for_yaml(data)
-
-        with open(path, "w") as f:
-            yaml.dump(data, f, default_flow_style=False, sort_keys=False)
-
-    def _prepare_for_yaml(self, obj: Any) -> Any:
-        """Prepare an object for YAML serialization."""
-        if isinstance(obj, tuple):
-            return [self._prepare_for_yaml(item) for item in obj]
-        elif isinstance(obj, dict):
-            return {k: self._prepare_for_yaml(v) for k, v in obj.items()}
-        elif isinstance(obj, list):
-            return [self._prepare_for_yaml(item) for item in obj]
-        elif isinstance(obj, Path):
-            return str(obj)
-        else:
-            return obj
+        path.write_text(text, encoding="utf-8")
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
