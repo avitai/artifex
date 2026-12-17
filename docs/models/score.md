@@ -23,7 +23,10 @@ passed as `backbone=`.
 ### `ScoreDiffusionModel`
 
 - `score(x, t)` returns the score at noise level `sigma(t)`.
-- `loss(x, *, rngs)` is denoising score matching at a uniformly drawn `t`.
+- `loss(x, *, rngs)` is denoising score matching weighted by `sigma**2`,
+  `mean((sigma * score(x + sigma z, t) + z)**2)` at a uniformly drawn `t`, as
+  score_sde's loss without likelihood weighting. Every noise level contributes
+  a term of order one.
 - `sample(n_samples, *, rngs, num_steps, return_trajectory)` integrates the
   reverse SDE `dx = -g(t)**2 score(x, t) dt + g(t) dW` from `t = 1` to `t = 0`
   with Euler-Maruyama in `num_steps` equal steps, where
