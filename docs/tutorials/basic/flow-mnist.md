@@ -440,10 +440,14 @@ plt.savefig("flow_samples.png", dpi=150, bbox_inches="tight")
 2. **Smaller Model**: Trade quality for speed
 
    ```python
-   coupling_config = CouplingNetworkConfig(
-       hidden_dims=(256, 256, 256),  # Smaller networks
-   )
-   flow_config = RealNVPConfig(
+   import dataclasses
+
+   flow_config = dataclasses.replace(
+       flow_config,
+       coupling_network=dataclasses.replace(
+           coupling_config,
+           hidden_dims=(256, 256, 256),  # Smaller networks
+       ),
        num_coupling_layers=8,  # Fewer layers
    )
    ```
@@ -458,7 +462,10 @@ plt.savefig("flow_samples.png", dpi=150, bbox_inches="tight")
 4. **Different Base Distribution**: Explore other priors
 
    ```python
-   flow_config = RealNVPConfig(
+   import dataclasses
+
+   flow_config = dataclasses.replace(
+       flow_config,
        base_distribution="uniform",  # Uniform instead of normal
    )
    ```

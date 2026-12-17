@@ -126,10 +126,11 @@ from artifex.generative_models.core.configuration import DDPMConfig, UNetBackbon
 # Create diffusion model config
 backbone = UNetBackboneConfig(
     name="unet",
+    hidden_dims=(64, 128, 256),
+    activation="silu",
     in_channels=3,
     out_channels=3,
-    base_channels=64,
-    channel_mults=(1, 2, 4),
+    channel_mult=(1, 2, 4),
 )
 noise_schedule = NoiseScheduleConfig(
     name="schedule",
@@ -140,7 +141,7 @@ noise_schedule = NoiseScheduleConfig(
 )
 config = DDPMConfig(
     name="ddpm",
-    input_shape=(3, 32, 32),
+    input_shape=(32, 32, 3),
     backbone=backbone,
     noise_schedule=noise_schedule,
 )

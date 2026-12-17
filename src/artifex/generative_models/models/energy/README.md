@@ -33,6 +33,7 @@ config = EBMConfig(
     energy_network=EnergyNetworkConfig(
         name="mnist_energy_network",
         hidden_dims=(256, 128),
+        activation="silu",
         network_type="mlp",
     ),
     mcmc=MCMCConfig(name="langevin", n_steps=60, step_size=0.01),

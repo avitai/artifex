@@ -666,12 +666,14 @@ encoder_config = EncoderConfig(
     input_shape=(28, 28, 1),
     latent_dim=64,
     hidden_dims=(512, 256),
+    activation="relu",
 )
 decoder_config = DecoderConfig(
     name="vae_decoder",
     latent_dim=64,
     output_shape=(28, 28, 1),
     hidden_dims=(256, 512),
+    activation="relu",
 )
 model_config = VAEConfig(
     name="vae_mnist",
@@ -785,6 +787,7 @@ try:
     bad_config = TrainingConfig(
         name="bad",
         batch_size="invalid",  # TypeError: not an int
+        optimizer=opt_config,
     )
 except (TypeError, ValueError) as e:
     print(e)

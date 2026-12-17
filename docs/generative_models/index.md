@@ -47,12 +47,14 @@ encoder = EncoderConfig(
     input_shape=(28, 28, 1),
     latent_dim=64,
     hidden_dims=(256, 128),
+    activation="relu",
 )
 decoder = DecoderConfig(
     name="vae_decoder",
     output_shape=(28, 28, 1),
     latent_dim=64,
     hidden_dims=(128, 256),
+    activation="relu",
 )
 config = VAEConfig(
     name="my_vae",
@@ -258,12 +260,24 @@ class MyModel(GenerativeModel):
 All models use the unified configuration system:
 
 ```python
-from artifex.generative_models.core.configuration import VAEConfig
+from artifex.generative_models.core.configuration import DecoderConfig, EncoderConfig, VAEConfig
 
 config = VAEConfig(
     name="my_vae",
-    latent_dim=64,
-    # Type-safe, validated configuration
+    encoder=EncoderConfig(
+        name="encoder",
+        input_shape=(28, 28, 1),
+        latent_dim=32,
+        hidden_dims=(256, 128),
+        activation="relu",
+    ),
+    decoder=DecoderConfig(
+        name="decoder",
+        latent_dim=32,
+        output_shape=(28, 28, 1),
+        hidden_dims=(128, 256),
+        activation="relu",
+    ),
 )
 ```
 

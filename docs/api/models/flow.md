@@ -339,6 +339,7 @@ from flax import nnx
 coupling_network = CouplingNetworkConfig(
     name="realnvp_coupling",
     hidden_dims=(512, 512),
+    activation="relu",
     network_type="mlp",
 )
 config = RealNVPConfig(
@@ -475,6 +476,7 @@ from artifex.generative_models.models.flow import Glow
 coupling_network = CouplingNetworkConfig(
     name="glow_coupling",
     hidden_dims=(512, 512),
+    activation="relu",
     network_type="cnn",
 )
 config = GlowConfig(
@@ -733,6 +735,7 @@ from artifex.generative_models.models.flow import MAF
 coupling_network = CouplingNetworkConfig(
     name="maf_coupling",
     hidden_dims=(512,),
+    activation="relu",
     network_type="mlp",
 )
 config = MAFConfig(
@@ -884,6 +887,7 @@ from artifex.generative_models.models.flow import IAF
 coupling_network = CouplingNetworkConfig(
     name="iaf_coupling",
     hidden_dims=(512,),
+    activation="relu",
     network_type="mlp",
 )
 config = IAFConfig(
@@ -984,6 +988,7 @@ from artifex.generative_models.models.flow import NeuralSplineFlow
 coupling_network = CouplingNetworkConfig(
     name="spline_coupling",
     hidden_dims=(128, 128),
+    activation="relu",
     network_type="mlp",
 )
 config = NeuralSplineConfig(
@@ -1140,6 +1145,7 @@ from artifex.generative_models.core.configuration import (
 coupling_network = CouplingNetworkConfig(
     name="conditional_realnvp_coupling",
     hidden_dims=(512, 512),
+    activation="relu",
     network_type="mlp",
 )
 config = ConditionalFlowConfig(
@@ -1197,6 +1203,7 @@ from artifex.generative_models.core.configuration import (
 coupling_network = CouplingNetworkConfig(
     name="flow_coupling",
     hidden_dims=(512, 512),
+    activation="relu",
     network_type="mlp",
 )
 config = FlowConfig(
