@@ -385,6 +385,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The diffusion and flow MNIST examples train for every epoch.** They trained for one
   epoch, because a finished `Pipeline` serves nothing until `reset()`. The documentation
   now also names the `datarax[tfds]` extra that the MNIST examples need.
+- `artifex config validate` and `artifex config show` read the file they are given. A file that
+  shares its name with a shipped config, such as `default.yaml`, was ignored and the shipped one
+  shown. They also report what is wrong with a model config, which was called an arbitrary YAML
+  mapping, read a file against the class its keys belong to, and find the shipped geometric model
+  configs by name.
 
 ### Removed
 

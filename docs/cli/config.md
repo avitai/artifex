@@ -39,5 +39,9 @@ artifex config show training.yaml -f json
 and nested dotted keys are rejected instead of being fabricated into untyped
 payloads.
 
+`validate` and `show` take the path of a config file, or the name of a shipped config such as
+`protein_diffusion_training` or `geometric/mesh`. A file is used before a shipped config of the
+same name.
+
 These commands are intentionally narrow: they work with the repo-owned typed
 config documents and reject arbitrary YAML mappings.
