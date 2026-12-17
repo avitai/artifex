@@ -77,7 +77,7 @@ class AudioModality(GenerativeModel):
         self.config = config or AudioModalityConfig()
 
         # Calculate derived parameters
-        self._n_time_steps = int(self.config.sample_rate * self.config.duration)
+        self._n_time_steps = self.config.time_steps()
         self._n_time_frames = self._n_time_steps // self.config.hop_length
 
     @property
@@ -93,12 +93,7 @@ class AudioModality(GenerativeModel):
     @property
     def output_shape(self) -> tuple[int, ...]:
         """Output shape for generated audio."""
-        if self.config.representation == AudioRepresentation.RAW_WAVEFORM:
-            return (self.n_time_steps,)
-        elif self.config.representation == AudioRepresentation.MEL_SPECTROGRAM:
-            return (self.config.n_mel_channels, self.n_time_frames)
-        else:  # STFT
-            return (self.config.n_fft // 2 + 1, self.n_time_frames)
+        return self.config.sample_shape()
 
     def generate(
         self,
@@ -120,8 +115,7 @@ class AudioModality(GenerativeModel):
             Generated audio array
         """
         # Default implementation - subclasses should override
-        duration = duration or self.config.duration
-        n_steps = int(self.config.sample_rate * duration)
+        sample_shape = self.config.sample_shape(duration)
 
         # Generate simple synthetic audio for base implementation
         if rngs is None:
@@ -131,15 +125,15 @@ class AudioModality(GenerativeModel):
 
         if self.config.representation == AudioRepresentation.RAW_WAVEFORM:
             # Generate simple sine wave + noise
-            t = jnp.linspace(0, duration, n_steps)
+            clip_duration = self.config.duration if duration is None else duration
+            t = jnp.linspace(0, clip_duration, self.config.time_steps(duration))
             freq = 440.0  # A4 note
             audio = 0.3 * jnp.sin(2 * jnp.pi * freq * t)
-            noise = 0.1 * jax.random.normal(key, (n_samples, n_steps))
+            noise = 0.1 * jax.random.normal(key, (n_samples, *sample_shape))
             return audio[None, :] + noise
         else:
             # Generate random spectral data for spectrograms
-            shape = (n_samples, *self.output_shape)
-            return jax.random.normal(key, shape)
+            return jax.random.normal(key, (n_samples, *sample_shape))
 
     def loss_fn(
         self, batch: dict[str, jnp.ndarray], model_outputs: dict[str, jnp.ndarray], **kwargs

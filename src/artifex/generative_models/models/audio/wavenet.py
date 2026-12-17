@@ -386,7 +386,7 @@ class WaveNetAudioModel(BaseAudioModel):
 
         Args:
             n_samples: Number of samples to generate
-            duration: Duration of generated audio
+            duration: Duration in seconds (uses the modality config's if None)
             seed_audio: Optional seed audio to condition on
             rngs: Random number generators
             **kwargs: Additional generation parameters
@@ -394,8 +394,7 @@ class WaveNetAudioModel(BaseAudioModel):
         Returns:
             Generated audio samples
         """
-        duration = duration or self.modality_config.duration
-        n_timesteps = int(self.sample_rate * duration)
+        n_timesteps = self.modality_config.time_steps(duration)
 
         key = (rngs or self.rngs).sample()
 
