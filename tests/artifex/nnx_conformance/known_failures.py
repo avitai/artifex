@@ -60,11 +60,6 @@ INHERITED_HYPERPARAMETERS = (
     "R056 inherited from core.base.{backbone}, which stores its hyperparameters in nnx.Variable"
     " (base.py:{lines}); this module builds one"
 )
-VQ_AUX = (
-    "R141 VQVAE.quantize replaces the nnx.Dict that __init__ built (vq_vae.py:44) with a plain"
-    " dict (vq_vae.py:102), so a forward pass adds four state leaves under _last_quantize_aux,"
-    " changes the graph definition, and nnx.jit traces again"
-)
 ACTNORM = (
     "R112 ActNormLayer initialises bias and logs from the first batch it sees (glow.py:36, 60-77),"
     " reshaping them from (1, 1, C) to (1, 1, 1, C), so the forward pass changes the state,"
@@ -416,8 +411,6 @@ def _vae() -> dict[tuple[str, str], str]:
         "conditional.ConditionalVAE",
     ):
         failures |= _eval_draws_held_keys(f"{_VAE}.{module}", VAE_SAMPLING, draws="sampling keys")
-    for check in ("state_structure", "jit_matches_eager"):
-        failures[(f"{_VAE}.vq_vae.VQVAE", check)] = VQ_AUX
     return failures
 
 

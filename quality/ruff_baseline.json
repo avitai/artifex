@@ -890,11 +890,7 @@
       "RET504": 1
     },
     "src/artifex/generative_models/models/vae/vq_vae.py": {
-      "ANN003": 1,
-      "ANN204": 1,
-      "ARG002": 1,
-      "RET504": 1,
-      "RET505": 1
+      "ANN204": 1
     },
     "src/artifex/generative_models/training/callbacks/profiling.py": {
       "PTH123": 1

@@ -277,7 +277,8 @@ class VQVAEConfig(VAEConfig):
 
     Attributes:
         num_embeddings: Size of the codebook (number of embeddings) (default: 512)
-        embedding_dim: Dimension of each embedding vector (default: 64)
+        embedding_dim: Dimension of each embedding vector. It divides the latent dimension, and
+            each input gets ``latent_dim // embedding_dim`` codes.
         commitment_cost: Weight for the commitment loss term (default: 0.25)
 
     Example:
@@ -295,7 +296,7 @@ class VQVAEConfig(VAEConfig):
 
     # VQ-VAE-specific parameters
     num_embeddings: int = 512
-    embedding_dim: int = 64
+    embedding_dim: int
     commitment_cost: float = 0.25
 
     def __post_init__(self) -> None:
@@ -310,4 +311,9 @@ class VQVAEConfig(VAEConfig):
         # Validate VQ-VAE-specific parameters
         validate_positive_int(self.num_embeddings, "num_embeddings")
         validate_positive_int(self.embedding_dim, "embedding_dim")
+        if self.encoder.latent_dim % self.embedding_dim != 0:
+            raise ValueError(
+                f"embedding_dim ({self.embedding_dim}) must divide the latent_dim of the encoder "
+                f"({self.encoder.latent_dim})"
+            )
         validate_non_negative_float(self.commitment_cost, "commitment_cost")

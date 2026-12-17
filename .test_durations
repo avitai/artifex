@@ -8092,7 +8092,6 @@
   "tests/unit/core/configuration/test_vae_config.py::TestVQVAEConfigBasics::test_create_minimal_config": 0.001,
   "tests/unit/core/configuration/test_vae_config.py::TestVQVAEConfigBasics::test_inherits_from_vae_config": 0.001,
   "tests/unit/core/configuration/test_vae_config.py::TestVQVAEConfigDefaults::test_default_commitment_cost": 0.001,
-  "tests/unit/core/configuration/test_vae_config.py::TestVQVAEConfigDefaults::test_default_embedding_dim": 0.001,
   "tests/unit/core/configuration/test_vae_config.py::TestVQVAEConfigDefaults::test_default_num_embeddings": 0.001,
   "tests/unit/core/configuration/test_vae_config.py::TestVQVAEConfigEdgeCases::test_large_codebook": 0.001,
   "tests/unit/core/configuration/test_vae_config.py::TestVQVAEConfigEdgeCases::test_small_codebook": 0.001,

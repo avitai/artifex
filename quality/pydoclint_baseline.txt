@@ -154,7 +154,6 @@ src/artifex/generative_models/core/configuration/network_configs.py
 --------------------
 src/artifex/generative_models/core/configuration/vae_config.py
     DOC502: Method `BetaVAEWithCapacityConfig.__post_init__` has a "Raises" section in the docstring, but there are not "raise" statements in the body
-    DOC502: Method `VQVAEConfig.__post_init__` has a "Raises" section in the docstring, but there are not "raise" statements in the body
 --------------------
 src/artifex/generative_models/core/distributions/discrete.py
     DOC501: Method `Bernoulli.__init__` has raise statements, but the docstring does not have a "Raises" section
@@ -665,8 +664,6 @@ src/artifex/generative_models/models/vae/spatial_autoencoder.py
 src/artifex/generative_models/models/vae/vq_vae.py
     DOC501: Method `VQVAE.encode` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `VQVAE.encode` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC501: Method `VQVAE.decode` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `VQVAE.decode` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------
 src/artifex/generative_models/training/optimizers/factory.py
     DOC502: Function `create_optimizer` has a "Raises" section in the docstring, but there are not "raise" statements in the body

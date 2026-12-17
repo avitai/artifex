@@ -14,7 +14,9 @@ from artifex.generative_models.models.vae.base import _extract_vae_inputs, VAE
 class VQVAE(VAE):
     """Vector Quantized Variational Autoencoder implementation.
 
-    Extends the base VAE with discrete latent variables using a codebook.
+    Extends the base VAE with discrete latent variables using a codebook. The latent vector of an
+    input is ``latent_dim // embedding_dim`` entries of the codebook, and the decoder only sees
+    such entries: ``decode`` replaces each part of its argument with the nearest one.
     """
 
     def __init__(
@@ -40,9 +42,6 @@ class VQVAE(VAE):
         self.embeddings = nnx.Embed(
             num_embeddings=self.num_embeddings, features=self.embedding_dim, rngs=rngs
         )
-
-        # Store last quantization auxiliary data for loss computation
-        self._last_quantize_aux = nnx.Dict({})
 
     def _compute_codebook_perplexity(self, encoding_indices: jax.Array) -> jax.Array:
         """Compute codebook-usage perplexity from the selected embedding indices."""
@@ -99,12 +98,11 @@ class VQVAE(VAE):
             "perplexity": perplexity,
         }
 
-        # Store auxiliary info for later use in __call__ and loss_fn
-        self._last_quantize_aux = aux
-
-        # Use straight-through estimator for gradients
-        # In JAX we use stop_gradient for this
-        quantized_st = encoding + jax.lax.stop_gradient(quantized - encoding)
+        # Straight-through estimator, as in the JAX autodiff cookbook: the difference is exactly
+        # zero, so the value is the codebook entry itself, and its gradient is exactly one.
+        quantized_st = jax.lax.stop_gradient(quantized) + (
+            encoding - jax.lax.stop_gradient(encoding)
+        )
 
         return quantized_st, aux
 
@@ -139,25 +137,30 @@ class VQVAE(VAE):
         log_var = jnp.zeros_like(encoding)
         return encoding, log_var
 
-    def decode(self, z: jax.Array) -> jax.Array:
-        """Decode latent representation to reconstruction.
+    def reparameterize(self, mean: jax.Array, log_var: jax.Array) -> jax.Array:
+        """Return the encoding itself: the posterior over codes has no noise to draw.
 
         Args:
-            z: Quantized representation
+            mean: Encodings of the inputs
+            log_var: Zeros, part of the VAE interface
+
+        Returns:
+            The encodings
+        """
+        del log_var
+        return mean
+
+    def decode(self, z: jax.Array) -> jax.Array:
+        """Decode latent vectors through their nearest codebook entries.
+
+        Args:
+            z: Encodings, or vectors that are codebook entries already
 
         Returns:
             Reconstructed output
         """
-        # Get decoder output depending on implementation
-        decoder_output = self.decoder(z)
-
-        # Extract reconstruction from decoder output
-        if isinstance(decoder_output, dict):
-            return decoder_output["reconstructed"]
-        elif isinstance(decoder_output, jax.Array):
-            return decoder_output
-        else:
-            raise ValueError("Unexpected decoder output format")
+        quantized, _ = self.quantize(z)
+        return super().decode(quantized)
 
     def __call__(self, x: jax.Array) -> dict[str, Any]:
         """Forward pass through the VQ-VAE.
@@ -175,7 +178,7 @@ class VQVAE(VAE):
         quantized, aux = self.quantize(encoding)
 
         # Decode quantized vector to get reconstruction
-        reconstruction = self.decode(quantized)
+        reconstruction = super().decode(quantized)
 
         # Return one canonical VQ-VAE output structure.
         return {
@@ -251,59 +254,32 @@ class VQVAE(VAE):
             "perplexity": perplexity,
         }
 
-    def sample(
-        self,
-        n_samples: int = 1,
-        temperature: float = 1.0,
-        **kwargs,
-    ) -> jax.Array:
-        """Sample from the model.
+    def sample(self, n_samples: int = 1) -> jax.Array:
+        """Decode codes drawn from the uniform prior the model is trained with.
+
+        The codes of a trained model are not uniform. For samples that look like the data, fit a
+        prior over ``encoding_indices`` and decode the codes it draws.
 
         Args:
             n_samples: Number of samples to generate
-            temperature: Temperature parameter controlling randomness
-                (higher = more random)
-            **kwargs: Additional keyword arguments for compatibility
 
         Returns:
             Generated samples
         """
-        sample_key = self.rngs.sample()
+        codes_per_sample = self.latent_dim // self.embedding_dim
+        indices = jax.random.randint(
+            self.rngs.sample(), (n_samples, codes_per_sample), 0, self.num_embeddings
+        )
+        z = self.embeddings(indices).reshape(n_samples, self.latent_dim)
+        return inference_view(self).decode(z)
 
-        # For VQ-VAE, we sample from the discrete codebook
-        # First, we randomly sample indices from the codebook
-        if temperature > 0:
-            # Higher temperature gives more uniform sampling
-            logits = jnp.ones((n_samples, self.num_embeddings)) / temperature
-            indices = jax.random.categorical(sample_key, logits, axis=-1)
-        else:
-            # Temperature 0 means deterministic sampling (just use first few embeddings)
-            indices = jnp.arange(n_samples) % self.num_embeddings
-
-        # Look up the embedding vectors for these indices
-        z = self.embeddings(indices)
-
-        # Decode the embedding vectors
-        samples = inference_view(self).decode(z)
-        return samples
-
-    def generate(
-        self,
-        n_samples: int = 1,
-        *,
-        temperature: float = 1.0,
-        **kwargs: Any,
-    ) -> jax.Array:
-        """Generate samples from the model.
-
-        Implements the required method from GenerativeModel base class.
+    def generate(self, n_samples: int = 1) -> jax.Array:
+        """Generate samples from the model, as ``sample`` does.
 
         Args:
             n_samples: Number of samples to generate
-            temperature: Temperature parameter controlling randomness
-            **kwargs: Additional keyword arguments
 
         Returns:
             Generated samples
         """
-        return self.sample(n_samples=n_samples, temperature=temperature, **kwargs)
+        return self.sample(n_samples)

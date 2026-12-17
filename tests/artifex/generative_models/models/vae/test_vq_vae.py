@@ -102,10 +102,6 @@ class TestVQVAE:
         assert hasattr(vqvae, "embeddings")
         assert isinstance(vqvae.embeddings, nnx.Embed)
 
-        # Check auxiliary data storage
-        assert hasattr(vqvae, "_last_quantize_aux")
-        assert isinstance(vqvae._last_quantize_aux, nnx.Dict)
-
     def test_quantize(self, rngs, vqvae_components):
         """Test VQ-VAE quantization function."""
         config = vqvae_components["config"]
@@ -489,3 +485,120 @@ class TestVQVAEJITCompatibility:
         assert jnp.isfinite(outputs["reconstructed"]).all()
         assert "quantized" in outputs
         assert "encoding_indices" in outputs
+
+
+@pytest.fixture
+def four_codes() -> VQVAE:
+    """A model that writes each input as four codes of a codebook of eight."""
+    config = VQVAEConfig(
+        name="four_codes",
+        encoder=EncoderConfig(
+            name="encoder",
+            input_shape=(20,),
+            latent_dim=12,
+            hidden_dims=(16, 16),
+            activation="relu",
+        ),
+        decoder=DecoderConfig(
+            name="decoder",
+            output_shape=(20,),
+            latent_dim=12,
+            hidden_dims=(16, 16),
+            activation="relu",
+        ),
+        num_embeddings=8,
+        embedding_dim=3,
+    )
+    model = VQVAE(config=config, rngs=nnx.Rngs(params=0, sample=1))
+    model.eval()
+    return model
+
+
+def _decoded_codes(model: VQVAE, indices: jax.Array) -> jax.Array:
+    """What the decoder makes of one row of code indices per sample."""
+    return model.decoder(model.embeddings(indices).reshape(indices.shape[0], model.latent_dim))
+
+
+class TestCodes:
+    """The decoder only ever sees entries of the codebook."""
+
+    def test_decode_uses_the_nearest_entries(self, four_codes: VQVAE) -> None:
+        """Latents next to codebook entries decode as the entries do."""
+        indices = jnp.array([[0, 3, 5, 7], [2, 2, 1, 6]])
+        entries = four_codes.embeddings(indices).reshape(2, -1)
+        table = four_codes.embeddings.embedding[...]
+        gaps = jnp.linalg.norm(table[:, None] - table[None], axis=-1)[~jnp.eye(8, dtype=bool)]
+        # A point stays nearest to its entry while it moves less than half the smallest gap.
+        offset = 0.25 * gaps.min() / jnp.sqrt(3.0) * jnp.ones_like(entries)
+
+        expected = _decoded_codes(four_codes, indices)
+        assert jnp.array_equal(four_codes.decode(entries), expected)
+        assert jnp.array_equal(four_codes.decode(entries + offset), expected)
+
+    @pytest.mark.parametrize("deterministic", [True, False])
+    def test_reconstruct_decodes_the_codes_of_the_input(
+        self, four_codes: VQVAE, deterministic: bool
+    ) -> None:
+        """Encoding has no noise, so a reconstruction is the decoded codes, every time."""
+        x = jax.random.uniform(jax.random.key(0), (5, 20))
+        indices = four_codes(x)["encoding_indices"].reshape(5, 4)
+
+        rebuilt = four_codes.reconstruct(x, deterministic=deterministic)
+
+        assert jnp.array_equal(rebuilt, _decoded_codes(four_codes, indices))
+
+    def test_interpolation_ends_are_the_reconstructions(self, four_codes: VQVAE) -> None:
+        """The path starts at the codes of one input and ends at those of the other."""
+        x = jax.random.uniform(jax.random.key(0), (2, 20))
+        path = four_codes.interpolate(x[:1], x[1:], steps=2)
+        rebuilt = four_codes.reconstruct(x)
+        assert jnp.array_equal(path, rebuilt)
+
+    def test_sample_draws_every_code(self, four_codes: VQVAE) -> None:
+        """A sample has one random code for each position of the latent vector."""
+        samples = four_codes.sample(6)
+        key = nnx.Rngs(params=0, sample=1).sample()
+        indices = jax.random.randint(key, (6, 4), 0, 8)
+
+        assert jnp.array_equal(samples, _decoded_codes(four_codes, indices))
+        assert len(jnp.unique(indices)) > 1
+
+    def test_sample_has_no_temperature(self, four_codes: VQVAE) -> None:
+        """The prior over codes is uniform, so there is nothing for a temperature to change."""
+        with pytest.raises(TypeError, match="temperature"):
+            four_codes.sample(2, temperature=0.5)
+        with pytest.raises(TypeError, match="temperature"):
+            four_codes.generate(2, temperature=0.5)
+
+    def test_forward_pass_keeps_the_module_state(self, four_codes: VQVAE) -> None:
+        """Calls leave the graph alone: one trace per shape, and the model maps over a batch."""
+        before = nnx.graphdef(four_codes)
+        traces = 0
+
+        @nnx.jit
+        def codes(model: VQVAE, x: jax.Array) -> jax.Array:
+            nonlocal traces
+            traces += 1
+            return model(x)["encoding_indices"]
+
+        @nnx.vmap(in_axes=(None, 0))
+        def codes_of_row(model: VQVAE, row: jax.Array) -> jax.Array:
+            return model(row[None])["encoding_indices"]
+
+        x = jax.random.uniform(jax.random.key(0), (5, 20))
+        batched = [codes(four_codes, x) for _ in range(3)]
+
+        assert traces == 1
+        assert nnx.graphdef(four_codes) == before
+        assert jnp.array_equal(codes_of_row(four_codes, x).reshape(-1), batched[0])
+
+    def test_decode_passes_gradients_straight_through(self, four_codes: VQVAE) -> None:
+        """The gradient at a latent is the decoder's gradient at its codebook entries."""
+        indices = jnp.array([[0, 3, 5, 7]])
+        entries = four_codes.embeddings(indices).reshape(1, -1)
+
+        through_codes = jax.grad(lambda z: four_codes.decode(z).sum())(entries)
+        through_decoder = jax.grad(lambda z: four_codes.decoder(z).sum())(entries)
+
+        assert jnp.array_equal(through_codes, through_decoder)
+        assert jnp.any(through_codes != 0)
