@@ -44,9 +44,8 @@ class GeneratorConfig(BaseNetworkConfig):
     - output_activation: Activation for final output layer
     """
 
-    # Generator-specific required fields (dummy defaults for field ordering)
-    latent_dim: int = 0
-    output_shape: tuple[int, ...] = ()
+    latent_dim: int
+    output_shape: tuple[int, ...]
 
     # Generator-specific optional fields
     use_bias: bool = True
@@ -86,7 +85,7 @@ class DiscriminatorConfig(BaseNetworkConfig):
     """
 
     # Discriminator-specific fields
-    input_shape: tuple[int, ...] = ()
+    input_shape: tuple[int, ...]
     leaky_relu_slope: float = 0.2
 
     def __post_init__(self) -> None:
@@ -124,9 +123,8 @@ class EncoderConfig(BaseNetworkConfig):
         dropout_rate: Dropout rate (from BaseNetworkConfig)
     """
 
-    # Encoder-specific required fields (dummy defaults for field ordering)
-    input_shape: tuple[int, ...] = ()
-    latent_dim: int = 0
+    input_shape: tuple[int, ...]
+    latent_dim: int
 
     # Encoder-specific optional fields
     use_batch_norm: bool = True
@@ -166,9 +164,8 @@ class DecoderConfig(BaseNetworkConfig):
         dropout_rate: Dropout rate (from BaseNetworkConfig)
     """
 
-    # Decoder-specific required fields (dummy defaults for field ordering)
-    latent_dim: int = 0
-    output_shape: tuple[int, ...] = ()
+    latent_dim: int
+    output_shape: tuple[int, ...]
 
     # Decoder-specific optional fields
     output_activation: str | None = "sigmoid"
@@ -511,7 +508,8 @@ class CycleGANGeneratorConfig(GeneratorConfig):
     """
 
     # CycleGAN-specific required fields
-    input_shape: tuple[int, ...] = ()
+    latent_dim: int = 0
+    input_shape: tuple[int, ...]
 
     # CycleGAN-specific optional fields with defaults
     n_residual_blocks: int = 6

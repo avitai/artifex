@@ -144,9 +144,6 @@ src/artifex/generative_models/core/base.py
 src/artifex/generative_models/core/configuration/diffusion_config.py
     DOC503: Method `StableDiffusionConfig.__post_init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: ['ValueError']. Raised exceptions in the body: ['TypeError', 'ValueError'].
 --------------------
-src/artifex/generative_models/core/configuration/experiment_config.py
-    DOC503: Method `ExperimentConfig.__post_init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: ['ValueError']. Raised exceptions in the body: ['TypeError', 'ValueError'].
---------------------
 src/artifex/generative_models/core/configuration/gan_config.py
     DOC503: Method `CycleGANConfig.__post_init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: ['ValueError']. Raised exceptions in the body: ['TypeError', 'ValueError'].
 --------------------

@@ -81,8 +81,8 @@ class TestDataConfigValidation:
     """Test DataConfig validation."""
 
     def test_dataset_name_required(self):
-        """Test that dataset_name is required (validated in __post_init__)."""
-        with pytest.raises(ValueError, match="dataset_name cannot be empty"):
+        """Test that dataset_name is required."""
+        with pytest.raises(TypeError, match="required keyword-only argument: 'dataset_name'"):
             DataConfig(name="test-data")
 
     def test_dataset_name_empty_string(self):

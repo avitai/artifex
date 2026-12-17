@@ -63,9 +63,8 @@ class VAEConfig(BaseConfig):
 
     model_type: Literal["vae"] = dataclasses.field(default="vae", init=False)
 
-    # Required nested network configurations
-    encoder: EncoderConfig = dataclasses.field(default=None)  # type: ignore
-    decoder: DecoderConfig = dataclasses.field(default=None)  # type: ignore
+    encoder: EncoderConfig
+    decoder: DecoderConfig
 
     # VAE-specific parameters
     encoder_type: str = "dense"
@@ -80,12 +79,6 @@ class VAEConfig(BaseConfig):
         """
         # Call parent validation first
         super(VAEConfig, self).__post_init__()
-
-        # Validate required nested configs
-        if self.encoder is None:
-            raise ValueError("encoder config is required")
-        if self.decoder is None:
-            raise ValueError("decoder config is required")
 
         # Validate types
         if not isinstance(self.encoder, EncoderConfig):
@@ -243,7 +236,7 @@ class ConditionalVAEConfig(VAEConfig):
     )
 
     # ConditionalVAE-specific parameters
-    num_classes: int = 0  # Required, validated in __post_init__
+    num_classes: int
     condition_dim: int = 0  # Default to num_classes if 0
     condition_type: str = "concat"
 

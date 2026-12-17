@@ -165,9 +165,9 @@ class DiffusionConfig(BaseConfig):
 
     model_type: Literal["diffusion"] = dataclasses.field(default="diffusion", init=False)
 
-    # Nested configurations (backbone may be None when an external nnx.Module is injected)
-    backbone: BackboneConfig | None = None
-    noise_schedule: NoiseScheduleConfig = dataclasses.field(default=None)  # type: ignore
+    # None when the model is given its backbone as a module
+    backbone: BackboneConfig | None
+    noise_schedule: NoiseScheduleConfig
 
     # Diffusion-specific parameters
     input_shape: tuple[int, ...] = (32, 32, 3)  # (H, W, C) - JAX convention
@@ -182,9 +182,6 @@ class DiffusionConfig(BaseConfig):
             TypeError: If nested configs have wrong type
         """
         super(DiffusionConfig, self).__post_init__()
-
-        if self.noise_schedule is None:
-            raise ValueError("noise_schedule config is required")
 
         # Validate backbone type when provided - must be a BackboneConfig with backbone_type
         valid_backbone_types = (
@@ -253,7 +250,7 @@ class ConditionalDiffusionConfig(DiffusionConfig):
     """
 
     # Conditioning-specific parameters
-    conditioning_dim: int = 0  # Dummy default for field ordering
+    conditioning_dim: int
 
     def __post_init__(self) -> None:
         """Validate configuration after initialization."""
@@ -453,9 +450,9 @@ class LatentDiffusionConfig(DDPMConfig):
         default="latent_diffusion", init=False
     )
 
-    # Latent diffusion specific nested configs
-    encoder: EncoderConfig = dataclasses.field(default=None)  # type: ignore
-    decoder: DecoderConfig = dataclasses.field(default=None)  # type: ignore
+    backbone: BackboneConfig
+    encoder: EncoderConfig
+    decoder: DecoderConfig
 
     # Latent diffusion parameters
     latent_scale_factor: float = 0.18215
@@ -465,19 +462,15 @@ class LatentDiffusionConfig(DDPMConfig):
 
         Raises:
             ValueError: If any validation fails
-            TypeError: If encoder or decoder have wrong type
+            TypeError: If the backbone, encoder or decoder have the wrong type
         """
         super(LatentDiffusionConfig, self).__post_init__()
 
-        # Validate required nested configs
-        if self.backbone is None:
-            raise ValueError("backbone config is required")
-        if self.encoder is None:
-            raise ValueError("encoder config is required")
-        if self.decoder is None:
-            raise ValueError("decoder config is required")
-
-        # Validate types
+        # The base config accepts a missing backbone, for a module given to the model
+        if not isinstance(self.backbone, get_args(BackboneConfig)):
+            raise TypeError(
+                f"backbone must be a BackboneConfig, got {type(self.backbone).__name__}"
+            )
         if not isinstance(self.encoder, EncoderConfig):
             raise TypeError(f"encoder must be EncoderConfig, got {type(self.encoder).__name__}")
         if not isinstance(self.decoder, DecoderConfig):
@@ -526,8 +519,7 @@ class DiTConfig(BaseConfig):
         )
     """
 
-    # Required nested config
-    noise_schedule: NoiseScheduleConfig = dataclasses.field(default=None)  # type: ignore
+    noise_schedule: NoiseScheduleConfig
 
     # DiT architecture parameters
     patch_size: int = 2
@@ -554,8 +546,6 @@ class DiTConfig(BaseConfig):
         super(DiTConfig, self).__post_init__()
 
         # Validate noise_schedule
-        if self.noise_schedule is None:
-            raise ValueError("noise_schedule config is required")
         if not isinstance(self.noise_schedule, NoiseScheduleConfig):
             raise TypeError(
                 f"noise_schedule must be NoiseScheduleConfig, "
@@ -621,10 +611,10 @@ class StableDiffusionConfig(LatentDiffusionConfig):
         default="stable_diffusion", init=False
     )
 
-    backbone: UNet2DConditionBackboneConfig = dataclasses.field(default=None)  # type: ignore
+    backbone: UNet2DConditionBackboneConfig
 
     # Text conditioning parameters
-    text_embedding_dim: int = 512
+    text_embedding_dim: int = 768
     text_max_length: int = 77
     vocab_size: int = 10000
 

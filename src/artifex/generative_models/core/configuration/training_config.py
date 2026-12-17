@@ -41,8 +41,7 @@ class TrainingConfig(BaseConfig):
         wandb_project: W&B project name (optional, required if use_wandb=True)
     """
 
-    # Required nested config (has dummy default for dataclass field ordering)
-    optimizer: OptimizerConfig | None = None  # Will validate in __post_init__
+    optimizer: OptimizerConfig
 
     # Optional nested config
     scheduler: SchedulerConfig | None = None
@@ -71,9 +70,10 @@ class TrainingConfig(BaseConfig):
         # Call parent validation first
         super(TrainingConfig, self).__post_init__()
 
-        # Validate required nested config
-        if self.optimizer is None:
-            raise ValueError("optimizer is required and cannot be None")
+        if not isinstance(self.optimizer, OptimizerConfig):
+            raise TypeError(
+                f"optimizer must be OptimizerConfig, got {type(self.optimizer).__name__}"
+            )
 
         # Validate batch_size (must be positive)
         validate_positive_int(self.batch_size, "batch_size")

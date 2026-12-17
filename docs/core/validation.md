@@ -17,7 +17,6 @@ The live module currently provides helpers such as:
 - `validate_positive_float`
 - `validate_non_negative_float`
 - `validate_positive_tuple`
-- `validate_positive_int_tuple`
 - `validate_dropout_rate`
 - `validate_probability`
 - `validate_range`

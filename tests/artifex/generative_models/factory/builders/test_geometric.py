@@ -205,12 +205,8 @@ class TestGeometricBuilder:
             )
 
         # Missing network should fail
-        with pytest.raises(ValueError, match="network is required"):
-            PointCloudConfig(
-                name="invalid",
-                network=None,
-                num_points=1024,
-            )
+        with pytest.raises(TypeError, match="network"):
+            PointCloudConfig(name="invalid", num_points=1024)
 
     def test_mesh_config_validation(self):
         """Test MeshConfig validation."""
