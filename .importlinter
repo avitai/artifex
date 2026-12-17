@@ -1,0 +1,46 @@
+# Layering contracts, checked by `uv run lint-imports`. Kept outside pyproject.toml because
+# toml-sort reorders arrays and the order of a layers contract is its meaning.
+[importlinter]
+root_package = artifex
+include_external_packages = True
+
+[importlinter:contract:packages]
+name = cli on top, utils at the bottom; packages on one line are independent
+type = layers
+layers =
+    cli
+    benchmarks | configs | data
+    generative_models
+    utils
+containers =
+    artifex
+exhaustive = True
+
+[importlinter:contract:layers]
+name = the factory on top, core at the bottom; a package imports only from below it
+type = layers
+layers =
+    factory
+    training | inference
+    modalities
+    models
+    extensions
+    utils
+    core
+containers =
+    artifex.generative_models
+exhaustive = True
+
+[importlinter:contract:acyclic]
+name = no import cycle between sibling packages or modules, at any depth
+type = acyclic_siblings
+ancestors =
+    artifex
+
+[importlinter:contract:downstream]
+name = artifex does not import opifex, which depends on it
+type = forbidden
+source_modules =
+    artifex
+forbidden_modules =
+    opifex
