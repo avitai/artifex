@@ -114,19 +114,17 @@ def test_core_overview_docs_match_live_core_surface() -> None:
     assert payload["noise_schedule_module"] == "artifex.generative_models.core.protocols.training"
 
 
-def test_factory_package_exports_its_names_without_the_builders() -> None:
-    """The package imports the names it exports; a builder loads when a model needs it."""
+def test_factory_package_exports_its_names_only() -> None:
+    """The package holds the names it exports and not the types behind them."""
     payload = run_repo_json(
-        "import sys; from substrax.testing import report; "
+        "from substrax.testing import report; "
         "import artifex.generative_models.factory as factory; "
-        "prefix = 'artifex.generative_models.factory.builders.'; "
         "report({"
         "'all': list(factory.__all__), "
         "'missing': [name for name in factory.__all__ if name not in vars(factory)], "
         "'replaces_attribute_access': '__getattr__' in vars(factory), "
         "'has_registry_symbol': hasattr(factory, 'ModelTypeRegistry'), "
-        "'has_builder_symbol': hasattr(factory, 'ModelBuilder'), "
-        "'loaded_builders': sorted(name for name in sys.modules if name.startswith(prefix))"
+        "'has_builder_symbol': hasattr(factory, 'ModelBuilder')"
         "})"
     )
 
@@ -135,7 +133,6 @@ def test_factory_package_exports_its_names_without_the_builders() -> None:
     assert payload["replaces_attribute_access"] is False
     assert payload["has_registry_symbol"] is False
     assert payload["has_builder_symbol"] is False
-    assert payload["loaded_builders"] == []
 
 
 def test_extensions_package_exports_the_base_classes_only() -> None:

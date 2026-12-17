@@ -50,7 +50,16 @@ from artifex.generative_models.core.configuration.vae_config import (
     VQVAEConfig,
 )
 from artifex.generative_models.extensions.base import ModelExtension
+from artifex.generative_models.extensions.registry import get_extensions_registry
+from artifex.generative_models.factory.builders.autoregressive import AutoregressiveBuilder
+from artifex.generative_models.factory.builders.diffusion import DiffusionBuilder
+from artifex.generative_models.factory.builders.ebm import EBMBuilder
+from artifex.generative_models.factory.builders.flow import FlowBuilder
+from artifex.generative_models.factory.builders.gan import GANBuilder
+from artifex.generative_models.factory.builders.geometric import GeometricBuilder
+from artifex.generative_models.factory.builders.vae import VAEBuilder
 from artifex.generative_models.factory.registry import BuilderNotFoundError, ModelTypeRegistry
+from artifex.generative_models.modalities.registry import get_modality
 
 
 T = TypeVar("T")
@@ -85,32 +94,13 @@ class ModelFactory:
 
     def _register_default_builders(self):
         """Register all default builders."""
-        # Import builders lazily to avoid circular imports
-        from artifex.generative_models.factory.builders.diffusion import DiffusionBuilder
-        from artifex.generative_models.factory.builders.flow import FlowBuilder
-        from artifex.generative_models.factory.builders.gan import GANBuilder
-        from artifex.generative_models.factory.builders.vae import VAEBuilder
-
-        # Register the builders
-        self.registry.register("vae", VAEBuilder())
-        self.registry.register("gan", GANBuilder())
-        self.registry.register("diffusion", DiffusionBuilder())
-        self.registry.register("flow", FlowBuilder())
-
-        # EBM builder
-        from artifex.generative_models.factory.builders.ebm import EBMBuilder
-
-        self.registry.register("ebm", EBMBuilder())
-
-        # Autoregressive builder
-        from artifex.generative_models.factory.builders.autoregressive import AutoregressiveBuilder
-
         self.registry.register("autoregressive", AutoregressiveBuilder())
-
-        # Geometric builder
-        from artifex.generative_models.factory.builders.geometric import GeometricBuilder
-
+        self.registry.register("diffusion", DiffusionBuilder())
+        self.registry.register("ebm", EBMBuilder())
+        self.registry.register("flow", FlowBuilder())
+        self.registry.register("gan", GANBuilder())
         self.registry.register("geometric", GeometricBuilder())
+        self.registry.register("vae", VAEBuilder())
 
     def create(
         self,
@@ -156,8 +146,6 @@ class ModelFactory:
         # Apply modality as a post-build adapter step; the config type still
         # owns the base model family.
         if modality:
-            from artifex.generative_models.modalities.registry import get_modality
-
             modality_handler = get_modality(modality, rngs=rngs)
             if modality_handler is not None:
                 adapter = modality_handler.get_adapter(model_type)
@@ -326,8 +314,6 @@ def create_model_with_extensions(
     # Create extensions
     extensions: dict[str, ModelExtension] = {}
     if extensions_config:
-        from artifex.generative_models.extensions.registry import get_extensions_registry
-
         registry = get_extensions_registry()
 
         for ext_name, ext_config in extensions_config.items():
