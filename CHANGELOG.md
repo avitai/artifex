@@ -320,6 +320,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   channels gave an empty spectrogram, and a zero hop length failed inside the transform.
 - `ImageModalityConfig.resize_method` is used. `MultiScaleProcessor` always interpolated linearly,
   and skipped pixels when it shrank an image; it now averages them. An unknown method is refused.
+- `MultiScaleProcessor.combine_scales` pads a scale that is an odd number of pixels smaller than the
+  largest one. It failed on the mismatched shapes.
 
 ### Removed
 

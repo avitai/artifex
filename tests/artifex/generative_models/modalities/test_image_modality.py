@@ -153,6 +153,24 @@ class TestMultiScaleProcessor:
 
         assert jnp.array_equal(resized, image.repeat(2, axis=0).repeat(2, axis=1))
 
+    @pytest.mark.parametrize("scale", [32, 33])
+    def test_smaller_scales_are_centered_in_the_largest(self, scale):
+        """Combining pads a smaller scale to the largest, also by an odd number of pixels."""
+        config = ImageModalityConfig(height=64, width=64)
+        processor = MultiScaleProcessor(config, scales=[scale, 64], rngs=nnx.Rngs(0))
+
+        combined = processor.combine_scales(
+            processor.create_multi_scale_pyramid(jnp.ones((2, 64, 64, 3)))
+        )
+
+        assert combined.shape == (2, 2, 64, 64, 3)
+        start = (64 - scale) // 2
+        covered = combined[:, 0, :, :, 0] > 0
+        expected = (
+            jnp.zeros((64, 64), bool).at[start : start + scale, start : start + scale].set(True)
+        )
+        assert jnp.array_equal(covered, jnp.broadcast_to(expected, covered.shape))
+
 
 class TestImageModality:
     """Test ImageModality class."""
