@@ -214,7 +214,7 @@ class Discriminator(nnx.Module):
             rngs: Dropout keys for this call; required to train with dropout.
 
         Returns:
-            Discriminator output of shape (batch_size, 1) in range [0, 1]
+            Logits of shape (batch_size, 1): positive for samples it takes as real.
         """
         # Flatten input
         x = jnp.reshape(x, (x.shape[0], -1))
@@ -234,9 +234,7 @@ class Discriminator(nnx.Module):
             if self.dropout is not None:
                 x = self.dropout(x, rngs=rngs)
 
-        # Output layer with sigmoid activation for [0,1] range
-        x = self.output_layer(x)
-        return nnx.sigmoid(x)
+        return self.output_layer(x)
 
 
 class GAN(GenerativeModel):

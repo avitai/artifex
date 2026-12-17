@@ -218,7 +218,9 @@ Adversarial losses for training GANs and adversarial networks.
 
 ### Vanilla GAN Losses
 
-Original GAN formulation with binary cross-entropy.
+Binary cross-entropy of the original GAN, with the non-saturating generator loss. Both take the
+raw scores of the discriminator (logits), as every discriminator of artifex returns them. Do not
+apply a sigmoid first.
 
 ```python
 from artifex.generative_models.core.losses.adversarial import (
@@ -226,11 +228,11 @@ from artifex.generative_models.core.losses.adversarial import (
     vanilla_discriminator_loss
 )
 
-# Generator loss: -log(D(G(z)))
-g_loss = vanilla_generator_loss(fake_scores)
+# Generator loss: -log(sigmoid(D(G(z))))
+g_loss = vanilla_generator_loss(fake_logits)
 
-# Discriminator loss: -log(D(x)) - log(1 - D(G(z)))
-d_loss = vanilla_discriminator_loss(real_scores, fake_scores)
+# Discriminator loss: -log(sigmoid(D(x))) - log(1 - sigmoid(D(G(z))))
+d_loss = vanilla_discriminator_loss(real_logits, fake_logits)
 ```
 
 **Pros:** Simple, well-studied

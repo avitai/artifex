@@ -775,8 +775,7 @@
     "src/artifex/generative_models/models/gan/conditional.py": {
       "ANN204": 3,
       "B007": 1,
-      "PLR0402": 1,
-      "RET504": 1
+      "PLR0402": 1
     },
     "src/artifex/generative_models/models/gan/cyclegan.py": {
       "ANN003": 1,
@@ -792,8 +791,7 @@
     },
     "src/artifex/generative_models/models/gan/dcgan.py": {
       "ANN204": 3,
-      "PLR0402": 1,
-      "RET504": 1
+      "PLR0402": 1
     },
     "src/artifex/generative_models/models/gan/lsgan.py": {
       "ANN202": 1,
