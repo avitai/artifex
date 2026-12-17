@@ -176,6 +176,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `FLOW_PREDICTION_KEYS` to `core.model_outputs`, and `reduce_masked_per_sample_loss` to
   `core.losses`. `expand_dims_to_match` refuses an array with more axes than the target, and
   replaces `reshape_for_broadcast` and `ScoreDiffusionModel._expand_sigma`.
+- `extract_model_prediction` raises `KeyError` for an output dictionary with none of the requested
+  keys. It returned the dictionary's first value, whatever that was.
 
 ### Changed
 
