@@ -174,8 +174,11 @@ print(sample["audio"].shape)  # (16000,)
 ### Batching Multi-Modal Data
 
 ```python
+import numpy as np
+from datarax.core.index_words import to_words
+
 # Get batch from aligned dataset
-batch = dataset.get_batch(batch_size=32)
+batch = dataset.get_batch(to_words(np.arange(32)))
 
 print(batch["image"].shape)  # (32, 32, 32, 3)
 print(batch["text"].shape)  # (32, 50)
@@ -762,8 +765,7 @@ class TextToAudioGenerator(nnx.Module):
 ## Complete Multi-Modal Training Example
 
 ```python
-import jax
-import jax.numpy as jnp
+from datarax import Pipeline
 from flax import nnx
 
 # Setup
@@ -798,15 +800,20 @@ val_dataset = create_synthetic_multi_modal_dataset(
 # Training loop
 batch_size = 32
 num_epochs = 10
-key = jax.random.key(42)
+
+train_pipeline = Pipeline(
+    source=dataset,
+    stages=[],
+    batch_size=batch_size,
+    rngs=nnx.Rngs(0),
+    shuffle=True,
+    drop_last=True,
+)
+val_pipeline = Pipeline(source=val_dataset, stages=[], batch_size=batch_size, rngs=nnx.Rngs(0))
 
 for epoch in range(num_epochs):
-    num_batches = len(dataset) // batch_size
-
-    for i in range(num_batches):
-        # Get batch
-        batch = dataset.get_batch(batch_size)
-
+    train_pipeline.reset()  # Start the next pass: new order, all batches
+    for batch in train_pipeline:
         # Extract modalities
         images = batch["image"]
         texts = batch["text"]
@@ -834,11 +841,11 @@ for epoch in range(num_epochs):
         # params = optimizer.update(grads, params)
 
     # Validation
-    val_batches = len(val_dataset) // batch_size
-    for i in range(val_batches):
-        val_batch = val_dataset.get_batch(batch_size)
+    val_pipeline.reset()
+    for val_batch in val_pipeline:
         # Validation step
         # val_loss = validate_step(model, val_batch)
+        pass
 
     print(f"Epoch {epoch + 1}/{num_epochs} complete")
 ```
