@@ -49,7 +49,8 @@ registry also ships broader registry-backed family subpackages for:
 - `audio_processing`
 - `nlp`
 
-The top-level `artifex.generative_models.extensions` package remains a curated convenience barrel: it lazily exports the shared registry/base types plus the protein helpers that anchor the canonical typed-bundle workflow. The broader registry-backed family subpackages stay importable through their own package paths and through `get_extensions_registry()`.
+The package exports the base classes and the generic constraint helpers. Import the registry
+from `extensions.registry` and a family from its own subpackage.
 
 ## Curated Protein Surface
 
@@ -104,7 +105,7 @@ Use `get_extensions_registry()` to inspect registered extension classes and
 their capabilities:
 
 ```python
-from artifex.generative_models.extensions import get_extensions_registry
+from artifex.generative_models.extensions.registry import get_extensions_registry
 
 registry = get_extensions_registry()
 registry.get_extensions_for_modality("protein")
@@ -114,8 +115,7 @@ registry.get_extensions_for_modality("text")
 ```
 
 The registry is the authoritative discovery surface for the shipped shared
-extension families, even though the top-level barrel keeps curated convenience
-exports.
+extension families.
 
 ## Design Rules
 

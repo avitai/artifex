@@ -225,6 +225,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `version_id` and `hash`, takes its arguments by keyword, and has no `save` or `to_dict`. A
   version or hash that is not stored raises `LookupError`, and a file that cannot be read or has
   changed raises `ValueError`. `DateTimeEncoder` is gone.
+- **`artifex.generative_models.extensions` exports the base classes only.** Import
+  `ExtensionsRegistry`, `ExtensionType` and `get_extensions_registry` from
+  `extensions.registry`, and the classes of a family from its subpackage. `Extension`,
+  `LossExtension`, `CallbackExtension`, `EvaluationExtension`, `AugmentationExtension` and
+  `ModalityExtension` are now exported too.
 
 ### Changed
 
