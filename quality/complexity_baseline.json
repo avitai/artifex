@@ -74,9 +74,9 @@
     },
     "src/artifex/benchmarks/suites/multi_beta_vae_suite.py:method:MultiBetaVAEBenchmarkSuite.run_all": {
       "complexity": 13,
-      "endline": 501,
+      "endline": 497,
       "kind": "method",
-      "lineno": 450,
+      "lineno": 446,
       "path": "src/artifex/benchmarks/suites/multi_beta_vae_suite.py",
       "qualname": "MultiBetaVAEBenchmarkSuite.run_all",
       "rank": "C"
@@ -576,15 +576,6 @@
       "qualname": "create_encoder",
       "rank": "C"
     },
-    "src/artifex/generative_models/training/callbacks/logging.py:method:ProgressBarCallback.on_batch_end": {
-      "complexity": 11,
-      "endline": 602,
-      "kind": "method",
-      "lineno": 564,
-      "path": "src/artifex/generative_models/training/callbacks/logging.py",
-      "qualname": "ProgressBarCallback.on_batch_end",
-      "rank": "C"
-    },
     "src/artifex/generative_models/training/trainer.py:method:Trainer.train": {
       "complexity": 16,
       "endline": 595,
@@ -640,8 +631,8 @@
       "rank": "C"
     },
     "src/artifex/generative_models/utils/logging/metrics.py:method:MetricsLogger.compute_metrics": {
-      "complexity": 15,
-      "endline": 153,
+      "complexity": 13,
+      "endline": 145,
       "kind": "method",
       "lineno": 79,
       "path": "src/artifex/generative_models/utils/logging/metrics.py",
