@@ -286,6 +286,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an optimizer built afterwards trains their parameters and a checkpoint of the model holds their
   state, and a family objective reads their losses there. A name the model already uses is
   refused. It returns the extensions too, typed `dict[str, Extension]`.
+- `SampleBuffer` is an `nnx.Module` that takes the shape of one sample first, as in
+  `SampleBuffer((2,), capacity=8192)`. `sample_initial` no longer takes a `sample_shape`, the
+  `buffer` list is replaced by the `samples` array and its `count` and `write_index`, and
+  `num_samples` is an array. The buffer is part of the state of `EBM` and `DeepEBM`, so a checkpoint
+  of an earlier energy model does not load.
 
 ### Changed
 
@@ -485,6 +490,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An ignored label outside the vocabulary no longer makes the autoregressive loss NaN.
 - `AutoregressiveTrainer.generate` runs the model in inference mode and compiles once per shape. It
   used to run the model on a new shape for every token.
+- The energy models' `SampleBuffer` keeps its samples in arrays of fixed size. Before, a compiled
+  training step lost the stored samples, and a step that was not compiled made JAX compile again
+  for each new number of fresh starts and each new fill of the buffer.
+  `persistent_contrastive_divergence` returns samples that carry no gradient, and
+  `EBM.sample_from_buffer` returns stored samples only, without a share of fresh noise.
 
 ### Removed
 

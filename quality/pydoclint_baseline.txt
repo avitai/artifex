@@ -520,14 +520,6 @@ src/artifex/generative_models/models/energy/base.py
     DOC501: Method `EnergyFunction.__call__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `EnergyFunction.__call__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['NotImplementedError'].
 --------------------
-src/artifex/generative_models/models/energy/ebm.py
-    DOC501: Method `EBM.sample_from_buffer` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `EBM.sample_from_buffer` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['RuntimeError'].
---------------------
-src/artifex/generative_models/models/energy/mcmc.py
-    DOC501: Method `SampleBuffer.sample_initial` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `SampleBuffer.sample_initial` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
---------------------
 src/artifex/generative_models/models/flow/base.py
     DOC501: Method `FlowLayer.forward` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `FlowLayer.forward` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['NotImplementedError'].

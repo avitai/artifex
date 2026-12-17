@@ -83,8 +83,8 @@ EnergyTrainingConfig(training_method="cd", mcmc_steps=20)
 
 `training_method="pcd"` does not keep its chains: a step that is not compiled raises an
 error from the second call on, and a compiled step does not update the replay buffer. Use the
-loop of the [EBM guide](../user-guide/models/ebm-guide.md#basic-training-loop), which reads and
-writes the buffer outside the compiled update.
+loop of the [EBM guide](../user-guide/models/ebm-guide.md#basic-training-loop), which keeps its
+chains in the model's sample buffer.
 
 ### Score Matching
 

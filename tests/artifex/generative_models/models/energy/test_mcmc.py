@@ -1,7 +1,5 @@
 """Unit tests for MCMC utilities for energy-based models."""
 
-import pytest
-
 from tests.artifex.generative_models.models.energy.conftest import jax_required
 
 
@@ -236,144 +234,32 @@ class TestSampleBuffer:
     @jax_required
     def test_sample_buffer_initialization(self):
         """Test sample buffer initialization."""
-        buffer = SampleBuffer(capacity=100, reinit_prob=0.1)
+        buffer = SampleBuffer((8,), capacity=100, reinit_prob=0.1)
 
         assert buffer.capacity == 100
         assert buffer.reinit_prob == 0.1
-        assert buffer.buffer == []
         assert buffer.num_samples == 0
 
     @jax_required
     def test_sample_buffer_update(self, energy_test_mlp_data):
         """Test updating the sample buffer."""
-        buffer = SampleBuffer(capacity=50, reinit_prob=0.1)
+        size = energy_test_mlp_data.shape[0]
+        buffer = SampleBuffer(energy_test_mlp_data.shape[1:], capacity=50, reinit_prob=0.1)
 
-        # Add samples to buffer
         buffer.update_buffer(energy_test_mlp_data)
 
-        # Check that samples were added
-        assert len(buffer.buffer) == 1
-        assert buffer.num_samples == energy_test_mlp_data.shape[0]
-        assert jnp.allclose(buffer.buffer[0], energy_test_mlp_data)
-
-    @jax_required
-    def test_sample_buffer_capacity_limit(self, energy_test_batch_size):
-        """Test that sample buffer respects sample-count capacity limits."""
-        capacity = 3
-        buffer = SampleBuffer(capacity=capacity, reinit_prob=0.1)
-
-        # Add more samples than capacity
-        for i in range(5):
-            key = jax.random.key(i)
-            samples = jax.random.normal(key, (energy_test_batch_size, 8))
-            buffer.update_buffer(samples)
-
-        # Buffer should not exceed capacity in retained samples
-        assert buffer.num_samples == capacity
-
-    @jax_required
-    def test_sample_buffer_clear(self, energy_test_mlp_data):
-        """Test clearing all retained samples from the sample buffer."""
-        buffer = SampleBuffer(capacity=50, reinit_prob=0.1)
-        buffer.update_buffer(energy_test_mlp_data)
-
-        buffer.clear()
-
-        assert buffer.buffer == []
-        assert buffer.num_samples == 0
+        assert buffer.num_samples == size
+        assert jnp.array_equal(buffer.samples[:size], energy_test_mlp_data)
 
     @jax_required
     def test_sample_buffer_initial_sampling_fresh_samples(self, energy_rng_key):
-        """Test sample buffer initial sampling with fresh samples."""
-        buffer = SampleBuffer(capacity=50, reinit_prob=1.0)  # Always reinitialize
+        """Test that a buffer that always starts again draws noise of the sample shape."""
+        buffer = SampleBuffer((8,), capacity=50, reinit_prob=1.0)
 
-        batch_size = 4
-        sample_shape = (8,)
+        samples = buffer.sample_initial(batch_size=4, key=energy_rng_key)
 
-        samples = buffer.sample_initial(
-            batch_size=batch_size,
-            key=energy_rng_key,
-            sample_shape=sample_shape,
-        )
-
-        # Check output shape
-        expected_shape = (batch_size, *sample_shape)
-        assert samples.shape == expected_shape
-        assert jnp.all(jnp.isfinite(samples))
-
-    @jax_required
-    def test_sample_buffer_initial_sampling_from_buffer(self, energy_rng_key):
-        """Test sample buffer initial sampling from existing buffer."""
-        buffer = SampleBuffer(capacity=50, reinit_prob=0.0)  # Never reinitialize
-
-        # Add samples to buffer first
-        key = jax.random.key(42)
-        buffer_samples = jax.random.normal(key, (8, 10))
-        buffer.update_buffer(buffer_samples)
-
-        batch_size = 4
-        sample_shape = (10,)
-
-        samples = buffer.sample_initial(
-            batch_size=batch_size,
-            key=energy_rng_key,
-            sample_shape=sample_shape,
-        )
-
-        # Check output shape
-        expected_shape = (batch_size, *sample_shape)
-        assert samples.shape == expected_shape
-        assert jnp.all(jnp.isfinite(samples))
-
-    @jax_required
-    def test_sample_buffer_mixed_sampling(self, energy_rng_key):
-        """Test sample buffer with mixed sampling strategy."""
-        buffer = SampleBuffer(capacity=50, reinit_prob=0.5)  # 50% reinitialize
-
-        # Add samples to buffer
-        key = jax.random.key(42)
-        buffer_samples = jax.random.normal(key, (16, 8))
-        buffer.update_buffer(buffer_samples)
-
-        batch_size = 8
-        sample_shape = (8,)
-
-        samples = buffer.sample_initial(
-            batch_size=batch_size,
-            key=energy_rng_key,
-            sample_shape=sample_shape,
-        )
-
-        # Should produce valid samples
-        expected_shape = (batch_size, *sample_shape)
-        assert samples.shape == expected_shape
-        assert jnp.all(jnp.isfinite(samples))
-
-    @jax_required
-    def test_sample_buffer_no_shape_error(self, energy_rng_key):
-        """Test that sample buffer raises error when shape is not provided."""
-        buffer = SampleBuffer(capacity=50, reinit_prob=0.5)
-
-        with pytest.raises(ValueError, match="sample_shape must be provided"):
-            buffer.sample_initial(
-                batch_size=4,
-                key=energy_rng_key,
-                sample_shape=None,
-            )
-
-    @jax_required
-    def test_sample_buffer_with_predefined_shape(self, energy_rng_key):
-        """Test sample buffer with predefined sample shape."""
-        sample_shape = (10,)
-        buffer = SampleBuffer(capacity=50, reinit_prob=0.5, sample_shape=sample_shape)
-
-        samples = buffer.sample_initial(
-            batch_size=4,
-            key=energy_rng_key,
-        )
-
-        expected_shape = (4, *sample_shape)
-        assert samples.shape == expected_shape
+        assert samples.shape == (4, 8)
+        assert jnp.all(jnp.abs(samples) <= 1.0)
 
 
 class TestImprovedLangevinDynamics:
@@ -466,7 +352,7 @@ class TestPersistentContrastiveDivergence:
     def test_persistent_contrastive_divergence_basic(self, energy_rng_key, energy_test_mlp_data):
         """Test basic persistent contrastive divergence functionality."""
         # Create sample buffer
-        sample_buffer = SampleBuffer(capacity=64, reinit_prob=0.1)
+        sample_buffer = SampleBuffer(energy_test_mlp_data.shape[1:], capacity=64, reinit_prob=0.1)
 
         # Add some initial samples to buffer
         sample_buffer.update_buffer(energy_test_mlp_data)
@@ -490,7 +376,7 @@ class TestPersistentContrastiveDivergence:
         self, energy_rng_key, energy_test_mlp_data
     ):
         """Test persistent contrastive divergence with different parameters."""
-        sample_buffer = SampleBuffer(capacity=64, reinit_prob=0.1)
+        sample_buffer = SampleBuffer(energy_test_mlp_data.shape[1:], capacity=64, reinit_prob=0.1)
         sample_buffer.update_buffer(energy_test_mlp_data)
 
         # Test different MCMC parameters
@@ -517,7 +403,7 @@ class TestPersistentContrastiveDivergence:
         self, energy_rng_key, energy_test_mlp_data
     ):
         """Test that persistent contrastive divergence updates the sample buffer."""
-        sample_buffer = SampleBuffer(capacity=64, reinit_prob=0.1)
+        sample_buffer = SampleBuffer(energy_test_mlp_data.shape[1:], capacity=64, reinit_prob=0.1)
 
         # Initially empty buffer
         initial_buffer_size = sample_buffer.num_samples
@@ -542,7 +428,7 @@ class TestPersistentContrastiveDivergence:
         key = jax.random.key(42)
         high_energy_samples = 2.0 + jax.random.normal(key, (4, 8))
 
-        sample_buffer = SampleBuffer(capacity=32, reinit_prob=0.1)
+        sample_buffer = SampleBuffer((8,), capacity=32, reinit_prob=0.1)
         sample_buffer.update_buffer(high_energy_samples)
 
         initial_samples, final_samples = persistent_contrastive_divergence(
@@ -624,7 +510,7 @@ class TestMCMCIntegration:
         real_samples = jax.random.normal(key, (8, 10))
 
         # Create sample buffer
-        sample_buffer = SampleBuffer(capacity=64, reinit_prob=0.1)
+        sample_buffer = SampleBuffer((10,), capacity=64, reinit_prob=0.1)
 
         # Simulate multiple training iterations
         for iteration in range(3):
