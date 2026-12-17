@@ -319,9 +319,18 @@ class TestStyleGAN3Generator:
 
     def test_generator_sample(self, rng, generator):
         """Test generator sample method."""
-        out = generator.sample(num_samples=3, rngs=nnx.Rngs(rng))
+        out = generator.sample(n_samples=3, rngs=nnx.Rngs(rng))
 
         assert out.shape == (3, 16, 16, 3)
+
+    def test_generator_sample_applies_truncation(self, generator):
+        """Sampling passes the truncation settings to the mapping network."""
+        full = generator.sample(2, rngs=nnx.Rngs(7))
+        again = generator.sample(2, rngs=nnx.Rngs(7))
+        truncated = generator.sample(2, rngs=nnx.Rngs(7), truncation_psi=0.5)
+
+        assert jnp.array_equal(full, again)
+        assert not jnp.array_equal(full, truncated)
 
     def test_generator_jit_forward(self, rng, generator):
         """Test JIT compilation of generator forward pass."""
@@ -340,7 +349,7 @@ class TestStyleGAN3Generator:
 
         @nnx.jit
         def jit_sample(model, rngs):
-            return model.sample(num_samples=2, rngs=rngs)
+            return model.sample(n_samples=2, rngs=rngs)
 
         rngs = nnx.Rngs(jax.random.key(123))
         out = jit_sample(generator, rngs)

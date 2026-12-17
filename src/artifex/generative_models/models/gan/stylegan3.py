@@ -422,13 +422,27 @@ class StyleGAN3Generator(nnx.Module):
 
         return img
 
-    def sample(self, num_samples: int = 1, *, rngs: nnx.Rngs, **kwargs) -> jnp.ndarray:
-        """Sample images from the generator."""
-        # Sample latent codes
-        z = jax.random.normal(rngs.sample(), (num_samples, self.latent_dim))
+    def sample(
+        self,
+        n_samples: int = 1,
+        *,
+        rngs: nnx.Rngs,
+        truncation_psi: float = 1.0,
+        truncation_cutoff: int | None = None,
+    ) -> jnp.ndarray:
+        """Sample images from the generator.
 
-        # Generate images
-        return self(z, rngs=rngs, **kwargs)
+        Args:
+            n_samples: Number of images to generate.
+            rngs: Random streams for the latent codes and the synthesis noise.
+            truncation_psi: Truncation strength passed to the mapping network.
+            truncation_cutoff: Number of style layers the truncation applies to.
+
+        Returns:
+            Images of shape ``(n_samples, height, width, channels)``.
+        """
+        z = jax.random.normal(rngs.sample(), (n_samples, self.latent_dim))
+        return self(z, truncation_psi, truncation_cutoff, rngs=rngs)
 
 
 class StyleGAN3Discriminator(nnx.Module):

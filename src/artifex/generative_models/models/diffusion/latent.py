@@ -493,14 +493,14 @@ class LDMModel(DDPMModel):
 
     def sample(
         self,
-        num_samples: int,
+        n_samples: int,
         *,
         return_trajectory: bool = False,
     ) -> jax.Array | list[jax.Array]:
         """Sample from the model by generating in latent space.
 
         Args:
-            num_samples: Number of samples to generate
+            n_samples: Number of samples to generate
             return_trajectory: If True, return full trajectory
 
         Returns:
@@ -514,7 +514,7 @@ class LDMModel(DDPMModel):
             latent_shape = (self.latent_dim,)
 
         # Initialize noise in latent space
-        z = jax.random.normal(self.rngs.sample(), (num_samples, *latent_shape))
+        z = jax.random.normal(self.rngs.sample(), (n_samples, *latent_shape))
 
         # Get number of timesteps
         num_timesteps = self.noise_schedule.num_timesteps
@@ -523,7 +523,7 @@ class LDMModel(DDPMModel):
 
         # Reverse diffusion loop in latent space
         for t in range(num_timesteps - 1, -1, -1):
-            timesteps = jnp.full((num_samples,), t, dtype=jnp.int32)
+            timesteps = jnp.full((n_samples,), t, dtype=jnp.int32)
 
             # Predict noise in latent space
             # For spatial backbones, z is already spatial
