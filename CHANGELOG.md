@@ -58,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An objective may be an `nnx.Module` that holds state. `Trainer`, `train_epoch_staged` and
   `train_epoch_streaming` update it in the compiled step, and a `Trainer` checkpoint stores what
   the model does not hold as `extensions["objective"]`.
+- `AutoregressiveTrainer(config, extensions=...)` adds the weighted loss of each extension to the
+  cross-entropy and reports it under the extension's name.
 
 ### Breaking
 
@@ -272,6 +274,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `"exponential"` and `"inverse_sigmoid"` schedules of `AutoregressiveTrainingConfig` need a
   `sampling_decay_rate`, which has no default. The config is frozen and refuses options that do not
   describe one schedule, and tokens drawn from the model need a `key`.
+- **`AutoregressiveTrainer` is an `nnx.Module`.** Compile its step as
+  `nnx.jit(AutoregressiveTrainer.train_step)(trainer, model, optimizer, batch, key=key)`.
+  `create_loss_fn` returns an `AutoregressiveObjective` module.
 
 ### Changed
 
