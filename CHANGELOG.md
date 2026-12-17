@@ -315,6 +315,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `sigma_data` setting. `"snr"` is one for a noise prediction, as in Hang et al. (2023).
 - `AudioModalityConfig` and `ImageModalityConfig` refuse sizes that are not positive. Zero mel
   channels gave an empty spectrogram, and a zero hop length failed inside the transform.
+- `ImageModalityConfig.resize_method` is used. `MultiScaleProcessor` always interpolated linearly,
+  and skipped pixels when it shrank an image; it now averages them. An unknown method is refused.
 
 ### Removed
 

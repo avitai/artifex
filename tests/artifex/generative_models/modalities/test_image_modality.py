@@ -12,6 +12,7 @@ import jax
 import jax.numpy as jnp
 import pytest
 from flax import nnx
+from substrax.testing.accuracy import assert_forward_error
 
 from artifex.generative_models.core.configuration import (
     DecoderConfig,
@@ -26,6 +27,7 @@ from artifex.generative_models.modalities.image import (
     ImageModalityAdapter,
     ImageModalityConfig,
     ImageRepresentation,
+    MultiScaleProcessor,
 )
 from artifex.generative_models.modalities.registry import (
     _MODALITY_REGISTRY,
@@ -110,6 +112,46 @@ class TestImageModalityConfig:
         """A size of zero or less would produce empty images."""
         with pytest.raises(ValueError, match=f"{field} must be positive"):
             ImageModalityConfig(**{field: value})
+
+    def test_resize_method_must_be_known(self):
+        """An unknown method is refused when the configuration is built."""
+        with pytest.raises(ValueError, match="resize_method must be one of"):
+            ImageModalityConfig(resize_method="bilinaer")
+
+
+class TestMultiScaleProcessor:
+    """Resizing follows the configured method."""
+
+    @staticmethod
+    def stripes(size: int) -> jax.Array:
+        """Return an image with one bright column in every four, so its mean is a quarter."""
+        columns = (jnp.arange(size) % 4 == 0).astype(jnp.float32)
+        return jnp.broadcast_to(columns[None, :, None], (size, size, 3))
+
+    @staticmethod
+    def processor(method: str) -> MultiScaleProcessor:
+        """Return a processor that resizes with ``method``."""
+        config = ImageModalityConfig(height=64, width=64, resize_method=method)
+        return MultiScaleProcessor(config, rngs=nnx.Rngs(0))
+
+    def test_bilinear_shrinking_averages_the_pixels_it_covers(self):
+        """Shrinking by four keeps the brightness, so no column is skipped."""
+        resized = self.processor("bilinear").resize_image(self.stripes(64), (16, 16))
+
+        assert resized.shape == (16, 16, 3)
+        # The first and last columns reach past the border and weigh fewer pixels.
+        interior = resized[:, 1:-1]
+        assert_forward_error(
+            interior, jnp.full_like(interior, 0.25), condition=1.0, what="mean brightness"
+        )
+
+    def test_nearest_resizing_copies_pixels(self):
+        """Nearest enlarging by two repeats each pixel and makes no new value."""
+        image = jax.random.normal(jax.random.key(0), (4, 4, 3))
+
+        resized = self.processor("nearest").resize_image(image, (8, 8))
+
+        assert jnp.array_equal(resized, image.repeat(2, axis=0).repeat(2, axis=1))
 
 
 class TestImageModality:
