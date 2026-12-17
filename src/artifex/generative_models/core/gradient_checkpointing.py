@@ -19,15 +19,15 @@ import jax
 from flax import nnx
 
 
-# ---------------------------------------------------------------------------
-# Named checkpoint policies
-# ---------------------------------------------------------------------------
+# The names are those of ``jax.checkpoint_policies``.
 CHECKPOINT_POLICIES: dict[str, Callable[..., bool]] = {
-    "dots_saveable": jax.checkpoint_policies.dots_with_no_batch_dims_saveable,
-    "everything_saveable": jax.checkpoint_policies.everything_saveable,
-    "nothing_saveable": jax.checkpoint_policies.nothing_saveable,
-    "checkpoint_dots": jax.checkpoint_policies.checkpoint_dots,
-    "checkpoint_dots_no_batch": jax.checkpoint_policies.checkpoint_dots_with_no_batch_dims,
+    name: getattr(jax.checkpoint_policies, name)
+    for name in (
+        "dots_saveable",
+        "dots_with_no_batch_dims_saveable",
+        "everything_saveable",
+        "nothing_saveable",
+    )
 }
 
 

@@ -206,6 +206,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `GlowConfig.image_shape` has to hold three positive sizes, and `ExperimentConfig` and
   `TrainingConfig` refuse nested configs of another type.
 - Removed `validate_positive_int_tuple`, a second name for `validate_positive_tuple`.
+- **Checkpoint policies have JAX's names.** `apply_remat(policy=...)` and
+  `resolve_checkpoint_policy` accept `dots_saveable`, `dots_with_no_batch_dims_saveable`,
+  `everything_saveable` and `nothing_saveable`. `dots_saveable` used to select
+  `dots_with_no_batch_dims_saveable`; it now also keeps batched matrix products, which
+  takes more memory. `checkpoint_dots` and `checkpoint_dots_no_batch` are removed.
 
 ### Changed
 
