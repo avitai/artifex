@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `CallbackExtension.is_due(step)` says whether a hook that works every `frequency` steps runs.
 - `core.sampling.inference_view(model)` returns a view of a model with dropout off and batch
   normalisation on its running statistics. The model keeps its own mode.
+- `AudioModalityConfig.time_steps` and `AudioModalityConfig.sample_shape` give the length and the
+  shape of a clip of a given duration.
 
 ### Breaking
 
@@ -324,6 +326,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and skipped pixels when it shrank an image; it now averages them. An unknown method is refused.
 - `MultiScaleProcessor.combine_scales` pads a scale that is an odd number of pixels smaller than the
   largest one. It failed on the mismatched shapes.
+- `generate(duration=...)` sets the length of the clips in `BaseAudioModel`, and in `AudioModality`
+  for spectrograms. Both used the configured duration. A duration that is not positive raises
+  `ValueError`, where 0 used to mean the configured duration.
 
 ### Removed
 
