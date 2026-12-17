@@ -234,6 +234,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `WaveNetResidualBlock`, `BaseModalityConfig` for `modalities.ModalityConfig`, and
   `ModelCreationConfig` for `factory.core.DataclassConfig`. `GenerativeModelType`, which was
   `Any`, and `RealNVP.params`, which was always empty, are removed too.
+- **`SequenceAugmentationProcessor` takes `rngs` at each call, not in its constructor.** It
+  follows `train()` and `eval()`; the `deterministic` arguments are gone. Each shuffle window
+  now has its own order, the last short window is shuffled too, the shuffle works under `jit`,
+  and a substitute is never a special token.
 
 ### Changed
 

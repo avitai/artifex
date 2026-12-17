@@ -52,7 +52,7 @@ def test_a_config_without_text_settings_takes_the_defaults():
         TextProcessor,
         TokenizationProcessor,
         PositionEncodingProcessor,
-        SequenceAugmentationProcessor,
+        lambda config, rngs: SequenceAugmentationProcessor(config),
     ],
 )
 def test_every_consumer_reads_the_same_settings(consumer):
