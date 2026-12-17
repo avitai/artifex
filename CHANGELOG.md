@@ -456,6 +456,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Trainer.evaluate` leave the state of the model and of the objective as it was.
 - Extension losses are computed from the outputs of the step's own forward pass. `Trainer` ran the
   model a second time for them, and passed no outputs when the batch had no `input` key.
+- `Trainer` compiles its step once for a model with a parameter made from a Python number. Such a
+  parameter is weakly typed, and the second step used to compile again.
 
 ### Removed
 
