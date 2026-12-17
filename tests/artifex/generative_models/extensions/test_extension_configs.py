@@ -7,6 +7,7 @@ following TDD principles.
 import dataclasses
 import math
 
+import optax
 import pytest
 
 from artifex.generative_models.core.configuration import (
@@ -23,7 +24,6 @@ from artifex.generative_models.core.configuration import (
     ExtensionPipelineConfig,
     FlatBottomConstraintConfig,
     ImageAugmentationConfig,
-    LossExtensionConfig,
     ModalityExtensionConfig,
     PotentialGuidanceConfig,
     ProteinDihedralConfig,
@@ -260,35 +260,23 @@ class TestSamplingExtensionConfig:
 
 
 # =============================================================================
-# LossExtensionConfig Tests
+# Loss Weight Tests
 # =============================================================================
 
 
-class TestLossExtensionConfig:
-    """Tests for LossExtensionConfig class."""
+class TestExtensionLossWeight:
+    """Tests for the weight an extension configuration carries."""
 
-    def test_create_with_defaults(self):
-        """Test creating LossExtensionConfig with default values."""
-        config = LossExtensionConfig(name="loss")
+    def test_a_schedule_is_accepted_as_the_weight(self):
+        """An optax schedule is stored as given."""
+        schedule = optax.linear_schedule(0.0, 1.0, transition_steps=10)
 
-        assert config.weight_schedule == "constant"
-        assert config.warmup_steps == 0
+        assert ExtensionConfig(name="loss", weight=schedule).weight is schedule
 
-    def test_valid_weight_schedules(self):
-        """Test all valid weight schedule options."""
-        for schedule in ["constant", "linear", "cosine", "exponential"]:
-            config = LossExtensionConfig(name="test", weight_schedule=schedule)
-            assert config.weight_schedule == schedule
-
-    def test_invalid_weight_schedule_raises_error(self):
-        """Test that invalid weight_schedule raises ValueError."""
-        with pytest.raises(ValueError, match="weight_schedule must be one of"):
-            LossExtensionConfig(name="test", weight_schedule="invalid")
-
-    def test_negative_warmup_steps_raises_error(self):
-        """Test that negative warmup_steps raises ValueError."""
-        with pytest.raises(ValueError, match="warmup_steps must be non-negative"):
-            LossExtensionConfig(name="test", warmup_steps=-1)
+    def test_a_negative_weight_is_refused(self):
+        """A constant weight must be non-negative."""
+        with pytest.raises(ValueError, match="weight must be non-negative"):
+            ExtensionConfig(name="loss", weight=-1.0)
 
 
 # =============================================================================

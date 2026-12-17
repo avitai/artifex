@@ -27,7 +27,6 @@ from artifex.generative_models.core.configuration import (
     FlatBottomConstraintConfig,
     HyperparamSearchConfig,
     InferenceConfig,
-    LossExtensionConfig,
     ModalityExtensionConfig,
     OptimizerConfig,
     ParameterDistribution,
@@ -78,7 +77,6 @@ __all__ = [
     "ProteinMixinConfig",
     "ArchitectureExtensionConfig",
     "SamplingExtensionConfig",
-    "LossExtensionConfig",
     "EvaluationExtensionConfig",
     "ModalityExtensionConfig",
     # Inference configs

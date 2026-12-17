@@ -361,7 +361,9 @@ class Trainer:
                     if ext.is_enabled():
                         ext_loss_fn = getattr(ext, "loss_fn", None)
                         if ext_loss_fn is not None:
-                            weighted_loss = ext.weight * ext_loss_fn(batch, model_outputs)
+                            weighted_loss = ext.get_weight(step_index) * ext_loss_fn(
+                                batch, model_outputs
+                            )
                             ext_losses[f"{ext_name}_loss"] = weighted_loss
                             total_ext_loss = total_ext_loss + weighted_loss
                 return base_loss + total_ext_loss, {**base_metrics, **ext_losses}

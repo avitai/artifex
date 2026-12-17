@@ -330,13 +330,18 @@ class GraphModel(GeometricModel):
         """
         auxiliary = auxiliary or {}
 
-        def loss_fn(batch: dict[str, jax.Array], outputs: Any, **kwargs) -> dict[str, jax.Array]:
+        def loss_fn(
+            batch: dict[str, jax.Array],
+            outputs: Any,
+            *,
+            step: jax.Array | int | None = None,
+        ) -> dict[str, jax.Array]:
             """Calculate loss for graph generation.
 
             Args:
                 batch: Batch of data with ground truth
                 outputs: Model outputs
-                **kwargs: Additional keyword arguments
+                step: Training step, for extension weights given as a schedule
 
             Returns:
                 dictionary with losses
@@ -383,7 +388,7 @@ class GraphModel(GeometricModel):
                     losses["feat_loss"] = jnp.mean((pred_node_features - target_node_features) ** 2)
 
             # Get extension losses
-            extension_losses = self.get_extension_losses(batch, outputs, **kwargs)
+            extension_losses = self.get_extension_losses(batch, outputs, step=step)
             losses.update(extension_losses)
 
             # Compute total loss (sum of all losses)

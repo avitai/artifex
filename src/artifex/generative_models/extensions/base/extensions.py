@@ -6,20 +6,22 @@ implementations.
 
 Extension Hierarchy:
 - Extension (base)
-  - ModelExtension (processes outputs, provides loss)
-    - ConstraintExtension (validates/projects outputs)
+  - LossExtension (adds a loss term)
+    - ModelExtension (processes outputs)
+      - ConstraintExtension (validates/projects outputs)
   - AugmentationExtension (data augmentation)
   - SamplingExtension (modifies generation)
-  - LossExtension (modular loss terms)
   - EvaluationExtension (metrics computation)
   - CallbackExtension (training lifecycle hooks)
   - ModalityExtension (modality-specific preprocessing)
 """
 
+import dataclasses
 from typing import Any
 
 import jax
 import jax.numpy as jnp
+import optax
 from flax import nnx
 from substrax.callbacks import BaseCallback
 
@@ -29,7 +31,6 @@ from artifex.generative_models.core.configuration import (
     ConstraintExtensionConfig,
     EvaluationExtensionConfig,
     ExtensionConfig,
-    LossExtensionConfig,
     ModalityExtensionConfig,
     SamplingExtensionConfig,
 )
@@ -99,19 +100,59 @@ class Extension(nnx.Module):
         Args:
             value: New enabled state.
         """
-        import dataclasses
-
         # Replace config with updated version (configs are frozen dataclasses)
         self.config = dataclasses.replace(self.config, enabled=value)
 
     @property
-    def weight(self) -> float:
-        """Get the extension weight.
+    def weight(self) -> float | optax.Schedule:
+        """Get the configured loss weight: a number, or a schedule of the training step."""
+        return self.config.weight
+
+    def get_weight(self, step: jax.Array | int | None = None) -> jax.Array | float:
+        """Return the loss weight at a training step.
+
+        Args:
+            step: Training step, required when the weight is a schedule. It may be traced.
 
         Returns:
-            Weight for the extension's contribution.
+            The weight at ``step``.
+
+        Raises:
+            ValueError: If the weight is a schedule and ``step`` is ``None``.
         """
-        return self.config.weight
+        weight = self.config.weight
+        if not callable(weight):
+            return weight
+        if step is None:
+            raise ValueError(f"the weight of extension {self.config.name!r} needs a step")
+        return jnp.asarray(weight(step))
+
+
+# =============================================================================
+# Loss Extension
+# =============================================================================
+
+
+class LossExtension(Extension):
+    """Extension that contributes a loss term to a training objective."""
+
+    def loss_fn(self, batch: dict[str, Any], model_outputs: Any) -> jax.Array:
+        """Compute the raw loss.
+
+        ``extension_losses`` applies the weight, so an implementation returns its loss
+        without it. The loss runs inside the compiled training step.
+
+        Args:
+            batch: Batch of data.
+            model_outputs: Outputs from the model.
+
+        Returns:
+            Scalar loss, without the extension's weight.
+
+        Raises:
+            NotImplementedError: Must be implemented by subclass.
+        """
+        raise NotImplementedError("Must be implemented by subclass")
 
 
 # =============================================================================
@@ -119,7 +160,7 @@ class Extension(nnx.Module):
 # =============================================================================
 
 
-class ModelExtension(Extension):
+class ModelExtension(LossExtension):
     """Extension that processes model outputs and provides auxiliary loss.
 
     ModelExtensions can:
@@ -144,21 +185,9 @@ class ModelExtension(Extension):
         """
         raise NotImplementedError("Must be implemented by subclass")
 
-    def loss_fn(self, batch: dict[str, Any], model_outputs: Any, **kwargs: Any) -> jax.Array:
-        """Calculate extension-specific loss.
-
-        This method should be pure JAX operations for JIT compatibility.
-
-        Args:
-            batch: Batch of data.
-            model_outputs: Outputs from the model.
-            **kwargs: Additional keyword arguments.
-
-        Returns:
-            Extension-specific loss (scalar JAX array).
-        """
-        if not self.is_enabled():
-            return jnp.array(0.0)
+    def loss_fn(self, batch: dict[str, Any], model_outputs: Any) -> jax.Array:
+        """Return zero: a model extension without a loss term of its own adds none."""
+        del batch, model_outputs
         return jnp.array(0.0)
 
 
@@ -183,8 +212,6 @@ class ConstraintExtension(ModelExtension):
             config: Constraint extension configuration.
             rngs: Optional random number generator keys.
         """
-        # Accept both ExtensionConfig and ConstraintExtensionConfig
-        # for flexibility in subclasses
         super().__init__(config, rngs=rngs)
 
     def validate(self, outputs: Any) -> dict[str, jax.Array]:
@@ -202,17 +229,14 @@ class ConstraintExtension(ModelExtension):
         raise NotImplementedError("Must be implemented by subclass")
 
     def project(self, outputs: Any) -> Any:
-        """Project outputs to satisfy constraints.
+        """Return outputs that satisfy the constraint; the base class changes nothing.
 
         Args:
             outputs: Model outputs to project.
 
         Returns:
-            Projected outputs that satisfy constraints.
+            The projected outputs.
         """
-        if not self.is_enabled():
-            return outputs
-        # Default: no projection
         return outputs
 
 
@@ -348,85 +372,6 @@ class SamplingExtension(Extension):
             Post-processed sample.
         """
         return sample
-
-
-# =============================================================================
-# Loss Extension
-# =============================================================================
-
-
-class LossExtension(Extension):
-    """Extension providing modular loss components.
-
-    LossExtensions enable composable loss functions with:
-    - Weight scheduling during training
-    - Warmup periods
-    - Dynamic loss computation
-    """
-
-    def __init__(self, config: LossExtensionConfig, *, rngs: nnx.Rngs | None = None) -> None:
-        """Initialize the loss extension.
-
-        Args:
-            config: Loss extension configuration.
-            rngs: Optional random number generator keys.
-        """
-        super().__init__(config, rngs=rngs)
-
-    def compute_loss(
-        self, predictions: Any, targets: Any, context: dict[str, Any]
-    ) -> tuple[jax.Array, dict[str, jax.Array]]:
-        """Compute the extension loss.
-
-        Args:
-            predictions: Model predictions.
-            targets: Ground truth targets.
-            context: Additional context.
-
-        Returns:
-            Tuple of (loss_value, metrics_dict).
-
-        Raises:
-            NotImplementedError: Must be implemented by subclass.
-        """
-        raise NotImplementedError("Must be implemented by subclass")
-
-    def get_weight_at_step(self, step: int) -> float:
-        """Get the loss weight at a given training step.
-
-        Implements weight scheduling based on config.
-
-        Args:
-            step: Current training step.
-
-        Returns:
-            Weight value at this step.
-        """
-        config = self.config
-        if not isinstance(config, LossExtensionConfig):
-            return self.weight
-
-        schedule = config.weight_schedule
-        warmup = config.warmup_steps
-
-        if schedule == "constant" or warmup == 0:
-            return self.weight
-
-        if step >= warmup:
-            return self.weight
-
-        progress = step / max(1, warmup)
-
-        if schedule == "linear":
-            return self.weight * progress
-        elif schedule == "cosine":
-            import math
-
-            return self.weight * (1 - math.cos(math.pi * progress)) / 2
-        elif schedule == "exponential":
-            return self.weight * (1 - (1 - progress) ** 2)
-
-        return self.weight
 
 
 # =============================================================================

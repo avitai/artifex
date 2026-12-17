@@ -153,7 +153,6 @@ def _interval_metrics(
     excess: jax.Array,
     penalty: jax.Array,
     *,
-    weight: float,
     mask: jax.Array | None = None,
 ) -> dict[str, jax.Array]:
     """Compute pure-array interval validation metrics."""
@@ -164,12 +163,12 @@ def _interval_metrics(
         mean_violation = _masked_mean(masked_excess, active)
         violation_rate = _masked_mean(violated, active)
         max_violation = jnp.max(masked_excess)
-        loss = jnp.asarray(weight, dtype=penalty.dtype) * _masked_mean(penalty, active)
+        loss = _masked_mean(penalty, active)
     else:
         mean_violation = jnp.mean(excess)
         violation_rate = jnp.mean((excess > 0.0).astype(excess.dtype))
         max_violation = jnp.max(excess)
-        loss = jnp.asarray(weight, dtype=penalty.dtype) * jnp.mean(penalty)
+        loss = jnp.mean(penalty)
 
     return {
         "loss": loss,
@@ -233,26 +232,23 @@ class _IntervalConstraint(ConstraintExtension):
             tolerance=self.config.tolerance,
         )
         mask = _extract_mask(inputs, self.config.mask_key)
-        return _interval_metrics(
-            excess, self._penalty(values), weight=self.config.weight, mask=mask
-        )
+        return _interval_metrics(excess, self._penalty(values), mask=mask)
 
     def loss_fn(self, batch: dict[str, Any], model_outputs: Any) -> jax.Array:
-        """Average the penalty over the entries the mask keeps, and weight it.
+        """Average the penalty over the entries the mask keeps.
 
         Args:
             batch: Batch mapping, which may hold ``config.mask_key``.
             model_outputs: Array or mapping containing ``config.value_key``.
 
         Returns:
-            Scalar loss, times the extension's weight.
+            Scalar loss, without the extension's weight.
         """
         values = _extract_array(model_outputs, self.config.value_key)
         if not self.is_enabled():
             return jnp.asarray(0.0, dtype=values.dtype)
-        penalty = self._penalty(values)
         mask = _extract_mask(batch, self.config.mask_key)
-        return jnp.asarray(self.config.weight, dtype=penalty.dtype) * _masked_mean(penalty, mask)
+        return _masked_mean(self._penalty(values), mask)
 
     def validate(self, outputs: Any) -> dict[str, jax.Array]:
         """Return the violation metrics of outputs, every entry included.

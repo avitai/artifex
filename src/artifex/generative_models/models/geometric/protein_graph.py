@@ -468,11 +468,14 @@ class ProteinGraphModel(GraphModel):
         base_loss_fn = super().get_loss_fn(auxiliary)
 
         def protein_loss_fn(
-            batch: dict[str, jax.Array], outputs: Any, **kwargs
+            batch: dict[str, jax.Array],
+            outputs: Any,
+            *,
+            step: jax.Array | int | None = None,
         ) -> dict[str, jax.Array]:
             """Calculate protein graph losses without fabricating placeholders."""
             graph_batch = self._protein_batch_to_loss_targets(batch)
-            losses: dict[str, jax.Array] = base_loss_fn(graph_batch, outputs, **kwargs)
+            losses: dict[str, jax.Array] = base_loss_fn(graph_batch, outputs, step=step)
 
             if "atom_positions" in batch and "atom_positions" in outputs:
                 target_pos = batch["atom_positions"]

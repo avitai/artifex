@@ -11,12 +11,10 @@ from flax import nnx
 
 from artifex.generative_models.core.configuration import (
     ExtensionConfig,
-    LossExtensionConfig,
     OptimizerConfig,
     TrainingConfig,
 )
 from artifex.generative_models.extensions.base import (
-    LossExtension,
     ModelExtension,
 )
 
@@ -50,17 +48,6 @@ class TestExtension(ModelExtension):
         if model_outputs is not None:
             return jnp.mean(jnp.square(model_outputs))
         return jnp.array(0.1)
-
-
-class TestLossExtension(LossExtension):
-    """Test loss extension with weight scheduling."""
-
-    def compute_loss(self, predictions, targets, context):
-        if predictions is None:
-            loss = jnp.array(0.0)
-        else:
-            loss = jnp.mean(jnp.abs(predictions))
-        return loss, {"abs_mean": float(loss)}
 
 
 class TestTrainerExtensionIntegration:
@@ -296,74 +283,3 @@ class TestTrainerExtensionIntegration:
         # Gradients should exist and not be NaN
         assert grads.shape == model_outputs.shape
         assert not jnp.any(jnp.isnan(grads))
-
-
-class TestLossExtensionWeightScheduling:
-    """Test loss extension weight scheduling."""
-
-    @pytest.fixture
-    def rngs(self):
-        return nnx.Rngs(42)
-
-    def test_constant_weight_schedule(self, rngs):
-        """Test constant weight schedule returns same weight."""
-        config = LossExtensionConfig(
-            name="constant",
-            weight=2.0,
-            weight_schedule="constant",
-            warmup_steps=100,
-        )
-        ext = TestLossExtension(config, rngs=rngs)
-
-        # Weight should be constant at all steps
-        assert ext.get_weight_at_step(0) == 2.0
-        assert ext.get_weight_at_step(50) == 2.0
-        assert ext.get_weight_at_step(100) == 2.0
-        assert ext.get_weight_at_step(200) == 2.0
-
-    def test_linear_warmup_schedule(self, rngs):
-        """Test linear weight warmup."""
-        config = LossExtensionConfig(
-            name="linear",
-            weight=1.0,
-            weight_schedule="linear",
-            warmup_steps=100,
-        )
-        ext = TestLossExtension(config, rngs=rngs)
-
-        # Weight should increase linearly during warmup
-        assert ext.get_weight_at_step(0) == 0.0
-        assert abs(ext.get_weight_at_step(50) - 0.5) < 0.01
-        assert ext.get_weight_at_step(100) == 1.0
-        assert ext.get_weight_at_step(200) == 1.0  # After warmup, full weight
-
-    def test_cosine_warmup_schedule(self, rngs):
-        """Test cosine weight warmup."""
-        config = LossExtensionConfig(
-            name="cosine",
-            weight=1.0,
-            weight_schedule="cosine",
-            warmup_steps=100,
-        )
-        ext = TestLossExtension(config, rngs=rngs)
-
-        # Cosine warmup starts at 0 and ends at 1
-        assert ext.get_weight_at_step(0) == 0.0
-        assert ext.get_weight_at_step(100) == 1.0
-        # Midpoint should be around 0.5 for cosine
-        mid_weight = ext.get_weight_at_step(50)
-        assert 0.4 < mid_weight < 0.6
-
-    def test_no_warmup_when_zero_steps(self, rngs):
-        """Test that zero warmup steps means immediate full weight."""
-        config = LossExtensionConfig(
-            name="no_warmup",
-            weight=2.0,
-            weight_schedule="linear",
-            warmup_steps=0,
-        )
-        ext = TestLossExtension(config, rngs=rngs)
-
-        # Should be full weight immediately
-        assert ext.get_weight_at_step(0) == 2.0
-        assert ext.get_weight_at_step(50) == 2.0
