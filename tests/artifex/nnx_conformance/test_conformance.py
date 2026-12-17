@@ -110,7 +110,7 @@ def test_every_nnx_module_in_the_package_has_a_case_or_an_exemption() -> None:
 
 
 def test_every_case_and_exemption_names_a_class_of_its_own() -> None:
-    """A case keyed by an alias (``ResidualBlock = Conv2DResidualBlock``) runs a class twice."""
+    """A case keyed by a second name for a class runs that class twice."""
     classes = set(module_classes(artifex))
 
     assert "artifex.generative_models.core.layers.mlp.MLP" in classes

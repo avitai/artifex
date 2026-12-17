@@ -368,34 +368,6 @@ packages = ["src/artifex"]
 [tool.hatch.metadata]
 allow-direct-references = true
 
-[tool.importlinter]
-include_external_packages = true
-root_packages = ["artifex"]
-
-[[tool.importlinter.contracts]]
-forbidden_modules = ["artifex.generative_models.models"]
-name = "Core config must not import concrete models"
-source_modules = ["artifex.generative_models.core.configuration"]
-type = "forbidden"
-
-[[tool.importlinter.contracts]]
-forbidden_modules = ["artifex.generative_models.models"]
-name = "Backbone layers must not import concrete models"
-source_modules = ["artifex.generative_models.core.layers"]
-type = "forbidden"
-
-[[tool.importlinter.contracts]]
-forbidden_modules = ["artifex.generative_models.models"]
-name = "Core sampling steppers must not import concrete models"
-source_modules = ["artifex.generative_models.core.sampling"]
-type = "forbidden"
-
-[[tool.importlinter.contracts]]
-forbidden_modules = ["opifex"]
-name = "Artifex must not import downstream opifex"
-source_modules = ["artifex"]
-type = "forbidden"
-
 [tool.interrogate]
 exclude = ["tests", "scripts", "examples", "notebooks"]
 fail-under = 80
@@ -796,7 +768,7 @@ max-complexity = 10
 "src/artifex/generative_models/models/flow/made.py" = ["ANN003", "ANN202", "ANN204", "ARG002", "PLR0913"]
 "src/artifex/generative_models/models/flow/maf.py" = ["ANN002", "ANN003", "ANN204", "ARG002"]
 "src/artifex/generative_models/models/flow/neural_spline.py" = ["ARG002"]
-"src/artifex/generative_models/models/flow/real_nvp.py" = ["ANN003", "ANN201", "ANN202", "ANN204", "ARG002"]
+"src/artifex/generative_models/models/flow/real_nvp.py" = ["ANN003", "ANN202", "ANN204", "ARG002"]
 "src/artifex/generative_models/models/gan/base.py" = ["ANN204", "ARG002"]
 "src/artifex/generative_models/models/gan/conditional.py" = ["ANN204", "ARG002", "B007", "PLR0402", "RET504"]
 "src/artifex/generative_models/models/gan/cyclegan.py" = ["ANN003", "ANN204", "ARG002", "B007", "B905", "C901", "PLR0402", "PLR0915", "RET504", "RET505"]

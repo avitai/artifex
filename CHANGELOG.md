@@ -222,6 +222,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `version_id` and `hash`, takes its arguments by keyword, and has no `save` or `to_dict`. A
   version or hash that is not stored raises `LookupError`, and a file that cannot be read or has
   changed raises `ValueError`. `DateTimeEncoder` is gone.
+- **`artifex.generative_models.extensions` exports the base classes only.** Import
+  `ExtensionsRegistry`, `ExtensionType` and `get_extensions_registry` from
+  `extensions.registry`, and the classes of a family from its subpackage. `Extension`,
+  `LossExtension`, `CallbackExtension`, `EvaluationExtension`, `AugmentationExtension` and
+  `ModalityExtension` are now exported too.
+- **`artifex.generative_models.zoo` is removed.** It held no models and only raised an error.
+  Build models with `create_model` and a typed config.
+- **Second names for classes are removed.** Use `Glow` for `GlowFlow`, `NormalizingFlow` for
+  `Flow`, `Conv2DResidualBlock` for `core.layers.ResidualBlock`, `Conv1DResidualBlock` for
+  `WaveNetResidualBlock`, `BaseModalityConfig` for `modalities.ModalityConfig`, and
+  `ModelCreationConfig` for `factory.core.DataclassConfig`. `GenerativeModelType`, which was
+  `Any`, and `RealNVP.params`, which was always empty, are removed too.
+- **`SequenceAugmentationProcessor` takes `rngs` at each call, not in its constructor.** It
+  follows `train()` and `eval()`; the `deterministic` arguments are gone. Each shuffle window
+  now has its own order, the last short window is shuffled too, the shuffle works under `jit`,
+  and a substitute is never a special token.
 
 ### Changed
 
@@ -230,6 +246,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`core.configuration`, `artifex.configs` and `factory` import their exports.** A type
   checker now sees the real types instead of `Any`. The exported names are unchanged, and the
   two configuration packages still load no JAX.
+- The model factory imports its builders and the model classes when it is imported. They used
+  to load on the first call.
 
 ### Fixed
 
@@ -399,6 +417,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shown. They also report what is wrong with a model config, which was called an arbitrary YAML
   mapping, read a file against the class its keys belong to, and find the shipped geometric model
   configs by name.
+- `BenchmarkDataset.load` refuses a file with pickled objects. It used to unpickle them, which
+  runs code stored in the file.
 
 ### Removed
 

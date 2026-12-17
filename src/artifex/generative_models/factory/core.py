@@ -50,7 +50,16 @@ from artifex.generative_models.core.configuration.vae_config import (
     VQVAEConfig,
 )
 from artifex.generative_models.extensions.base import ModelExtension
+from artifex.generative_models.extensions.registry import get_extensions_registry
+from artifex.generative_models.factory.builders.autoregressive import AutoregressiveBuilder
+from artifex.generative_models.factory.builders.diffusion import DiffusionBuilder
+from artifex.generative_models.factory.builders.ebm import EBMBuilder
+from artifex.generative_models.factory.builders.flow import FlowBuilder
+from artifex.generative_models.factory.builders.gan import GANBuilder
+from artifex.generative_models.factory.builders.geometric import GeometricBuilder
+from artifex.generative_models.factory.builders.vae import VAEBuilder
 from artifex.generative_models.factory.registry import BuilderNotFoundError, ModelTypeRegistry
+from artifex.generative_models.modalities.registry import get_modality
 
 
 T = TypeVar("T")
@@ -60,12 +69,8 @@ VAEConfigs = VAEConfig | BetaVAEConfig | ConditionalVAEConfig | VQVAEConfig
 GANConfigs = GANConfig | DCGANConfig | WGANConfig | LSGANConfig
 DiffusionConfigs = DiffusionConfig | DDPMConfig | ScoreDiffusionConfig
 EBMConfigs = EBMConfig | DeepEBMConfig
-FlowConfigs = FlowConfig
 AutoregressiveConfigs = AutoregressiveConfig | TransformerConfig | PixelCNNConfig | WaveNetConfig
 GeometricConfigs = GeometricConfig | PointCloudConfig | MeshConfig | VoxelConfig | GraphConfig
-
-# Union of all supported dataclass configs
-DataclassConfig = ModelCreationConfig
 
 
 class ModelFactory:
@@ -89,36 +94,17 @@ class ModelFactory:
 
     def _register_default_builders(self):
         """Register all default builders."""
-        # Import builders lazily to avoid circular imports
-        from artifex.generative_models.factory.builders.diffusion import DiffusionBuilder
-        from artifex.generative_models.factory.builders.flow import FlowBuilder
-        from artifex.generative_models.factory.builders.gan import GANBuilder
-        from artifex.generative_models.factory.builders.vae import VAEBuilder
-
-        # Register the builders
-        self.registry.register("vae", VAEBuilder())
-        self.registry.register("gan", GANBuilder())
-        self.registry.register("diffusion", DiffusionBuilder())
-        self.registry.register("flow", FlowBuilder())
-
-        # EBM builder
-        from artifex.generative_models.factory.builders.ebm import EBMBuilder
-
-        self.registry.register("ebm", EBMBuilder())
-
-        # Autoregressive builder
-        from artifex.generative_models.factory.builders.autoregressive import AutoregressiveBuilder
-
         self.registry.register("autoregressive", AutoregressiveBuilder())
-
-        # Geometric builder
-        from artifex.generative_models.factory.builders.geometric import GeometricBuilder
-
+        self.registry.register("diffusion", DiffusionBuilder())
+        self.registry.register("ebm", EBMBuilder())
+        self.registry.register("flow", FlowBuilder())
+        self.registry.register("gan", GANBuilder())
         self.registry.register("geometric", GeometricBuilder())
+        self.registry.register("vae", VAEBuilder())
 
     def create(
         self,
-        config: DataclassConfig,
+        config: ModelCreationConfig,
         *,
         modality: str | None = None,
         rngs: nnx.Rngs,
@@ -160,8 +146,6 @@ class ModelFactory:
         # Apply modality as a post-build adapter step; the config type still
         # owns the base model family.
         if modality:
-            from artifex.generative_models.modalities.registry import get_modality
-
             modality_handler = get_modality(modality, rngs=rngs)
             if modality_handler is not None:
                 adapter = modality_handler.get_adapter(model_type)
@@ -170,7 +154,7 @@ class ModelFactory:
 
         return model
 
-    def _extract_model_type(self, config: DataclassConfig) -> str:
+    def _extract_model_type(self, config: ModelCreationConfig) -> str:
         """Extract model type from config type.
 
         Args:
@@ -225,7 +209,7 @@ class ModelFactory:
             f"Use a supported dataclass config (DDPMConfig, VAEConfig, PointCloudConfig, etc.)"
         )
 
-    def _validate_config(self, config: DataclassConfig) -> None:
+    def _validate_config(self, config: ModelCreationConfig) -> None:
         """Validate that config is a supported dataclass config.
 
         Args:
@@ -263,7 +247,7 @@ def _get_default_factory() -> ModelFactory:
 
 
 def create_model(
-    config: DataclassConfig, *, modality: str | None = None, rngs: nnx.Rngs, **kwargs
+    config: ModelCreationConfig, *, modality: str | None = None, rngs: nnx.Rngs, **kwargs
 ) -> Any:
     """Create a model from configuration.
 
@@ -285,7 +269,7 @@ def create_model(
 
 
 def create_model_with_extensions(
-    config: DataclassConfig,
+    config: ModelCreationConfig,
     *,
     extensions_config: dict[str, ExtensionConfig] | None = None,
     modality: str | None = None,
@@ -330,8 +314,6 @@ def create_model_with_extensions(
     # Create extensions
     extensions: dict[str, ModelExtension] = {}
     if extensions_config:
-        from artifex.generative_models.extensions.registry import get_extensions_registry
-
         registry = get_extensions_registry()
 
         for ext_name, ext_config in extensions_config.items():

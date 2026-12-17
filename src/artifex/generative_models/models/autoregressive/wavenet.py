@@ -7,7 +7,7 @@ import jax.numpy as jnp
 from flax import nnx
 
 from artifex.generative_models.core.configuration.autoregressive_config import WaveNetConfig
-from artifex.generative_models.core.layers import WaveNetResidualBlock
+from artifex.generative_models.core.layers import Conv1DResidualBlock
 from artifex.generative_models.models.autoregressive.base import AutoregressiveModel
 
 
@@ -183,7 +183,7 @@ class WaveNet(AutoregressiveModel):
             for layer in range(self.num_layers):
                 dilation = self.dilation_base**layer
 
-                residual_block = WaveNetResidualBlock(
+                residual_block = Conv1DResidualBlock(
                     residual_channels=self.residual_channels,
                     skip_channels=self.skip_channels,
                     kernel_size=self.kernel_size,

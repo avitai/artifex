@@ -349,7 +349,6 @@ class BaseModalityImplementation:
 # Type aliases for common patterns
 ModalityData = jax.Array
 ModalityBatch = dict[str, jax.Array]
-ModalityConfig = BaseModalityConfig
 EvaluationMetrics = dict[str, float]
 
 
@@ -430,7 +429,6 @@ __all__ = [
     # Type aliases
     "ModalityData",
     "ModalityBatch",
-    "ModalityConfig",
     "EvaluationMetrics",
     # Utilities
     "create_modality_factory",

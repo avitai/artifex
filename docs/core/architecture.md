@@ -33,9 +33,7 @@ artifex/
 │   │   ├── rl/             # Policy-gradient and preference-optimization trainers
 │   ├── inference/          # Generation and serving
 │   ├── factory/            # Model creation
-│   ├── extensions/         # Domain-specific extensions
-│   ├── scaling/            # Distributed training
-│   └── zoo/                # Retired preset compatibility boundary
+│   └── extensions/         # Domain-specific extensions
 ├── utils/                  # Shared utilities
 └── visualization/          # Plotting and visualization
 ```

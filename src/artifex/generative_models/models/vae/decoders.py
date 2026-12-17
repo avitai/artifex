@@ -8,9 +8,6 @@ from artifex.generative_models.core.configuration.network_configs import Decoder
 from artifex.generative_models.core.layers import MLP, MLPConfig
 
 
-SigmoidActivation = nnx.sigmoid
-
-
 class MLPDecoder(nnx.Module):
     """Simple MLP decoder for VAE."""
 
@@ -57,7 +54,7 @@ class MLPDecoder(nnx.Module):
         self.output_layer = nnx.Linear(
             in_features=decoder_dims[-1], out_features=self.output_size, rngs=rngs
         )
-        self.activation = SigmoidActivation
+        self.activation = nnx.sigmoid
 
     def __call__(self, z: jax.Array) -> jax.Array:
         """Forward pass of the decoder.
@@ -155,7 +152,7 @@ class CNNDecoder(nnx.Module):
             rngs=rngs,
         )
 
-        self.activation = SigmoidActivation
+        self.activation = nnx.sigmoid
 
     def __call__(self, z: jax.Array) -> jax.Array:
         """Forward pass of the decoder.

@@ -20,6 +20,11 @@ from artifex.generative_models.core.configuration.gan_config import (
     LSGANConfig,
     WGANConfig,
 )
+from artifex.generative_models.models.gan.conditional import ConditionalGAN
+from artifex.generative_models.models.gan.cyclegan import CycleGAN
+from artifex.generative_models.models.gan.dcgan import DCGAN
+from artifex.generative_models.models.gan.lsgan import LSGAN
+from artifex.generative_models.models.gan.wgan import WGAN
 
 
 # Type alias for all supported GAN configs
@@ -100,13 +105,6 @@ class GANBuilder:
         Raises:
             TypeError: If config type is not supported
         """
-        # Import here to avoid circular imports
-        from artifex.generative_models.models.gan.conditional import ConditionalGAN
-        from artifex.generative_models.models.gan.cyclegan import CycleGAN
-        from artifex.generative_models.models.gan.dcgan import DCGAN
-        from artifex.generative_models.models.gan.lsgan import LSGAN
-        from artifex.generative_models.models.gan.wgan import WGAN
-
         # Map config types to model classes
         # Order matters - check more specific types first (subclasses before base classes)
         if isinstance(config, WGANConfig):

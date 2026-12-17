@@ -235,8 +235,3 @@ def create_residual_block(block_type: str, **kwargs) -> BaseResidualBlock:
         return Conv2DResidualBlock(**kwargs)
     else:
         raise ValueError(f"Unknown block type: {block_type}")
-
-
-# Residual block aliases
-ResidualBlock = Conv2DResidualBlock
-WaveNetResidualBlock = Conv1DResidualBlock

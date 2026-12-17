@@ -8,6 +8,7 @@ assertion helpers, and specialized utilities for different model families.
 import jax
 import jax.numpy as jnp
 import pytest
+from flax import nnx
 
 
 class ModelTestRunner:
@@ -40,15 +41,7 @@ class ModelTestRunner:
         # Check basic properties
         assert hasattr(model, "__call__"), "Model must be callable"
 
-        # For NNX models, get parameters using nnx.state()
-        if hasattr(model, "params"):
-            # Old Flax style
-            model_params = model.params
-        else:
-            # NNX style - get all parameters
-            from flax import nnx
-
-            model_params = nnx.state(model, nnx.Param)
+        model_params = nnx.state(model, nnx.Param)
 
         # Check parameter count is reasonable
         param_count = sum(p.size for p in jax.tree_util.tree_leaves(model_params))
@@ -139,51 +132,17 @@ class ModelTestRunner:
             AssertionError: If gradients are invalid
         """
 
-        # For NNX models, use proper gradient computation
-        if not hasattr(model, "params"):
-            # NNX style gradient computation
-            from flax import nnx
+        def compute_loss(model):
+            if hasattr(model, "noise_steps"):
+                timesteps = jax.random.randint(
+                    jax.random.key(0), (test_data.shape[0],), 0, model.noise_steps
+                )
+                output = model(test_data, timesteps)
+            else:
+                output = model(test_data)
+            return loss_fn(output, test_data)
 
-            def compute_loss_nnx(model):
-                # For diffusion models, we need to provide timesteps
-                if hasattr(model, "noise_steps"):
-                    # Generate random timesteps for diffusion models
-                    import jax.random as random
-
-                    key = random.key(0)
-                    batch_size = test_data.shape[0] if hasattr(test_data, "shape") else 1
-                    timesteps = random.randint(key, (batch_size,), 0, model.noise_steps)
-                    output = model(test_data, timesteps)
-                else:
-                    output = model(test_data)
-
-                # Simple reconstruction loss
-                target = test_data
-                return loss_fn(output, target)
-
-            # Compute gradients using NNX approach
-            grads = nnx.grad(compute_loss_nnx)(model)
-        else:
-            # Old Flax style
-            def compute_loss(model_state, data):
-                model_with_params = model.replace(params=model_state)
-                if hasattr(model, "noise_steps"):
-                    # Generate random timesteps for diffusion models
-                    import jax.random as random
-
-                    key = random.key(0)
-                    batch_size = data.shape[0] if hasattr(data, "shape") else 1
-                    timesteps = random.randint(key, (batch_size,), 0, model.noise_steps)
-                    output = model_with_params(data, timesteps)
-                else:
-                    output = model_with_params(data)
-
-                # Simple reconstruction loss
-                target = data if hasattr(data, "shape") else test_data
-                return loss_fn(output, target)
-
-            # Compute gradients
-            grads = jax.grad(compute_loss)(model.params, test_data)
+        grads = nnx.grad(compute_loss)(model)
 
         # Check gradient properties
         grad_leaves = jax.tree_util.tree_leaves(grads)
@@ -230,13 +189,7 @@ class ModelTestRunner:
             else:
                 return str(type(params))
 
-        # Get model parameters
-        if hasattr(model, "params"):
-            model_params = model.params
-        else:
-            from flax import nnx
-
-            model_params = nnx.state(model, nnx.Param)
+        model_params = nnx.state(model, nnx.Param)
 
         actual_shapes = get_param_shapes(model_params)
 

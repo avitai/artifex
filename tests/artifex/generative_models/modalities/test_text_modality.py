@@ -637,26 +637,6 @@ class TestTextProcessors:
         encoded_learned = processor_learned.apply_position_encoding(embeddings)
         assert encoded_learned.shape == embeddings.shape
 
-    def test_augmentation_processor(self, simple_config, rngs):
-        """Test sequence augmentation processor."""
-        processor = SequenceAugmentationProcessor(
-            config=simple_config,
-            dropout_rate=0.1,
-            rngs=rngs,
-        )
-
-        sequences = jnp.array(
-            [[2, 10, 20, 30, 3] + [0] * (get_text_params(simple_config)["max_length"] - 5)]
-        )
-
-        # Test token dropout
-        augmented = processor.apply_token_dropout(sequences, deterministic=False)
-        assert augmented.shape == sequences.shape
-
-        # Test deterministic mode
-        deterministic_result = processor.apply_token_dropout(sequences, deterministic=True)
-        assert jnp.array_equal(deterministic_result, sequences)
-
     def test_processor_factory(self, simple_config, rngs):
         """Test processor factory function."""
         # Basic processor

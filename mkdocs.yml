@@ -201,7 +201,6 @@ nav:
       - All Examples: tutorials/index.md
 
   - Generative Models:
-      - Model Zoo: zoo/index.md
       - Model Implementations: models/index.md
       - Model Factories: factory/index.md
 

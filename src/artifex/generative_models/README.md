@@ -18,15 +18,13 @@ The canonical public entry points are:
 
 ```text
 generative_models/
-├── core/          # shared protocols, configuration, sampling, evaluation
+├── core/          # shared configuration, layers, losses, distributions, sampling
 ├── factory/       # typed model creation
 ├── models/        # model family implementations
 ├── modalities/    # modality adaptation
 ├── extensions/    # domain-specific runtime extensions
 ├── training/      # trainers and optimizer/scheduler factories
-├── inference/     # inference helpers
-├── scaling/       # sharding and scaling utilities
-└── zoo/           # retired preset compatibility boundary (migration error only)
+└── inference/     # inference helpers
 ```
 
 ## Creating A Model
@@ -67,10 +65,6 @@ model = create_model(config, rngs=nnx.Rngs(0))
 
 The factory accepts typed config objects, not raw dictionaries and not
 `model_class`-driven catch-all configs.
-
-The legacy `artifex.generative_models.zoo` preset path is intentionally not a
-supported runtime entry point. Importing it yields a migration error rather
-than a working preset registry.
 
 ## Adding Extensions
 

@@ -17,6 +17,12 @@ from artifex.generative_models.core.configuration.autoregressive_config import (
     TransformerConfig,
     WaveNetConfig,
 )
+from artifex.generative_models.models.autoregressive.base import AutoregressiveModel
+from artifex.generative_models.models.autoregressive.pixel_cnn import PixelCNN
+from artifex.generative_models.models.autoregressive.transformer import (
+    TransformerAutoregressiveModel,
+)
+from artifex.generative_models.models.autoregressive.wavenet import WaveNet
 
 
 # Type alias for all supported autoregressive configs
@@ -97,16 +103,6 @@ class AutoregressiveBuilder:
         Raises:
             TypeError: If config type is not supported
         """
-        # Import here to avoid circular imports
-        from artifex.generative_models.models.autoregressive.base import (
-            AutoregressiveModel,
-        )
-        from artifex.generative_models.models.autoregressive.pixel_cnn import PixelCNN
-        from artifex.generative_models.models.autoregressive.transformer import (
-            TransformerAutoregressiveModel,
-        )
-        from artifex.generative_models.models.autoregressive.wavenet import WaveNet
-
         # Map config types to model classes
         # Order matters - check more specific types first (subclasses before base classes)
         if isinstance(config, TransformerConfig):

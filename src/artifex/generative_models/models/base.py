@@ -74,12 +74,7 @@ class TrainableGenerativeModelProtocol(GenerativeModelProtocol, Protocol):
         ...
 
 
-# Type alias for any object that implements the GenerativeModel interface
-# All models should inherit from artifex.generative_models.core.base.GenerativeModel
-GenerativeModelType = Any
-
 __all__ = [
-    "GenerativeModelType",
     "GenerativeModelProtocol",
     "TrainableGenerativeModelProtocol",
 ]
