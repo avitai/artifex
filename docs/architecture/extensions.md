@@ -7,7 +7,7 @@ features. Artifex currently ships registry-backed extension families for
 protein, vision, NLP, and audio processing domains alongside domain-agnostic
 base constraint and potential-guidance primitives.
 
-Protein remains the reference implementation for the typed bundle workflow, but it is not the only supported shared extension family. The curated top-level barrel stays lean and convenient, while the broader registry-backed family subpackages remain public through their own package paths and through `ExtensionsRegistry`.
+Protein remains the reference implementation for the typed bundle workflow, but it is not the only supported shared extension family. `artifex.generative_models.extensions` exports the base classes, and each family is imported from its own subpackage or looked up through `ExtensionsRegistry`.
 
 ## Related Documentation
 

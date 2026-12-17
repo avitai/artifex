@@ -138,64 +138,24 @@ def test_factory_package_exports_its_names_without_the_builders() -> None:
     assert payload["loaded_builders"] == []
 
 
-def test_extensions_package_import_keeps_children_lazy() -> None:
-    """Importing the extensions package should not eagerly import protein extensions."""
+def test_extensions_package_exports_the_base_classes_only() -> None:
+    """The package holds what every field shares; each family is imported from its own package."""
     payload = run_repo_json(
         "import sys; from substrax.testing import report; "
         "import artifex.generative_models.extensions as extensions; "
+        "from artifex.generative_models.extensions import base; "
         "report({"
-        "'base_loaded': 'artifex.generative_models.extensions.base' in sys.modules, "
-        "'registry_loaded': 'artifex.generative_models.extensions.registry' in sys.modules, "
-        "'protein_loaded': 'artifex.generative_models.extensions.protein' in sys.modules, "
-        "'jax_loaded': 'jax' in sys.modules, "
-        "'all': list(getattr(extensions, '__all__'))"
+        "'exports': sorted(name for name in vars(extensions) if name in extensions.__all__), "
+        "'base_exports': sorted(base.__all__), "
+        "'loads_by_name': hasattr(extensions, '__getattr__'), "
+        "'subpackages': sorted({name.split('.')[3] for name in sys.modules "
+        "if name.startswith('artifex.generative_models.extensions.')})"
         "})"
     )
 
-    assert payload["base_loaded"] is False
-    assert payload["registry_loaded"] is False
-    assert payload["protein_loaded"] is False
-    assert payload["jax_loaded"] is False
-    assert payload["all"] == [
-        "ExtensionDict",
-        "ModelExtension",
-        "ConstraintExtension",
-        "SamplingExtension",
-        "BoxConstraintExtension",
-        "FlatBottomConstraintExtension",
-        "PotentialGuidanceExtension",
-        "box_project",
-        "flat_bottom_excess",
-        "flat_bottom_penalty",
-        "ExtensionsRegistry",
-        "ExtensionType",
-        "get_extensions_registry",
-        "BondAngleExtension",
-        "BondLengthExtension",
-        "ProteinBackboneConstraint",
-        "ProteinDihedralConstraint",
-        "ProteinMixinExtension",
-        "create_protein_extensions",
-    ]
-
-
-def test_extensions_exports_resolve_lazily() -> None:
-    """Extension exports should remain accessible on explicit attribute access."""
-    payload = run_repo_json(
-        "from substrax.testing import report; "
-        "import artifex.generative_models.extensions as extensions; "
-        "report({"
-        "'registry_module': extensions.get_extensions_registry.__module__, "
-        "'protein_factory_module': extensions.create_protein_extensions.__module__, "
-        "'extension_type_module': extensions.ExtensionType.__module__"
-        "})"
-    )
-
-    assert payload["registry_module"] == "artifex.generative_models.extensions.registry"
-    assert payload["protein_factory_module"].startswith(
-        "artifex.generative_models.extensions.protein"
-    )
-    assert payload["extension_type_module"] == "artifex.generative_models.extensions.registry"
+    assert payload["exports"] == payload["base_exports"]
+    assert payload["loads_by_name"] is False
+    assert payload["subpackages"] == ["base"]
 
 
 def test_removed_factory_forwarders_are_not_shipped_or_documented() -> None:

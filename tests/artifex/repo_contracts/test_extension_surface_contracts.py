@@ -87,7 +87,7 @@ def test_extension_docs_describe_current_extension_scope() -> None:
         "vision",
         "audio_processing",
         "nlp",
-        "top-level `artifex.generative_models.extensions` barrel stays curated",
+        "`artifex.generative_models.extensions` exports the base classes",
     ]
     banned_references = [
         "only concrete first-class extension surface",
@@ -113,17 +113,17 @@ def test_shared_extensions_readme_and_architecture_describe_registry_backed_scop
         "vision",
         "audio_processing",
         "nlp",
-        "curated convenience",
+        "exports the base classes",
         "get_extensions_registry()",
     ]
     required_architecture_references = [
         "protein, vision, NLP, and audio processing",
         "registry-backed",
-        "curated top-level barrel",
+        "exports the base classes",
     ]
     required_package_references = [
-        "curated convenience exports",
-        "registry-backed family subpackages",
+        "exports the classes every extension builds on",
+        "imported from their own modules",
     ]
 
     for required_reference in required_readme_references:
