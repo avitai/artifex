@@ -15,7 +15,8 @@ from artifex.generative_models.core.configuration import (
     VAEConfig,
 )
 from artifex.generative_models.extensions.base import LossExtension
-from artifex.generative_models.factory import create_model
+from artifex.generative_models.extensions.registry import ExtensionsRegistry
+from artifex.generative_models.factory import core, create_model_with_extensions
 from artifex.generative_models.training import Trainer
 from artifex.generative_models.training.trainers import VAETrainer, VAETrainingConfig
 
@@ -52,12 +53,21 @@ def batch() -> dict[str, jax.Array]:
     return {"image": jax.random.uniform(jax.random.key(1), (4, 8, 8, 1))}
 
 
+@pytest.fixture(autouse=True)
+def registry(monkeypatch) -> None:
+    """Give the factory a registry of its own that knows the penalty."""
+    registry = ExtensionsRegistry()
+    registry.register_extension("offset", OffsetPenalty, ["image"], ["regularization"])
+    monkeypatch.setattr(core, "get_extensions_registry", lambda: registry)
+
+
 def _trainer(vae_config: VAEConfig, weight: float) -> tuple[Trainer, OffsetPenalty]:
-    """Build the trainer of a model that holds a penalty with the given weight."""
-    penalty = OffsetPenalty(ExtensionConfig(name="offset", weight=weight))
-    extensions = {"offset": penalty}
-    model = create_model(vae_config, rngs=nnx.Rngs(0))
-    model.extensions = nnx.Dict(extensions)
+    """Build the model, its penalty and the trainer from configuration."""
+    model, extensions = create_model_with_extensions(
+        vae_config,
+        extensions_config={"offset": ExtensionConfig(name="offset", weight=weight)},
+        rngs=nnx.Rngs(0),
+    )
     objective = VAETrainer(VAETrainingConfig(kl_annealing="none"), extensions=extensions)
     optimizer = OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-2)
     trainer = Trainer(
@@ -65,6 +75,8 @@ def _trainer(vae_config: VAEConfig, weight: float) -> tuple[Trainer, OffsetPenal
         TrainingConfig(name="training", num_epochs=1, batch_size=4, optimizer=optimizer),
         loss_fn=objective.create_loss_fn(),
     )
+    penalty = extensions["offset"]
+    assert isinstance(penalty, OffsetPenalty)
     return trainer, penalty
 
 

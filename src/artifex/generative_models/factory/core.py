@@ -5,8 +5,9 @@ Model type is determined by config type, not a model_class string field.
 """
 
 import dataclasses
+from collections.abc import Mapping
 from functools import lru_cache
-from typing import Any, cast, TypeVar
+from typing import Any, TypeVar
 
 from flax import nnx
 
@@ -49,7 +50,7 @@ from artifex.generative_models.core.configuration.vae_config import (
     VAEConfig,
     VQVAEConfig,
 )
-from artifex.generative_models.extensions.base import ModelExtension
+from artifex.generative_models.extensions.base import Extension, LossExtension
 from artifex.generative_models.extensions.registry import get_extensions_registry
 from artifex.generative_models.factory.builders.autoregressive import AutoregressiveBuilder
 from artifex.generative_models.factory.builders.diffusion import DiffusionBuilder
@@ -271,19 +272,20 @@ def create_model(
 def create_model_with_extensions(
     config: ModelCreationConfig,
     *,
-    extensions_config: dict[str, ExtensionConfig] | None = None,
+    extensions_config: Mapping[str, ExtensionConfig] | None = None,
     modality: str | None = None,
     rngs: nnx.Rngs,
     **kwargs,
-) -> tuple[Any, dict[str, ModelExtension]]:
+) -> tuple[Any, dict[str, Extension]]:
     """Create a model and its extensions from configuration.
 
-    This function creates both the model and any specified extensions,
-    returning them as a tuple for use with trainers that support extensions.
+    The loss and model extensions are assigned to ``model.extensions``, so an optimizer
+    built afterwards trains their parameters and a checkpoint of the model holds their
+    state. Give the returned extensions to the objective, which adds their losses.
 
     Args:
         config: Dataclass model configuration (DDPMConfig, VAEConfig, etc.)
-        extensions_config: Dictionary mapping extension names to their configs.
+        extensions_config: The config of each extension, by its registered name.
             Extension names should match registered extensions in the registry.
         modality: Modality for adaptation
         rngs: Random number generators
@@ -296,28 +298,34 @@ def create_model_with_extensions(
 
     Raises:
         TypeError: If config is not a supported dataclass config
-        ValueError: If an extension name is not found in the registry
+        ValueError: If an extension name is not found in the registry, or the model
+            already has an extension of that name
 
     Example:
-        >>> config = VAEConfig(name="my_vae", latent_dim=32, input_shape=(32, 32, 3))
-        >>> ext_configs = {
-        ...     "image_augmentation": AugmentationExtensionConfig(name="aug"),
-        ... }
         >>> model, extensions = create_model_with_extensions(
-        ...     config, extensions_config=ext_configs, rngs=rngs
+        ...     config, extensions_config={"box_constraint": box_config}, rngs=rngs
         ... )
-        >>> trainer = VAETrainer(config=train_config, model=model, extensions=extensions)
+        >>> vae = VAETrainer(VAETrainingConfig(), extensions=extensions)
+        >>> trainer = Trainer(model, training_config, loss_fn=vae.create_loss_fn())
     """
-    # Create the model
     model = _get_default_factory().create(config, modality=modality, rngs=rngs, **kwargs)
 
-    # Create extensions
-    extensions: dict[str, ModelExtension] = {}
-    if extensions_config:
-        registry = get_extensions_registry()
-
-        for ext_name, ext_config in extensions_config.items():
-            extension = registry.create_extension(ext_name, ext_config, rngs=rngs)
-            extensions[ext_name] = cast(ModelExtension, extension)
-
+    registry = get_extensions_registry()
+    extensions = {
+        name: registry.create_extension(name, extension_config, rngs=rngs)
+        for name, extension_config in (extensions_config or {}).items()
+    }
+    _assign_to_model(model, extensions)
     return model, extensions
+
+
+def _assign_to_model(model: Any, extensions: dict[str, Extension]) -> None:
+    """Add the extensions that take part in the loss or the forward pass to the model."""
+    owned = {name: ext for name, ext in extensions.items() if isinstance(ext, LossExtension)}
+    if not owned:
+        return
+    present = dict(getattr(model, "extensions", {}))
+    taken = sorted(owned.keys() & present.keys())
+    if taken:
+        raise ValueError(f"the model already has extensions named {taken}")
+    model.extensions = nnx.Dict({**present, **owned})
