@@ -192,20 +192,16 @@ def _dict_diff(d1: dict, d2: dict, path: str = "") -> dict[str, tuple]:
 def version_config(args) -> int:
     """Version a configuration file."""
     try:
-        # Load configuration
         config = load_yaml_config(args.config_file)
-
-        # Create registry
-        registry = ConfigVersionRegistry(args.registry)
-
-        # Register configuration
-        version = registry.register(config, description=args.description)
+        version = ConfigVersionRegistry(args.registry).register(
+            config, description=args.description
+        )
 
         print(f"Registered configuration version: {version.version}")
-        print(f"  Hash: {version.hash}")
+        print(f"  Hash: {version.config_hash}")
         print(f"  Timestamp: {version.timestamp.isoformat()}")
-        if args.description:
-            print(f"  Description: {args.description}")
+        if version.description:
+            print(f"  Description: {version.description}")
 
         return 0
     except ConfigError as e:
@@ -214,7 +210,7 @@ def version_config(args) -> int:
     except OSError as e:
         print(f"Error accessing configuration file or registry: {e}", file=sys.stderr)
         return 1
-    except (ValueError, KeyError, TypeError) as e:
+    except (ValueError, TypeError) as e:
         print(f"Error versioning configuration: {e}", file=sys.stderr)
         return 1
 
@@ -222,80 +218,45 @@ def version_config(args) -> int:
 def list_configs(args) -> int:
     """List versioned configurations."""
     try:
-        # Create registry
-        registry = get_config_registry(args.registry)
-
-        # List versions
-        versions = registry.list_versions()
+        versions = ConfigVersionRegistry(args.registry).list_versions()
 
         if not versions:
             print("No versioned configurations found")
             return 0
 
-        # Apply limit
         if args.limit > 0:
             versions = versions[: args.limit]
 
         print(f"Found {len(versions)} versioned configurations:")
         for version in versions:
-            # Handle both ConfigVersion objects and dictionaries
-            if isinstance(version, ConfigVersion):
-                version_id = version.version
-                timestamp = version.timestamp.isoformat()
-                description = version.description
-            else:
-                # dictionary format
-                version_id = version.get("version_id") or version.get("version")
-                timestamp = version.get("datetime") or version.get("timestamp")
-                description = version.get("description")
-
-            print(f"  {version_id} - {timestamp}")
-            if description:
-                print(f"    {description}")
+            print(f"  {version.version} - {version.timestamp.isoformat()}")
+            if version.description:
+                print(f"    {version.description}")
 
         return 0
     except OSError as e:
         print(f"Error accessing registry directory: {e}", file=sys.stderr)
         return 1
-    except (ValueError, KeyError, TypeError, yaml.YAMLError) as e:
+    except (ValueError, KeyError, TypeError) as e:
         print(f"Error listing configuration versions: {e}", file=sys.stderr)
         return 1
+
+
+def _find_version(registry: ConfigVersionRegistry, version_or_hash: str) -> ConfigVersion:
+    """Read a version by its name, else by its hash."""
+    try:
+        return registry.get_by_version(version_or_hash)
+    except LookupError:
+        return registry.get_by_hash(version_or_hash)
 
 
 def get_config(args) -> int:
     """Get a specific versioned configuration."""
     try:
-        # Create registry
-        registry = get_config_registry(args.registry)
-
-        # Get version_or_hash from args (handle different attribute names)
-        version_or_hash = getattr(args, "version_or_hash", getattr(args, "version", None))
-        if version_or_hash is None:
-            print("Error: version_or_hash or version argument required", file=sys.stderr)
-            return 1
-
-        # Try to find by version first, then by hash
-        try:
-            config_version = registry.get_by_version(version_or_hash)
-        except ValueError:
-            try:
-                config_version = registry.get_by_hash(version_or_hash)
-            except ValueError:
-                print(f"No configuration found with version or hash: {version_or_hash}")
-                return 1
-
-        # Extract config data
-        if isinstance(config_version, ConfigVersion):
-            config_data = config_version.config
-        else:
-            config_data = config_version.get("config", config_version)
-
-        output = _serialize_config_data(config_data, args.format)
-
-        # Write to output file or stdout
+        version = _find_version(ConfigVersionRegistry(args.registry), args.version_or_hash)
+        output = _serialize_config_data(version.config, args.format)
         if args.output:
-            with open(args.output, "w", encoding="utf-8") as f:
-                f.write(output)
+            Path(args.output).write_text(output, encoding="utf-8")
             print(f"Wrote configuration to {args.output}")
         else:
             print(output)
@@ -304,11 +265,6 @@ def get_config(args) -> int:
     except OSError as e:
         print(f"Error accessing registry or output file: {e}", file=sys.stderr)
         return 1
-    except (ValueError, KeyError, TypeError) as e:
+    except (ValueError, LookupError, TypeError) as e:
         print(f"Error retrieving configuration version: {e}", file=sys.stderr)
         return 1
-
-
-def get_config_registry(registry_path="./config_registry"):
-    """Get configuration registry (alias for ConfigVersionRegistry)."""
-    return ConfigVersionRegistry(registry_path)

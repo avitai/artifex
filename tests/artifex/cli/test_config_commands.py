@@ -416,3 +416,32 @@ class TestConfigCommandsEndToEnd:
 
         assert by_path.exit_code == 0, by_path.output
         assert by_name.output == by_path.output
+
+    def test_a_registered_config_is_listed_and_read_back(self, tmp_path: Path) -> None:
+        """version, list and get work on one registry."""
+        config_path = tmp_path / "training.yaml"
+        registry = str(tmp_path / "registry")
+        parameters = ["-p", "batch_size=64", "-p", "learning_rate=0.0002"]
+        runner.invoke(app, ["config", "create", "simple_training", str(config_path), *parameters])
+
+        registered = runner.invoke(
+            app, ["config", "version", str(config_path), "-d", "baseline", "-r", registry]
+        )
+        listed = runner.invoke(app, ["config", "list", "-r", registry])
+        version = listed.output.splitlines()[1].split()[0]
+        output_path = tmp_path / "restored.yaml"
+        restored = runner.invoke(
+            app, ["config", "get", version, "-r", registry, "-o", str(output_path)]
+        )
+
+        assert [registered.exit_code, listed.exit_code, restored.exit_code] == [0, 0, 0]
+        assert version in registered.output
+        assert "baseline" in listed.output
+        assert TrainingConfig.from_yaml(output_path) == TrainingConfig.from_yaml(config_path)
+
+    def test_get_reports_an_unknown_version(self, tmp_path: Path) -> None:
+        """get names the version or hash it did not find."""
+        result = runner.invoke(app, ["config", "get", "missing", "-r", str(tmp_path)])
+
+        assert result.exit_code == 1
+        assert "No configuration found with hash prefix missing" in result.output

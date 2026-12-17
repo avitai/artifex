@@ -15,6 +15,7 @@ Key Design Decisions:
 """
 
 import dataclasses
+import datetime
 import enum
 from pathlib import Path
 from typing import Any, TypeVar
@@ -37,7 +38,7 @@ def to_plain_data(value: Any) -> Any:
         value: A config, or any value found inside one
 
     Returns:
-        The same content, with an enum written as its value and a path as its text
+        The same content, with an enum written as its value, and a path or a date as its text
     """
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return to_plain_data(dataclasses.asdict(value))
@@ -47,7 +48,7 @@ def to_plain_data(value: Any) -> Any:
         return [to_plain_data(item) for item in value]
     if isinstance(value, enum.Enum):
         return value.value
-    if isinstance(value, Path):
+    if isinstance(value, Path | datetime.date):
         return str(value)
     return value
 

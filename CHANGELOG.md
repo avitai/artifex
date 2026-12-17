@@ -216,6 +216,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The config command functions live in `artifex.cli.config_commands`.** They were in
   `artifex.generative_models.core.cli`, which is gone. `app` and `main` are imported from
   `artifex.cli.__main__`, no longer from `artifex.cli`.
+- **`ConfigVersionRegistry` stores version files only.** It wrote an `index.json` that a broken
+  file or a second open registry could empty, which lost versions. It does not read a registry
+  that an earlier release wrote. `ConfigVersion` has `version` and `config_hash`, no longer
+  `version_id` and `hash`, takes its arguments by keyword, and has no `save` or `to_dict`. A
+  version or hash that is not stored raises `LookupError`, and a file that cannot be read or has
+  changed raises `ValueError`. `DateTimeEncoder` is gone.
 
 ### Changed
 
