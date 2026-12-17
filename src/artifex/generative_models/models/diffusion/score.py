@@ -121,7 +121,12 @@ class ScoreDiffusionModel(DiffusionModel):
         *,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
-        """Compute the score matching loss.
+        """Denoising score matching weighted by ``sigma**2``.
+
+        ``mean((sigma * score(x + sigma z, t) + z)**2)`` with ``t`` uniform on ``[0, 1]``, as
+        score_sde (Song et al., ICLR 2021) ``losses.get_sde_loss_fn`` without likelihood
+        weighting. The weighting ``sigma**2`` (Song and Ermon, NeurIPS 2019) keeps the term of
+        every noise level of order one.
 
         Args:
             x: Input samples.
@@ -149,9 +154,7 @@ class ScoreDiffusionModel(DiffusionModel):
         # Predict score
         score_pred = self.score(noisy_x, t)
 
-        # Score matching loss
-        target_score = -eps / sigma_expanded
-        return jnp.mean((score_pred - target_score) ** 2)
+        return jnp.mean((sigma_expanded * score_pred + eps) ** 2)
 
     def sample(
         self,

@@ -3122,7 +3122,6 @@
   "tests/artifex/generative_models/models/diffusion/test_score.py::TestLossFunction::test_loss_is_nonnegative": 0.321,
   "tests/artifex/generative_models/models/diffusion/test_score.py::TestLossFunction::test_loss_reproducibility": 0.316,
   "tests/artifex/generative_models/models/diffusion/test_score.py::TestLossFunction::test_loss_returns_scalar": 0.102,
-  "tests/artifex/generative_models/models/diffusion/test_score.py::TestLossFunction::test_loss_score_matching_formula": 0.301,
   "tests/artifex/generative_models/models/diffusion/test_score.py::TestLossFunction::test_loss_uses_default_rngs": 0.154,
   "tests/artifex/generative_models/models/diffusion/test_score.py::TestMathematicalProperties::test_noisy_sample_variance": 0.629,
   "tests/artifex/generative_models/models/diffusion/test_score.py::TestMathematicalProperties::test_score_target_formula": 0.097,
