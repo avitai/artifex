@@ -76,7 +76,7 @@ jupyter lab examples/generative_models/image/diffusion/diffusion_mnist_training.
 
     ---
 
-    Using DiffusionTrainer with JIT compilation and EMA updates
+    Using DiffusionTrainer with JIT compilation and averaged parameters
 
 - :material-creation: **Sample Generation**
 
@@ -438,14 +438,21 @@ diffusion_config = DiffusionTrainingConfig(
     prediction_type="epsilon",      # Predict the noise (classic DDPM)
     timestep_sampling="uniform",    # Sample timesteps uniformly
     loss_weighting="uniform",       # Equal weight for all timesteps
-    ema_decay=0.9999,              # Exponential moving average
-    ema_update_every=10,           # Update EMA every 10 steps
 )
 
 trainer = DiffusionTrainer(noise_schedule, diffusion_config)
 
-# JIT-compile the training step for speed
-jit_train_step = nnx.jit(trainer.train_step)
+# Average of the parameters over about the last 1,000 steps. The samples come from it
+average = nnx.EMA(model, decay=0.999, only=nnx.Param)
+
+
+@nnx.jit
+def train_step(model, optimizer, average, batch, key):
+    """Update the model, then its average, in one compiled step."""
+    loss, metrics = trainer.train_step(model, optimizer, batch, key)
+    average.update(model)
+    return loss, metrics
+
 
 print("✅ DiffusionTrainer initialized")
 print(f"   Prediction type: {diffusion_config.prediction_type}")
@@ -479,11 +486,7 @@ for epoch in range(NUM_EPOCHS):
         batch = preprocess_batch(raw_batch)
 
         # Training step (JIT-compiled)
-        loss, metrics = jit_train_step(model, optimizer, batch, step_key)
-
-        # Update EMA weights
-        if global_step % diffusion_config.ema_update_every == 0:
-            trainer.update_ema(model)
+        loss, metrics = train_step(model, optimizer, average, batch, step_key)
 
         # Track metrics
         current_lr = float(lr_schedule(global_step))
@@ -521,7 +524,8 @@ print("\nGenerating samples...")
 n_samples = 16
 
 # DDIM with 50-100 steps uses 10-20x fewer denoising steps than DDPM's 1000
-samples = model.sample(
+averaged_model = average.apply_to(model)
+samples = averaged_model.sample(
     n_samples_or_shape=n_samples,
     scheduler="ddim",
     steps=100,  # 100 steps (vs 1000 for DDPM)
@@ -732,9 +736,6 @@ hidden_dims = (32, 64, 128)  # instead of (64, 128, 256)
 **Solutions:**
 
 ```python
-# Ensure JIT compilation is working
-jit_train_step = nnx.jit(trainer.train_step)
-
 # Check GPU is being used
 print(jax.default_backend())  # Should print "gpu"
 

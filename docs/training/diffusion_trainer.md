@@ -6,55 +6,69 @@
 
 **Source:** `src/artifex/generative_models/training/trainers/diffusion_trainer.py`
 
-The Diffusion Trainer provides training utilities for diffusion models, including multiple prediction types, advanced timestep sampling strategies, loss weighting schemes, and EMA model updates.
-
-## Overview
-
-Modern diffusion model training benefits from several advanced techniques. The Diffusion Trainer provides:
+`DiffusionTrainer` computes the training loss of a diffusion model. It picks a noise level for each sample, adds the noise and compares the model's prediction with its target. Three settings change that loss:
 
 - **Prediction Types**: Epsilon, v-prediction, and x-prediction
 - **Timestep Sampling**: Uniform, logit-normal, and mode-seeking strategies
 - **Loss Weighting**: Uniform, SNR, min-SNR, and EDM-style weighting
-- **EMA Updates**: Exponential moving average for stable inference
 
 ## Quick Start
 
+The trainer takes any module that is called with noisy data and timesteps. This one learns points on a circle:
+
 ```python
-from artifex.generative_models.training.trainers import (
-    DiffusionTrainer,
-    DiffusionTrainingConfig,
-)
+import jax
+import jax.numpy as jnp
+import optax
+from flax import nnx
+
 from artifex.generative_models.core.configuration import NoiseScheduleConfig
 from artifex.generative_models.core.noise_schedule import create_noise_schedule
-from flax import nnx
-import optax
-import jax
+from artifex.generative_models.training.trainers import DiffusionTrainer, DiffusionTrainingConfig
 
-# Create model and optimizer
-model = create_diffusion_model(rngs=nnx.Rngs(0))
-optimizer = nnx.Optimizer(model, optax.adam(1e-4), wrt=nnx.Param)
-noise_schedule = create_noise_schedule(NoiseScheduleConfig(name="cosine", schedule_type="cosine"))
 
-# Configure diffusion training with SOTA techniques
+class Denoiser(nnx.Module):
+    """Predict from a noisy point and its timestep."""
+
+    def __init__(self, num_timesteps, *, rngs):
+        self.num_timesteps = num_timesteps
+        self.layers = nnx.Sequential(
+            nnx.Linear(3, 64, rngs=rngs), nnx.silu, nnx.Linear(64, 64, rngs=rngs), nnx.silu
+        )
+        self.output = nnx.Linear(64, 2, rngs=rngs)
+
+    def __call__(self, x, t):
+        time = jnp.broadcast_to(t[:, None] / self.num_timesteps, (x.shape[0], 1))
+        return self.output(self.layers(jnp.concatenate([x, time], axis=-1)))
+
+
+noise_schedule = create_noise_schedule(
+    NoiseScheduleConfig(name="cosine", schedule_type="cosine", num_timesteps=200)
+)
+model = Denoiser(noise_schedule.num_timesteps, rngs=nnx.Rngs(0))
+optimizer = nnx.Optimizer(model, optax.adam(1e-3), wrt=nnx.Param)
+
 config = DiffusionTrainingConfig(
     prediction_type="v",
     timestep_sampling="logit_normal",
     loss_weighting="min_snr",
     snr_gamma=5.0,
 )
-
 trainer = DiffusionTrainer(noise_schedule, config)
+train_step = nnx.jit(trainer.train_step)
 
-# Training loop
-key = jax.random.key(0)
+angles = jax.random.uniform(jax.random.key(0), (1024,), maxval=2 * jnp.pi)
+points = jnp.stack([jnp.cos(angles), jnp.sin(angles)], axis=-1)
 
-for step, batch in enumerate(train_loader):
-    key, subkey = jax.random.split(key)
-    loss, metrics = trainer.train_step(model, optimizer, batch, subkey)
-
-    if step % 100 == 0:
-        print(f"Step {step}: loss={metrics['loss']:.4f}")
+for step, key in enumerate(jax.random.split(jax.random.key(1), 500)):
+    batch_key, loss_key = jax.random.split(key)
+    batch = {"data": jax.random.choice(batch_key, points, (128,))}
+    loss, metrics = train_step(model, optimizer, batch, loss_key)
+    if step % 100 == 99:
+        print(f"Step {step + 1}: loss={metrics['loss']:.3f}")
 ```
+
+The [diffusion guide](../user-guide/models/diffusion-guide.md) trains an image model with a U-Net and draws samples from it.
 
 ## Configuration
 
@@ -74,14 +88,12 @@ for step, batch in enumerate(train_loader):
 | `sigma_data` | `float` | `0.5` | Standard deviation of the data in EDM weighting |
 | `logit_normal_loc` | `float` | `-0.5` | Logit-normal location parameter |
 | `logit_normal_scale` | `float` | `1.0` | Logit-normal scale parameter |
-| `ema_decay` | `float` | `0.9999` | EMA decay rate |
-| `ema_update_every` | `int` | `10` | Steps between EMA updates |
 
 ## Prediction Types
 
 ### Epsilon Prediction (DDPM)
 
-The classic approach - model predicts the noise added:
+The model predicts the noise that was added:
 
 ```python
 config = DiffusionTrainingConfig(prediction_type="epsilon")
@@ -94,11 +106,10 @@ Model predicts `v = sqrt(alpha) * noise - sqrt(1 - alpha) * x_0`:
 
 ```python
 config = DiffusionTrainingConfig(prediction_type="v")
-# Provides more consistent gradients across timesteps
-# Used in Imagen Video
+# Target: v
 ```
 
-V-prediction often leads to faster convergence and better sample quality.
+[Salimans and Ho (2022)](https://arxiv.org/abs/2202.00512) introduced it because a noise prediction says nothing about the clean data where the data is almost all noise.
 
 ### Clean-Data Prediction
 
@@ -122,7 +133,7 @@ config = DiffusionTrainingConfig(timestep_sampling="uniform")
 
 ### Logit-Normal Sampling
 
-Favors middle timesteps where learning is most effective:
+Trains the middle timesteps most. A negative `logit_normal_loc` moves the preference to less noise:
 
 ```python
 config = DiffusionTrainingConfig(
@@ -130,16 +141,17 @@ config = DiffusionTrainingConfig(
     logit_normal_loc=-0.5,
     logit_normal_scale=1.0,
 )
-# Used in Stable Diffusion 3 for improved convergence
 ```
+
+[Esser et al. (2024)](https://arxiv.org/abs/2403.03206) compare its settings for rectified flow models.
 
 ### Mode-Seeking Sampling
 
-Favors high-noise timesteps for improved generation quality:
+Trains the high-noise timesteps most:
 
 ```python
 config = DiffusionTrainingConfig(timestep_sampling="mode")
-# Quadratic bias toward larger timesteps
+# t = (1 - u^2) * num_timesteps, with u uniform in [0, 1]
 ```
 
 ## Loss Weighting Schemes
@@ -186,8 +198,6 @@ config = DiffusionTrainingConfig(
 # Down-weights low-noise timesteps where SNR is high
 ```
 
-Min-SNR-gamma is the recommended weighting scheme for most use cases.
-
 ### EDM Weighting
 
 The weight of [Karras et al. (2022)](https://arxiv.org/abs/2206.00364), table 1:
@@ -197,23 +207,33 @@ config = DiffusionTrainingConfig(loss_weighting="edm", sigma_data=0.5)
 # w = (sigma^2 + sigma_data^2) / (sigma * sigma_data)^2, with sigma^2 = 1 / SNR
 ```
 
-## EMA (Exponential Moving Average)
+## Averaged Parameters
 
-Maintain an EMA of model parameters for stable inference:
+Samples are usually drawn from an exponential moving average of the parameters. `nnx.EMA` keeps
+it. Update it in the same compiled step as the model:
 
 ```python
-config = DiffusionTrainingConfig(
-    ema_decay=0.9999,
-    ema_update_every=10,
-)
+average = nnx.EMA(model, decay=0.99, only=nnx.Param)
 
-# After training, get EMA parameters
-ema_params = trainer.get_ema_params()
 
-# Apply EMA params to model for inference
-from flax import nnx
-nnx.update(model, ema_params)
+@nnx.jit
+def averaged_step(model, optimizer, average, batch, key):
+    """Take a training step and move the average towards the model."""
+    loss, metrics = trainer.train_step(model, optimizer, batch, key)
+    average.update(model)
+    return loss, metrics
+
+
+for key in jax.random.split(jax.random.key(2), 200):
+    loss, metrics = averaged_step(model, optimizer, average, {"data": points[:128]}, key)
+
+# After training, sample from a model that holds the averaged parameters
+averaged_model = average.apply_to(model)
 ```
+
+The average starts at the parameters the model has when `nnx.EMA` is created. A decay of 0.99
+averages over about the last 100 steps and 0.999 over about the last 1,000, so choose one that is
+short against the run.
 
 ## API Reference
 
@@ -224,120 +244,59 @@ nnx.update(model, ema_params)
 
 ## Noise Schedule Protocol
 
-The trainer works with any noise schedule implementing the `NoiseScheduleProtocol`:
+The trainer works with any noise schedule that has these members:
+
+::: artifex.generative_models.core.protocols.NoiseScheduleProtocol
+    options:
+      show_root_heading: true
+      members_order: source
+
+`create_noise_schedule` builds the schedules of artifex:
 
 ```python
-from typing import Protocol
-import jax
-
-class NoiseScheduleProtocol(Protocol):
-    """Protocol for noise schedules used by diffusion trainers."""
-
-    num_timesteps: int
-    alphas_cumprod: jax.Array
-
-    def add_noise(
-        self,
-        x: jax.Array,
-        noise: jax.Array,
-        t: jax.Array,
-    ) -> jax.Array:
-        """Add noise to data at given timesteps."""
-        ...
-
-    def predict_v(
-        self,
-        x_start: jax.Array,
-        t: jax.Array,
-        noise: jax.Array,
-    ) -> jax.Array:
-        """Compute the velocity target at given timesteps."""
-        ...
-
-    def snr(self, t: jax.Array) -> jax.Array:
-        """Compute the signal-to-noise ratio at given timesteps."""
-        ...
-```
-
-Artifex provides several noise schedule implementations:
-
-```python
-from artifex.generative_models.core.configuration import NoiseScheduleConfig
-from artifex.generative_models.core.noise_schedule import create_noise_schedule
-
 # Linear schedule (DDPM default)
 schedule = create_noise_schedule(NoiseScheduleConfig(name="linear", schedule_type="linear"))
 
-# Cosine schedule (improved for images)
+# Cosine schedule
 schedule = create_noise_schedule(NoiseScheduleConfig(name="cosine", schedule_type="cosine"))
 ```
 
-## Integration with Base Trainer
+## Integration with the Shared Trainer
 
-Use the step-aware `create_loss_fn()` closure for integration with callbacks and checkpointing:
+`create_loss_fn()` gives the loss in the form [`Trainer`](index.md#shared-trainer) takes. `Trainer` adds callbacks, checkpoints and the learning-rate schedule:
 
 ```python
+from artifex.generative_models.core.configuration import OptimizerConfig, TrainingConfig
 from artifex.generative_models.training import Trainer
-from artifex.generative_models.training.callbacks import CallbackList
-from artifex.generative_models.training.trainers import (
-    DiffusionTrainer,
-    DiffusionTrainingConfig,
-)
 from artifex.generative_models.training.callbacks import (
-    ModelCheckpoint,
-    CheckpointConfig,
+    CallbackList,
+    EarlyStoppingCallback,
+    EarlyStoppingConfig,
 )
 
-# Create diffusion trainer
-diff_config = DiffusionTrainingConfig(
-    prediction_type="v",
-    loss_weighting="min_snr",
+shared_trainer = Trainer(
+    Denoiser(noise_schedule.num_timesteps, rngs=nnx.Rngs(3)),
+    TrainingConfig(
+        name="circle",
+        optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-3),
+    ),
+    loss_fn=trainer.create_loss_fn(),
+    callbacks=CallbackList([EarlyStoppingCallback(EarlyStoppingConfig(monitor="loss", patience=5))]),
 )
-diff_trainer = DiffusionTrainer(noise_schedule, diff_config)
-
-# Get loss function for base Trainer
-loss_fn = diff_trainer.create_loss_fn()
-
-# Use with base Trainer for callbacks
-callbacks = CallbackList(
-    [ModelCheckpoint(CheckpointConfig(dirpath="checkpoints", monitor="val_loss"))]
-)
-
-trainer = Trainer(
-    model=model,
-    training_config=training_config,
-    loss_fn=loss_fn,
-    callbacks=callbacks,
-)
+metrics = shared_trainer.train({"data": points}, num_epochs=20, batch_size=128)
+print(f"Step {shared_trainer.step}: loss={metrics['loss']:.3f}")
 ```
 
 ## Model Requirements
 
-The Diffusion Trainer expects models with the following interface:
+The trainer calls the model as `model(x_noisy, t)`:
 
-```python
-class DiffusionModel(nnx.Module):
-    def __call__(
-        self,
-        x_noisy: jax.Array,
-        t: jax.Array,
-    ) -> jax.Array:
-        """Predict noise/v/x_0 from noisy input.
-
-        Args:
-            x_noisy: Noisy data, shape (batch, ...).
-            t: Integer timesteps, shape (batch,) or (1,).
-
-        Returns:
-            Prediction matching prediction_type, shape (batch, ...).
-
-        Contract:
-            `t` must have shape `(batch,)` or `(1,)`. Shared noise-schedule
-            helpers only broadcast one timestep across the batch; otherwise
-            timesteps must match the data batch size or contain one element.
-        """
-        ...
-```
+- `x_noisy` has the shape of the data, `(batch, ...)`.
+- `t` holds integer timesteps. `t` must have shape `(batch,)` or `(1,)`. The helpers of the noise
+  schedule broadcast a single timestep across the batch. Otherwise the timesteps
+  must match the data batch size or contain one element.
+- The result has the shape of the data, or is a dictionary that names the prediction, as the
+  diffusion models of artifex return it. It holds the noise, `x_0` or `v`, as `prediction_type` says.
 
 ## Training Metrics
 
@@ -345,43 +304,6 @@ class DiffusionModel(nnx.Module):
 |--------|-------------|
 | `loss` | Weighted loss (affected by loss_weighting) |
 | `loss_unweighted` | Raw MSE loss without weighting |
-
-## Recommended Configurations
-
-### High-Quality Image Generation
-
-```python
-config = DiffusionTrainingConfig(
-    prediction_type="v",
-    timestep_sampling="logit_normal",
-    loss_weighting="min_snr",
-    snr_gamma=5.0,
-    ema_decay=0.9999,
-)
-```
-
-### Fast Training
-
-```python
-config = DiffusionTrainingConfig(
-    prediction_type="epsilon",
-    timestep_sampling="uniform",
-    loss_weighting="min_snr",
-    snr_gamma=5.0,
-)
-```
-
-### Large Models (EDM-style)
-
-```python
-config = DiffusionTrainingConfig(
-    prediction_type="epsilon",
-    timestep_sampling="logit_normal",
-    loss_weighting="edm",
-    ema_decay=0.9999,
-    ema_update_every=1,
-)
-```
 
 ## References
 

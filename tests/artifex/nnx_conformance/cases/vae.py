@@ -184,8 +184,8 @@ def cases() -> dict[str, Case]:
 
 NOT_APPLICABLE: dict[tuple[str, str], str] = {
     (f"{_VAE}.vq_vae.VQVAE", "gradient_matches_finite_differences"): (
-        "the straight-through estimator (van den Oord et al. 2017, sec. 3.2; vq_vae.py:106) and"
-        " the stop-gradient codebook and commitment terms (vq_vae.py:88-89) are surrogate"
+        "the straight-through estimator (van den Oord et al. 2017, sec. 3.2) and"
+        " the stop-gradient codebook and commitment terms are surrogate"
         " gradients by design, not derivatives of the forward pass: in float64 the decoder's"
         " gradient matches finite differences to 9.6e-11, while the encoder's and codebook's,"
         " which pass through the quantizer, differ by 1.75 and 0.155"

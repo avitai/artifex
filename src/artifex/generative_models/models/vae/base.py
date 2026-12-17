@@ -10,6 +10,7 @@ from flax import nnx
 from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.configuration.vae_config import VAEConfig
 from artifex.generative_models.core.losses.vae import vae_elbo_terms
+from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.vae.decoders import create_decoder
 from artifex.generative_models.models.vae.encoders import create_encoder
 
@@ -30,6 +31,10 @@ class VAE(GenerativeModel):
     This class provides a foundation for implementing various VAE models
     using Flax NNX. All VAE models should inherit from this class and
     implement the required methods.
+
+    ``sample``, ``generate``, ``reconstruct``, ``interpolate`` and ``latent_traversal`` run the
+    networks in inference mode, whatever the mode of the model. ``encode``, ``decode`` and the
+    forward pass are the training path, so they follow the mode of the model.
     """
 
     def __init__(
@@ -227,7 +232,7 @@ class VAE(GenerativeModel):
         z = z * temperature
 
         # Decode
-        return self.decode(z)
+        return inference_view(self).decode(z)
 
     def reconstruct(self, x: jax.Array, *, deterministic: bool = False) -> jax.Array:
         """Reconstruct inputs.
@@ -240,7 +245,8 @@ class VAE(GenerativeModel):
             Reconstructed outputs
         """
         # Encode
-        mean, log_var = self.encode(x)
+        view = inference_view(self)
+        mean, log_var = view.encode(x)
 
         if deterministic:
             # Use the mean for deterministic reconstruction (no randomness)
@@ -250,7 +256,7 @@ class VAE(GenerativeModel):
             z = self.reparameterize(mean, log_var)
 
         # Decode
-        return self.decode(z)
+        return view.decode(z)
 
     def generate(
         self,
@@ -302,8 +308,9 @@ class VAE(GenerativeModel):
             x2 = x2[None, ...]
 
         # Encode both inputs (deterministic)
-        mean1, _ = self.encode(x1)
-        mean2, _ = self.encode(x2)
+        view = inference_view(self)
+        mean1, _ = view.encode(x1)
+        mean2, _ = view.encode(x2)
 
         # Create interpolation path in latent space
         # steps must be a static/concrete value for JIT compatibility
@@ -316,7 +323,7 @@ class VAE(GenerativeModel):
         z_interp = mean1[0] * (1 - alphas_expanded) + mean2[0] * alphas_expanded
 
         # Decode interpolated latent vectors
-        return self.decode(z_interp)
+        return view.decode(z_interp)
 
     def latent_traversal(
         self,
@@ -347,7 +354,8 @@ class VAE(GenerativeModel):
             x = x[None, ...]
 
         # Encode input (deterministic)
-        mean, _ = self.encode(x)
+        view = inference_view(self)
+        mean, _ = view.encode(x)
         mean = mean[0]  # Use first example if batched
 
         # Create traversal values
@@ -358,4 +366,4 @@ class VAE(GenerativeModel):
         z_traversal = z_traversal.at[:, dim].set(traversal_values)
 
         # Decode traversal vectors
-        return self.decode(z_traversal)
+        return view.decode(z_traversal)

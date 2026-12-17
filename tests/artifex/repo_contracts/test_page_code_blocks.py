@@ -19,10 +19,12 @@ PAGES = (
         DOCS / "user-guide" / "concepts" / f"{family}-explained.md"
         for family in ("autoregressive", "diffusion", "ebm", "flow", "gan", "vae")
     ),
+    DOCS / "community" / "faq.md",
     DOCS / "guides" / "extensions.md",
     DOCS / "guides" / "custom-extensions.md",
     DOCS / "training" / "checkpoint.md",
     DOCS / "training" / "energy_trainer.md",
+    DOCS / "training" / "diffusion_trainer.md",
     DOCS / "training" / "factory.md",
     DOCS / "training" / "index.md",
     DOCS / "training" / "logging.md",
@@ -31,7 +33,10 @@ PAGES = (
     DOCS / "user-guide" / "integrations" / "tensorboard.md",
     DOCS / "user-guide" / "integrations" / "wandb.md",
     DOCS / "user-guide" / "models" / "autoregressive-guide.md",
+    DOCS / "user-guide" / "models" / "diffusion-guide.md",
+    DOCS / "user-guide" / "models" / "diffusion-labels.md",
     DOCS / "user-guide" / "models" / "ebm-guide.md",
+    DOCS / "user-guide" / "models" / "vae-guide.md",
     DOCS / "user-guide" / "training" / "logging.md",
     DOCS / "user-guide" / "training" / "overview.md",
     DOCS / "user-guide" / "training" / "profiling.md",
