@@ -288,6 +288,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `buffer` list is replaced by the `samples` array and its `count` and `write_index`, and
   `num_samples` is an array. The buffer is part of the state of `EBM` and `DeepEBM`, so a checkpoint
   of an earlier energy model does not load.
+- `TrainingConfig` has no `gradient_clip_norm`, `log_frequency`, `use_wandb` and `wandb_project`,
+  and `Trainer` takes no `val_data_loader`. Nothing read them. Clipping is
+  `OptimizerConfig.gradient_clip_norm`, logging is set up with callbacks, and validation data goes
+  to `Trainer.train(val_data=...)` or `Trainer.evaluate`.
 
 ### Changed
 

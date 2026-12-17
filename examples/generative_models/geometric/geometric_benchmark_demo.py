@@ -301,11 +301,11 @@ class GeometricDemoTrainer:
             scheduler=scheduler_config,
             batch_size=training_dict["batch_size"],
             num_epochs=training_dict["num_epochs"],
-            log_frequency=training_dict.get("log_freq", 10),
             save_frequency=training_dict.get("save_freq", 100),
         )
 
-        # Store eval_freq separately (not in TrainingConfig)
+        # How often the loop below logs and evaluates
+        self.log_freq = training_dict.get("log_freq", 10)
         self.eval_freq = training_dict.get("eval_freq", 50)
 
         # Create data loaders
@@ -436,7 +436,6 @@ class GeometricDemoTrainer:
             optimizer=optimizer,
             training_config=self.training_config,
             train_data_loader=self.train_dataloader,
-            val_data_loader=self.val_dataloader,
             workdir=self.workdir,
             rng=self.rngs.params(),
             loss_fn=point_cloud_loss_fn,
@@ -515,8 +514,8 @@ class GeometricDemoTrainer:
             epoch_metrics.append(metrics)
 
             # Log progress
-            if (step + 1) % self.training_config.log_frequency == 0:
-                avg_loss = np.mean(epoch_losses[-self.training_config.log_frequency :])
+            if (step + 1) % self.log_freq == 0:
+                avg_loss = np.mean(epoch_losses[-self.log_freq :])
                 print(f"     Step {step + 1}/{steps_per_epoch}: Loss = {avg_loss:.6f}")
 
         # Compute epoch averages
@@ -538,7 +537,7 @@ class GeometricDemoTrainer:
         )
 
         for step in range(val_steps):
-            batch = next(trainer.val_data_loader())
+            batch = next(self.val_dataloader())
             metrics = trainer.validate_step_fn(trainer.state, batch)
 
             val_losses.append(float(metrics["loss"]))

@@ -109,7 +109,6 @@ training_config = TrainingConfig(
     num_epochs=100,
     optimizer=optimizer_config,
     save_frequency=1000,
-    log_frequency=100,
 )
 
 # Generic Trainer executes an explicit task objective.
@@ -121,7 +120,6 @@ trainer = Trainer(
     training_config=training_config,
     loss_fn=loss_fn,
     train_data_loader=train_loader,
-    val_data_loader=val_loader,
     workdir="./experiments/vae",
 )
 ```
@@ -186,7 +184,6 @@ training_config = TrainingConfig(
     num_epochs=200,
     optimizer=optimizer,
     scheduler=scheduler,
-    gradient_clip_norm=1.0,
     save_frequency=5000,
 )
 ```
@@ -224,10 +221,6 @@ sequenceDiagram
 
         alt Step % save_frequency == 0
             Trainer->>Storage: save checkpoint
-        end
-
-        alt Step % log_frequency == 0
-            Trainer->>Storage: log metrics
         end
     end
 
@@ -712,7 +705,6 @@ training_config = TrainingConfig(
     optimizer=optimizer_config,
     scheduler=scheduler_config,
     save_frequency=5000,
-    log_frequency=100,
     checkpoint_dir="./checkpoints/vae",
 )
 
@@ -725,7 +717,6 @@ trainer = Trainer(
     training_config=training_config,
     loss_fn=loss_fn,
     train_data_loader=train_loader,
-    val_data_loader=val_loader,
     workdir="./experiments/vae",
 )
 

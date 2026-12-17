@@ -1,6 +1,8 @@
 """Tests for Trainer class with unified configuration system."""
 
+import ast
 import dataclasses
+import inspect
 
 import jax.numpy as jnp
 import optax
@@ -13,11 +15,13 @@ from artifex.generative_models.core.configuration import (
     TrainingConfig,
     VAEConfig,
 )
+from artifex.generative_models.core.configuration.base_dataclass import BaseConfig
 from artifex.generative_models.core.configuration.network_configs import (
     DecoderConfig,
     EncoderConfig,
 )
 from artifex.generative_models.factory import create_model
+from artifex.generative_models.training import trainer as trainer_module
 from artifex.generative_models.training.trainer import Trainer
 
 
@@ -79,7 +83,6 @@ def valid_training_config():
         batch_size=32,
         num_epochs=10,
         optimizer=optimizer_config,
-        gradient_clip_norm=1.0,
         scheduler=scheduler_config,
     )
 
@@ -197,7 +200,6 @@ class TestTrainerUnifiedConfig:
             training_config=config,
             loss_fn=explicit_loss_fn,
             train_data_loader=lambda: None,  # Mock data loader
-            val_data_loader=lambda: None,  # Mock data loader
             workdir=str(workdir),
         )
 
@@ -270,3 +272,18 @@ class TestTrainerUnifiedConfig:
         if hasattr(trainer, "get_learning_rate"):
             lr = trainer.get_learning_rate()
             assert lr == valid_training_config.learning_rate
+
+
+def test_the_trainer_reads_every_training_setting():
+    """A setting that no code reads looks configured and does nothing."""
+    read = {
+        node.attr
+        for node in ast.walk(ast.parse(inspect.getsource(trainer_module)))
+        if isinstance(node, ast.Attribute)
+        and ast.unparse(node.value) in ("training_config", "self.training_config")
+    }
+    settings = {field.name for field in dataclasses.fields(TrainingConfig)} - {
+        field.name for field in dataclasses.fields(BaseConfig)
+    }
+    # The caller passes the number of epochs to Trainer.train.
+    assert settings - read == {"num_epochs"}

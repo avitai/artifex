@@ -22,7 +22,7 @@ from artifex.configs import (
 
 - `OptimizerConfig`: optimizer algorithm and optimizer-specific settings
 - `SchedulerConfig`: optional learning-rate schedule
-- `TrainingConfig`: batch size, epochs, checkpointing, logging, and the nested
+- `TrainingConfig`: batch size, epochs, checkpointing, and the nested
   optimizer/scheduler objects
 
 ## Constructing A TrainingConfig
@@ -37,6 +37,7 @@ optimizer = OptimizerConfig(
     weight_decay=0.01,
     beta1=0.9,
     beta2=0.999,
+    gradient_clip_norm=1.0,
 )
 
 scheduler = SchedulerConfig(
@@ -52,9 +53,7 @@ training_config = TrainingConfig(
     num_epochs=200,
     optimizer=optimizer,
     scheduler=scheduler,
-    gradient_clip_norm=1.0,
     save_frequency=5000,
-    log_frequency=100,
 )
 ```
 
