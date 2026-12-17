@@ -206,12 +206,26 @@ class Trainer:
 
         self.optimizer: optax.GradientTransformation | None
         self.opt_state: Any
+        self._give_parameters_their_own_dtype()
         self._set_up_optimizer(optimizer)
 
         # Training state (step counter and rng)
         self.step = 0
         # The compiled gradient step, built on first use (see _build_compiled_step).
         self._compiled_step: Callable[..., tuple[jax.Array, dict[str, Any], Any]] | None = None
+
+    def _give_parameters_their_own_dtype(self) -> None:
+        """Make every parameter strongly typed, so that the step compiles once.
+
+        A parameter made from a Python number, as ``nnx.Param(jnp.array(0.5))``, is weakly
+        typed, and the value the optimizer returns for it is not: the second step would see
+        another input type and compile again.
+        """
+        parameters = nnx.state(self.model, nnx.Param)
+        nnx.update(
+            self.model,
+            jax.tree.map(lambda leaf: jnp.asarray(leaf, dtype=leaf.dtype), parameters),
+        )
 
     def _set_up_optimizer(self, optimizer: optax.GradientTransformation | None) -> None:
         """Take the caller's optimizer, or build one now unless its schedule needs the run.

@@ -170,6 +170,23 @@ class TestGenericTrainer:
             trainer.train_step({"image": IMAGES[:4]})
         assert len(traces) == 1
 
+    def test_the_step_compiles_once_with_a_weakly_typed_parameter(self, monkeypatch) -> None:
+        """``jnp.array(0.5)`` is weakly typed, and the value an update returns is not."""
+        traces = []
+        forward = TinyVAE.__call__
+        monkeypatch.setattr(
+            TinyVAE, "__call__", lambda self, x: traces.append(1) or forward(self, x)
+        )
+        model, term = TinyVAE(rngs=nnx.Rngs(0)), _learned()
+        term.log_variance = nnx.Param(jnp.array(0.5))
+        assert term.log_variance[...].weak_type
+        model.extensions = nnx.Dict({"learned": term})
+        config = OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=LEARNING_RATE)
+        trainer = _trainer(model, _vae({"learned": term}).create_loss_fn(), optimizer=config)
+        for _ in range(3):
+            trainer.train_step({"image": IMAGES[:4]})
+        assert len(traces) == 1
+
     def test_a_learned_parameter_the_model_holds_is_trained(self, family) -> None:
         model, build, batch = family
         term = _learned()
