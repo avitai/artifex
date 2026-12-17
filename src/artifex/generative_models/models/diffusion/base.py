@@ -415,22 +415,25 @@ class DiffusionModel(GenerativeModel):
 
         return pred_prev_sample
 
-    def generate(
+    def sample(
         self,
         n_samples: int = 1,
         *,
-        shape: tuple[int, ...] | None = None,
         rngs: nnx.Rngs | None = None,
+        shape: tuple[int, ...] | None = None,
     ) -> jax.Array:
-        """Generate samples from random noise.
+        """Draw samples with the ancestral sampler, one step per timestep.
+
+        The configuration's ``x0_projection``, if set, projects the estimate of the clean
+        signal at each step.
 
         Args:
-            n_samples: Number of samples to generate
-            shape: Shape of samples to generate (excluding batch dimension)
+            n_samples: Number of samples to draw
             rngs: Optional RNG streams overriding the model-owned RNGs
+            shape: Shape of one sample (the configured ``input_shape`` if None)
 
         Returns:
-            Generated samples
+            Samples of shape ``(n_samples, *shape)``
         """
         # Determine shape of samples - use input_shape from config
         sample_shape = self.config.input_shape if shape is None else shape

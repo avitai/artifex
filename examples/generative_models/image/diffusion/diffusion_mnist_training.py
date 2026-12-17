@@ -427,7 +427,7 @@ n_samples = 16
 # Use DDIM for faster sampling with more steps for better quality
 averaged_model = average.apply_to(model)
 samples = averaged_model.sample(
-    n_samples_or_shape=n_samples,
+    n_samples=n_samples,
     scheduler="ddim",
     steps=100,  # More steps for better quality
 )

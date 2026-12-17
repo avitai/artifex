@@ -124,47 +124,37 @@ class DDPMModel(DiffusionModel):
 
     def sample(
         self,
-        n_samples_or_shape: int | tuple[int, ...],
-        scheduler: str = "ddpm",
-        steps: int | None = None,
+        n_samples: int = 1,
         *,
         rngs: nnx.Rngs | None = None,
+        shape: tuple[int, ...] | None = None,
+        scheduler: str = "ddpm",
+        steps: int | None = None,
     ) -> jax.Array:
-        """Sample from the diffusion model.
+        """Draw samples with DDPM's ancestral sampler or with strided DDIM.
 
         Args:
-            n_samples_or_shape: Number of samples or full shape including batch dimension
-            scheduler: Sampling scheduler to use ('ddpm', 'ddim')
-            steps: Number of sampling steps (if None, use default)
+            n_samples: Number of samples to draw
             rngs: Optional RNG streams overriding the model-owned RNGs
+            shape: Shape of one sample (the configured input shape if None)
+            scheduler: ``"ddpm"`` for the ancestral sampler, one step per timestep, or
+                ``"ddim"`` for deterministic strided DDIM
+            steps: Number of DDIM steps (every timestep if None); the ancestral sampler
+                does not read it
 
         Returns:
-            Generated samples
+            Samples of shape ``(n_samples, *shape)``
+
+        Raises:
+            ValueError: If ``scheduler`` is neither ``"ddpm"`` nor ``"ddim"``
         """
-        # Handle both int (n_samples) and tuple (full_shape) inputs
-        if isinstance(n_samples_or_shape, int):
-            n_samples = n_samples_or_shape
-            input_shape = self._get_sample_shape()
-        else:
-            # Extract n_samples and shape from the full shape tuple
-            full_shape = n_samples_or_shape
-            n_samples = full_shape[0]
-            input_shape = full_shape[1:]  # Remove batch dimension
-
-        # Set default steps if not provided
-        if steps is None:
-            steps = self.noise_steps
-        assert steps is not None
-
-        # Sample using selected scheduler
         if scheduler == "ddpm":
-            # Default DDPM sampling
-            return self.generate(n_samples, shape=input_shape, rngs=rngs)
-        elif scheduler == "ddim":
-            # DDIM sampling (deterministic)
-            return self._sample_ddim(n_samples, input_shape, steps, rngs=rngs)
-        else:
-            raise ValueError(f"Unknown scheduler: {scheduler}")
+            return super().sample(n_samples, rngs=rngs, shape=shape)
+        if scheduler == "ddim":
+            sample_shape = self._get_sample_shape() if shape is None else shape
+            ddim_steps = self.noise_steps if steps is None else steps
+            return self._sample_ddim(n_samples, sample_shape, ddim_steps, rngs=rngs)
+        raise ValueError(f"Unknown scheduler: {scheduler}")
 
     def _get_sample_shape(self) -> tuple[int, ...]:
         """Get the shape for sampling.

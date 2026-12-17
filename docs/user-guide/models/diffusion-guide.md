@@ -43,7 +43,7 @@ squares = all_squares(3)
 choice = jax.random.randint(jax.random.key(0), (1024,), 0, len(squares))
 train_data = {"image": squares[choice]}
 
-schedule_config = NoiseScheduleConfig(name="cosine", schedule_type="cosine", num_timesteps=200)
+schedule_config = NoiseScheduleConfig(name="cosine", schedule_type="cosine", num_timesteps=100)
 model_config = DDIMConfig(
     name="squares",
     backbone=UNetBackboneConfig(
@@ -87,7 +87,7 @@ Images are `(height, width, channels)` with values in [-1, 1]. `x0_projection` c
 
 ## The Parts of a Model
 
-`DDPMModel` and `DDIMModel` have the same parts and the same training. They differ in how `generate` and `sample` work by default: `DDPMModel` goes through every timestep and adds noise at each one, and `DDIMModel` takes `num_inference_steps` steps without adding noise.
+`DDPMModel` and `DDIMModel` have the same parts and the same training. They differ in how `sample` works by default: `DDPMModel` goes through every timestep and adds noise at each one, and `DDIMModel` takes `num_inference_steps` steps without adding noise.
 
 | Part | Setting | Notes |
 | --- | --- | --- |
@@ -98,7 +98,7 @@ Images are `(height, width, channels)` with values in [-1, 1]. `x0_projection` c
 The noise schedule can be used on its own. This prints how much of the image is left at four timesteps:
 
 ```python
-timesteps = jnp.array([0, 50, 100, 199])
+timesteps = jnp.array([0, 25, 50, 99])
 print("share of the image's variance:", model.noise_schedule.alphas_cumprod[timesteps].round(3))
 
 noise = jax.random.normal(jax.random.key(1), (4, 8, 8, 1))
@@ -164,7 +164,7 @@ The decay sets how far back the average reaches: 0.99 is about the last 100 upda
 
 ```python
 every_timestep = averaged.sample(256, scheduler="ddpm", rngs=nnx.Rngs(sample=3))
-print(f"ddpm, 200 steps: right images {is_one_of(every_timestep, squares).mean():.2f}")
+print(f"ddpm, 100 steps: right images {is_one_of(every_timestep, squares).mean():.2f}")
 ```
 
 `sample(n, steps=10)` takes 10 DDIM steps. `ddim_sample(n, eta=1.0)` adds as much noise at each step as DDPM would; `eta=0.0`, the default, adds none, so the first noise alone decides the image.

@@ -161,7 +161,7 @@ class TestBuildDDPM:
         assert hasattr(model, "noise_schedule")
         assert hasattr(model, "q_sample")
         assert hasattr(model, "p_sample")
-        assert hasattr(model, "generate")
+        assert hasattr(model, "sample")
 
     def test_ddpm_config_values_preserved(self, ddpm_config, rngs):
         """Test that config values are preserved in built model."""

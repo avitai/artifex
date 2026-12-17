@@ -67,6 +67,20 @@ class _InjectedTrajectoryBackbone(nnx.Module):
         return self.out_proj(h)
 
 
+class _ConstantBackbone(nnx.Module):
+    """Predicts one value everywhere, whatever the input."""
+
+    def __init__(self, value: float) -> None:
+        self.value = value
+
+    def __call__(self, x: jax.Array, timesteps: jax.Array, **kwargs: Any) -> jax.Array:
+        del timesteps, kwargs
+        return jnp.full_like(x, self.value)
+
+
+_UNIT_INTERVAL = StaticThresholdConfig(min_value=-1.0, max_value=1.0)
+
+
 class _QuadraticClassifier(nnx.Module):
     """Nonlinear classifier with non-constant per-sample input gradients."""
 
@@ -158,11 +172,6 @@ class TestInjectedDiffusionBackbone:
     def test_ddim_without_a_projection_preserves_unbounded_coordinates(self) -> None:
         """Without an x0_projection, DDIM sampling does not clamp physical targets to [-1, 1]."""
 
-        class _ConstantLargeX0Backbone(nnx.Module):
-            def __call__(self, x: jax.Array, timesteps: jax.Array, **kwargs: Any) -> jax.Array:
-                del timesteps, kwargs
-                return jnp.full_like(x, 25.0)
-
         rngs = nnx.Rngs(default=jax.random.key(13))
         config = DDIMConfig(
             name="unbounded_x0_ddim",
@@ -173,7 +182,7 @@ class TestInjectedDiffusionBackbone:
             eta=0.0,
             num_inference_steps=50,
         )
-        model = DDIMModel(config, rngs=rngs, backbone=_ConstantLargeX0Backbone())
+        model = DDIMModel(config, rngs=rngs, backbone=_ConstantBackbone(25.0))
         samples = model.ddim_sample(2, steps=50, eta=0.0)
         assert float(jnp.min(samples)) > 20.0
 
@@ -236,7 +245,7 @@ class TestInjectedDiffusionBackbone:
 
         count_before = int(ddpm_backbone.dropout.rngs.count[...])
         bn_mean_before = ddpm_backbone.bn.mean[...].copy()
-        out_gen = nnx.jit(lambda m: m.generate(3, rngs=nnx.Rngs(default=jax.random.key(1))))(ddpm)
+        out_gen = nnx.jit(lambda m: m.sample(3, rngs=nnx.Rngs(default=jax.random.key(1))))(ddpm)
         assert out_gen.shape == (3, 4)
         assert jnp.all(jnp.isfinite(out_gen))
         assert int(ddpm_backbone.dropout.rngs.count[...]) == count_before
@@ -278,7 +287,7 @@ class TestInjectedDiffusionBackbone:
 
         # Verify pure JAX closures (jax.jit, jax.vmap, jax.grad) compose identically with
         # eager and nnx.jit execution without cross-trace graph extraction errors.
-        out_gen_jax_jit = jax.jit(lambda k: ddpm.generate(3, rngs=nnx.Rngs(default=k)))(
+        out_gen_jax_jit = jax.jit(lambda k: ddpm.sample(3, rngs=nnx.Rngs(default=k)))(
             jax.random.key(1)
         )
         out_ddim_jax_jit = jax.jit(
@@ -301,6 +310,70 @@ class TestInjectedDiffusionBackbone:
         assert jnp.all(jnp.isfinite(encoded_vmap))
         assert jnp.all(jnp.isfinite(grad_reverse))
         assert int(ddim_backbone.dropout.rngs.count[...]) == ddim_count_0
+
+
+class TestDiffusionSampleEntryPoint:
+    """``sample`` is the one sampling method of the diffusion models."""
+
+    @pytest.mark.parametrize("x0_projection", [_UNIT_INTERVAL, None])
+    @pytest.mark.parametrize(
+        ("model_class", "config_class"),
+        [
+            (DiffusionModel, DiffusionConfig),
+            (DDPMModel, DDPMConfig),
+            (GuidedDiffusionModel, DiffusionConfig),
+        ],
+    )
+    def test_sample_projects_as_the_config_says(
+        self,
+        model_class: type[DiffusionModel],
+        config_class: type[DiffusionConfig],
+        x0_projection: StaticThresholdConfig | None,
+    ) -> None:
+        """``sample`` projects the clean-signal estimate (x0 = 25) exactly when the config sets one.
+
+        The last step returns ``coef1[0] * x0`` (``coef2[0]`` is 0), so a unit-interval projection
+        bounds every sample by ``coef1[0]``, while without one the samples stay above 1.
+        """
+        config = config_class(
+            name="constant_x0",
+            backbone=None,
+            noise_schedule=_schedule_config(num_timesteps=5),
+            input_shape=(4, 2),
+            prediction_type="x0",
+            x0_projection=x0_projection,
+        )
+        model = model_class(config, rngs=nnx.Rngs(0), backbone=_ConstantBackbone(25.0))
+
+        samples = model.sample(2, rngs=nnx.Rngs(1))
+
+        assert samples.shape == (2, 4, 2)
+        assert float(model.posterior_mean_coef2[0]) == 0.0
+        if x0_projection is None:
+            assert float(jnp.min(samples)) > 1.0
+        else:
+            bound = float(model.posterior_mean_coef1[0])
+            assert float(jnp.max(jnp.abs(samples))) <= bound
+
+    def test_ddim_sample_with_the_ddpm_scheduler_runs_the_ancestral_sampler(self) -> None:
+        """``scheduler="ddpm"`` on a DDIM model runs DDPM's ancestral sampler, not DDIM."""
+        config = DDIMConfig(
+            name="ddim_with_ddpm_scheduler",
+            backbone=None,
+            noise_schedule=_schedule_config(num_timesteps=12),
+            input_shape=(4, 8, 3),
+            eta=0.0,
+            num_inference_steps=4,
+        )
+        backbone = _InjectedTrajectoryBackbone(features=3, hidden_dim=8, rngs=nnx.Rngs(0))
+        model = DDIMModel(config, rngs=nnx.Rngs(0), backbone=backbone)
+
+        ancestral = DiffusionModel.sample(model, 2, rngs=nnx.Rngs(5))
+        with_ddpm_scheduler = model.sample(2, rngs=nnx.Rngs(5), scheduler="ddpm")
+        with_ddim = model.sample(2, rngs=nnx.Rngs(5))
+
+        assert jnp.array_equal(with_ddpm_scheduler, ancestral)
+        assert not jnp.array_equal(with_ddim, ancestral)
 
 
 class TestPredictionParameterizationsAndMinSNR:
@@ -903,20 +976,6 @@ class TestClassifierGuidanceBatchInvariance:
         x = jax.random.normal(jax.random.key(5), (3, 4, 4, 1), dtype=jnp.float32)
         loss = score_model.loss(x, rngs=nnx.Rngs(timestep=9, noise=1))
         assert bool(jnp.isfinite(loss))
-
-
-class _ConstantBackbone(nnx.Module):
-    """Predicts one value everywhere, whatever the input."""
-
-    def __init__(self, value: float) -> None:
-        self.value = value
-
-    def __call__(self, x: jax.Array, timesteps: jax.Array, **kwargs: Any) -> jax.Array:
-        del timesteps, kwargs
-        return jnp.full_like(x, self.value)
-
-
-_UNIT_INTERVAL = StaticThresholdConfig(min_value=-1.0, max_value=1.0)
 
 
 def _projected_ddpm(

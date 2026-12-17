@@ -527,7 +527,7 @@ n_samples = 16
 # DDIM with 50-100 steps uses 10-20x fewer denoising steps than DDPM's 1000
 averaged_model = average.apply_to(model)
 samples = averaged_model.sample(
-    n_samples_or_shape=n_samples,
+    n_samples=n_samples,
     scheduler="ddim",
     steps=100,  # 100 steps (vs 1000 for DDPM)
 )
@@ -649,13 +649,13 @@ Compare DDPM vs DDIM sampling:
 ```python
 # DDPM sampling (slow but original algorithm)
 samples_ddpm = model.sample(
-    n_samples_or_shape=16,
+    n_samples=16,
     scheduler="ddpm",  # 1000 steps
 )
 
 # DDIM sampling (fast with comparable quality)
 samples_ddim = model.sample(
-    n_samples_or_shape=16,
+    n_samples=16,
     scheduler="ddim",
     steps=50,  # Try 50, 100, 200
 )

@@ -515,6 +515,24 @@ class TestAudioDiffusionModel:
         assert predicted_noise.shape[1] == 64
         assert jnp.isfinite(predicted_noise).all()
 
+    def test_sample_draws_from_the_rngs_given_at_the_call(self, audio_modality_config_fast):
+        """The same rngs repeat a sample, other rngs change it, and the duration sets its length."""
+        config = create_audio_diffusion_config(
+            modality_config=audio_modality_config_fast,
+            num_timesteps=4,
+            unet_channels=16,
+        )
+        model = AudioDiffusionModel(config, rngs=nnx.Rngs(0))
+
+        first = model.sample(2, rngs=nnx.Rngs(sample=3))
+        longer = model.sample(1, duration=0.02, rngs=nnx.Rngs(sample=3))
+
+        assert first.shape == (2, audio_modality_config_fast.time_steps(None))
+        assert jnp.all(jnp.isfinite(first))
+        assert jnp.array_equal(first, model.sample(2, rngs=nnx.Rngs(sample=3)))
+        assert not jnp.array_equal(first, model.sample(2, rngs=nnx.Rngs(sample=4)))
+        assert longer.shape == (1, audio_modality_config_fast.time_steps(0.02))
+
 
 class TestModelIntegration:
     """Integration tests for audio models."""

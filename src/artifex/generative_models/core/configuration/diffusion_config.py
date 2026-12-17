@@ -283,8 +283,6 @@ class DDPMConfig(DiffusionConfig):
 
     Attributes:
         loss_type: Loss function type - 'mse', 'l1', or 'huber'
-        prediction_type: Target parameterization - 'epsilon', 'x0', or 'v'
-        snr_gamma: Optional Min-SNR-gamma clamping threshold (Hang et al., ICCV 2023)
 
     Example:
         config = DDPMConfig(

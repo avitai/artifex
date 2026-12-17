@@ -188,11 +188,11 @@ class TestDiffusionModelBackboneFromConfig:
 class TestDiffusionModelGeneration:
     """Test that DiffusionModel generation works with config-based backbone."""
 
-    def test_generate_works(self, diffusion_config, rngs):
-        """Test that generate method works."""
+    def test_sample_works(self, diffusion_config, rngs):
+        """Test that sample method works."""
         model = DiffusionModel(diffusion_config, rngs=rngs)
 
-        samples = model.generate(n_samples=2)
+        samples = model.sample(n_samples=2)
 
         expected_shape = (2, *diffusion_config.input_shape)
         assert samples.shape == expected_shape

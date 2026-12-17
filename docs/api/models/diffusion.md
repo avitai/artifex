@@ -28,6 +28,9 @@ mode management.
 
 - `DiffusionModel.__call__(x, timesteps, *, conditioning=None, **kwargs)`
 - `DiffusionModel.q_sample(x_start, t, noise=None)`
+- `DiffusionModel.sample(n_samples=1, *, rngs=None, shape=None)` runs the
+  ancestral sampler and projects the predicted clean signal with
+  `DiffusionConfig.x0_projection` when it is set
 - `model.train()`
 - `model.eval()`
 
@@ -36,7 +39,7 @@ mode management.
 `DDPMModel` is the canonical denoising diffusion implementation currently
 exported from the top-level package.
 
-- `DDPMModel.sample(n_samples_or_shape, scheduler="ddpm", steps=None)`
+- `DDPMModel.sample(n_samples=1, *, rngs=None, shape=None, scheduler="ddpm", steps=None)`
 - `DDPMConfig.input_shape` uses the public HWC convention and must match the
   configured backbone channel count
 - `DiffusionConfig.x0_projection` (default `None`) maps the clean-signal estimate at
