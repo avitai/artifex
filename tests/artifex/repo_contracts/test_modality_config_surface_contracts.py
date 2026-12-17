@@ -4,9 +4,8 @@ import dataclasses
 
 import pytest
 
-from artifex.generative_models.core.configuration import BaseModalityConfig
+from artifex.generative_models.core.configuration import AudioModalityConfig, BaseModalityConfig
 from artifex.generative_models.modalities import base as modality_base
-from artifex.generative_models.modalities.audio.base import AudioModalityConfig
 from artifex.generative_models.modalities.image.base import ImageModalityConfig
 from artifex.generative_models.modalities.multi_modal.base import MultiModalModalityConfig
 from artifex.generative_models.modalities.tabular.base import TabularModalityConfig

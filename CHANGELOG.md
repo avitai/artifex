@@ -175,6 +175,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   replaces `reshape_for_broadcast` and `ScoreDiffusionModel._expand_sigma`.
 - `extract_model_prediction` raises `KeyError` for an output dictionary with none of the requested
   keys. It returned the dictionary's first value, whatever that was.
+- `AudioModalityConfig` and `AudioRepresentation` are in `core.configuration`.
+  `modalities.audio` no longer exports them.
 
 ### Changed
 

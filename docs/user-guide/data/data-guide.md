@@ -327,7 +327,7 @@ source = create_audio_dataset(
 ### Using AudioModalityConfig
 
 ```python
-from artifex.generative_models.modalities.audio import AudioModalityConfig
+from artifex.generative_models.core.configuration import AudioModalityConfig
 
 config = AudioModalityConfig(sample_rate=22050, duration=1.0, normalize=True)
 source = create_audio_dataset("synthetic", config=config, rngs=rngs, n_samples=500)

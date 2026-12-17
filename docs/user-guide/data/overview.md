@@ -217,7 +217,8 @@ print(f"Tokens: {tokens.shape}")  # (512,) - padded to max_length
 #### Audio Modality
 
 ```python
-from artifex.generative_models.modalities import AudioModality, AudioModalityConfig
+from artifex.generative_models.core.configuration import AudioModalityConfig
+from artifex.generative_models.modalities import AudioModality
 
 # Configure audio modality
 config = AudioModalityConfig(
@@ -463,7 +464,7 @@ print(batch["audio"].shape)  # (16, 16000)
 You can also pass an `AudioModalityConfig` to extract `sample_rate`, `duration`, and `normalize` automatically:
 
 ```python
-from artifex.generative_models.modalities.audio.base import AudioModalityConfig
+from artifex.generative_models.core.configuration import AudioModalityConfig
 
 config = AudioModalityConfig(sample_rate=16000, duration=2.0, normalize=True)
 source = create_audio_dataset("synthetic", config=config, rngs=rngs, n_samples=500)
@@ -656,7 +657,7 @@ config = ModalityConfig(
 ### Audio Configuration
 
 ```python
-from artifex.generative_models.modalities.audio.base import AudioModalityConfig
+from artifex.generative_models.core.configuration import AudioModalityConfig
 
 config = AudioModalityConfig(
     sample_rate=16000,

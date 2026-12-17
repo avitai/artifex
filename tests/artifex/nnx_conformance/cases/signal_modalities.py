@@ -31,6 +31,10 @@ def _round_trip(module: nnx.Module, audio: jax.Array) -> PyTree:
 def cases() -> dict[str, Case]:
     """Return the timeseries and audio cases, by the qualified name of the class each builds."""
 
+    from artifex.generative_models.core.configuration import (  # noqa: PLC0415
+        AudioModalityConfig,
+        AudioRepresentation,
+    )
     from artifex.generative_models.modalities.audio import (  # noqa: PLC0415  # noqa: PLC0415
         base as audio_base,
         representations as audio,
@@ -44,9 +48,9 @@ def cases() -> dict[str, Case]:
     series = timeseries_base.TimeseriesModalityConfig(
         sequence_length=_STEPS, num_features=_FEATURES, univariate=False
     )
-    waveform = audio_base.AudioModalityConfig(sample_rate=_SAMPLE_RATE, duration=1.0)
-    spectrogram = audio_base.AudioModalityConfig(
-        representation=audio_base.AudioRepresentation.MEL_SPECTROGRAM,
+    waveform = AudioModalityConfig(sample_rate=_SAMPLE_RATE, duration=1.0)
+    spectrogram = AudioModalityConfig(
+        representation=AudioRepresentation.MEL_SPECTROGRAM,
         sample_rate=_SAMPLE_RATE,
         duration=1.0,
         n_fft=_N_FFT,

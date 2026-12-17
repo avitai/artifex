@@ -14,9 +14,11 @@ from jax.scipy.signal import istft, stft
 from scipy.signal import get_window
 from substrax.rng import SAMPLE_STREAM, stream_key
 
+from artifex.generative_models.core.configuration.modality_config import (
+    AudioModalityConfig,
+    AudioRepresentation,
+)
 from artifex.generative_models.core.spectrogram import mel_filter_bank
-
-from .base import AudioModalityConfig, AudioRepresentation
 
 
 _GRIFFIN_LIM_ITERATIONS = 10

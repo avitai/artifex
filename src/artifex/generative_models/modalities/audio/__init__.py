@@ -7,16 +7,16 @@ This module provides complete audio generation capabilities including:
 - Integration with benchmark framework
 
 Example:
-    >>> from artifex.generative_models.modalities.audio import AudioModality, AudioRepresentation
-    >>> modality = AudioModality(representation=AudioRepresentation.RAW_WAVEFORM)
-    >>> audio = modality.generate(n_samples=1, duration=2.0)
+    >>> from flax import nnx
+    >>> from artifex.generative_models.modalities.audio import AudioModality
+    >>> rngs = nnx.Rngs(0)
+    >>> modality = AudioModality(rngs=rngs)
+    >>> audio = modality.generate(n_samples=1, duration=2.0, rngs=rngs)
 """
 
 from .base import (
     AudioGenerationProtocol,
     AudioModality,
-    AudioModalityConfig,
-    AudioRepresentation,
     create_audio_modality,
 )
 from .datasets import (
@@ -39,8 +39,6 @@ __all__ = [
     # Core modality
     "AudioModality",
     "AudioGenerationProtocol",
-    "AudioModalityConfig",
-    "AudioRepresentation",
     "create_audio_modality",
     # Representation processing
     "AudioProcessor",
