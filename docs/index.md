@@ -64,7 +64,8 @@ See the [Installation Guide](getting-started/installation.md) for detailed setup
 
 The primary onboarding path is the checked-in VAE quickstart. It uses
 `from_tfds(..., in_memory=True)`, `VAEConfig`, `VAETrainer`, and
-`train_epoch_staged` to train on MNIST while keeping the hot path in JAX.
+`train_epoch_staged` to train on MNIST while keeping the hot path in JAX. MNIST is
+loaded through TensorFlow Datasets, an extra of datarax: `pip install 'datarax[tfds]'`.
 
 ```python
 from datarax.sources import from_tfds

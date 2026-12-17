@@ -70,6 +70,9 @@ uv sync --extra cuda-dev
 
 # Or CPU-only
 uv sync
+
+# The reader of the MNIST files
+uv pip install 'datarax[tfds]'
 ```
 
 ---
@@ -173,11 +176,16 @@ echo(f"MNIST train dataset loaded: {len(train_source)} samples")
 # Create an iterable training pipeline for the streaming source.
 # Consume it with `for batch in train_pipeline`, not direct `Pipeline.step()`.
 train_pipeline = Pipeline(
-    source=train_source, stages=[], batch_size=BATCH_SIZE, rngs=data_rngs, shuffle=True
+    source=train_source,
+    stages=[],
+    batch_size=BATCH_SIZE,
+    rngs=data_rngs,
+    shuffle=True,
+    drop_last=True,  # every batch has the same shape, so the training step compiles once
 )
 
 # Calculate number of batches per epoch
-n_batches = len(train_source) // BATCH_SIZE
+n_batches = len(train_pipeline)
 echo(f"  Training pipeline created: {n_batches} batches per epoch")
 
 
@@ -362,6 +370,7 @@ echo_rule(60, char="-")
 
 for epoch in range(NUM_EPOCHS):
     epoch_losses = []
+    train_pipeline.reset()  # Start the next pass: new order, all batches
 
     # Datarax pipeline handles batching and shuffling
     pbar = tqdm(train_pipeline, desc=f"Epoch {epoch + 1}/{NUM_EPOCHS}", total=n_batches)

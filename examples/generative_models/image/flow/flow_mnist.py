@@ -44,8 +44,9 @@ Based on RealNVP and flow model research:
 ## Prerequisites
 
 ```bash
-# Install Artifex
+# Install Artifex and the reader of the MNIST files
 uv sync
+uv pip install 'datarax[tfds]'
 ```
 
 ---
@@ -144,11 +145,16 @@ echo(f"  ✅ MNIST train dataset loaded: {len(train_source)} samples")
 # Create an iterable training pipeline for the streaming source.
 # Consume it with `for batch in train_pipeline`, not direct `Pipeline.step()`.
 train_pipeline = Pipeline(
-    source=train_source, stages=[], batch_size=BATCH_SIZE, rngs=data_rngs, shuffle=True
+    source=train_source,
+    stages=[],
+    batch_size=BATCH_SIZE,
+    rngs=data_rngs,
+    shuffle=True,
+    drop_last=True,  # every batch has the same shape, so the training step compiles once
 )
 
 # Calculate number of batches per epoch
-n_batches = len(train_source) // BATCH_SIZE
+n_batches = len(train_pipeline)
 echo(f"  ✅ Training pipeline created: {n_batches} batches per epoch")
 
 
@@ -294,6 +300,7 @@ echo("-" * 60)
 for epoch in range(NUM_EPOCHS):
     epoch_losses = []
     epoch_log_probs = []
+    train_pipeline.reset()  # Start the next pass: new order, all batches
 
     pbar = tqdm(train_pipeline, total=n_batches, desc=f"Epoch {epoch + 1}/{NUM_EPOCHS}")
     for batch in pbar:
