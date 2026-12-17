@@ -20,7 +20,6 @@ modality-agnostic generative models.
 - `EvaluationExtension`
 - `CallbackExtension`
 - `ModalityExtension`
-- `ExtensionDict`
 
 ## Imported Config Types
 
@@ -72,7 +71,3 @@ Imported config types remain owned by `artifex.generative_models.core.configurat
 - `preprocess()`
 - `postprocess()`
 - `get_input_spec()`
-
-### `ExtensionDict`
-
-- `__contains__()`

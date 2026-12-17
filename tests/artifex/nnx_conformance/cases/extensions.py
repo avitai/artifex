@@ -220,7 +220,4 @@ EXEMPT: dict[str, str] = {
     f"{_BASE}.CallbackExtension": (
         "training-lifecycle hooks that return None and compute no arrays, so no check applies"
     ),
-    f"{_BASE}.ExtensionDict": (
-        "an nnx.Dict container of extensions; each extension's case runs it"
-    ),
 }
