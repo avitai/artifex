@@ -12,12 +12,13 @@ References:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, get_args, Literal
 
 import jax
 import jax.numpy as jnp
 from flax import nnx
 
+from artifex.generative_models.core.configuration.validation import validate_non_negative_float
 from artifex.generative_models.core.losses import (
     hinge_discriminator_loss,
     hinge_generator_loss,
@@ -30,7 +31,10 @@ from artifex.generative_models.core.losses import (
 )
 
 
-@dataclass(slots=True)
+GANLossType = Literal["vanilla", "wasserstein", "hinge", "lsgan"]
+
+
+@dataclass(frozen=True, slots=True)
 class GANTrainingConfig:
     """Configuration for GAN-specific training.
 
@@ -43,14 +47,34 @@ class GANTrainingConfig:
         gp_weight: Gradient penalty weight (for WGAN-GP).
         gp_target: Target gradient norm (usually 1.0).
         r1_weight: R1 regularization weight.
-        label_smoothing: Smooth real labels to [1-smoothing, 1].
+        label_smoothing: How far the target of the real samples is below 1, for the vanilla
+            loss. The other losses have no labels.
     """
 
-    loss_type: Literal["vanilla", "wasserstein", "hinge", "lsgan"] = "vanilla"
+    loss_type: GANLossType = "vanilla"
     gp_weight: float = 10.0
     gp_target: float = 1.0
     r1_weight: float = 0.0
     label_smoothing: float = 0.0
+
+    def __post_init__(self) -> None:
+        """Check the settings.
+
+        Raises:
+            ValueError: If the loss type is unknown, a weight or the target norm is negative,
+                ``label_smoothing`` is outside [0, 1), or it is set for a loss without labels.
+        """
+        loss_types = get_args(GANLossType)
+        if self.loss_type not in loss_types:
+            raise ValueError(f"loss_type must be one of {loss_types}, got {self.loss_type!r}")
+        for name in ("gp_weight", "gp_target", "r1_weight"):
+            validate_non_negative_float(getattr(self, name), name)
+        if not 0.0 <= self.label_smoothing < 1.0:
+            raise ValueError(f"label_smoothing must be in [0, 1), got {self.label_smoothing}")
+        if self.label_smoothing > 0.0 and self.loss_type != "vanilla":
+            raise ValueError(
+                f"label_smoothing applies to the vanilla loss, not to loss_type={self.loss_type!r}"
+            )
 
 
 class GANTrainer:
@@ -222,11 +246,7 @@ class GANTrainer:
             return self.compute_d_loss_wasserstein(d_real, d_fake)
         if self.config.loss_type == "hinge":
             return self.compute_d_loss_hinge(d_real, d_fake)
-        if self.config.loss_type == "lsgan":
-            return self.compute_d_loss_lsgan(d_real, d_fake)
-
-        msg = f"Unknown loss_type: {self.config.loss_type}"
-        raise ValueError(msg)
+        return self.compute_d_loss_lsgan(d_real, d_fake)
 
     def compute_g_loss_vanilla(self, d_fake: jax.Array) -> jax.Array:
         """Compute vanilla GAN generator loss.
@@ -295,11 +315,7 @@ class GANTrainer:
             return self.compute_g_loss_wasserstein(d_fake)
         if self.config.loss_type == "hinge":
             return self.compute_g_loss_hinge(d_fake)
-        if self.config.loss_type == "lsgan":
-            return self.compute_g_loss_lsgan(d_fake)
-
-        msg = f"Unknown loss_type: {self.config.loss_type}"
-        raise ValueError(msg)
+        return self.compute_g_loss_lsgan(d_fake)
 
     def compute_gradient_penalty(
         self,

@@ -65,7 +65,7 @@ g_loss, g_metrics = trainer.generator_step(
 | `gp_weight` | `10.0` | Gradient-penalty weight |
 | `gp_target` | `1.0` | Target gradient norm for GP |
 | `r1_weight` | `0.0` | R1 regularization weight |
-| `label_smoothing` | `0.0` | One-sided smoothing for real labels |
+| `label_smoothing` | `0.0` | How far the target of the real samples is below 1. Only the vanilla loss takes it |
 
 ## Update Cadence
 
