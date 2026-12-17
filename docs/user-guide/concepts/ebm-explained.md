@@ -290,14 +290,11 @@ def persistent_contrastive_divergence(
     n_mcmc_steps=60, step_size=0.01, noise_scale=0.005
 ):
     """Persistent Contrastive Divergence training step."""
-    batch_size = real_samples.shape[0]
-    sample_shape = real_samples.shape[1:]
-
     # Independent keys for the buffer draw and the chain's noise
     buffer_key, chain_key = jax.random.split(rng_key)
 
     # Sample initial points from buffer
-    init_samples = sample_buffer.sample_initial(batch_size, sample_shape, key=buffer_key)
+    init_samples = sample_buffer.sample_initial(real_samples.shape[0], key=buffer_key)
 
     # Run MCMC chain
     final_samples = langevin_dynamics(
@@ -369,7 +366,7 @@ def langevin_dynamics(
 
 # One PCD step on 2-D data, with artifex's persistent buffer
 real_samples = jax.random.uniform(jax.random.key(0), (8, 2), minval=-1.0, maxval=1.0)
-sample_buffer = ebm.SampleBuffer(capacity=64, reinit_prob=0.05)
+sample_buffer = ebm.SampleBuffer((2,), capacity=64, reinit_prob=0.05)
 init_samples, final_samples = persistent_contrastive_divergence(
     energy_fn, real_samples, sample_buffer, jax.random.key(1), n_mcmc_steps=10
 )
@@ -648,12 +645,11 @@ A persistent sample buffer keeps the end points of earlier chains:
 
 ```python
 # artifex's SampleBuffer keeps the most recent `capacity` chain end-points
-buffer = ebm.SampleBuffer(capacity=8192, reinit_prob=0.05)
-sample_shape = (2,)
+buffer = ebm.SampleBuffer((2,), capacity=8192, reinit_prob=0.05)
 init_key, chain_key, next_key = jax.random.split(jax.random.key(0), 3)
 
 # Empty buffer: every chain starts from uniform noise in [-1, 1]
-init_samples = buffer.sample_initial(16, sample_shape, key=init_key)
+init_samples = buffer.sample_initial(16, key=init_key)
 
 # Run the chains, then store their end-points for the next iteration
 final_samples = langevin_dynamics(energy_fn, init_samples, 10, 0.01, 0.005, chain_key)
@@ -661,7 +657,7 @@ buffer.update_buffer(final_samples)
 
 # Later draws restart each chain from a stored sample, except a fraction
 # reinit_prob (on average) that restarts from fresh noise
-init_samples = buffer.sample_initial(16, sample_shape, key=next_key)
+init_samples = buffer.sample_initial(16, key=next_key)
 ```
 
 **Reinitialization probability**: $p_{\text{reinit}} = 0.05$ starts 5 % of the chains from noise, as [Du & Mordatch (2019)](https://arxiv.org/abs/1903.08689) do, so that new regions are visited.
@@ -750,7 +746,7 @@ def training_step_with_diagnostics(
     buffer_key, chain_key = jax.random.split(rng_key)
 
     # Generate samples: short Langevin chains started from the persistent buffer
-    init_samples = buffer.sample_initial(real_data.shape[0], real_data.shape[1:], key=buffer_key)
+    init_samples = buffer.sample_initial(real_data.shape[0], key=buffer_key)
     fake_data = langevin_dynamics(
         model.energy, init_samples, n_mcmc_steps, 0.01, 0.005, chain_key
     )
@@ -786,7 +782,7 @@ model = ebm.create_simple_ebm(
 optimizer = nnx.Optimizer(model, optax.adam(1e-4), wrt=nnx.Param)
 batch = {"x": jax.random.uniform(jax.random.key(0), (16, 2), minval=-1.0, maxval=1.0)}
 diagnostics = training_step_with_diagnostics(
-    model, optimizer, batch, ebm.SampleBuffer(capacity=256), jax.random.key(1)
+    model, optimizer, batch, ebm.SampleBuffer((2,), capacity=256), jax.random.key(1)
 )
 ```
 

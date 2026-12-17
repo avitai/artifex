@@ -28,7 +28,7 @@ def test_the_configured_clip_bounds_the_chain() -> None:
         )
         model = EBM(config, rngs=nnx.Rngs(0))
         model.train_step({"data": jnp.ones((2, 3))})
-        return model.sample_buffer.buffer[0]
+        return model.sample_buffer.samples[:2]
 
     step = jnp.abs(moved(1e-3) - moved(1e-6))
 
