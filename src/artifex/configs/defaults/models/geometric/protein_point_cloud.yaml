@@ -1,4 +1,5 @@
 name: protein_point_cloud_default
+model_type: protein_point_cloud
 description: Default typed config for protein point-cloud generation models.
 network:
   name: protein_point_cloud_network

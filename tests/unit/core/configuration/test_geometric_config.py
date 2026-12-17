@@ -3,6 +3,7 @@
 import dataclasses
 import inspect
 
+import dacite
 import pytest
 
 from artifex.generative_models.core.configuration import ProteinExtensionsConfig
@@ -87,7 +88,7 @@ class TestGeometricConfigTruthfulness:
 
     def test_mesh_config_rejects_removed_num_faces_alias(self) -> None:
         """MeshConfig should reject the removed decorative num_faces alias."""
-        with pytest.raises(TypeError):
+        with pytest.raises(dacite.DaciteError):
             MeshConfig.from_dict(
                 {
                     "name": "mesh",
@@ -132,5 +133,5 @@ class TestGeometricConfigTruthfulness:
         }
         data[stale_key] = stale_value
 
-        with pytest.raises(TypeError):
+        with pytest.raises(dacite.DaciteError):
             VoxelConfig.from_dict(data)

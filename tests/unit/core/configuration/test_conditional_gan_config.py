@@ -177,7 +177,7 @@ class TestConditionalGANConfigValidation:
 
         with pytest.raises(
             TypeError,
-            match="ConditionalGANConfig requires a single ConditionalGeneratorConfig",
+            match="generator must be ConditionalGeneratorConfig, got dict",
         ):
             ConditionalGANConfig(
                 name="test",
@@ -209,7 +209,7 @@ class TestConditionalGANConfigValidation:
 
         with pytest.raises(
             TypeError,
-            match="ConditionalGANConfig requires a single ConditionalDiscriminatorConfig",
+            match="discriminator must be ConditionalDiscriminatorConfig, got dict",
         ):
             ConditionalGANConfig(
                 name="test",
@@ -246,7 +246,7 @@ class TestConditionalGANConfigValidation:
         )
 
         with pytest.raises(
-            TypeError, match="ConditionalGANConfig requires ConditionalGeneratorConfig"
+            TypeError, match="generator must be ConditionalGeneratorConfig, got GeneratorConfig"
         ):
             ConditionalGANConfig(
                 name="test",

@@ -8,7 +8,7 @@ paired training examples. It uses cycle consistency loss to enforce that
 translated images can be mapped back to the original domain.
 """
 
-from typing import Any, cast
+from typing import Any
 
 import flax.nnx as nnx
 import jax
@@ -389,37 +389,25 @@ class CycleGAN(GenerativeModel):
         self.lambda_cycle = config.lambda_cycle
         self.lambda_identity = config.lambda_identity
 
-        # Extract nested configs from dict
-        # These must be CycleGANGeneratorConfig and PatchGANDiscriminatorConfig
-        if not isinstance(config.generator, dict):
-            raise TypeError("CycleGANConfig.generator must be a generator config mapping")
-        if not isinstance(config.discriminator, dict):
-            raise TypeError("CycleGANConfig.discriminator must be a discriminator config mapping")
-
-        gen_a_to_b_config = cast(CycleGANGeneratorConfig, config.generator["a_to_b"])
-        gen_b_to_a_config = cast(CycleGANGeneratorConfig, config.generator["b_to_a"])
-        disc_a_config = cast(PatchGANDiscriminatorConfig, config.discriminator["disc_a"])
-        disc_b_config = cast(PatchGANDiscriminatorConfig, config.discriminator["disc_b"])
-
         # Initialize generators with config objects
         self.generator_a_to_b = CycleGANGenerator(
-            config=gen_a_to_b_config,
+            config=config.generator["a_to_b"],
             rngs=rngs,
         )
 
         self.generator_b_to_a = CycleGANGenerator(
-            config=gen_b_to_a_config,
+            config=config.generator["b_to_a"],
             rngs=rngs,
         )
 
         # Initialize discriminators with config objects
         self.discriminator_a = CycleGANDiscriminator(
-            config=disc_a_config,
+            config=config.discriminator["disc_a"],
             rngs=rngs,
         )
 
         self.discriminator_b = CycleGANDiscriminator(
-            config=disc_b_config,
+            config=config.discriminator["disc_b"],
             rngs=rngs,
         )
 

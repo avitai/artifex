@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, TypeAlias
-
-from dacite import DaciteError
+from typing import Any, get_args, TypeAlias
 
 from artifex.generative_models.core.configuration.autoregressive_config import (
     AutoregressiveConfig,
@@ -12,6 +10,7 @@ from artifex.generative_models.core.configuration.autoregressive_config import (
     TransformerConfig,
     WaveNetConfig,
 )
+from artifex.generative_models.core.configuration.base_dataclass import load_by_tag
 from artifex.generative_models.core.configuration.diffusion_config import (
     DDIMConfig,
     DDPMConfig,
@@ -99,85 +98,8 @@ ModelCreationConfig: TypeAlias = (
     | ProteinGraphConfig
 )
 
-MODEL_CREATION_CONFIG_TYPES = (
-    VAEConfig,
-    BetaVAEConfig,
-    BetaVAEWithCapacityConfig,
-    ConditionalVAEConfig,
-    VQVAEConfig,
-    GANConfig,
-    WGANConfig,
-    LSGANConfig,
-    ConditionalGANConfig,
-    CycleGANConfig,
-    DCGANConfig,
-    DiffusionConfig,
-    DDPMConfig,
-    DDIMConfig,
-    ScoreDiffusionConfig,
-    LatentDiffusionConfig,
-    StableDiffusionConfig,
-    EBMConfig,
-    DeepEBMConfig,
-    FlowConfig,
-    ConditionalFlowConfig,
-    RealNVPConfig,
-    GlowConfig,
-    MAFConfig,
-    IAFConfig,
-    NeuralSplineConfig,
-    AutoregressiveConfig,
-    TransformerConfig,
-    PixelCNNConfig,
-    WaveNetConfig,
-    PointCloudConfig,
-    ProteinPointCloudConfig,
-    MeshConfig,
-    VoxelConfig,
-    GraphConfig,
-    ProteinGraphConfig,
-    GeometricConfig,
-)
+MODEL_CREATION_CONFIG_TYPES: tuple[type[ModelCreationConfig], ...] = get_args(ModelCreationConfig)
 
-_MODEL_CREATION_CONFIG_CANDIDATES = (
-    VAEConfig,
-    BetaVAEConfig,
-    BetaVAEWithCapacityConfig,
-    ConditionalVAEConfig,
-    VQVAEConfig,
-    GANConfig,
-    WGANConfig,
-    LSGANConfig,
-    ConditionalGANConfig,
-    CycleGANConfig,
-    DCGANConfig,
-    DiffusionConfig,
-    DDPMConfig,
-    DDIMConfig,
-    ScoreDiffusionConfig,
-    LatentDiffusionConfig,
-    StableDiffusionConfig,
-    EBMConfig,
-    DeepEBMConfig,
-    FlowConfig,
-    ConditionalFlowConfig,
-    RealNVPConfig,
-    GlowConfig,
-    MAFConfig,
-    IAFConfig,
-    NeuralSplineConfig,
-    AutoregressiveConfig,
-    TransformerConfig,
-    PixelCNNConfig,
-    WaveNetConfig,
-    PointCloudConfig,
-    ProteinPointCloudConfig,
-    MeshConfig,
-    VoxelConfig,
-    GraphConfig,
-    ProteinGraphConfig,
-    GeometricConfig,
-)
 
 _MODEL_CREATION_ERROR = (
     "model_cfg must be a supported family-specific typed model config "
@@ -192,16 +114,8 @@ def is_model_creation_config(config: Any) -> bool:
 
 
 def materialize_model_creation_config(config_dict: dict[str, Any]) -> ModelCreationConfig:
-    """Materialize the narrowest supported model config from a raw mapping."""
-    for config_class in _MODEL_CREATION_CONFIG_CANDIDATES:
-        try:
-            config = config_class.from_dict(config_dict)
-        except (AttributeError, DaciteError, TypeError, ValueError):
-            continue
-        if is_model_creation_config(config):
-            return config
-
-    raise ValueError(_MODEL_CREATION_ERROR)
+    """Load a saved model config as the class its ``model_type`` names."""
+    return load_by_tag(config_dict, "model_type", MODEL_CREATION_CONFIG_TYPES)
 
 
 def model_creation_error_message() -> str:

@@ -9,7 +9,7 @@ and graphs.
 """
 
 import dataclasses
-from typing import Any
+from typing import Literal
 
 from .base_dataclass import BaseConfig
 from .base_network import BaseNetworkConfig
@@ -54,16 +54,6 @@ class PointCloudNetworkConfig(BaseNetworkConfig):
                 f"embed_dim ({self.embed_dim}) must be divisible by num_heads ({self.num_heads})"
             )
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "PointCloudNetworkConfig":
-        """Create config from dictionary."""
-        data = data.copy()
-
-        if "hidden_dims" in data and isinstance(data["hidden_dims"], list):
-            data["hidden_dims"] = tuple(data["hidden_dims"])
-
-        return cls(**data)
-
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class GeometricConfig(BaseConfig):
@@ -76,6 +66,8 @@ class GeometricConfig(BaseConfig):
     Attributes:
         dropout_rate: Global dropout rate for regularization
     """
+
+    model_type: Literal["geometric"] = dataclasses.field(default="geometric", init=False)
 
     dropout_rate: float = 0.0
 
@@ -99,6 +91,8 @@ class PointCloudConfig(GeometricConfig):
         use_normals: Whether to include point normals
         global_features_dim: Dimension of global feature vector
     """
+
+    model_type: Literal["point_cloud"] = dataclasses.field(default="point_cloud", init=False)
 
     # Nested network configuration (required)
     network: PointCloudNetworkConfig | None = None
@@ -127,25 +121,6 @@ class PointCloudConfig(GeometricConfig):
         validate_positive_int(self.point_dim, "point_dim")
         validate_positive_int(self.global_features_dim, "global_features_dim")
 
-    def to_dict(self) -> dict[str, Any]:
-        """Convert to dictionary with nested config handling."""
-        data = GeometricConfig.to_dict(self)
-
-        if self.network is not None:
-            data["network"] = self.network.to_dict()
-
-        return data
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "PointCloudConfig":
-        """Create config from dictionary with nested config handling."""
-        data = data.copy()
-
-        if "network" in data and isinstance(data["network"], dict):
-            data["network"] = PointCloudNetworkConfig.from_dict(data["network"])
-
-        return cls(**data)
-
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class MeshNetworkConfig(BaseNetworkConfig):
@@ -172,16 +147,6 @@ class MeshNetworkConfig(BaseNetworkConfig):
         validate_positive_int(self.num_layers, "num_layers")
         validate_positive_int(self.edge_features_dim, "edge_features_dim")
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "MeshNetworkConfig":
-        """Create config from dictionary."""
-        data = data.copy()
-
-        if "hidden_dims" in data and isinstance(data["hidden_dims"], list):
-            data["hidden_dims"] = tuple(data["hidden_dims"])
-
-        return cls(**data)
-
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class MeshConfig(GeometricConfig):
@@ -194,6 +159,8 @@ class MeshConfig(GeometricConfig):
         num_vertices: Vertex budget for the retained sphere-template topology
         vertex_dim: Dimensionality of each vertex (typically 3 for XYZ)
     """
+
+    model_type: Literal["mesh"] = dataclasses.field(default="mesh", init=False)
 
     network: MeshNetworkConfig | None = None
 
@@ -212,25 +179,6 @@ class MeshConfig(GeometricConfig):
 
         validate_positive_int(self.num_vertices, "num_vertices")
         validate_positive_int(self.vertex_dim, "vertex_dim")
-
-    def to_dict(self) -> dict[str, Any]:
-        """Convert to dictionary with nested config handling."""
-        data = GeometricConfig.to_dict(self)
-
-        if self.network is not None:
-            data["network"] = self.network.to_dict()
-
-        return data
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "MeshConfig":
-        """Create config from dictionary."""
-        data = data.copy()
-
-        if "network" in data and isinstance(data["network"], dict):
-            data["network"] = MeshNetworkConfig.from_dict(data["network"])
-
-        return cls(**data)
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -257,16 +205,6 @@ class VoxelNetworkConfig(BaseNetworkConfig):
         validate_positive_int(self.num_layers, "num_layers")
         validate_positive_int(self.kernel_size, "kernel_size")
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "VoxelNetworkConfig":
-        """Create config from dictionary."""
-        data = data.copy()
-
-        if "hidden_dims" in data and isinstance(data["hidden_dims"], list):
-            data["hidden_dims"] = tuple(data["hidden_dims"])
-
-        return cls(**data)
-
 
 # Valid loss types for voxel models
 VALID_VOXEL_LOSS_TYPES = ("bce", "dice", "focal", "mse")
@@ -286,6 +224,8 @@ class VoxelConfig(GeometricConfig):
         loss_type: Type of loss function ("bce", "mse", "focal")
         focal_gamma: Gamma parameter for focal loss (only used if loss_type="focal")
     """
+
+    model_type: Literal["voxel"] = dataclasses.field(default="voxel", init=False)
 
     network: VoxelNetworkConfig | None = None
 
@@ -314,25 +254,6 @@ class VoxelConfig(GeometricConfig):
             raise ValueError(
                 f"loss_type must be one of {VALID_VOXEL_LOSS_TYPES}, got '{self.loss_type}'"
             )
-
-    def to_dict(self) -> dict[str, Any]:
-        """Convert to dictionary with nested config handling."""
-        data = GeometricConfig.to_dict(self)
-
-        if self.network is not None:
-            data["network"] = self.network.to_dict()
-
-        return data
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "VoxelConfig":
-        """Create config from dictionary."""
-        data = data.copy()
-
-        if "network" in data and isinstance(data["network"], dict):
-            data["network"] = VoxelNetworkConfig.from_dict(data["network"])
-
-        return cls(**data)
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -374,16 +295,6 @@ class GraphNetworkConfig(BaseNetworkConfig):
                 f"aggregation must be one of {valid_aggregations}, got '{self.aggregation}'"
             )
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "GraphNetworkConfig":
-        """Create config from dictionary."""
-        data = data.copy()
-
-        if "hidden_dims" in data and isinstance(data["hidden_dims"], list):
-            data["hidden_dims"] = tuple(data["hidden_dims"])
-
-        return cls(**data)
-
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class GraphConfig(GeometricConfig):
@@ -398,6 +309,8 @@ class GraphConfig(GeometricConfig):
         max_edges: Maximum number of edges in the graph
         directed: Whether the graph is directed
     """
+
+    model_type: Literal["graph"] = dataclasses.field(default="graph", init=False)
 
     network: GraphNetworkConfig | None = None
 
@@ -419,25 +332,6 @@ class GraphConfig(GeometricConfig):
 
         validate_positive_int(self.max_nodes, "max_nodes")
         validate_positive_int(self.max_edges, "max_edges")
-
-    def to_dict(self) -> dict[str, Any]:
-        """Convert to dictionary with nested config handling."""
-        data = GeometricConfig.to_dict(self)
-
-        if self.network is not None:
-            data["network"] = self.network.to_dict()
-
-        return data
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "GraphConfig":
-        """Create config from dictionary."""
-        data = data.copy()
-
-        if "network" in data and isinstance(data["network"], dict):
-            data["network"] = GraphNetworkConfig.from_dict(data["network"])
-
-        return cls(**data)
 
 
 # ============================================================================
@@ -489,6 +383,10 @@ class ProteinPointCloudConfig(PointCloudConfig):
         extensions: Canonical protein extension bundle for this model
     """
 
+    model_type: Literal["protein_point_cloud"] = dataclasses.field(
+        default="protein_point_cloud", init=False
+    )
+
     num_residues: int = 10
     num_atoms_per_residue: int = 4
     backbone_indices: tuple[int, ...] = (0, 1, 2, 3)
@@ -519,20 +417,6 @@ class ProteinPointCloudConfig(PointCloudConfig):
         """Total number of atoms in the protein."""
         return self.num_residues * self.num_atoms_per_residue
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "ProteinPointCloudConfig":
-        """Create config from dictionary with nested protein fields normalized."""
-        data = data.copy()
-
-        if "network" in data and isinstance(data["network"], dict):
-            data["network"] = PointCloudNetworkConfig.from_dict(data["network"])
-        if "backbone_indices" in data and isinstance(data["backbone_indices"], list):
-            data["backbone_indices"] = tuple(data["backbone_indices"])
-        if "extensions" in data and isinstance(data["extensions"], dict):
-            data["extensions"] = ProteinExtensionsConfig.from_dict(data["extensions"])
-
-        return cls(**data)
-
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class ProteinGraphConfig(GraphConfig):
@@ -550,6 +434,8 @@ class ProteinGraphConfig(GraphConfig):
         node_dim: Dimension of node features (defaults to network.node_features_dim)
         edge_dim: Dimension of edge features (defaults to network.edge_features_dim)
     """
+
+    model_type: Literal["protein_graph"] = dataclasses.field(default="protein_graph", init=False)
 
     num_residues: int = 10
     num_atoms_per_residue: int = 4
@@ -594,17 +480,3 @@ class ProteinGraphConfig(GraphConfig):
         if self.network is not None:
             return self.network.edge_features_dim
         return 32
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "ProteinGraphConfig":
-        """Create config from dictionary with nested protein fields normalized."""
-        data = data.copy()
-
-        if "network" in data and isinstance(data["network"], dict):
-            data["network"] = GraphNetworkConfig.from_dict(data["network"])
-        if "backbone_indices" in data and isinstance(data["backbone_indices"], list):
-            data["backbone_indices"] = tuple(data["backbone_indices"])
-        if "extensions" in data and isinstance(data["extensions"], dict):
-            data["extensions"] = ProteinExtensionsConfig.from_dict(data["extensions"])
-
-        return cls(**data)
