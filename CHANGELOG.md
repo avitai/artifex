@@ -227,6 +227,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `extensions.registry`, and the classes of a family from its subpackage. `Extension`,
   `LossExtension`, `CallbackExtension`, `EvaluationExtension`, `AugmentationExtension` and
   `ModalityExtension` are now exported too.
+- **`artifex.generative_models.zoo` is removed.** It held no models and only raised an error.
+  Build models with `create_model` and a typed config.
 
 ### Changed
 

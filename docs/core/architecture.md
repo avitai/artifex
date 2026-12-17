@@ -34,8 +34,7 @@ artifex/
 │   ├── inference/          # Generation and serving
 │   ├── factory/            # Model creation
 │   ├── extensions/         # Domain-specific extensions
-│   ├── scaling/            # Distributed training
-│   └── zoo/                # Retired preset compatibility boundary
+│   └── scaling/            # Distributed training
 ├── utils/                  # Shared utilities
 └── visualization/          # Plotting and visualization
 ```
