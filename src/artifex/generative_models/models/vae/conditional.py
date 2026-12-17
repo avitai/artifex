@@ -7,6 +7,7 @@ import jax.numpy as jnp
 from flax import nnx
 
 from artifex.generative_models.core.configuration.vae_config import ConditionalVAEConfig
+from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.vae.base import VAE
 from artifex.generative_models.models.vae.decoders import create_decoder
 from artifex.generative_models.models.vae.encoders import create_encoder
@@ -254,7 +255,7 @@ class ConditionalVAE(VAE):
         z = jax.random.normal(sample_key, (n_samples, self.latent_dim)) * temperature
 
         # Decode with conditioning
-        return self.decode(z, y=y)
+        return inference_view(self).decode(z, y=y)
 
     def generate(
         self,
@@ -295,7 +296,8 @@ class ConditionalVAE(VAE):
         y = self._prepare_condition(y, batch_size)
 
         # Encode with conditioning
-        mean, log_var = self.encode(x_flat, y=y)
+        view = inference_view(self)
+        mean, log_var = view.encode(x_flat, y=y)
 
         if deterministic:
             z = mean
@@ -303,4 +305,4 @@ class ConditionalVAE(VAE):
             z = self.reparameterize(mean, log_var)
 
         # Decode with conditioning
-        return self.decode(z, y=y)
+        return view.decode(z, y=y)

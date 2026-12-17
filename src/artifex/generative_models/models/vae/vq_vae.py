@@ -7,6 +7,7 @@ import jax.numpy as jnp
 from flax import nnx
 
 from artifex.generative_models.core.configuration.vae_config import VQVAEConfig
+from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.vae.base import _extract_vae_inputs, VAE
 
 
@@ -283,7 +284,7 @@ class VQVAE(VAE):
         z = self.embeddings(indices)
 
         # Decode the embedding vectors
-        samples = self.decode(z)
+        samples = inference_view(self).decode(z)
         return samples
 
     def generate(

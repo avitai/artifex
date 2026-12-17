@@ -529,6 +529,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   record. A metric that is not a scalar raises a `ValueError` that names it.
 - The average of a diffusion model's parameters starts at the initial parameters. The trainer's
   first average was the model's live parameters. The MNIST example samples from the average.
+- `sample`, `generate`, `reconstruct`, `interpolate` and `latent_traversal` of the VAE models run
+  the networks in inference mode. With batch normalisation, `interpolate` gave the same output at
+  every step, and each call changed the running statistics.
 
 ### Removed
 
