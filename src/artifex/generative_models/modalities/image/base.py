@@ -14,6 +14,7 @@ from flax import nnx
 
 from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.configuration.base_dataclass import ConfigDocument
+from artifex.generative_models.core.configuration.validation import validate_positive_int
 
 
 class ImageRepresentation(Enum):
@@ -47,7 +48,14 @@ class ImageModalityConfig(ConfigDocument):
     resize_method: str = "bilinear"
 
     def __post_init__(self) -> None:
-        """Set defaults and validate configuration."""
+        """Check that the sizes are positive and set the ones left out."""
+        super(ImageModalityConfig, self).__post_init__()
+        validate_positive_int(self.height, "height")
+        if self.width is not None:
+            validate_positive_int(self.width, "width")
+        if self.channels is not None:
+            validate_positive_int(self.channels, "channels")
+
         # Set width to height for square images if not specified
         if self.width is None:
             object.__setattr__(self, "width", self.height)
