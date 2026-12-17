@@ -346,6 +346,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `sample(n_samples=1, *, rngs=None, shape=None, scheduler=..., steps=None)`: `DDPMModel.sample`
   no longer takes a full shape as its first argument, and `scheduler` and `steps` are keyword-only.
   `AudioDiffusionModel.sample` takes `rngs`.
+- `ConsistencyModel.sample` takes the count first, as every other model's `sample` does:
+  `sample(n_samples=1, *, shape, key, ...)`, where `shape` is the shape of one sample, in place of
+  a full shape with the batch first. A caller-supplied `noise` has shape `(n_samples, *shape)`.
 - `VQVAEConfig` requires `embedding_dim` and refuses one that does not divide the latent dimension.
   Such a model failed at most batch sizes, and at the others a code could span two inputs. The
   default of 64 was valid only for some encoders.

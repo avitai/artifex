@@ -434,10 +434,13 @@ class ConsistencyModel(nnx.Module):
         )
         return out_dtype, z0, sigma_init
 
-    def sample(  # noqa: DOC502  # TypeError/ValueError raised by _resolve_sample_init
+    # PLR0913: the count every model's sample takes, then the options of multistep sampling.
+    # DOC502: TypeError and ValueError are raised by _resolve_sample_init.
+    def sample(  # noqa: DOC502, PLR0913
         self,
-        shape: tuple[int, ...],
+        n_samples: int = 1,
         *,
+        shape: tuple[int, ...],
         key: jax.Array,
         sigmas: jax.Array | None = None,
         dtype: jnp.dtype | None = None,
@@ -454,7 +457,8 @@ class ConsistencyModel(nnx.Module):
         Each denoised output passes through the config's ``x0_projection``.
 
         Args:
-            shape: Output tensor shape with leading batch dimension ``B``.
+            n_samples: Number of samples to draw.
+            shape: Shape of one sample.
             key: JAX PRNG key.
             sigmas: Optional 1D descending noise levels ``(K,)`` (``K >= 1``)
                 for multistep sampling. When ``None``, performs exact
@@ -462,27 +466,27 @@ class ConsistencyModel(nnx.Module):
             dtype: Optional floating output dtype; defaults to ``sigmas.dtype``
                 when ``sigmas`` is given, else active JAX default float dtype.
             noise: Optional caller-supplied initial base noise tensor of shape
-                ``shape`` (for correlated or manifold-isotropic priors); drawn
-                from standard normal when ``None``.
+                ``(n_samples, *shape)`` (for correlated or manifold-isotropic
+                priors); drawn from standard normal when ``None``.
             **backbone_kwargs: Extra conditioning arguments forwarded to ``backbone``.
 
         Returns:
-            Generated samples of shape ``shape``.
+            Generated samples of shape ``(n_samples, *shape)``.
 
         Raises:
             TypeError: If ``dtype`` (or ``sigmas.dtype``) is not floating-point.
             ValueError: If ``sigmas`` is not a non-empty 1D array or ``noise``
-                does not match ``shape``.
+                does not match ``(n_samples, *shape)``.
         """
+        batch_shape = (n_samples, *shape)
         init_key, step_key = jax.random.split(key)
         out_dtype, z0, sigma_init = self._resolve_sample_init(
-            shape, init_key=init_key, sigmas=sigmas, dtype=dtype, noise=noise
+            batch_shape, init_key=init_key, sigmas=sigmas, dtype=dtype, noise=noise
         )
-        batch = shape[0]
         x = self._project_denoised(
             self(
                 z0 * sigma_init,
-                jnp.full((batch,), sigma_init, dtype=out_dtype),
+                jnp.full((n_samples,), sigma_init, dtype=out_dtype),
                 **backbone_kwargs,
             )
         )
@@ -505,12 +509,12 @@ class ConsistencyModel(nnx.Module):
                 # Double-where guards sqrt(0) reverse-mode gradient against NaN.
                 safe_diff = jnp.where(var_diff > 0.0, var_diff, jnp.ones_like(var_diff))
                 noise_scale = jnp.where(var_diff > 0.0, jnp.sqrt(safe_diff), 0.0)
-                noisy = cur + noise_scale * jax.random.normal(k_t, shape, dtype=out_dtype)
+                noisy = cur + noise_scale * jax.random.normal(k_t, batch_shape, dtype=out_dtype)
                 model_ref = nnx.merge(graphdef, state)
                 return model_ref._project_denoised(
                     model_ref(
                         noisy,
-                        jnp.full((batch,), sigma_t, dtype=out_dtype),
+                        jnp.full((n_samples,), sigma_t, dtype=out_dtype),
                         **backbone_kwargs,
                     )
                 )
