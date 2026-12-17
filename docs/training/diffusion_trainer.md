@@ -6,7 +6,7 @@
 
 **Source:** `src/artifex/generative_models/training/trainers/diffusion_trainer.py`
 
-The Diffusion Trainer provides training utilities for diffusion models, including multiple prediction types, advanced timestep sampling strategies, loss weighting schemes, and EMA model updates.
+The Diffusion Trainer provides training utilities for diffusion models, including multiple prediction types, timestep sampling strategies and loss weighting schemes.
 
 ## Overview
 
@@ -15,7 +15,6 @@ Modern diffusion model training benefits from several advanced techniques. The D
 - **Prediction Types**: Epsilon, v-prediction, and x-prediction
 - **Timestep Sampling**: Uniform, logit-normal, and mode-seeking strategies
 - **Loss Weighting**: Uniform, SNR, min-SNR, and EDM-style weighting
-- **EMA Updates**: Exponential moving average for stable inference
 
 ## Quick Start
 
@@ -74,8 +73,6 @@ for step, batch in enumerate(train_loader):
 | `sigma_data` | `float` | `0.5` | Standard deviation of the data in EDM weighting |
 | `logit_normal_loc` | `float` | `-0.5` | Logit-normal location parameter |
 | `logit_normal_scale` | `float` | `1.0` | Logit-normal scale parameter |
-| `ema_decay` | `float` | `0.9999` | EMA decay rate |
-| `ema_update_every` | `int` | `10` | Steps between EMA updates |
 
 ## Prediction Types
 
@@ -197,23 +194,31 @@ config = DiffusionTrainingConfig(loss_weighting="edm", sigma_data=0.5)
 # w = (sigma^2 + sigma_data^2) / (sigma * sigma_data)^2, with sigma^2 = 1 / SNR
 ```
 
-## EMA (Exponential Moving Average)
+## Averaged Parameters
 
-Maintain an EMA of model parameters for stable inference:
+Samples are usually drawn from an exponential moving average of the parameters. `nnx.EMA` keeps
+it. Update it in the same compiled step as the model:
 
 ```python
-config = DiffusionTrainingConfig(
-    ema_decay=0.9999,
-    ema_update_every=10,
-)
-
-# After training, get EMA parameters
-ema_params = trainer.get_ema_params()
-
-# Apply EMA params to model for inference
 from flax import nnx
-nnx.update(model, ema_params)
+
+average = nnx.EMA(model, decay=0.999, only=nnx.Param)
+
+
+@nnx.jit
+def train_step(model, optimizer, average, batch, key):
+    loss, metrics = trainer.train_step(model, optimizer, batch, key)
+    average.update(model)
+    return loss, metrics
+
+
+# After training, sample from a model that holds the averaged parameters
+averaged_model = average.apply_to(model)
 ```
+
+The average starts at the parameters the model has when `nnx.EMA` is created. A decay of 0.999
+averages over about the last 1,000 steps, so use a smaller decay for a run that is not much longer
+than that.
 
 ## API Reference
 
@@ -356,7 +361,6 @@ config = DiffusionTrainingConfig(
     timestep_sampling="logit_normal",
     loss_weighting="min_snr",
     snr_gamma=5.0,
-    ema_decay=0.9999,
 )
 ```
 
@@ -378,8 +382,6 @@ config = DiffusionTrainingConfig(
     prediction_type="epsilon",
     timestep_sampling="logit_normal",
     loss_weighting="edm",
-    ema_decay=0.9999,
-    ema_update_every=1,
 )
 ```
 

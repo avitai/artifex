@@ -337,14 +337,21 @@ diffusion_config = DiffusionTrainingConfig(
     prediction_type="epsilon",  # Classic DDPM epsilon prediction
     timestep_sampling="uniform",  # Uniform sampling (more stable for training)
     loss_weighting="uniform",  # Start with uniform weighting for stability
-    ema_decay=0.9999,  # EMA as per original DDPM paper
-    ema_update_every=10,
 )
 
 trainer = DiffusionTrainer(noise_schedule, diffusion_config)
 
-# JIT-compile training step
-jit_train_step = nnx.jit(trainer.train_step)
+# Average of the parameters over about the last 1,000 steps. The samples come from it
+average = nnx.EMA(model, decay=0.999, only=nnx.Param)
+
+
+@nnx.jit
+def train_step(model, optimizer, average, batch, key):
+    """Update the model, then its average, in one compiled step."""
+    loss, metrics = trainer.train_step(model, optimizer, batch, key)
+    average.update(model)
+    return loss, metrics
+
 
 echo()
 echo("DiffusionTrainer initialized:")
@@ -381,11 +388,7 @@ for epoch in range(NUM_EPOCHS):
         batch = preprocess_batch(raw_batch)
 
         # Training step (JIT-compiled)
-        loss, metrics = jit_train_step(model, optimizer, batch, step_key)
-
-        # Update EMA (outside JIT)
-        if global_step % diffusion_config.ema_update_every == 0:
-            trainer.update_ema(model)
+        loss, metrics = train_step(model, optimizer, average, batch, step_key)
 
         # Get current learning rate from schedule
         current_lr = float(lr_schedule(global_step))
@@ -411,7 +414,8 @@ echo("Training complete!")
 # %% [markdown]
 r"""## 7. Generate Samples.
 
-Use DDIM for fast sampling with good quality.
+Use DDIM for fast sampling with good quality. The averaged parameters change less from step
+to step than the last ones, so the samples come from them.
 """
 
 # %%
@@ -420,7 +424,8 @@ echo("Generating samples...")
 n_samples = 16
 
 # Use DDIM for faster sampling with more steps for better quality
-samples = model.sample(
+averaged_model = average.apply_to(model)
+samples = averaged_model.sample(
     n_samples_or_shape=n_samples,
     scheduler="ddim",
     steps=100,  # More steps for better quality

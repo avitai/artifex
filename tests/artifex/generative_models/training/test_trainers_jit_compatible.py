@@ -312,29 +312,6 @@ class TestDiffusionTrainerJITCompatible:
         assert jnp.isfinite(loss)
         assert "loss" in metrics
 
-    def test_update_ema_takes_model_argument(
-        self,
-        diffusion_model: SimpleDiffusionModel,
-        noise_schedule: NoiseSchedule,
-    ) -> None:
-        """update_ema should take model as argument."""
-        from artifex.generative_models.training.trainers.diffusion_trainer import (
-            DiffusionTrainer,
-            DiffusionTrainingConfig,
-        )
-
-        config = DiffusionTrainingConfig(ema_update_every=1)
-        trainer = DiffusionTrainer(noise_schedule, config)
-
-        sig = inspect.signature(trainer.update_ema)
-        params = list(sig.parameters.keys())
-
-        assert "model" in params
-
-        # Should work when called
-        trainer.update_ema(diffusion_model)
-        assert trainer._ema_params is not None
-
 
 # =============================================================================
 # VAETrainer JIT-Compatible Tests

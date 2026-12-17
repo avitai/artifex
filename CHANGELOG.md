@@ -308,6 +308,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is a tuple, and the intervals must be positive. The trainer's `step` is not recorded as a metric.
 - A logging callback that records epochs needs a trainer with an integer `step`. The
   `CheckpointingTrainer` protocol is `SteppedTrainer`.
+- `DiffusionTrainingConfig` has no `ema_decay` and `ema_update_every`, and `DiffusionTrainer` no
+  `update_ema` and `get_ema_params`. Average the parameters with
+  `nnx.EMA(model, decay, only=nnx.Param)`, and update it in the compiled training step.
 
 ### Changed
 
@@ -527,6 +530,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   epoch's label after the first step. `rich` is a declared dependency.
 - The logging callbacks read metrics from the device in one transfer, and only for the steps they
   record. A metric that is not a scalar raises a `ValueError` that names it.
+- The average of a diffusion model's parameters starts at the initial parameters. The trainer's
+  first average was the model's live parameters. The MNIST example samples from the average.
 
 ### Removed
 
