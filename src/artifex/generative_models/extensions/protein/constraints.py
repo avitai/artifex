@@ -194,13 +194,12 @@ class ProteinBackboneConstraint(ConstraintExtension):
             "bond_violations": bond_metrics["deviations"],
         }
 
-    def loss_fn(self, batch: dict[str, Any], model_outputs: dict[str, Any], **kwargs) -> jax.Array:
+    def loss_fn(self, batch: dict[str, Any], model_outputs: dict[str, Any]) -> jax.Array:
         """Calculate constraint loss.
 
         Args:
             batch: Batch of data.
             model_outputs: Outputs from the model.
-            **kwargs: Additional keyword arguments.
 
         Returns:
             Constraint loss.
@@ -216,7 +215,7 @@ class ProteinBackboneConstraint(ConstraintExtension):
         angle_loss = self._calculate_angle_loss(coords, mask)
 
         # Combine losses with weights
-        total_loss = self.weight * (self.bond_weight * bond_loss + self.angle_weight * angle_loss)
+        total_loss = self.bond_weight * bond_loss + self.angle_weight * angle_loss
 
         return total_loss
 
@@ -952,13 +951,12 @@ class ProteinDihedralConstraint(ConstraintExtension):
         """
         return _calculate_dihedral(p1, p2, p3, p4)
 
-    def loss_fn(self, batch: dict[str, Any], model_outputs: dict[str, Any], **kwargs) -> jax.Array:
+    def loss_fn(self, batch: dict[str, Any], model_outputs: dict[str, Any]) -> jax.Array:
         """Calculate dihedral angle loss.
 
         Args:
             batch: Batch of data.
             model_outputs: Outputs from the model.
-            **kwargs: Additional keyword arguments.
 
         Returns:
             Dihedral angle constraint loss.
@@ -974,13 +972,10 @@ class ProteinDihedralConstraint(ConstraintExtension):
         psi_loss = self._psi_angle_loss(coords)
         omega_loss = self._omega_angle_loss(coords)
 
-        # Combine losses with weights - test expects this exact formula
+        # Combine losses with weights
         total_loss = (
             self.phi_weight * phi_loss + self.psi_weight * psi_loss + self.omega_weight * omega_loss
         )
-
-        # Note: For test compatibility, we don't apply the overall weight here
-        # In a real implementation, we would multiply by self.weight
 
         return total_loss
 

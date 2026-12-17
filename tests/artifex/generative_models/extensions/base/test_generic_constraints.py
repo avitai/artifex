@@ -146,7 +146,8 @@ class TestBoxConstraintExtension:
         values = jnp.array([-2.0, 0.5, 3.0])
 
         loss = ext.loss_fn({}, values)
-        expected_loss = 0.5 * jnp.mean(jnp.array([1.0**2, 0.0, 2.0**2]))
+        # loss_fn is the raw penalty; the objective applies the weight
+        expected_loss = jnp.mean(jnp.array([1.0**2, 0.0, 2.0**2]))
         assert jnp.isclose(loss, expected_loss, atol=1e-6)
 
         projected = ext.project(values)

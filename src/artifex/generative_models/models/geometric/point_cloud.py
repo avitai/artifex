@@ -252,7 +252,12 @@ class PointCloudModel(GeometricModel):
             Point cloud loss function.
         """
 
-        def loss_fn(batch: dict[str, jax.Array], outputs: Any, **kwargs) -> dict[str, jax.Array]:
+        def loss_fn(
+            batch: dict[str, jax.Array],
+            outputs: Any,
+            *,
+            step: jax.Array | int | None = None,
+        ) -> dict[str, jax.Array]:
             # Get target point cloud
             target = None
 
@@ -340,7 +345,7 @@ class PointCloudModel(GeometricModel):
                 # Calculate simple MSE loss
                 mse_loss = jnp.mean(jnp.square(predicted - target))
 
-            extension_losses = self.get_extension_losses(batch, outputs, **kwargs)
+            extension_losses = self.get_extension_losses(batch, outputs, step=step)
 
             # Combine losses
             total_loss = mse_loss

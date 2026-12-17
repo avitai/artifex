@@ -15,7 +15,6 @@ from artifex.generative_models.core.configuration import (
     ConstraintExtensionConfig,
     EvaluationExtensionConfig,
     ExtensionConfig,
-    LossExtensionConfig,
     ModalityExtensionConfig,
     SamplingExtensionConfig,
 )
@@ -83,12 +82,7 @@ def sampling_config():
 @pytest.fixture
 def loss_config():
     """Create a loss extension configuration."""
-    return LossExtensionConfig(
-        name="test_loss",
-        weight=0.5,
-        weight_schedule="linear",
-        warmup_steps=100,
-    )
+    return ExtensionConfig(name="test_loss", weight=0.5)
 
 
 @pytest.fixture
@@ -447,63 +441,20 @@ class TestSamplingExtension:
 class TestLossExtension:
     """Tests for LossExtension class."""
 
-    def test_loss_extension_init(self, mock_rngs, loss_config):
-        """LossExtension should initialize correctly."""
-
-        class TestLossExtension(LossExtension):
-            def compute_loss(self, predictions, targets, context):
-                return jnp.mean(jnp.square(predictions - targets)), {}
-
-        extension = TestLossExtension(loss_config, rngs=mock_rngs)
-        assert extension.config.weight_schedule == "linear"
-        assert extension.config.warmup_steps == 100
-
-    def test_loss_extension_compute_loss_abstract(self, mock_rngs, loss_config):
-        """LossExtension.compute_loss should be abstract."""
+    def test_loss_fn_is_abstract(self, mock_rngs, loss_config):
+        """A LossExtension without a loss_fn cannot add a loss term."""
         extension = LossExtension(loss_config, rngs=mock_rngs)
+
         with pytest.raises(NotImplementedError):
-            extension.compute_loss(jnp.ones(4), jnp.zeros(4), {})
+            extension.loss_fn({}, jnp.ones(4))
 
-    def test_loss_extension_get_weight_at_step_constant(self, mock_rngs):
-        """LossExtension with constant schedule should return fixed weight."""
-        config = LossExtensionConfig(
-            name="test", weight=0.5, weight_schedule="constant", warmup_steps=0
-        )
-
-        class TestLossExtension(LossExtension):
-            def compute_loss(self, predictions, targets, context):
-                return jnp.array(0.0), {}
-
-        extension = TestLossExtension(config, rngs=mock_rngs)
-        assert extension.get_weight_at_step(0) == 0.5
-        assert extension.get_weight_at_step(100) == 0.5
-        assert extension.get_weight_at_step(1000) == 0.5
-
-    def test_loss_extension_get_weight_at_step_linear(self, mock_rngs):
-        """LossExtension with linear schedule should ramp up weight."""
-        config = LossExtensionConfig(
-            name="test", weight=1.0, weight_schedule="linear", warmup_steps=100
-        )
-
-        class TestLossExtension(LossExtension):
-            def compute_loss(self, predictions, targets, context):
-                return jnp.array(0.0), {}
-
-        extension = TestLossExtension(config, rngs=mock_rngs)
-        assert extension.get_weight_at_step(0) == 0.0
-        assert 0.4 < extension.get_weight_at_step(50) < 0.6  # ~0.5
-        assert extension.get_weight_at_step(100) == 1.0
-        assert extension.get_weight_at_step(200) == 1.0  # Clamped at max
-
-    def test_loss_extension_inheritance(self, mock_rngs, loss_config):
-        """LossExtension should inherit from Extension."""
-
-        class TestLossExtension(LossExtension):
-            def compute_loss(self, predictions, targets, context):
-                return jnp.array(0.0), {}
-
-        extension = TestLossExtension(loss_config, rngs=mock_rngs)
-        assert isinstance(extension, Extension)
+    def test_the_kinds_that_add_a_loss_are_loss_extensions(self):
+        """Model and constraint extensions are loss extensions; the other kinds are not."""
+        assert issubclass(LossExtension, Extension)
+        assert issubclass(ModelExtension, LossExtension)
+        assert issubclass(ConstraintExtension, LossExtension)
+        assert not issubclass(CallbackExtension, LossExtension)
+        assert not issubclass(EvaluationExtension, LossExtension)
 
 
 # =============================================================================

@@ -51,6 +51,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shape of a clip of a given duration.
 - `modalities.text.base.resolve_text_params(config)` returns every text setting of a
   `ModalityConfig`, with the default for each one left out, as a typed `TextParams`.
+- The `weight` of an extension may be a schedule of the training step, such as an `optax` one.
+  `Extension.get_weight(step)` evaluates it, and `to_yaml` refuses a configuration that holds one.
+- `extensions.base.extension_losses` returns the weighted loss of each enabled extension, and
+  `add_extension_losses` adds them to an objective's loss and metrics. The loss functions of the
+  geometric models take the `step` that a scheduled weight needs.
 
 ### Breaking
 
@@ -241,6 +246,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   follows `train()` and `eval()`; the `deterministic` arguments are gone. Each shuffle window
   now has its own order, the last short window is shuffled too, the shuffle works under `jit`,
   and a substitute is never a special token.
+- **An extension's `loss_fn(batch, model_outputs)` returns its loss without the weight**, which
+  `extension_losses` applies. `LossExtension` has that `loss_fn` in place of `compute_loss` and
+  `get_weight_at_step`, and is the base class of `ModelExtension`. `LossExtensionConfig` is gone:
+  an `ExtensionConfig` with a schedule as its `weight` replaces `weight_schedule` and
+  `warmup_steps`. The loss functions of the geometric models take no other keyword than `step`.
 
 ### Changed
 
@@ -422,6 +432,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   configs by name.
 - `BenchmarkDataset.load` refuses a file with pickled objects. It used to unpickle them, which
   runs code stored in the file.
+- The weight of an extension is applied once. The trainer weighted the loss of the interval,
+  bond and backbone constraints a second time, and the geometric models added the dihedral
+  constraint without its weight.
 
 ### Removed
 
