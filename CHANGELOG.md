@@ -264,6 +264,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An extension of the objective with parameters that the model does not hold is refused, because
   the optimizer would not train them. Assign it to the model too, as
   `model.extensions = nnx.Dict({...})`.
+- **`AutoregressiveTrainer` calls the model as `model(tokens, mask=mask, rngs=rngs)`** and reads
+  `logits` from the returned dict, as the transformer and WaveNet work. `mask` is the padding mask,
+  or `None` without a `pad_token_id`. The setting `use_causal_mask` and the trainers' functions
+  `create_causal_mask` and `create_combined_mask` are removed: a model applies the causal rule
+  itself.
+- The `"exponential"` and `"inverse_sigmoid"` schedules of `AutoregressiveTrainingConfig` need a
+  `sampling_decay_rate`, which has no default. The config is frozen and refuses options that do not
+  describe one schedule, and tokens drawn from the model need a `key`.
 
 ### Changed
 
@@ -455,6 +463,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   model a second time for them, and passed no outputs when the batch had no `input` key.
 - `Trainer` compiles its step once for a model with a parameter made from a Python number. Such a
   parameter is weakly typed, and the second step used to compile again.
+- `AutoregressiveTrainer` trains the transformer and WaveNet of artifex. It could not
+  call them before.
+- Scheduled sampling replaces a token by the one the model draws for that position from the tokens
+  before it. It used the most likely token of the next position. The schedules follow Bengio et
+  al. (2015), and `use_teacher_forcing=False` draws every input token after the first.
+- An ignored label outside the vocabulary no longer makes the autoregressive loss NaN.
+- `AutoregressiveTrainer.generate` runs the model in inference mode and compiles once per shape. It
+  used to run the model on a new shape for every token.
 
 ### Removed
 
