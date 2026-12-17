@@ -1,1037 +1,336 @@
 # VAE User Guide
 
-Complete guide to building, training, and using Variational Autoencoders with Artifex.
+A variational autoencoder (VAE) compresses each input into a few latent numbers and rebuilds the input from them. The latent numbers follow a known distribution, so new data can be drawn by decoding random ones. This guide trains small VAEs on synthetic images, looks at what they learned, and adds class labels and a codebook. The blocks run in order as one program.
 
-## Overview
-
-This guide covers practical usage of VAEs in Artifex, from basic setup to advanced techniques. You'll learn how to:
-
-<div class="grid cards" markdown>
-
-- :material-cog: **Configure VAEs**
-
-    ---
-
-    Set up encoder/decoder architectures and configure hyperparameters
-
-- :material-play: **Train Models**
-
-    ---
-
-    Train VAEs with proper loss functions and monitoring
-
-- :material-creation: **Generate Samples**
-
-    ---
-
-    Sample from the prior and manipulate latent representations
-
-- :material-tune: **Tune & Debug**
-
-    ---
-
-    Optimize hyperparameters and troubleshoot common issues
-
-</div>
-
----
+[VAE Explained](../concepts/vae-explained.md) has the theory.
 
 ## Quick Start
 
-### Basic VAE Example
-
-```python
-import jax.numpy as jnp
-from flax import nnx
-from artifex.generative_models.core.configuration.network_configs import (
-    EncoderConfig,
-    DecoderConfig,
-)
-from artifex.generative_models.core.configuration.vae_config import VAEConfig
-from artifex.generative_models.models.vae import VAE
-
-# Initialize RNGs
-rngs = nnx.Rngs(params=0, dropout=1, sample=2)
-
-# Configuration
-latent_dim = 20
-
-# Create encoder config
-encoder_config = EncoderConfig(
-    name="mlp_encoder",
-    hidden_dims=(256, 128),
-    latent_dim=latent_dim,
-    activation="relu",
-    input_shape=(28, 28, 1),  # Image shape
-)
-
-# Create decoder config
-decoder_config = DecoderConfig(
-    name="mlp_decoder",
-    hidden_dims=(128, 256),
-    output_shape=(28, 28, 1),
-    latent_dim=latent_dim,
-    activation="relu",
-)
-
-# Create VAE config
-vae_config = VAEConfig(
-    name="basic_vae",
-    encoder=encoder_config,
-    decoder=decoder_config,
-    encoder_type="dense",  # Use MLP encoder/decoder
-    kl_weight=1.0,
-)
-
-# Create model
-vae = VAE(config=vae_config, rngs=rngs)
-
-# Forward pass
-x = jnp.ones((32, 28, 28, 1))
-outputs = vae(x)  # Model uses internal RNGs
-
-# Get outputs
-reconstructed = outputs["reconstructed"]
-mean = outputs["mean"]
-log_var = outputs["log_var"]
-latent = outputs["z"]
-
-print(f"Reconstruction shape: {reconstructed.shape}")
-print(f"Latent shape: {latent.shape}")
-```
-
----
-
-## Creating VAE Models
-
-Artifex uses a **config-based API** where you define configurations first, then create models from them. This provides type safety, validation, and easy serialization.
-
-### 1. Encoder Configurations
-
-#### MLP Encoder (Fully-Connected)
-
-Best for tabular data and flattened images:
-
-```python
-from artifex.generative_models.core.configuration.network_configs import EncoderConfig
-from artifex.generative_models.models.vae.encoders import MLPEncoder
-
-# Define encoder configuration
-encoder_config = EncoderConfig(
-    name="mlp_encoder",
-    hidden_dims=(512, 256, 128),  # Network depth (use tuples)
-    latent_dim=32,                 # Latent space dimension
-    activation="relu",             # Activation function
-    input_shape=(784,),            # Flattened input size
-)
-
-# Create encoder from config
-encoder = MLPEncoder(config=encoder_config, rngs=rngs)
-
-# Forward pass returns (mean, log_var)
-mean, log_var = encoder(x)
-```
-
-#### CNN Encoder (Convolutional)
-
-Best for image data with spatial structure:
-
-```python
-from artifex.generative_models.core.configuration.network_configs import EncoderConfig
-from artifex.generative_models.models.vae.encoders import CNNEncoder
-
-encoder_config = EncoderConfig(
-    name="cnn_encoder",
-    hidden_dims=(32, 64, 128, 256),  # Channel progression
-    latent_dim=64,
-    activation="relu",
-    input_shape=(28, 28, 1),          # (H, W, C)
-)
-
-encoder = CNNEncoder(config=encoder_config, rngs=rngs)
-
-# Preserves spatial information through convolutions
-mean, log_var = encoder(x)
-```
-
-#### Conditional Encoder
-
-Add class conditioning using `ConditionalVAEConfig`:
-
-```python
-from artifex.generative_models.core.configuration.network_configs import EncoderConfig
-from artifex.generative_models.core.configuration.vae_config import ConditionalVAEConfig
-from artifex.generative_models.models.vae import ConditionalVAE
-
-# ConditionalVAE handles label embedding and conditioning automatically.
-# The encoder and decoder are created internally with conditional=True,
-# so you only need to provide the base encoder/decoder configs:
-cvae_config = ConditionalVAEConfig(
-    name="conditional_vae",
-    encoder=encoder_config,
-    decoder=decoder_config,
-    encoder_type="dense",
-    num_classes=10,
-    kl_weight=1.0,
-)
-cvae = ConditionalVAE(config=cvae_config, rngs=rngs)
-
-# Integer labels are automatically one-hot encoded:
-labels = jnp.array([0, 1, 2, 3])  # No need for manual one_hot
-outputs = cvae(x, y=labels)
-```
-
-### 2. Decoder Configurations
-
-#### MLP Decoder
-
-```python
-from artifex.generative_models.core.configuration.network_configs import DecoderConfig
-from artifex.generative_models.models.vae.decoders import MLPDecoder
-
-decoder_config = DecoderConfig(
-    name="mlp_decoder",
-    hidden_dims=(128, 256, 512),  # Reversed from encoder
-    output_shape=(784,),          # Reconstruction size
-    latent_dim=32,
-    activation="relu",
-)
-
-decoder = MLPDecoder(config=decoder_config, rngs=rngs)
-
-reconstructed = decoder(z)  # Returns JAX array
-```
-
-#### CNN Decoder (Transposed Convolutions)
-
-```python
-from artifex.generative_models.core.configuration.network_configs import DecoderConfig
-from artifex.generative_models.models.vae.decoders import CNNDecoder
-
-decoder_config = DecoderConfig(
-    name="cnn_decoder",
-    hidden_dims=(256, 128, 64, 32),  # Reversed channel progression
-    output_shape=(28, 28, 1),         # Output image shape
-    latent_dim=64,
-    activation="relu",
-)
-
-decoder = CNNDecoder(config=decoder_config, rngs=rngs)
-
-reconstructed = decoder(z)  # Returns (batch, 28, 28, 1)
-```
-
-#### Conditional Decoder
-
-For conditional generation, use the full `ConditionalVAE` model which handles
-conditioning in both encoder and decoder:
-
-```python
-# See "Conditional VAE" section below for the full config-based approach
-```
-
-### 3. Complete VAE Models
-
-#### Standard VAE
-
-```python
-from artifex.generative_models.core.configuration.network_configs import (
-    EncoderConfig,
-    DecoderConfig,
-)
-from artifex.generative_models.core.configuration.vae_config import VAEConfig
-from artifex.generative_models.models.vae import VAE
-
-# Define configurations
-encoder_config = EncoderConfig(
-    name="encoder",
-    hidden_dims=(256, 128),
-    latent_dim=32,
-    activation="relu",
-    input_shape=(28, 28, 1),
-)
-
-decoder_config = DecoderConfig(
-    name="decoder",
-    hidden_dims=(128, 256),
-    output_shape=(28, 28, 1),
-    latent_dim=32,
-    activation="relu",
-)
-
-vae_config = VAEConfig(
-    name="standard_vae",
-    encoder=encoder_config,
-    decoder=decoder_config,
-    encoder_type="dense",     # "dense" for MLP, "cnn" for convolutional
-    kl_weight=1.0,            # Beta parameter (1.0 = standard VAE)
-)
-
-# Create model
-vae = VAE(config=vae_config, rngs=rngs)
-```
-
-#### β-VAE (Disentangled Representations)
-
-```python
-from artifex.generative_models.core.configuration.vae_config import BetaVAEConfig
-from artifex.generative_models.models.vae import BetaVAE
-
-beta_config = BetaVAEConfig(
-    name="beta_vae",
-    encoder=encoder_config,
-    decoder=decoder_config,
-    encoder_type="dense",
-    beta_default=4.0,                    # Higher beta = more disentanglement
-    beta_warmup_steps=10000,             # Gradual beta annealing
-    reconstruction_loss_type="mse",      # "mse" or "bce"
-)
-
-beta_vae = BetaVAE(config=beta_config, rngs=rngs)
-```
-
-#### Conditional VAE
-
-```python
-from artifex.generative_models.core.configuration.vae_config import ConditionalVAEConfig
-from artifex.generative_models.models.vae import ConditionalVAE
-
-cvae_config = ConditionalVAEConfig(
-    name="conditional_vae",
-    encoder=encoder_config,
-    decoder=decoder_config,
-    encoder_type="dense",
-    num_classes=10,                      # Number of classes for conditioning
-    kl_weight=1.0,
-)
-
-cvae = ConditionalVAE(config=cvae_config, rngs=rngs)
-
-# Forward pass with condition (one-hot encoded labels)
-labels = jax.nn.one_hot(jnp.array([0, 1, 2]), num_classes=10)
-outputs = cvae(x, y=labels)
-```
-
-#### VQ-VAE (Discrete Latents)
-
-```python
-from artifex.generative_models.core.configuration.vae_config import VQVAEConfig
-from artifex.generative_models.models.vae import VQVAE
-
-vqvae_config = VQVAEConfig(
-    name="vqvae",
-    encoder=encoder_config,
-    decoder=decoder_config,
-    encoder_type="dense",
-    num_embeddings=512,                  # Codebook size
-    embedding_dim=64,                    # Embedding dimension
-    commitment_cost=0.25,                # Commitment loss weight
-)
-
-vqvae = VQVAE(config=vqvae_config, rngs=rngs)
-```
-
----
-
-## Training VAEs
-
-### Basic Training Loop
+Each image has 16x16 pixels and shows one round blob. Two numbers describe an image, the row and the column of the blob's centre, so it is easy to see what the model learned:
 
 ```python
 import jax
 import jax.numpy as jnp
-import optax
 from flax import nnx
 
-from artifex.generative_models.core.configuration.network_configs import (
-    EncoderConfig,
+from artifex.generative_models.core.configuration import (
     DecoderConfig,
+    EncoderConfig,
+    OptimizerConfig,
+    TrainingConfig,
+    VAEConfig,
 )
-from artifex.generative_models.core.configuration.vae_config import VAEConfig
 from artifex.generative_models.models.vae import VAE
+from artifex.generative_models.training import Trainer
+from artifex.generative_models.training.trainers import VAETrainer, VAETrainingConfig
 
-# 1. Create synthetic data (replace with real data loading)
-key = jax.random.key(42)
-train_data = jax.random.uniform(key, (1000, 28, 28, 1))
+PIXELS = jnp.arange(16.0)
 
-# 2. Create model configuration
-rngs = nnx.Rngs(params=0, dropout=1, sample=2)
 
-encoder_config = EncoderConfig(
+def blobs(centres):
+    """Images of one blob, as (images, height, width, channels) with values in [0, 1]."""
+    rows = jnp.exp(-((PIXELS - centres[:, :1]) ** 2) / 4.5)
+    columns = jnp.exp(-((PIXELS - centres[:, 1:]) ** 2) / 4.5)
+    return (rows[:, :, None] * columns[:, None, :])[..., None]
+
+
+def centres_of(images):
+    """The centre of mass of each image."""
+    mass = images.sum(axis=(1, 2, 3))
+    rows = images.sum(axis=(2, 3)) @ PIXELS / mass
+    columns = images.sum(axis=(1, 3)) @ PIXELS / mass
+    return jnp.stack([rows, columns], axis=1)
+
+
+centres = jax.random.uniform(jax.random.key(0), (2048, 2), minval=4.0, maxval=11.0)
+test_centres = jax.random.uniform(jax.random.key(1), (256, 2), minval=4.0, maxval=11.0)
+train_data = {"image": blobs(centres)}
+test_images = blobs(test_centres)
+
+encoder = EncoderConfig(
     name="encoder",
+    input_shape=(16, 16, 1),
+    latent_dim=8,
     hidden_dims=(256, 128),
-    latent_dim=32,
     activation="relu",
-    input_shape=(28, 28, 1),
 )
-
-decoder_config = DecoderConfig(
+decoder = DecoderConfig(
     name="decoder",
+    latent_dim=8,
+    output_shape=(16, 16, 1),
     hidden_dims=(128, 256),
-    output_shape=(28, 28, 1),
-    latent_dim=32,
     activation="relu",
 )
-
-vae_config = VAEConfig(
-    name="mnist_vae",
-    encoder=encoder_config,
-    decoder=decoder_config,
-    encoder_type="dense",
-    kl_weight=1.0,
+training_config = TrainingConfig(
+    name="blob_training",
+    batch_size=64,
+    num_epochs=14,
+    optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-3),
 )
 
-# 3. Initialize model and optimizer
-vae = VAE(config=vae_config, rngs=rngs)
-optimizer = nnx.Optimizer(vae, optax.adam(learning_rate=1e-3), wrt=nnx.Param)
 
-# 4. Training step (JIT-compiled for speed)
-@nnx.jit
-def train_step(model, optimizer, batch):
-    def loss_fn(model):
-        outputs = model(batch)  # Model uses internal RNGs
-        losses = model.loss_fn(batch, outputs)
-        return losses["total_loss"], losses
+def train_vae(objective_config):
+    """Train a new VAE with these settings of the loss."""
+    model = VAE(
+        VAEConfig(name="blob_vae", encoder=encoder, decoder=decoder, encoder_type="dense"),
+        rngs=nnx.Rngs(0),
+    )
+    loss_fn = VAETrainer(objective_config).create_loss_fn()
+    trainer = Trainer(model, training_config, loss_fn=loss_fn)
+    trainer.train(train_data, num_epochs=14, batch_size=64)
+    model.eval()
+    return model
 
-    (loss, losses), grads = nnx.value_and_grad(loss_fn, has_aux=True)(model)
-    optimizer.update(model, grads)
 
-    return losses
+model = train_vae(VAETrainingConfig(beta=0.5, kl_annealing="none"))
 
-# 5. Training loop
-batch_size = 32
-num_epochs = 5
+rebuilt = model.reconstruct(test_images)
+print(f"squared error per pixel {jnp.mean((rebuilt - test_images) ** 2):.4f}")
+average = train_data["image"].mean(axis=0)
+print(f"always the average image {jnp.mean((average - test_images) ** 2):.4f}")
 
-for epoch in range(num_epochs):
-    # Simple batching
-    for i in range(0, len(train_data), batch_size):
-        batch = train_data[i : i + batch_size]
-        losses = train_step(vae, optimizer, batch)
-
-    print(f"Epoch {epoch + 1} | Loss: {losses['total_loss']:.4f}")
+samples = model.sample(16)
+print(samples.shape)  # (16, 16, 16, 1)
 ```
 
-### Training β-VAE with Annealing
+The decoders end in a sigmoid, so scale the images to [0, 1].
+
+The encoder uses batch normalisation unless its config sets `use_batch_norm=False`. After `model.eval()`, it normalises with the statistics collected during training instead of those of the current batch. `sample`, `reconstruct`, `interpolate` and `latent_traversal` always do that. `model.encode(...)`, `model.decode(...)` and `model(...)` follow the mode of the model.
+
+## The Parts of a Model
+
+| Part | Setting | Notes |
+| --- | --- | --- |
+| Encoder | `EncoderConfig` | `hidden_dims` are the layer widths, or the channels of a convolutional encoder. `latent_dim` is the number of latent values |
+| Decoder | `DecoderConfig` | `latent_dim` has to equal the encoder's. `hidden_dims` usually go the other way round |
+| Kind of network | `encoder_type` | `"dense"` or `"cnn"`, for both the encoder and the decoder |
+
+Each layer of a convolutional encoder halves the height and the width. This one ends with 4x4 maps of 32 channels:
 
 ```python
-from artifex.generative_models.core.configuration.vae_config import BetaVAEConfig
-from artifex.generative_models.models.vae import BetaVAE
+from dataclasses import replace
 
-beta_config = BetaVAEConfig(
-    name="beta_vae",
-    encoder=encoder_config,
-    decoder=decoder_config,
-    encoder_type="dense",
-    beta_default=4.0,
-    beta_warmup_steps=10000,
-    reconstruction_loss_type="mse",
+cnn_model = VAE(
+    VAEConfig(
+        name="cnn_vae",
+        encoder=replace(encoder, hidden_dims=(16, 32)),
+        decoder=replace(decoder, hidden_dims=(32, 16)),
+        encoder_type="cnn",
+    ),
+    rngs=nnx.Rngs(0),
 )
 
-beta_vae = BetaVAE(config=beta_config, rngs=rngs)
-optimizer = nnx.Optimizer(beta_vae, optax.adam(learning_rate=1e-3), wrt=nnx.Param)
-
-step = 0
-for epoch in range(num_epochs):
-    for i in range(0, len(train_data), batch_size):
-        batch = train_data[i : i + batch_size]
-
-        def loss_fn(model):
-            outputs = model(batch)
-            # Pass current step for beta annealing
-            losses = model.loss_fn(batch, outputs, step=step)
-            return losses["total_loss"], losses
-
-        (loss, losses), grads = nnx.value_and_grad(loss_fn, has_aux=True)(beta_vae)
-        optimizer.update(beta_vae, grads)
-        step += 1
-
-    print(f"Epoch {epoch + 1}, Beta: {losses.get('beta', 1.0):.4f}")
+outputs = cnn_model(test_images[:4])
+print({name: value.shape for name, value in outputs.items()})
 ```
 
-### Training Conditional VAE
+A forward pass returns the rebuilt images, the mean and the log-variance of the latent values, and the latent values `z` that were drawn. The draws come from the generators you gave the model, so two passes over the same image differ.
+
+## The Weight of the KL Term
+
+The loss has two parts. The first is the squared error, summed over the pixels of an image. The second is the KL divergence, which measures how far the latent distribution of an image is from a standard normal one. `beta` is the weight of the second:
 
 ```python
-from artifex.generative_models.core.configuration.vae_config import ConditionalVAEConfig
-from artifex.generative_models.models.vae import ConditionalVAE
-
-cvae_config = ConditionalVAEConfig(
-    name="conditional_vae",
-    encoder=encoder_config,
-    decoder=decoder_config,
-    encoder_type="dense",
-    num_classes=10,
-    kl_weight=1.0,
-)
-
-cvae = ConditionalVAE(config=cvae_config, rngs=rngs)
-optimizer = nnx.Optimizer(cvae, optax.adam(learning_rate=1e-3), wrt=nnx.Param)
-
-# Create synthetic labels (replace with real labels)
-train_labels = jax.random.randint(jax.random.key(0), (1000,), 0, 10)
-train_labels_onehot = jax.nn.one_hot(train_labels, num_classes=10)
-
-for epoch in range(num_epochs):
-    for i in range(0, len(train_data), batch_size):
-        batch_x = train_data[i : i + batch_size]
-        batch_y = train_labels_onehot[i : i + batch_size]
-
-        def loss_fn(model):
-            outputs = model(batch_x, y=batch_y)  # Condition on labels
-            losses = model.loss_fn(batch_x, outputs)
-            return losses["total_loss"], losses
-
-        (loss, losses), grads = nnx.value_and_grad(loss_fn, has_aux=True)(cvae)
-        optimizer.update(cvae, grads)
-
-    print(f"Epoch {epoch + 1} | Loss: {losses['total_loss']:.4f}")
-```
-
-### Training VQ-VAE
-
-```python
-from artifex.generative_models.core.configuration.vae_config import VQVAEConfig
-from artifex.generative_models.models.vae import VQVAE
-
-vqvae_config = VQVAEConfig(
-    name="vqvae",
-    encoder=encoder_config,
-    decoder=decoder_config,
-    encoder_type="dense",
-    num_embeddings=512,
-    embedding_dim=64,
-    commitment_cost=0.25,
-)
-
-vqvae = VQVAE(config=vqvae_config, rngs=rngs)
-optimizer = nnx.Optimizer(vqvae, optax.adam(learning_rate=1e-3), wrt=nnx.Param)
-
-for epoch in range(num_epochs):
-    for i in range(0, len(train_data), batch_size):
-        batch = train_data[i : i + batch_size]
-
-        def loss_fn(model):
-            outputs = model(batch)
-            losses = model.loss_fn(batch, outputs)
-            return losses["total_loss"], losses
-
-        (loss, losses), grads = nnx.value_and_grad(loss_fn, has_aux=True)(vqvae)
-        optimizer.update(vqvae, grads)
-
-    # VQ-VAE specific metrics
-    print(f"Epoch {epoch + 1} | Recon: {losses.get('reconstruction_loss', 0.0):.4f}")
-```
-
----
-
-## Generating and Sampling
-
-### Generate New Samples
-
-```python
-# Sample from prior distribution
-n_samples = 16
-samples = vae.sample(n_samples, temperature=1.0)
-
-# Temperature controls diversity
-hot_samples = vae.sample(n_samples, temperature=2.0)   # More diverse
-cold_samples = vae.sample(n_samples, temperature=0.5)  # More focused
-
-# Using generate() method (alias for sample)
-samples = vae.generate(n_samples, temperature=1.0)
-```
-
-### Conditional Generation
-
-```python
-# Generate samples for specific classes
-target_classes = jnp.array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])  # One of each digit
-labels = jax.nn.one_hot(target_classes, num_classes=10)
-
-samples = cvae.sample(n_samples=10, y=labels, temperature=1.0)
-```
-
-### Reconstruction
-
-```python
-# Stochastic reconstruction (uses internal RNGs)
-reconstructed = vae.reconstruct(x, deterministic=False)
-
-# Deterministic reconstruction (use mean of latent distribution)
-deterministic_recon = vae.reconstruct(x, deterministic=True)
-```
-
----
-
-## Latent Space Manipulation
-
-### Interpolation Between Images
-
-```python
-# Linear interpolation in latent space
-x1 = test_images[0:1]  # First image (keep batch dim)
-x2 = test_images[1:2]  # Second image
-
-interpolated = vae.interpolate(
-    x1=x1,
-    x2=x2,
-    steps=10,  # Number of interpolation steps
-)
-
-# interpolated.shape = (10, *input_shape)
-```
-
-### Latent Traversal (Disentanglement Analysis)
-
-```python
-# Traverse a single latent dimension
-x = test_images[0:1]
-dim_to_traverse = 3  # Which latent dimension to vary
-
-traversal = vae.latent_traversal(
-    x=x,
-    dim=dim_to_traverse,
-    range_vals=(-3.0, 3.0),  # Range of values
-    steps=10,                 # Number of steps
-)
-
-# traversal.shape = (10, *input_shape)
-```
-
-### Manual Latent Manipulation
-
-```python
-# Encode image to latent space
-mean, log_var = vae.encode(x)
-
-# Manipulate specific dimensions
-modified_mean = mean.at[:, 5].set(2.0)    # Increase dimension 5
-modified_mean = modified_mean.at[:, 10].set(-1.5)  # Decrease dimension 10
-
-# Decode modified latent
-modified_image = vae.decode(modified_mean)
-```
-
----
-
-## Evaluation and Analysis
-
-### Reconstruction Quality
-
-```python
-# Calculate reconstruction error
-test_batch = test_images[:100]
-reconstructed = vae.reconstruct(test_batch, deterministic=True)
-
-mse = jnp.mean((test_batch - reconstructed) ** 2)
-print(f"Reconstruction MSE: {mse:.4f}")
-```
-
-### ELBO (Evidence Lower Bound)
-
-```python
-# Full ELBO calculation
-outputs = vae(test_batch)  # Model uses internal RNGs
-losses = vae.loss_fn(test_batch, outputs)
-
-elbo = -(losses['reconstruction_loss'] + losses['kl_loss'])
-print(f"ELBO: {elbo:.4f}")
-```
-
-### Latent Space Statistics
-
-```python
-# Encode test set
-all_means = []
-all_logvars = []
-
-batch_size = 32
-for i in range(0, len(test_images), batch_size):
-    batch = test_images[i : i + batch_size]
-    mean, log_var = vae.encode(batch)  # Uses internal RNGs
-    all_means.append(mean)
-    all_logvars.append(log_var)
-
-all_means = jnp.concatenate(all_means, axis=0)
-all_logvars = jnp.concatenate(all_logvars, axis=0)
-
-# Statistics per dimension
-mean_per_dim = jnp.mean(all_means, axis=0)
-std_per_dim = jnp.std(all_means, axis=0)
-variance_per_dim = jnp.exp(jnp.mean(all_logvars, axis=0))
-
-print(f"Latent mean: {mean_per_dim}")
-print(f"Latent std: {std_per_dim}")
-print(f"Average variance: {variance_per_dim}")
-```
-
-### Disentanglement Metrics
-
-```python
-# Per-dimension KL divergence (detect posterior collapse)
-def per_dim_kl(mean, log_var):
-    """Calculate KL divergence per dimension."""
-    kl_per_dim = -0.5 * (1 + log_var - mean**2 - jnp.exp(log_var))
-    return jnp.mean(kl_per_dim, axis=0)
-
-kl_per_dimension = per_dim_kl(all_means, all_logvars)
-
-# Dimensions with very low KL likely collapsed
-inactive_dims = jnp.sum(kl_per_dimension < 0.01)
-print(f"Inactive dimensions: {inactive_dims}/{vae.latent_dim}")
-```
-
----
-
-## Hyperparameter Tuning
-
-### Key Hyperparameters
-
-```python
-# Architecture
-config = {
-    # Network architecture
-    "latent_dim": 64,              # 10-100 for images, 2-20 for simple data
-    "hidden_dims": [512, 256, 128], # Deeper for complex data
-    "activation": "relu",          # or "gelu", "swish"
-
-    # Training
-    "learning_rate": 1e-3,         # 1e-4 to 1e-3 typical
-    "batch_size": 128,             # Larger is more stable
-    "num_epochs": 100,
-
-    # VAE-specific
-    "kl_weight": 1.0,              # Beta parameter
-    "reconstruction_loss": "mse",  # "mse" or "bce"
-}
-```
-
-### Beta Tuning for β-VAE
-
-```python
-from artifex.generative_models.core.configuration.vae_config import BetaVAEConfig
-from artifex.generative_models.models.vae import BetaVAE
-
-# Grid search over beta values
-beta_values = [0.5, 1.0, 2.0, 4.0, 8.0]
-results = {}
-
-for beta in beta_values:
-    # Create config with different beta
-    beta_config = BetaVAEConfig(
-        name=f"beta_vae_{beta}",
-        encoder=encoder_config,
-        decoder=decoder_config,
-        encoder_type="dense",
-        beta_default=beta,
+def kl_per_latent(model, images):
+    """The average KL divergence of each latent dimension."""
+    mean, log_var = model.encode(images)
+    return jnp.mean(0.5 * (mean**2 + jnp.exp(log_var) - 1 - log_var), axis=0)
+
+
+def report(name, model):
+    """Print how well a model rebuilds, how many latents it uses and how good its samples are."""
+    rebuilt = model.reconstruct(test_images)
+    samples = model.sample(256)
+    print(
+        f"{name}: rebuild error {jnp.mean((rebuilt - test_images) ** 2):.4f},",
+        f"latents in use {jnp.sum(kl_per_latent(model, test_images) > 0.1)},",
+        f"sample error {jnp.mean((samples - blobs(centres_of(samples))) ** 2):.4f}",
     )
 
-    rngs = nnx.Rngs(params=0, dropout=1, sample=2)
-    model = BetaVAE(config=beta_config, rngs=rngs)
 
-    # Train and evaluate (implement your train/evaluate functions)
-    # trained_model = train(model, train_data, num_epochs=50)
-    # recon_error = evaluate_reconstruction(trained_model, test_data)
-
-    results[beta] = {"beta": beta}
-
-# Find best trade-off
-print(results)
+for beta in (0.01, 0.1, 1.0, 4.0):
+    report(f"beta {beta}", train_vae(VAETrainingConfig(beta=beta, kl_annealing="none")))
 ```
 
-### Learning Rate Scheduling
+The sample error compares each generated image with a perfect blob in the same place. A small `beta` rebuilds well but leaves the latent values far from the standard normal, so the samples are poor. At 1.0 the model uses two latents, as many as the data needs, and the rebuilt images get worse. At 4.0 it ignores the latents and always returns the average image. This is called posterior collapse.
+
+Where that happens depends on the data. With the squared error, the loss fits images whose pixels carry normal noise with variance `beta / 2`. For `beta=1` the standard deviation is 0.7, which is large for values in [0, 1]. An image with more pixels has a larger error sum, so it supports a larger `beta`.
+
+`VAETrainer` takes the weight from `VAETrainingConfig`. The `kl_weight` of the model's config applies only to `model.loss_fn`, for loops of your own.
+
+### Against Collapse
+
+Two settings help when a model ignores its latents. Both have a cost:
 
 ```python
-import optax
-
-# Cosine decay schedule
-schedule = optax.cosine_decay_schedule(
-    init_value=1e-3,
-    decay_steps=num_train_steps,
-    alpha=0.1,  # Final learning rate = 0.1 * init_value
+report(
+    "warm-up",
+    train_vae(VAETrainingConfig(beta=1.0, kl_annealing="linear", kl_warmup_steps=300)),
 )
-
-optimizer = nnx.Optimizer(vae, optax.adam(learning_rate=schedule), wrt=nnx.Param)
-```
-
----
-
-## Common Issues and Solutions
-
-### Problem 1: Posterior Collapse
-
-**Symptoms**: KL divergence near zero, poor generation quality
-
-**Solutions**:
-
-```python
-from artifex.generative_models.core.configuration.vae_config import BetaVAEConfig
-from artifex.generative_models.models.vae import BetaVAE
-
-# Solution 1: Beta annealing - start with β=0, gradually increase
-beta_config = BetaVAEConfig(
-    name="beta_annealing_vae",
-    encoder=encoder_config,
-    decoder=decoder_config,
-    encoder_type="dense",
-    beta_default=1.0,
-    beta_warmup_steps=10000,  # Gradual warmup
-)
-beta_vae = BetaVAE(config=beta_config, rngs=rngs)
-
-# Solution 2: Weaker decoder (make it harder to ignore latent)
-# Use smaller hidden_dims in decoder than encoder
-weak_decoder_config = DecoderConfig(
-    name="weak_decoder",
-    hidden_dims=(64, 128),  # Smaller than encoder
-    output_shape=(28, 28, 1),
-    latent_dim=32,
-    activation="relu",
+report(
+    "free bits",
+    train_vae(VAETrainingConfig(beta=2.0, kl_annealing="none", free_bits=0.5)),
 )
 ```
 
-### Problem 2: Blurry Reconstructions
+- A warm-up raises the weight from zero over `kl_warmup_steps`, so the model learns to use the latents before the KL term pushes back. `"sigmoid"` and `"cyclical"` are other shapes. The default is a linear warm-up over 10,000 steps, so a shorter run never reaches `beta`.
+- Free bits give every latent dimension an amount of KL that costs nothing, in nats. All the dimensions are then used, also the ones that the data does not need.
 
-**Symptoms**: Overly smooth outputs, lack of detail
+## The Latent Space
 
-**Solutions**:
+`encode` returns the mean and the log-variance. Interpolation walks on a straight line between the means of two images:
 
 ```python
-# Solution 1: Lower kl_weight (emphasize reconstruction)
-vae_config = VAEConfig(
-    name="sharp_vae",
-    encoder=encoder_config,
-    decoder=decoder_config,
-    encoder_type="dense",
-    kl_weight=0.5,  # Lower than default 1.0
-)
-vae = VAE(config=vae_config, rngs=rngs)
+mean, log_var = model.encode(test_images)
+print(mean.shape)  # (256, 8)
 
-# Solution 2: Use VQ-VAE (discrete latents often produce sharper outputs)
-from artifex.generative_models.core.configuration.vae_config import VQVAEConfig
+ends = blobs(jnp.array([[5.0, 5.0], [10.0, 10.0]]))
+path = model.interpolate(ends[:1], ends[1:], steps=5)
+print(centres_of(path).round(1))
+```
+
+The blob moves from one place to the other. In pixel space, a mixture of the two images would show two faint blobs.
+
+A traversal changes one latent value and keeps the others. Pick a dimension with a large KL divergence, since the decoder ignores one near zero:
+
+```python
+kl = kl_per_latent(model, test_images)
+print(kl.round(2))
+
+traversal = model.latent_traversal(
+    test_images[:1], dim=int(jnp.argmax(kl)), range_vals=(-2.0, 2.0), steps=5
+)
+print(centres_of(traversal).round(1))
+```
+
+Nothing in the loss asks for one latent value per property of the image, so a traversal can move the blob along both axes.
+
+## Generating
+
+`sample` draws standard normal latent values and decodes them. `temperature` multiplies the latent values. Below 1 the samples are more alike:
+
+```python
+for temperature in (0.5, 1.0):
+    samples = model.sample(256, temperature=temperature)
+    print(temperature, "spread of the centres:", jnp.std(centres_of(samples), axis=0).round(1))
+```
+
+`reconstruct(images)` draws the latent values, as in training. `reconstruct(images, deterministic=True)` decodes their mean, which removes the noise from a model that uses its latents. A latent that the model ignores has a mean of zero for every image, while the drawn values are rarely all near zero. The decoder gets a point it was not trained on, so judge a model with a large `beta` by drawn values.
+
+## Conditional VAE
+
+A `ConditionalVAE` gets the class of each image, in the encoder and in the decoder. Here the class is the quadrant of the blob. The labels reach the model through a loss of your own:
+
+```python
+from artifex.generative_models.core.configuration import ConditionalVAEConfig
+from artifex.generative_models.models.vae import ConditionalVAE
+
+
+def quadrant(centres):
+    """0 to 3 for top left, top right, bottom left and bottom right."""
+    return 2 * (centres[:, 0] > 7.5) + (centres[:, 1] > 7.5)
+
+
+conditional = ConditionalVAE(
+    ConditionalVAEConfig(
+        name="conditional_vae",
+        encoder=encoder,
+        decoder=decoder,
+        encoder_type="dense",
+        num_classes=4,
+        kl_weight=0.5,
+    ),
+    rngs=nnx.Rngs(0),
+)
+
+
+def conditional_loss(model, batch, rng, step):
+    """The VAE loss of images with labels."""
+    losses = model.loss_fn(batch["image"], model(batch["image"], y=batch["label"]))
+    return losses["total_loss"], losses
+
+
+labelled = {**train_data, "label": quadrant(centres)}
+trainer = Trainer(conditional, training_config, loss_fn=conditional_loss)
+trainer.train(labelled, num_epochs=14, batch_size=64)
+
+wanted = jnp.repeat(jnp.arange(4), 64)
+samples = conditional.sample(256, y=wanted)
+print(f"in the right quadrant {jnp.mean(quadrant(centres_of(samples)) == wanted):.2f}")
+```
+
+Labels are integers or one-hot rows. Use `encoder_type="dense"`, since the convolutional networks do not take labels.
+
+## VQ-VAE
+
+A VQ-VAE replaces the latent values by entries of a codebook. The encoder's output is cut into pieces of `embedding_dim` values, and each piece becomes the nearest entry. With a `latent_dim` of 8 and an `embedding_dim` of 2, four codes describe an image:
+
+```python
+from artifex.generative_models.core.configuration import VQVAEConfig
 from artifex.generative_models.models.vae import VQVAE
 
-vqvae_config = VQVAEConfig(
-    name="vqvae",
-    encoder=encoder_config,
-    decoder=decoder_config,
-    encoder_type="dense",
-    num_embeddings=512,
-    embedding_dim=64,
-)
-vqvae = VQVAE(config=vqvae_config, rngs=rngs)
-```
-
-### Problem 3: Unstable Training
-
-**Symptoms**: Loss oscillations, NaN values
-
-**Solutions**:
-
-```python
-# Solution 1: Gradient clipping
-import optax
-
-optimizer = nnx.Optimizer(
-    vae,
-    optax.chain(
-        optax.clip_by_global_norm(1.0),  # Clip gradients
-        optax.adam(learning_rate=1e-3),
+vq_model = VQVAE(
+    VQVAEConfig(
+        name="vq_vae",
+        encoder=encoder,
+        decoder=decoder,
+        encoder_type="dense",
+        num_embeddings=64,
+        embedding_dim=2,
+        commitment_cost=0.25,
     ),
-    wrt=nnx.Param
+    rngs=nnx.Rngs(0),
 )
 
-# Solution 2: Lower learning rate
-optimizer = nnx.Optimizer(vae, optax.adam(learning_rate=1e-4), wrt=nnx.Param)
 
-# Solution 3: Batch normalization in encoder/decoder
-# (implement custom encoder/decoder with normalization)
+def vq_loss(model, batch, rng, step):
+    """Reconstruction, codebook and commitment losses."""
+    losses = model.loss_fn(batch["image"], model(batch["image"]))
+    return losses["total_loss"], losses
+
+
+trainer = Trainer(vq_model, training_config, loss_fn=vq_loss)
+trainer.train(train_data, num_epochs=14, batch_size=64)
+vq_model.eval()
+
+outputs = vq_model(test_images)
+codes = outputs["encoding_indices"].reshape(-1, 4)
+error = jnp.mean((outputs["reconstructed"] - test_images) ** 2)
+print(f"squared error per pixel {error:.4f}, codes of the first image {codes[0]}")
+print(f"entries in use, as a perplexity: {outputs['perplexity']:.0f} of 64")
 ```
 
-### Problem 4: Poor Disentanglement
+The reconstruction loss is the binary cross-entropy, which takes images in [0, 1]. A low perplexity means that most entries are never chosen. Use a smaller codebook then.
 
-**Symptoms**: Latent dimensions don't correspond to interpretable factors
-
-**Solutions**:
+The four codes of an image depend on each other, so codes drawn at random do not give good images. Train a second model on the sequences in `codes`, such as the transformer of the [Autoregressive Guide](autoregressive-guide.md), and decode what it generates:
 
 ```python
-# Solution 1: Increase beta for more disentanglement
-from artifex.generative_models.core.configuration.vae_config import BetaVAEConfig
-from artifex.generative_models.models.vae import BetaVAE
-
-beta_config = BetaVAEConfig(
-    name="high_beta_vae",
-    encoder=encoder_config,
-    decoder=decoder_config,
-    encoder_type="dense",
-    beta_default=4.0,  # Higher beta encourages disentanglement
-)
-beta_vae = BetaVAE(config=beta_config, rngs=rngs)
-
-# Solution 2: More latent dimensions - give model more capacity
-# Update encoder_config with larger latent_dim
-encoder_config_large = EncoderConfig(
-    name="encoder_large_latent",
-    hidden_dims=(256, 128),
-    latent_dim=128,  # Increased from 32
-    activation="relu",
-    input_shape=(28, 28, 1),
-)
+pieces = vq_model.embeddings(codes[:4])  # (images, codes per image, embedding_dim)
+decoded = vq_model.decode(pieces.reshape(4, -1))
+print(bool(jnp.allclose(decoded, outputs["reconstructed"][:4], atol=1e-5)))  # True
 ```
 
----
+## Troubleshooting
 
-## Advanced Techniques
+### Every Output Looks the Same
 
-### Custom Loss Functions
+The posterior has collapsed. Print the KL divergence of each latent dimension, as above. If all of them are near zero, lower `beta`, or use a warm-up or free bits.
 
-```python
-def custom_loss_fn(predictions, targets):
-    """Custom reconstruction loss combining multiple terms.
+### Rebuilt Images Are Blurry
 
-    Note: follows JAX/Optax convention — (predictions, targets) order.
-    """
-    # L1 loss for sparsity
-    l1_loss = jnp.mean(jnp.abs(predictions - targets))
+Lower `beta` first. If the images stay blurry with a very small weight, the network or `latent_dim` is too small. The squared error itself prefers the average of several possible images to any one of them.
 
-    # L2 loss for overall quality
-    l2_loss = jnp.mean((predictions - targets) ** 2)
+### Samples Are Poor but Rebuilt Images Are Good
 
-    # Combine
-    return 0.5 * l1_loss + 0.5 * l2_loss
+The latent values of the data are not close to a standard normal. Raise `beta`, or sample with a temperature below 1.
 
-# Use in training
-losses = vae.loss_fn(
-    batch,
-    outputs,
-    reconstruction_loss_fn=custom_loss_fn,
-)
-```
+### The Loss Becomes NaN
 
-### Multi-GPU Training
-
-```python
-import jax
-from jax import devices
-
-# Check available devices
-print(f"Available devices: {jax.devices()}")
-
-# For multi-GPU training, build a mesh and shard batches with substrax
-from substrax.mesh import DeviceMeshManager
-from substrax.spmd import create_data_parallel_sharding, place_batch_on_shards
-
-mesh = DeviceMeshManager.create_data_parallel_mesh()
-sharding = create_data_parallel_sharding(mesh)
-```
-
-See the [Distributed Training guide](../advanced/distributed.md) for the full loop.
-
-### Checkpointing
-
-```python
-import orbax.checkpoint as ocp
-
-# Create checkpointer
-checkpointer = ocp.StandardCheckpointer()
-
-# Save model state
-graphdef, state = nnx.split(vae)
-checkpointer.save("/tmp/vae_checkpoint", state)
-
-# Load model state
-restored_state = checkpointer.restore("/tmp/vae_checkpoint")
-
-# Create new model and merge state
-new_vae = VAE(config=vae_config, rngs=nnx.Rngs(0))
-_, new_state = nnx.split(new_vae)
-# Merge restored state into new model
-nnx.update(new_vae, restored_state)
-```
-
----
-
-## Best Practices
-
-### DO ✅
-
-- **Start simple**: Begin with standard VAE before trying variants
-- **Monitor both losses**: Track reconstruction AND KL divergence
-- **Use appropriate loss**: MSE for continuous, BCE for binary data
-- **Visualize latent space**: Plot 2D projections to check structure
-- **Test interpolation**: Smooth interpolation indicates good latent space
-- **Check per-dim KL**: Detect posterior collapse early
-- **Use beta annealing**: Helps avoid posterior collapse
-- **Larger batch size**: More stable training (128+ recommended)
-
-### DON'T ❌
-
-- **Don't ignore KL**: Zero KL means model ignores latent code
-- **Don't use too small latent**: Leads to underfitting
-- **Don't overtrain**: Can lead to posterior collapse
-- **Don't skip validation**: Regular evaluation prevents surprises
-- **Don't forget temperature**: Use temperature for diverse sampling
-- **Don't compare different betas directly**: Higher beta trades reconstruction for disentanglement
-
----
-
-## Performance Tips
-
-### Memory Optimization
-
-```python
-# Use gradient checkpointing for large models
-from jax import checkpoint
-
-@checkpoint
-def encoder_forward(encoder, x):
-    return encoder(x)
-
-# Use lower precision for faster training
-# Set precision in config or at JAX level
-import jax
-jax.config.update("jax_default_matmul_precision", "float32")  # or "bfloat16"
-```
-
-### Speed Optimization
-
-```python
-# JIT compile training step
-@nnx.jit
-def fast_train_step(model, optimizer, batch):
-    def loss_fn(model):
-        outputs = model(batch)  # Model uses internal RNGs
-        losses = model.loss_fn(batch, outputs)
-        return losses["total_loss"], losses
-
-    (loss, losses), grads = nnx.value_and_grad(loss_fn, has_aux=True)(model)
-    optimizer.update(model, grads)
-    return losses
-
-# Vectorize sampling
-vmapped_decode = jax.vmap(lambda z: vae.decode(z))
-samples = vmapped_decode(latent_vectors)
-```
-
----
-
-## Summary
-
-This guide covered:
-
-- ✅ Creating encoders, decoders, and VAE models
-- ✅ Training standard VAE, β-VAE, CVAE, and VQ-VAE
-- ✅ Generating samples and manipulating latent space
-- ✅ Evaluation metrics and diagnostics
-- ✅ Hyperparameter tuning strategies
-- ✅ Troubleshooting common issues
-- ✅ Advanced techniques and optimizations
-
----
+Lower the learning rate, or set `gradient_clip_norm` in the `OptimizerConfig`. Check that the images are in [0, 1].
 
 ## Next Steps
 
-- **[VAE Concepts](../concepts/vae-explained.md)** — Deep dive into theory
-- **[VAE API Reference](../../api/models/vae.md)** — Complete API documentation
-- **[VAE MNIST Example](../../tutorials/basic/vae-mnist.md)** — Hands-on tutorial
-- **[Trainer API](../../api/training/trainer.md)** — Low-level trainer interface
-- **[Benchmarking](../../benchmarks/index.md)** — Evaluate your models
+- [VAE Explained](../concepts/vae-explained.md): the theory
+- [VAE API Reference](../../api/models/vae.md): the classes and their arguments
+- [VAE MNIST Tutorial](../../tutorials/basic/vae-mnist.md): a complete example on real images
+- [Training Guide](../training/training-guide.md): schedules, callbacks, checkpoints and custom loops
