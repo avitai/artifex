@@ -139,6 +139,11 @@ from artifex.generative_models.core.configuration.network_configs import (
     PatchGANDiscriminatorConfig,
 )
 from artifex.generative_models.core.configuration.optimizer_config import OptimizerConfig
+from artifex.generative_models.core.configuration.projection_config import (
+    CleanEstimateProjection,
+    DynamicThresholdConfig,
+    StaticThresholdConfig,
+)
 from artifex.generative_models.core.configuration.scheduler_config import SchedulerConfig
 from artifex.generative_models.core.configuration.training_config import TrainingConfig
 from artifex.generative_models.core.configuration.vae_config import (
@@ -170,6 +175,7 @@ __all__ = [
     "CategoricalDistribution",
     "ChoiceDistribution",
     "ClassifierFreeGuidanceConfig",
+    "CleanEstimateProjection",
     "ConditionalDiscriminatorConfig",
     "ConditionalFlowConfig",
     "ConditionalGANConfig",
@@ -196,6 +202,7 @@ __all__ = [
     "DiscriminatorConfig",
     "DistributedBackend",
     "DistributedConfig",
+    "DynamicThresholdConfig",
     "EBMConfig",
     "EncoderConfig",
     "EnergyNetworkConfig",
@@ -251,6 +258,7 @@ __all__ = [
     "ScoreDiffusionConfig",
     "SearchType",
     "StableDiffusionConfig",
+    "StaticThresholdConfig",
     "TextEmbeddingConfig",
     "TrainingConfig",
     "TransformerConfig",

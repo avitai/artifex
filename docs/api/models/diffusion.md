@@ -39,6 +39,10 @@ exported from the top-level package.
 - `DDPMModel.sample(n_samples_or_shape, scheduler="ddpm", steps=None)`
 - `DDPMConfig.input_shape` uses the public HWC convention and must match the
   configured backbone channel count
+- `DiffusionConfig.x0_projection` (default `None`) maps the clean-signal estimate at
+  each sampling step: `StaticThresholdConfig(min_value, max_value)` clips it,
+  `DynamicThresholdConfig(percentile)` rescales each sample by that percentile of its
+  absolute values; the noise estimate is recomputed from the projected estimate
 
 ## Other Live Exports
 

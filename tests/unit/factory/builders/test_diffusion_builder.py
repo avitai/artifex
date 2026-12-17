@@ -21,6 +21,7 @@ from artifex.generative_models.core.configuration import (
     DiffusionConfig,
     NoiseScheduleConfig,
     ScoreDiffusionConfig,
+    StaticThresholdConfig,
 )
 from artifex.generative_models.core.configuration.backbone_config import (
     DiTBackboneConfig,
@@ -73,7 +74,7 @@ def ddpm_config(unet_backbone_config, noise_schedule_config):
         backbone=unet_backbone_config,
         noise_schedule=noise_schedule_config,
         loss_type="mse",
-        clip_denoised=True,
+        x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
     )
 
 
@@ -153,7 +154,6 @@ class TestBuildDDPM:
 
         # From DDPMModel
         assert hasattr(model, "loss_type")
-        assert hasattr(model, "clip_denoised")
         assert hasattr(model, "noise_steps")
 
         # From DiffusionModel base
@@ -171,7 +171,7 @@ class TestBuildDDPM:
         model = builder.build(ddpm_config, rngs=rngs)
 
         assert model.loss_type == ddpm_config.loss_type
-        assert model.clip_denoised == ddpm_config.clip_denoised
+        assert model.config.x0_projection == ddpm_config.x0_projection
         assert model.noise_steps == ddpm_config.noise_schedule.num_timesteps
 
 

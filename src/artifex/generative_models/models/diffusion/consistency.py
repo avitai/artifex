@@ -20,7 +20,7 @@ References:
 from __future__ import annotations
 
 import dataclasses
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 import jax
 import jax.numpy as jnp
@@ -28,7 +28,12 @@ from flax import nnx
 
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration.base_dataclass import ConfigDocument
+from artifex.generative_models.core.configuration.projection_config import (
+    CleanEstimateProjection,
+    load_clean_estimate_projection,
+)
 from artifex.generative_models.core.configuration.validation import validate_positive_float
+from artifex.generative_models.core.sampling.projection import project_clean_estimate
 
 
 ConsistencyLossType = Literal["pseudo_huber", "l2"]
@@ -191,6 +196,9 @@ class ConsistencyConfig(ConfigDocument):
         weight_by_gap: When ``True``, applies Song & Dhariwal (2024) iCT
             weighting ``1 / (sigma_next - sigma_curr)`` to per-sample
             consistency losses.
+        x0_projection: Projection of each denoised output while sampling, or ``None``
+            to keep it as predicted. openai/consistency_models clips each denoised image
+            to ``[-1, 1]``, which is ``StaticThresholdConfig(min_value=-1.0, max_value=1.0)``.
     """
 
     sigma_min: float = 0.002
@@ -201,6 +209,7 @@ class ConsistencyConfig(ConfigDocument):
     huber_c: float | None = None
     use_edm_preconditioning: bool = True
     weight_by_gap: bool = False
+    x0_projection: CleanEstimateProjection | None = None
 
     def __post_init__(self) -> None:
         """Validate consistency model noise and loss parameters."""
@@ -214,6 +223,16 @@ class ConsistencyConfig(ConfigDocument):
             raise ValueError(msg)
         if self.huber_c is not None:
             validate_positive_float(self.huber_c, "huber_c")
+
+    @classmethod
+    def from_dict(cls, config_dict: dict[str, Any]) -> Self:
+        """Load the config, with the projection class its ``projection_type`` names."""
+        projection = config_dict.get("x0_projection")
+        if isinstance(projection, dict):
+            config_dict = config_dict | {
+                "x0_projection": load_clean_estimate_projection(projection)
+            }
+        return super(ConsistencyConfig, cls).from_dict(config_dict)
 
 
 class ConsistencyModel(nnx.Module):
@@ -377,6 +396,12 @@ class ConsistencyModel(nnx.Module):
             )
         )
 
+    def _project_denoised(self, denoised: jax.Array) -> jax.Array:
+        """Apply the config's ``x0_projection`` to a denoised sampling output."""
+        if self.config.x0_projection is None:
+            return denoised
+        return project_clean_estimate(denoised, self.config.x0_projection)
+
     def _resolve_sample_init(
         self,
         shape: tuple[int, ...],
@@ -426,6 +451,7 @@ class ConsistencyModel(nnx.Module):
         ``sigma_t > sigma_min``. Any trailing level ``sigma_t <= sigma_min``
         (such as the final entry of :func:`karras_sigmas`) is skipped via
         ``jax.lax.cond`` without spending a redundant identity network call.
+        Each denoised output passes through the config's ``x0_projection``.
 
         Args:
             shape: Output tensor shape with leading batch dimension ``B``.
@@ -453,10 +479,12 @@ class ConsistencyModel(nnx.Module):
             shape, init_key=init_key, sigmas=sigmas, dtype=dtype, noise=noise
         )
         batch = shape[0]
-        x = self(
-            z0 * sigma_init,
-            jnp.full((batch,), sigma_init, dtype=out_dtype),
-            **backbone_kwargs,
+        x = self._project_denoised(
+            self(
+                z0 * sigma_init,
+                jnp.full((batch,), sigma_init, dtype=out_dtype),
+                **backbone_kwargs,
+            )
         )
         if sigmas is None or sigmas.shape[0] <= 1:
             return x
@@ -479,10 +507,12 @@ class ConsistencyModel(nnx.Module):
                 noise_scale = jnp.where(var_diff > 0.0, jnp.sqrt(safe_diff), 0.0)
                 noisy = cur + noise_scale * jax.random.normal(k_t, shape, dtype=out_dtype)
                 model_ref = nnx.merge(graphdef, state)
-                return model_ref(
-                    noisy,
-                    jnp.full((batch,), sigma_t, dtype=out_dtype),
-                    **backbone_kwargs,
+                return model_ref._project_denoised(
+                    model_ref(
+                        noisy,
+                        jnp.full((batch,), sigma_t, dtype=out_dtype),
+                        **backbone_kwargs,
+                    )
                 )
 
             next_x = jax.lax.cond(sigma_t > sigma_min, _apply_step, lambda cur: cur, carry)

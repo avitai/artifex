@@ -64,6 +64,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- `DiffusionConfig.x0_projection` replaces `DDPMConfig.clip_denoised` and the `clip_denoised`
+  argument of `generate`, `p_sample`, `p_mean_variance`, `denoise_step` and
+  `AudioDiffusionModel.generate`. It defaults to `None`, which leaves the clean-signal estimate
+  as predicted; `clip_denoised` defaulted to clipping it to [-1, 1]. A pixel model trained on
+  [-1, 1] sets `x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0)`.
+  `DynamicThresholdConfig(percentile=...)` applies dynamic thresholding (Saharia et al., 2022).
+  `core.sampling.project_clean_estimate(x0, projection)` applies either one in a sampling loop
+  written outside the models.
+  At each sampling step the noise estimate is recomputed from the projected estimate, as in
+  improved-diffusion and guided-diffusion; before, DDIM paired the clipped estimate with the
+  unclipped noise. DDIM no longer clamps its final output, `LDMModel` sampling and the Stable
+  Diffusion `DDPMScheduler` no longer clip latents unless a projection is set, and
+  `ConsistencyConfig` and `ScoreDiffusionModel` honour the field (the score sampler projects
+  the Tweedie estimate `x + sigma**2 score`). Classifier guidance converts the raw prediction
+  and the step projects after guidance. `AudioDiffusionModel.generate` no longer accepts
+  `**kwargs`.
 - `ScoreDiffusionModel.sample(..., return_trajectory=True)` returns one array of shape
   `(num_steps + 1, n_samples, *input_shape)`, the initial noise first, instead of a list of the
   `num_steps` later states.

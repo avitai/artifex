@@ -14,7 +14,11 @@ import jax.numpy as jnp
 from flax import nnx
 
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
-from artifex.generative_models.core.configuration import StableDiffusionConfig
+from artifex.generative_models.core.configuration import (
+    CleanEstimateProjection,
+    StableDiffusionConfig,
+)
+from artifex.generative_models.core.sampling.projection import project_clean_estimate
 from artifex.generative_models.models.diffusion.stable_diffusion import StableDiffusionModel
 
 
@@ -30,6 +34,7 @@ class DDPMScheduler:
         beta_start: float = 0.00085,
         beta_end: float = 0.012,
         beta_schedule: str = "scaled_linear",
+        x0_projection: CleanEstimateProjection | None = None,
     ):
         """Initialize DDPM scheduler.
 
@@ -38,8 +43,11 @@ class DDPMScheduler:
             beta_start: Start value for beta schedule
             beta_end: End value for beta schedule
             beta_schedule: Type of beta schedule
+            x0_projection: Projection of the predicted clean latent at each step, or ``None``
+                to step with the prediction as is
         """
         self.num_train_timesteps = num_train_timesteps
+        self.x0_projection = x0_projection
 
         # Create beta schedule
         if beta_schedule == "linear":
@@ -119,8 +127,9 @@ class DDPMScheduler:
             alpha_prod_t
         )
 
-        # 3. Clip predicted original sample
-        pred_original_sample = jnp.clip(pred_original_sample, -1, 1)
+        # 3. Project the predicted original sample
+        if self.x0_projection is not None:
+            pred_original_sample = project_clean_estimate(pred_original_sample, self.x0_projection)
 
         # 4. Compute coefficients for pred_original_sample and current sample
         pred_original_sample_coeff = (jnp.sqrt(alpha_prod_t_prev) * self.betas[t]) / beta_prod_t
@@ -191,6 +200,7 @@ class StableDiffusionPipeline(nnx.Module):
             beta_start=config.noise_schedule.beta_start,
             beta_end=config.noise_schedule.beta_end,
             beta_schedule="scaled_linear",
+            x0_projection=config.x0_projection,
         )
 
         # Generation defaults from config

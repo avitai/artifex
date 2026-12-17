@@ -11,6 +11,7 @@ from flax import nnx
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import ScoreDiffusionConfig
 from artifex.generative_models.core.sampling.inference import inference_view
+from artifex.generative_models.core.sampling.projection import project_clean_estimate
 from artifex.generative_models.core.sampling.sde import sde_sampling, Time
 from artifex.generative_models.models.diffusion.base import DiffusionModel
 
@@ -171,7 +172,9 @@ class ScoreDiffusionModel(DiffusionModel):
         reverse SDE is ``dx = -g(t)**2 score(x, t) dt + g(t) dW``, where
         ``g(t)**2 = d(sigma(t)**2)/dt = 2 sigma(t)**2 log(sigma_max / sigma_min)``. In the
         forward time ``s = 1 - t`` the drift is ``g**2 score``, and ``sde_sampling`` runs every
-        step in one ``jax.lax.scan``.
+        step in one ``jax.lax.scan``. The config's ``x0_projection`` applies to the Tweedie
+        estimate ``x + sigma**2 score`` of the clean signal, and the score is re-derived from
+        the projected estimate.
 
         Args:
             n_samples: Number of samples to generate.
@@ -198,7 +201,8 @@ class ScoreDiffusionModel(DiffusionModel):
         def drift(state: jax.Array, forward_time: Time) -> jax.Array:
             t = time_of(forward_time)
             g_squared = 2.0 * log_ratio * self._get_sigma(t) ** 2
-            return expand_dims_to_match(g_squared, state.ndim) * view.score(state, t)
+            score = self._project_score(view.score(state, t), state, t)
+            return expand_dims_to_match(g_squared, state.ndim) * score
 
         def diffusion(state: jax.Array, forward_time: Time) -> jax.Array:
             g = self._get_sigma(time_of(forward_time)) * jnp.sqrt(2.0 * log_ratio)
@@ -217,6 +221,19 @@ class ScoreDiffusionModel(DiffusionModel):
             trajectory, _ = result
             return trajectory
         return result
+
+    def _project_score(self, score: jax.Array, x: jax.Array, t: jax.Array) -> jax.Array:
+        """Apply the config's ``x0_projection`` to the score through its Tweedie estimate.
+
+        For the variance-exploding process the clean-signal estimate is
+        ``x0 = x + sigma**2 score``, so the projected score is ``(P(x0) - x) / sigma**2``
+        (hackable_diffusion converts every prediction through ``x0`` the same way).
+        """
+        if self.config.x0_projection is None:
+            return score
+        sigma_squared = expand_dims_to_match(self._get_sigma(t) ** 2, x.ndim)
+        clean = project_clean_estimate(x + sigma_squared * score, self.config.x0_projection)
+        return (clean - x) / sigma_squared
 
     def denoise(self, x: jax.Array, t: jax.Array) -> jax.Array:
         """Predict denoised output.

@@ -20,6 +20,7 @@ from artifex.generative_models.core.configuration import (
     DecoderConfig,
     EncoderConfig,
     StableDiffusionConfig,
+    StaticThresholdConfig,
     UNet1DBackboneConfig,
     UNet2DConditionBackboneConfig,
     UNetBackboneConfig,
@@ -214,6 +215,7 @@ class TestDiffusionConfigBasics:
         assert config.backbone == backbone_config
         assert config.noise_schedule == schedule_config
         assert config.input_shape == (32, 32, 3)  # Default (H, W, C)
+        assert config.x0_projection is None
 
     def test_create_with_input_shape(self, backbone_config, schedule_config):
         """Test creating DiffusionConfig with custom input shape."""
@@ -441,7 +443,6 @@ class TestDDPMConfigBasics:
             noise_schedule=schedule_config,
         )
         assert config.loss_type == "mse"
-        assert config.clip_denoised is True
 
     def test_create_with_custom_values(self, backbone_config, schedule_config):
         """Test creating DDPMConfig with custom values."""
@@ -450,10 +451,10 @@ class TestDDPMConfigBasics:
             backbone=backbone_config,
             noise_schedule=schedule_config,
             loss_type="l1",
-            clip_denoised=False,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
         assert config.loss_type == "l1"
-        assert config.clip_denoised is False
+        assert config.x0_projection == StaticThresholdConfig(min_value=-1.0, max_value=1.0)
 
     def test_inherits_from_diffusion_config(self, backbone_config, schedule_config):
         """Test that DDPMConfig inherits from DiffusionConfig."""
@@ -532,7 +533,7 @@ class TestDDPMConfigSerialization:
             backbone=backbone_config,
             noise_schedule=schedule_config,
             loss_type="l1",
-            clip_denoised=False,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
         d = original.to_dict()
         restored = DDPMConfig.from_dict(d)
