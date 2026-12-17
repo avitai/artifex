@@ -24,10 +24,6 @@ scheduler:
   warmup_steps: 500
   min_lr_ratio: 0.001
 
-# Checkpointing and logging
-log_frequency: 20
+# Checkpointing
 save_frequency: 100
 max_checkpoints: 5
-
-# Regularization
-gradient_clip_norm: 1.0

@@ -25,7 +25,6 @@ Trainer(
     training_config: TrainingConfig,
     optimizer: optax.GradientTransformation | None = None,
     train_data_loader: Callable | None = None,
-    val_data_loader: Callable | None = None,
     workdir: str | None = None,
     rng: jax.Array | None = None,
     *,
@@ -46,7 +45,6 @@ Trainer(
 | `training_config` | `TrainingConfig` | Typed training configuration. |
 | `optimizer` | `optax.GradientTransformation \| None` | Optional explicit optimizer. If omitted, one is built from `training_config`. |
 | `train_data_loader` | `Callable \| None` | Optional batch loader for `train_epoch()`. |
-| `val_data_loader` | `Callable \| None` | Optional validation loader for `train_epoch()`. |
 | `workdir` | `str \| None` | Output/work directory; when `training_config.checkpoint_dir` is unset, checkpoints go to its `checkpoints` subdirectory. |
 | `rng` | `jax.Array \| None` | Initial RNG key. Defaults to `jax.random.PRNGKey(0)`. |
 | `loss_fn` | `Callable` | Required explicit objective: `loss_fn(model, batch, rng, step) -> (loss, metrics)`. |
@@ -66,7 +64,6 @@ trainer = Trainer(
     training_config=training_config,
     loss_fn=task_loss_fn,
     train_data_loader=train_loader,
-    val_data_loader=val_loader,
     workdir="./experiments/run-01",
 )
 ```
