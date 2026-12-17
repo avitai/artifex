@@ -75,6 +75,19 @@ class _LargeOutputBackbone(nnx.Module):
         return jnp.full_like(x, 50.0)
 
 
+class TestSampleCount:
+    """``sample`` draws ``n_samples`` samples, each of the given shape."""
+
+    @pytest.mark.parametrize("sigmas", [None, karras_sigmas(4)])
+    def test_sample_returns_n_samples_of_the_given_shape(self, sigmas: jax.Array | None) -> None:
+        """Single-step and multistep sampling put the count first."""
+        model = ConsistencyModel(_LargeOutputBackbone(), ConsistencyConfig())
+
+        samples = model.sample(3, shape=(2, 4), key=jax.random.key(0), sigmas=sigmas)
+
+        assert samples.shape == (3, 2, 4)
+
+
 class TestDenoisedProjection:
     """Each denoised output of sampling passes through ``x0_projection``."""
 
@@ -82,7 +95,7 @@ class TestDenoisedProjection:
         """The default leaves values outside [-1, 1] as predicted."""
         model = ConsistencyModel(_LargeOutputBackbone(), ConsistencyConfig())
 
-        samples = model.sample((3, 4), key=jax.random.key(0), sigmas=karras_sigmas(4))
+        samples = model.sample(3, shape=(4,), key=jax.random.key(0), sigmas=karras_sigmas(4))
 
         assert float(jnp.max(jnp.abs(samples))) > 1.0
 
@@ -95,7 +108,7 @@ class TestDenoisedProjection:
 
         @nnx.jit
         def sample_with(m: ConsistencyModel, sigmas: jax.Array | None) -> jax.Array:
-            return m.sample((3, 4), key=jax.random.key(0), sigmas=sigmas)
+            return m.sample(3, shape=(4,), key=jax.random.key(0), sigmas=sigmas)
 
         for sigmas in (None, karras_sigmas(4)):
             samples = sample_with(model, sigmas)
@@ -307,7 +320,7 @@ class TestConsistencyModel:
 
         @nnx.jit
         def sample_with(m: ConsistencyModel, s: jax.Array, key: jax.Array) -> jax.Array:
-            return m.sample((2, 4), key=key, sigmas=s)
+            return m.sample(2, shape=(4,), key=key, sigmas=s)
 
         out_full = sample_with(model, sigmas_full, jax.random.key(10))
         sample_with(model, sigmas_active, jax.random.key(10))
@@ -329,14 +342,14 @@ class TestConsistencyModel:
         # Reverse-mode differentiation through multistep sampling (including a
         # sigma_min level) must stay finite with no sqrt(0) NaN gradient.
         grad_sigmas = jax.grad(
-            lambda s: jnp.sum(model.sample((2, 4), key=jax.random.key(10), sigmas=s) ** 2)
+            lambda s: jnp.sum(model.sample(2, shape=(4,), key=jax.random.key(10), sigmas=s) ** 2)
         )(sigmas_full)
         assert bool(jnp.all(jnp.isfinite(grad_sigmas)))
 
         # Single-step sampling under nnx.jit and x64 dtype preservation.
         @nnx.jit
         def sample_one(m: ConsistencyModel, key: jax.Array) -> jax.Array:
-            return m.sample((2, 4), key=key)
+            return m.sample(2, shape=(4,), key=key)
 
         s1 = sample_one(model, jax.random.key(10))
         assert s1.shape == (2, 4)
@@ -344,13 +357,13 @@ class TestConsistencyModel:
 
         with jax.enable_x64(True):
             m64 = ConsistencyModel(_TinyTimeBackbone(4, rngs=nnx.Rngs(3)), cfg)
-            s64 = m64.sample((2, 4), key=jax.random.key(10), sigmas=karras_sigmas(4))
+            s64 = m64.sample(2, shape=(4,), key=jax.random.key(10), sigmas=karras_sigmas(4))
             assert s64.dtype == jnp.float64
 
         with pytest.raises(ValueError, match="non-empty 1D"):
-            model.sample((2, 4), key=jax.random.key(0), sigmas=jnp.empty((0,)))
+            model.sample(2, shape=(4,), key=jax.random.key(0), sigmas=jnp.empty((0,)))
         with pytest.raises(ValueError, match="non-empty 1D"):
-            model.sample((2, 4), key=jax.random.key(0), sigmas=jnp.array(1.0))
+            model.sample(2, shape=(4,), key=jax.random.key(0), sigmas=jnp.array(1.0))
 
     def test_integer_and_uint8_sigma_promotion_dtype_preservation_and_bool_refusal(self) -> None:
         ref_skip, ref_out, ref_in, ref_noise = consistency_preconditioning(
@@ -411,9 +424,11 @@ class TestConsistencyModel:
             karras_sigmas(4, dtype=jnp.int32)
         model = ConsistencyModel(_EchoBackbone(), ConsistencyConfig())
         with pytest.raises(TypeError, match="floating-point"):
-            model.sample((2, 2), key=jax.random.key(0), dtype=jnp.int32)
+            model.sample(2, shape=(2,), key=jax.random.key(0), dtype=jnp.int32)
         with pytest.raises(TypeError, match="floating-point"):
-            model.sample((2, 2), key=jax.random.key(0), sigmas=jnp.array([80, 10], dtype=jnp.int32))
+            model.sample(
+                2, shape=(2,), key=jax.random.key(0), sigmas=jnp.array([80, 10], dtype=jnp.int32)
+            )
 
     def test_dropout_rngs_replay_matches_branches_and_sample_accepts_custom_noise(self) -> None:
         cfg = ConsistencyConfig(loss_type="l2")
@@ -448,8 +463,8 @@ class TestConsistencyModel:
         # Caller-supplied initial noise overrides the standard-normal draw in 1-step sample.
         det_model = ConsistencyModel(_EchoBackbone(), cfg)
         custom_noise = jax.random.normal(jax.random.key(99), (2, 4))
-        s_a = det_model.sample((2, 4), key=jax.random.key(0), noise=custom_noise)
-        s_b = det_model.sample((2, 4), key=jax.random.key(42), noise=custom_noise)
+        s_a = det_model.sample(2, shape=(4,), key=jax.random.key(0), noise=custom_noise)
+        s_b = det_model.sample(2, shape=(4,), key=jax.random.key(42), noise=custom_noise)
         np.testing.assert_array_equal(np.asarray(s_a), np.asarray(s_b))
         expected = det_model(
             custom_noise * jnp.asarray(cfg.sigma_max, dtype=jnp.float32),
@@ -458,4 +473,4 @@ class TestConsistencyModel:
         np.testing.assert_array_equal(np.asarray(s_a), np.asarray(expected))
 
         with pytest.raises(ValueError, match="noise must have shape"):
-            det_model.sample((2, 4), key=jax.random.key(0), noise=jnp.zeros((2, 3)))
+            det_model.sample(2, shape=(4,), key=jax.random.key(0), noise=jnp.zeros((2, 3)))
