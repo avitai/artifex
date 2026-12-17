@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
+import pytest
 
 from artifex.generative_models.core.model_outputs import extract_model_prediction
 
@@ -66,18 +67,19 @@ class TestExtractModelPrediction:
         result = extract_model_prediction(output, keys=("custom_output",))
         assert jnp.allclose(result, 0.0)
 
-    def test_fallback_to_first_value(self):
-        """Test fallback to first value when no standard keys found."""
-        output = {"unknown_key": jnp.full((2, 4), 5.0)}
-        result = extract_model_prediction(output)
-        assert result.shape == (2, 4)
-        assert jnp.allclose(result, 5.0)
+    def test_an_output_without_a_known_key_is_refused(self):
+        """Any other entry could be a loss, a mask or an intermediate feature."""
+        output = {"total_loss": jnp.ones(()), "hidden": jnp.ones((2, 4))}
 
-    def test_empty_keys_uses_fallback(self):
-        """Test that empty keys tuple falls back to first value."""
-        output = {"any_key": jnp.ones((2, 4))}
-        result = extract_model_prediction(output, keys=())
-        assert jnp.allclose(result, 1.0)
+        with pytest.raises(KeyError, match=r"predicted_noise.*hidden.*total_loss"):
+            extract_model_prediction(output)
+
+    def test_only_the_requested_keys_are_read(self):
+        """A prediction of another kind is not used in place of the requested one."""
+        output = {"predicted_noise": jnp.ones((2, 4))}
+
+        with pytest.raises(KeyError, match=r"velocity.*predicted_noise"):
+            extract_model_prediction(output, keys=("velocity",))
 
     def test_preserves_dtype(self):
         """Test that dtype is preserved."""
