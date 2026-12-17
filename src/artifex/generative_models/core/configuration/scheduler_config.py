@@ -8,12 +8,42 @@ Design:
 """
 
 import dataclasses
+from collections.abc import Mapping
+from types import MappingProxyType
 
 from artifex.generative_models.core.configuration.base_dataclass import BaseConfig
 from artifex.generative_models.core.configuration.validation import (
+    validate_positive_float,
     validate_positive_int,
     validate_probability,
 )
+
+
+SCHEDULER_TYPES = (
+    "constant",
+    "cosine",
+    "cyclic",
+    "exponential",
+    "linear",
+    "multistep",
+    "none",
+    "one_cycle",
+    "polynomial",
+    "step",
+)
+
+# The field that holds the last step of each schedule that ends. A run fills it when it is unset.
+SCHEDULE_HORIZON_FIELDS: Mapping[str, str] = MappingProxyType(
+    {
+        "linear": "total_steps",
+        "polynomial": "total_steps",
+        "one_cycle": "total_steps",
+        "cosine": "cycle_length",
+    }
+)
+
+# These start at the lowest rate and rise, so they have no separate warmup.
+_RISING_SCHEDULES = ("cyclic", "one_cycle")
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -24,17 +54,19 @@ class SchedulerConfig(BaseConfig):
     with their specific parameters.
 
     Attributes:
-        scheduler_type: Type of scheduler (constant, linear, cosine, exponential, polynomial,
-                       step, multistep, cyclic, one_cycle, none)
-        warmup_steps: Number of warmup steps (>= 0)
-        min_lr_ratio: Minimum learning rate ratio [0, 1]
-        cycle_length: Cycle length for cosine scheduler (optional, must be positive if set)
-        decay_rate: Decay rate for exponential scheduler (0, 1]
-        decay_steps: Decay steps for exponential scheduler (must be positive)
-        total_steps: Total steps for linear scheduler (optional, must be positive if set)
-        step_size: Step size for step scheduler (must be positive)
-        gamma: Gamma for step scheduler (0, 1]
-        milestones: Milestones for multistep scheduler (tuple of positive ints)
+        scheduler_type: One of ``SCHEDULER_TYPES``.
+        warmup_steps: Steps of a linear rise from zero before the schedule starts. ``cyclic``
+            and ``one_cycle`` rise by themselves and refuse it.
+        min_lr_ratio: Lowest learning rate, as a fraction of the base rate, in [0, 1].
+        cycle_length: Last step of the cosine schedule, or the length of one cycle of the cyclic
+            schedule.
+        decay_rate: Factor of the exponential schedule, in (0, 1].
+        decay_steps: Steps over which the exponential schedule applies ``decay_rate`` once.
+        total_steps: Last step of the linear, polynomial and one-cycle schedules.
+        power: Exponent of the polynomial schedule. 1 gives the linear schedule.
+        step_size: Steps between two drops of the step schedule.
+        gamma: Factor of each drop of the step and multistep schedules, in (0, 1].
+        milestones: Steps of the run at which the multistep schedule drops.
     """
 
     scheduler_type: str
@@ -43,15 +75,18 @@ class SchedulerConfig(BaseConfig):
     warmup_steps: int = 0
     min_lr_ratio: float = 0.0
 
-    # Cosine scheduler
+    # Cosine and cyclic schedulers
     cycle_length: int | None = None
 
     # Exponential scheduler
     decay_rate: float = 0.95
     decay_steps: int = 1000
 
-    # Linear scheduler
+    # Linear, polynomial and one-cycle schedulers
     total_steps: int | None = None
+
+    # Polynomial scheduler
+    power: float = 1.0
 
     # Step scheduler
     step_size: int = 1000
@@ -97,6 +132,8 @@ class SchedulerConfig(BaseConfig):
         if self.total_steps is not None:
             validate_positive_int(self.total_steps, "total_steps")
 
+        validate_positive_float(self.power, "power")
+
         # Validate step_size (must be positive)
         validate_positive_int(self.step_size, "step_size")
 
@@ -110,6 +147,8 @@ class SchedulerConfig(BaseConfig):
                 if milestone <= 0:
                     raise ValueError(f"milestones[{i}] must be positive, got {milestone}")
 
+        self._validate_warmup()
+
     def _validate_scheduler_type(self, scheduler_type: str) -> None:
         """Validate scheduler type.
 
@@ -119,21 +158,34 @@ class SchedulerConfig(BaseConfig):
         Raises:
             ValueError: If scheduler type is invalid
         """
-        valid_schedulers = {
-            "constant",
-            "linear",
-            "cosine",
-            "exponential",
-            "polynomial",
-            "step",
-            "multistep",
-            "cyclic",
-            "one_cycle",
-            "none",
-        }
-
-        if scheduler_type not in valid_schedulers:
+        if scheduler_type not in SCHEDULER_TYPES:
             raise ValueError(
-                f"Unknown scheduler_type: {scheduler_type}. "
-                f"Valid options: {sorted(valid_schedulers)}"
+                f"Unknown scheduler_type: {scheduler_type}. Valid options: {list(SCHEDULER_TYPES)}"
+            )
+
+    def _validate_warmup(self) -> None:
+        """Check that the warmup fits before the schedule.
+
+        Raises:
+            ValueError: If the schedule rises by itself, ends during the warmup or drops in it.
+        """
+        if self.warmup_steps == 0:
+            return
+        if self.scheduler_type in _RISING_SCHEDULES:
+            raise ValueError(
+                f"the {self.scheduler_type} schedule rises from its lowest rate by itself; "
+                f"leave warmup_steps at 0, got {self.warmup_steps}"
+            )
+        field = SCHEDULE_HORIZON_FIELDS.get(self.scheduler_type)
+        horizon = None if field is None else getattr(self, field)
+        if horizon is not None and horizon <= self.warmup_steps:
+            raise ValueError(
+                f"{field} counts the warmup, so it must exceed warmup_steps, "
+                f"got {horizon} and {self.warmup_steps}"
+            )
+        early = [milestone for milestone in self.milestones if milestone <= self.warmup_steps]
+        if self.scheduler_type == "multistep" and early:
+            raise ValueError(
+                f"milestones count from the start of the run, so they must exceed warmup_steps, "
+                f"got {early} and {self.warmup_steps}"
             )

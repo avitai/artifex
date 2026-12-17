@@ -292,6 +292,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `Trainer` takes no `val_data_loader`. Nothing read them. Clipping is
   `OptimizerConfig.gradient_clip_norm`, logging is set up with callbacks, and validation data goes
   to `Trainer.train(val_data=...)` or `Trainer.evaluate`.
+- `SchedulerConfig` refuses `warmup_steps` on the `cyclic` and `one_cycle` schedules, which start at
+  their lowest rate and rise, and a warmup that reaches `total_steps`, the cosine schedule's
+  `cycle_length` or a milestone. Such a warmup was ignored or failed in optax.
 
 ### Changed
 
@@ -496,6 +499,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for each new number of fresh starts and each new fill of the buffer.
   `persistent_contrastive_divergence` returns samples that carry no gradient, and
   `EBM.sample_from_buffer` returns stored samples only, without a share of fresh noise.
+- `create_scheduler`: the `cyclic` schedule runs in a compiled step, where it raised an error; the
+  `step` schedule keeps dropping after 19 drops; `warmup_steps` applies to the `constant`,
+  `exponential`, `polynomial`, `step` and `multistep` schedules, and `min_lr_ratio` to
+  `exponential`, `step` and `multistep`, which ignored them. `SchedulerConfig.power` sets the
+  exponent of the `polynomial` schedule, which was always linear.
 
 ### Removed
 
