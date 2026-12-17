@@ -42,32 +42,53 @@ snapshots are collected.
 ## Shared Trainer Integration
 
 ```python
+import tempfile
+from pathlib import Path
+
+import jax
+import jax.numpy as jnp
+from flax import nnx
+
+from artifex.generative_models.core.configuration import OptimizerConfig, TrainingConfig
 from artifex.generative_models.training import Trainer
 from artifex.generative_models.training.callbacks import (
     CallbackList,
     JAXProfiler,
-    MemoryProfiler,
     MemoryProfileConfig,
+    MemoryProfiler,
     ProfilingConfig,
 )
 
-callbacks = CallbackList(
-    [
-        JAXProfiler(ProfilingConfig(log_dir="logs/profiles", start_step=10, end_step=20)),
-        MemoryProfiler(
-            MemoryProfileConfig(log_dir="logs/memory", profile_every_n_steps=100)
-        ),
-    ]
-)
+log_dir = Path(tempfile.mkdtemp())
+data = {"data": jax.random.normal(jax.random.key(0), (256, 8))}
+
+
+def loss_fn(model, batch, rng, step):
+    """Reconstruction error of a batch."""
+    return jnp.mean((model(batch["data"]) - batch["data"]) ** 2), {}
+
 
 trainer = Trainer(
-    model=model,
-    training_config=training_config,
+    model=nnx.Linear(8, 8, rngs=nnx.Rngs(0)),
+    training_config=TrainingConfig(
+        name="profiled",
+        batch_size=32,
+        num_epochs=2,
+        optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-2),
+    ),
     loss_fn=loss_fn,
-    callbacks=callbacks,
+    callbacks=CallbackList(
+        [
+            JAXProfiler(
+                ProfilingConfig(log_dir=str(log_dir / "profiles"), start_step=10, end_step=12)
+            ),
+            MemoryProfiler(
+                MemoryProfileConfig(log_dir=str(log_dir / "memory"), profile_every_n_steps=4)
+            ),
+        ]
+    ),
 )
-
-trainer.train(train_data=train_data, num_epochs=10, batch_size=64)
+trainer.train(train_data=data, num_epochs=2, batch_size=32)
 ```
 
 ## Practical Guidance

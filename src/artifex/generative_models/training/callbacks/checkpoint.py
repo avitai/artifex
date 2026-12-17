@@ -12,24 +12,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import Any, Literal
 
 from flax import nnx
 from substrax.callbacks import BaseCallback, TrainerLike
 from substrax.checkpoint import OrbaxCheckpointStore
 
-
-@runtime_checkable
-class CheckpointingTrainer(TrainerLike, Protocol):
-    """What the checkpoint callback asks of its trainer: the model and the global step."""
-
-    @property
-    def step(self) -> int:
-        """The global training step, the address a checkpoint is saved under."""
-        ...
+from artifex.generative_models.training.callbacks.trainer import global_step
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class CheckpointConfig:
     """Configuration for model checkpointing.
 
@@ -102,16 +94,9 @@ class ModelCheckpoint(BaseCallback):
             epoch: Current epoch number.
             score: Current metric score.
 
-        Raises:
-            TypeError: If the trainer has no integer ``step`` to save the checkpoint under.
+        ``global_step`` raises ``TypeError`` when the trainer has no step to save under.
         """
-        # Read the step here, on the save path only: a Protocol isinstance on every epoch end
-        # costs microseconds the callback must not spend when nothing is saved.
-        step = getattr(trainer, "step", None)
-        if not isinstance(step, int):
-            raise TypeError(
-                f"{type(trainer).__name__} has no step; ModelCheckpoint saves at the global step"
-            )
+        step = global_step(trainer)
         if self._store is None:
             max_to_keep = None if self.config.save_top_k < 0 else self.config.save_top_k
             self._store = OrbaxCheckpointStore(self._dirpath, max_to_keep=max_to_keep)
@@ -132,7 +117,7 @@ class ModelCheckpoint(BaseCallback):
 
         Args:
             trainer: The trainer instance; it must expose the global ``step`` when a save
-                is due (:class:`CheckpointingTrainer`).
+                is due (:class:`SteppedTrainer`).
             epoch: Current epoch number.
             logs: Dictionary of metrics from this epoch.
         """

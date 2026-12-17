@@ -299,6 +299,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `validate_inputs` for inputs that the metric does not accept.
 - `MetricsLogger.compute_metrics` raises the error of a failing metric, with the metric's name as
   a note, instead of logging it and returning the other results.
+- `TensorBoardLoggerCallback` and `TensorBoardLoggerConfig` are in
+  `artifex.generative_models.training.callbacks.tensorboard`, which needs the `logging` extra.
+- The callback configurations are frozen and take keyword arguments only, `WandbLoggerConfig.tags`
+  is a tuple, and the intervals must be positive. The trainer's `step` is not recorded as a metric.
+- A logging callback that records epochs needs a trainer with an integer `step`. The
+  `CheckpointingTrainer` protocol is `SteppedTrainer`.
 
 ### Changed
 
@@ -511,6 +517,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Metrics: calling a metric runs its `validate_inputs` first, which nothing called before.
   `FIDMetric` accepts sets of different sizes, `FIDMetric` and `ISMetric` any number of channels
   that the feature network takes, and `SSIMMetric` images of any number of channels.
+- The logging callbacks record epoch and validation metrics at the trainer's global step, with the
+  epoch as a value. They used the epoch number as the step, so Weights & Biases dropped those rows
+  and TensorBoard put them on another axis than the batch metrics.
+- `ProgressBarCallback` reads metrics when the bar is drawn and not at every step, and keeps the
+  epoch's label after the first step. `rich` is a declared dependency.
+- The logging callbacks read metrics from the device in one transfer, and only for the steps they
+  record. A metric that is not a scalar raises a `ValueError` that names it.
 
 ### Removed
 

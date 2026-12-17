@@ -14,148 +14,79 @@ at the trainer's global step, with the monitored metric in the record's
 `metrics` and the epoch in its `epoch`. Retention and best-checkpoint selection
 are the store's, over the monitored metric.
 
-## Classes
+## CheckpointConfig
 
-### CheckpointConfig
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `dirpath` | required | directory of the checkpoints |
+| `monitor` | `"val_loss"` | name of the metric that decides |
+| `mode` | `"min"` | `"min"` when lower is better, `"max"` when higher is better |
+| `save_top_k` | `3` | how many checkpoints to keep, `-1` for all and `0` for none |
+| `every_n_epochs` | `1` | look at the metric every n epochs |
 
-```python
-@dataclass(slots=True)
-class CheckpointConfig:
-    """Configuration for model checkpointing."""
+The configuration is frozen and takes keyword arguments only.
 
-    dirpath: str | Path
-    monitor: str = "val_loss"
-    mode: Literal["min", "max"] = "min"
-    save_top_k: int = 3
-    every_n_epochs: int = 1
-```
+## ModelCheckpoint
 
-**Attributes:**
+`ModelCheckpoint(config)` is a `BaseCallback`. The trainer it runs in must have an integer global
+`step`, as the `SteppedTrainer` protocol says. Any other trainer raises a `TypeError`.
 
-| Attribute | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `dirpath` | `str \| Path` | required | Directory to save checkpoints; the callback never picks one under the working directory |
-| `monitor` | `str` | `"val_loss"` | Metric name to monitor |
-| `mode` | `Literal["min", "max"]` | `"min"` | Whether lower or higher is better |
-| `save_top_k` | `int` | `3` | Number of best checkpoints to keep (-1 = all, 0 = none) |
-| `every_n_epochs` | `int` | `1` | Save checkpoint every n epochs |
-
----
-
-### ModelCheckpoint
-
-```python
-class ModelCheckpoint(BaseCallback):
-    """Save model checkpoints based on monitored metrics."""
-
-    def __init__(self, config: CheckpointConfig): ...
-```
-
-Callback that saves the model when the monitored metric improves and delegates
-best-step tracking and retention to the store. The trainer it drives exposes
-the global `step` (the `CheckpointingTrainer` protocol); a trainer without one
-is refused with a `TypeError`.
-
-**Key Properties:**
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `best_score` | `float \| None` | Best metric value seen so far |
-| `best_checkpoint_step` | `int \| None` | Global step of the best retained checkpoint |
-| `saved_checkpoint_steps` | `list[int]` | Retained checkpoint steps, as the store lists them |
-
----
+| Property | Type | Meaning |
+| --- | --- | --- |
+| `best_score` | `float \| None` | best value of the metric so far |
+| `best_checkpoint_step` | `int \| None` | global step of the best checkpoint that is kept |
+| `saved_checkpoint_steps` | `list[int]` | steps of the checkpoints that are kept |
 
 ## Usage
 
-### Basic Checkpointing
-
 ```python
+import tempfile
+from pathlib import Path
+
+import jax
+import jax.numpy as jnp
+from flax import nnx
+
+from artifex.generative_models.core.configuration import OptimizerConfig, TrainingConfig
 from artifex.generative_models.training import Trainer
 from artifex.generative_models.training.callbacks import (
     CallbackList,
-    ModelCheckpoint,
-    CheckpointConfig,
-)
-
-# Save best 3 checkpoints based on validation loss
-checkpoint = ModelCheckpoint(CheckpointConfig(
-    dirpath="./checkpoints",
-    monitor="val_loss",
-    mode="min",
-    save_top_k=3,
-))
-
-trainer = Trainer(
-    model=model,
-    training_config=training_config,
-    loss_fn=loss_fn,
-    callbacks=CallbackList([checkpoint]),
-)
-trainer.train(train_data=train_data, num_epochs=10, batch_size=64, val_data=val_data)
-
-# Access best checkpoint metadata after training
-print(f"Best checkpoint step: {checkpoint.best_checkpoint_step}")
-print(f"Best score: {checkpoint.best_score}")
-```
-
-### Monitor Accuracy (Higher is Better)
-
-```python
-checkpoint = ModelCheckpoint(CheckpointConfig(
-    dirpath="./checkpoints",
-    monitor="val_accuracy",
-    mode="max",  # Higher accuracy is better
-    save_top_k=1,  # Keep only the best
-))
-```
-
-### Save All Checkpoints
-
-```python
-checkpoint = ModelCheckpoint(CheckpointConfig(
-    dirpath="./checkpoints",
-    save_top_k=-1,  # Keep all checkpoints
-    every_n_epochs=5,  # Save every 5 epochs
-))
-```
-
-### Combined with Other Callbacks
-
-```python
-from artifex.generative_models.training.callbacks import (
-    CallbackList,
-    ModelCheckpoint,
     CheckpointConfig,
     EarlyStoppingCallback,
     EarlyStoppingConfig,
-    ProgressBarCallback,
-    ProgressBarConfig,
+    ModelCheckpoint,
 )
 
-callbacks = CallbackList([
-    ModelCheckpoint(CheckpointConfig(
-        dirpath="./checkpoints",
-        monitor="val_loss",
-        save_top_k=3,
-    )),
-    EarlyStoppingCallback(EarlyStoppingConfig(
-        monitor="val_loss",
-        patience=10,
-    )),
-    ProgressBarCallback(ProgressBarConfig()),
-])
+checkpoint_dir = Path(tempfile.mkdtemp())
+data = {"data": jax.random.normal(jax.random.key(0), (256, 8))}
 
+
+def loss_fn(model, batch, rng, step):
+    """Reconstruction error of a batch."""
+    return jnp.mean((model(batch["data"]) - batch["data"]) ** 2), {}
+
+
+checkpoint = ModelCheckpoint(
+    CheckpointConfig(dirpath=checkpoint_dir, monitor="val_loss", mode="min", save_top_k=2)
+)
+early_stopping = EarlyStoppingCallback(EarlyStoppingConfig(monitor="val_loss", patience=3))
 trainer = Trainer(
-    model=model,
-    training_config=training_config,
+    model=nnx.Linear(8, 8, rngs=nnx.Rngs(0)),
+    training_config=TrainingConfig(
+        name="checkpointed",
+        batch_size=32,
+        num_epochs=4,
+        optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-2),
+    ),
     loss_fn=loss_fn,
-    callbacks=callbacks,
+    callbacks=CallbackList([checkpoint, early_stopping]),
 )
-trainer.train(train_data=train_data, num_epochs=10, batch_size=64, val_data=val_data)
+trainer.train(train_data=data, num_epochs=4, batch_size=32, val_data=data)
+print("kept", checkpoint.saved_checkpoint_steps, "best", checkpoint.best_checkpoint_step)
 ```
 
----
+The metrics of `val_data` have the prefix `val_`. To monitor one that should grow, such as an
+accuracy the loss function returns, set `monitor="val_accuracy"` and `mode="max"`.
 
 ## How It Works
 
@@ -174,11 +105,10 @@ trainer.train(train_data=train_data, num_epochs=10, batch_size=64, val_data=val_
 ModelCheckpoint writes through substrax's `OrbaxCheckpointStore`:
 
 ```python
-from flax import nnx
 from substrax.checkpoint import OrbaxCheckpointStore
 
-# Checkpoints are stored under step-numbered Orbax directories
-with OrbaxCheckpointStore("./checkpoints") as store:
+model = nnx.Linear(8, 8, rngs=nnx.Rngs(1))
+with OrbaxCheckpointStore(checkpoint_dir) as store:
     best = store.best_step("val_loss", mode="min")
     checkpoint = store.restore(best, templates={"model": nnx.state(model)})
 nnx.update(model, checkpoint.items["model"])
@@ -187,11 +117,3 @@ print(checkpoint.metadata.metrics["val_loss"], checkpoint.metadata.epoch)
 
 See [Checkpointing Guide](../user-guide/advanced/checkpointing.md) for the store's
 full surface, including trainer checkpoints that carry optimizer state.
-
----
-
-## Module Statistics
-
-- **Classes:** 2 (CheckpointConfig, ModelCheckpoint)
-- **Dependencies:** substrax's Orbax checkpoint store
-- **Slots:** Uses `__slots__` for memory efficiency

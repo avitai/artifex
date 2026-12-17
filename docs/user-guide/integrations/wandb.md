@@ -1,27 +1,37 @@
 # Weights & Biases Integration
 
-Artifex currently supports Weights & Biases through `WandbLoggerCallback` in
-the training callback layer and the package-local `WandbLogger` utility for
-direct logging. It does not ship a broader sweep, artifact, or model-registry
-framework on top of W&B.
+`WandbLoggerCallback` records a training run in Weights & Biases, and `WandbLogger` records values
+outside a training loop. Both come with the `logging` extra:
 
-## Supported Owners
+```bash
+pip install "avitai-artifex[logging]"
+```
 
-- `WandbLoggerCallback`
-- `WandbLoggerConfig`
-- `CallbackList`
-- `Trainer.train(...)`
-- `WandbLogger`
-
-## Wire The Built-In Callback
+## Record A Run
 
 ```python
+import tempfile
+
+import jax
+import jax.numpy as jnp
+from flax import nnx
+
+from artifex.generative_models.core.configuration import OptimizerConfig, TrainingConfig
+from artifex.generative_models.training import Trainer
 from artifex.generative_models.training.callbacks import (
     CallbackList,
     WandbLoggerCallback,
     WandbLoggerConfig,
 )
-from artifex.generative_models.training.trainer import Trainer
+
+log_dir = tempfile.mkdtemp()
+data = {"data": jax.random.normal(jax.random.key(0), (256, 8))}
+
+
+def loss_fn(model, batch, rng, step):
+    """Reconstruction error of a batch."""
+    return jnp.mean((model(batch["data"]) - batch["data"]) ** 2), {}
+
 
 callbacks = CallbackList(
     [
@@ -29,45 +39,58 @@ callbacks = CallbackList(
             WandbLoggerConfig(
                 project="my-project",
                 name="experiment-1",
-                tags=["vae", "baseline"],
-                config={"learning_rate": 1e-3},
+                tags=("vae", "baseline"),
+                config={"learning_rate": 1e-2, "batch_size": 32},
+                log_every_n_steps=2,
+                mode="offline",
+                log_dir=log_dir,
             )
         )
     ]
 )
-
 trainer = Trainer(
-    model=model,
-    training_config=training_config,
+    model=nnx.Linear(8, 8, rngs=nnx.Rngs(0)),
+    training_config=TrainingConfig(
+        name="wandb",
+        batch_size=32,
+        num_epochs=2,
+        optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-2),
+    ),
     loss_fn=loss_fn,
     callbacks=callbacks,
 )
-
-trainer.train(
-    train_data=train_data,
-    num_epochs=10,
-    batch_size=32,
-    val_data=val_data,
-)
+trainer.train(train_data=data, num_epochs=2, batch_size=32, val_data=data)
 ```
 
-## Direct Logging Outside Trainer
+The run starts when the callback is built and ends with the training. `mode="offline"` keeps it on
+disk, and `wandb sync` uploads it later. Leave `mode` out to send it while training.
+
+Batch metrics and epoch metrics (`epoch/loss`, `epoch/val_loss`) are recorded at the global training
+step, and the number of the epoch is the value `epoch`. To draw a chart over epochs, choose `epoch`
+as its x-axis.
+
+## Settings
+
+| Setting | Meaning |
+| --- | --- |
+| `project`, `entity`, `name`, `tags`, `notes` | where the run appears and how it is labelled |
+| `config` | hyperparameters recorded on the run |
+| `mode` | `"online"`, `"offline"` or `"disabled"` |
+| `resume` | W&B's policy for continuing a run |
+| `log_dir` | directory of W&B's local files |
+| `log_every_n_steps`, `log_on_epoch_end`, `prefix` | as in [Training Logging](../training/logging.md) |
+
+## Outside A Training Loop
 
 ```python
 from artifex.generative_models.utils.logging import WandbLogger
 
 logger = WandbLogger(
-    name="experiment-1",
-    project="my-project",
-    config={"learning_rate": 1e-3},
+    name="evaluation", project="my-project", mode="offline", log_dir=log_dir
 )
-logger.log_scalars({"train/loss": 0.12, "val/loss": 0.15}, step=10)
+logger.log_scalars({"test/loss": 0.12, "test/accuracy": 0.95}, step=16)
 logger.close()
 ```
 
-## Boundary
-
-Keep sweeps, artifact pipelines, and registry workflows in your W&B or
-application-layer code unless a real Artifex owner is added for them. The live
-runtime currently owns callback-based metric logging plus the package-local
-logger, not a full shared integrations framework.
+Sweeps, artifacts and the model registry are W&B features that artifex does not wrap. Use the
+`wandb` package for them.

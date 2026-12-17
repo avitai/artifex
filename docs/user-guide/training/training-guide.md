@@ -297,8 +297,8 @@ The metrics of `val_data` reach the callbacks with the prefix `val_`. The other 
 | --- | --- | --- |
 | `ProgressBarCallback` | progress in the terminal | nothing |
 | `LoggerCallback` | any artifex `Logger` | nothing |
-| `TensorBoardLoggerCallback` | TensorBoard event files | `pip install tensorboard` |
-| `WandbLoggerCallback` | Weights & Biases | `pip install wandb` |
+| `TensorBoardLoggerCallback` | TensorBoard event files | the `logging` extra |
+| `WandbLoggerCallback` | Weights & Biases | the `logging` extra |
 
 ```python
 from artifex.generative_models.training.callbacks import LoggerCallback, LoggerCallbackConfig

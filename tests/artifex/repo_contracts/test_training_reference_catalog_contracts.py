@@ -46,8 +46,16 @@ RETAINED_RUNTIME_PAGES: dict[str, dict[str, object]] = {
         "sources": ["src/artifex/generative_models/training/rl/grpo.py"],
     },
     "logging.md": {
-        "modules": ["artifex.generative_models.training.callbacks.logging"],
-        "sources": ["src/artifex/generative_models/training/callbacks/logging.py"],
+        "modules": [
+            "artifex.generative_models.training.callbacks.logging",
+            "artifex.generative_models.training.callbacks.tensorboard",
+            "artifex.generative_models.training.callbacks.progress",
+        ],
+        "sources": [
+            "src/artifex/generative_models/training/callbacks/logging.py",
+            "src/artifex/generative_models/training/callbacks/tensorboard.py",
+            "src/artifex/generative_models/training/callbacks/progress.py",
+        ],
     },
     "ppo.md": {
         "modules": ["artifex.generative_models.training.rl.ppo"],
