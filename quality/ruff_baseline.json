@@ -804,7 +804,6 @@
       "ANN204": 2
     },
     "src/artifex/generative_models/models/gan/stylegan3.py": {
-      "ANN003": 1,
       "ANN204": 6,
       "B007": 1,
       "PLR0402": 1,

@@ -226,7 +226,7 @@ class TestDiffusionIntegration:
         assert jnp.all(jnp.isfinite(score))
 
         # Test sampling
-        samples = model.sample(num_samples=1, num_steps=10)
+        samples = model.sample(n_samples=1, num_steps=10)
         assert samples.shape[0] == 1
         assert samples.shape[1:] == x_0.shape[1:]
 
