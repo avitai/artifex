@@ -4,8 +4,6 @@ Based on the paper "Conditional Generative Adversarial Nets" by Mirza & Osindero
 and the reference implementation from https://github.com/Lornatang/conditional_gan
 """
 
-from typing import Any
-
 import flax.nnx as nnx
 import jax
 import jax.numpy as jnp
@@ -460,16 +458,14 @@ class ConditionalGAN(nnx.Module):
         *,
         rngs: nnx.Rngs | None = None,
         batch_size: int | None = None,
-        **kwargs: Any,
     ) -> jax.Array:
         """Generate conditional samples from the generator.
 
         Args:
             n_samples: Number of samples to generate
             labels: One-hot encoded labels of shape (n_samples, num_classes)
-            rngs: Random number generator
+            rngs: Streams for this call. The model draws from its own when none are given.
             batch_size: Alternative way to specify number of samples (for compatibility)
-            **kwargs: Additional keyword arguments
 
         Returns:
             Generated samples
@@ -477,15 +473,17 @@ class ConditionalGAN(nnx.Module):
         # Use batch_size if provided, otherwise use n_samples
         num_samples = batch_size if batch_size is not None else n_samples
 
-        sample_rng = (rngs or self.rngs).sample()
+        streams = self.rngs if rngs is None else rngs
 
         # Sample latent vectors
-        z = jax.random.normal(sample_rng, (num_samples, self.latent_dim))
+        z = jax.random.normal(streams.sample(), (num_samples, self.latent_dim))
 
         # Handle labels
         if labels is None:
             # Generate random labels if none provided
-            label_indices = jax.random.randint(sample_rng, (num_samples,), 0, self.num_classes)
+            label_indices = jax.random.randint(
+                streams.sample(), (num_samples,), 0, self.num_classes
+            )
             labels = jax.nn.one_hot(label_indices, self.num_classes)
         elif labels.ndim == 1:
             # Convert label indices to one-hot

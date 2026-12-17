@@ -422,17 +422,15 @@ class CycleGAN(GenerativeModel):
         batch_size: int | None = None,
         domain: str = "a_to_b",
         input_images: jax.Array | None = None,
-        **kwargs: Any,
     ) -> jax.Array:
         """Generate translated images.
 
         Args:
             n_samples: Number of samples to generate (ignored if input_images provided).
-            rngs: Random number generators.
+            rngs: Streams for this call. The model draws from its own when none are given.
             batch_size: Alternative way to specify number of samples (for compatibility).
             domain: Translation direction ("a_to_b" or "b_to_a").
             input_images: Input images to translate. If None, generates random input.
-            **kwargs: Additional keyword arguments.
 
         Returns:
             Translated images.
@@ -447,7 +445,7 @@ class CycleGAN(GenerativeModel):
             else:
                 shape = (num_samples, *self.input_shape_b)
 
-            sample_rng = (rngs or self.rngs).sample()
+            sample_rng = (self.rngs if rngs is None else rngs).sample()
 
             input_images = jax.random.normal(sample_rng, shape)
 
