@@ -12,7 +12,7 @@ from artifex.generative_models.core.configuration import (
     RealNVPConfig,
 )
 from artifex.generative_models.models.flow import (
-    GlowFlow,
+    Glow,
     NormalizingFlow,
     RealNVP,
 )
@@ -158,7 +158,7 @@ class TestFlowIntegration:
     def test_glow_flow(self, rng, glow_config):
         """Test Glow flow model."""
         # Create model
-        model = GlowFlow(glow_config, rngs=nnx.Rngs(params=rng))
+        model = Glow(glow_config, rngs=nnx.Rngs(params=rng))
 
         # Create dummy input (image shape)
         batch_size = 2

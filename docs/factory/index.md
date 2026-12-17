@@ -94,7 +94,7 @@ The main function for model creation.
 
 ```python
 def create_model(
-    config: DataclassConfig,
+    config: ModelCreationConfig,
     *,
     modality: str | None = None,
     rngs: nnx.Rngs,
@@ -156,7 +156,7 @@ Create a model with extensions for enhanced functionality.
 
 ```python
 def create_model_with_extensions(
-    config: DataclassConfig,
+    config: ModelCreationConfig,
     *,
     extensions_config: dict[str, ExtensionConfig] | None = None,
     modality: str | None = None,
@@ -199,7 +199,7 @@ class ModelFactory:
 
     def create(
         self,
-        config: DataclassConfig,
+        config: ModelCreationConfig,
         *,
         modality: str | None = None,
         rngs: nnx.Rngs,

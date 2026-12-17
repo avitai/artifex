@@ -20,7 +20,7 @@ from artifex.generative_models.core.configuration.network_configs import (
     CycleGANGeneratorConfig,
     PatchGANDiscriminatorConfig,
 )
-from artifex.generative_models.core.layers.residual import ResidualBlock
+from artifex.generative_models.core.layers.residual import Conv2DResidualBlock
 from artifex.generative_models.core.losses import adversarial
 from artifex.generative_models.core.losses.reconstruction import mae_loss
 
@@ -122,7 +122,7 @@ class CycleGANGenerator(nnx.Module):
         self.residual_blocks = nnx.List([])
         res_channels = self.hidden_dims[-1]
         for i in range(self.n_residual_blocks):
-            block = ResidualBlock(
+            block = Conv2DResidualBlock(
                 channels=res_channels,
                 kernel_size=3,
                 activation=self.activation,

@@ -229,6 +229,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ModalityExtension` are now exported too.
 - **`artifex.generative_models.zoo` is removed.** It held no models and only raised an error.
   Build models with `create_model` and a typed config.
+- **Second names for classes are removed.** Use `Glow` for `GlowFlow`, `NormalizingFlow` for
+  `Flow`, `Conv2DResidualBlock` for `core.layers.ResidualBlock`, `Conv1DResidualBlock` for
+  `WaveNetResidualBlock`, `BaseModalityConfig` for `modalities.ModalityConfig`, and
+  `ModelCreationConfig` for `factory.core.DataclassConfig`. `GenerativeModelType`, which was
+  `Any`, and `RealNVP.params`, which was always empty, are removed too.
 
 ### Changed
 

@@ -12,7 +12,6 @@ from .base import (
     EvaluationMetrics,
     Modality,
     ModalityBatch,
-    ModalityConfig,
     ModalityData,
     ModelAdapter,
     validate_modality_interface,
@@ -38,7 +37,6 @@ __all__ = [
     # Type aliases
     "ModalityData",
     "ModalityBatch",
-    "ModalityConfig",
     "EvaluationMetrics",
     # Utilities
     "create_modality_factory",

@@ -767,7 +767,6 @@
     },
     "src/artifex/generative_models/models/flow/real_nvp.py": {
       "ANN003": 2,
-      "ANN201": 1,
       "ANN202": 1,
       "ANN204": 2,
       "ARG002": 3
