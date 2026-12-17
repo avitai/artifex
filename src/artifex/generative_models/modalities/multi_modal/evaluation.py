@@ -11,10 +11,15 @@ import jax.numpy as jnp
 from flax import nnx
 from substrax.rng import fold_in_name, stream_key
 
+from artifex.generative_models.core.configuration import AudioModalityConfig, ModalityConfig
+from artifex.generative_models.modalities.audio.evaluation import AudioEvaluationSuite
+from artifex.generative_models.modalities.image.base import ImageModalityConfig
+from artifex.generative_models.modalities.image.evaluation import ImageEvaluationSuite
 from artifex.generative_models.modalities.multi_modal.base import (
     validate_multi_modal_helper_modalities,
 )
 from artifex.generative_models.modalities.text.base import create_default_text_params
+from artifex.generative_models.modalities.text.evaluation import TextEvaluationSuite
 
 
 class MultiModalEvaluationSuite(nnx.Module):
@@ -113,46 +118,18 @@ class MultiModalEvaluationSuite(nnx.Module):
         # Create evaluators with appropriate configs
         for modality in self.modalities:
             if modality == "image":
-                from artifex.generative_models.core.configuration import ModalityConfig
-                from artifex.generative_models.modalities.image.evaluation import (
-                    ImageEvaluationSuite,
+                evaluators[modality] = ImageEvaluationSuite(
+                    ImageModalityConfig(), rngs=rngs or nnx.Rngs()
                 )
-
-                config = ModalityConfig(
-                    name="image_modality",
-                    modality_name="image",
-                    supported_models=["vae", "gan", "diffusion"],
-                    default_metrics=["fid", "is", "lpips"],
-                    preprocessing_steps=[],
-                )
-                evaluators[modality] = ImageEvaluationSuite(config=config, rngs=rngs or nnx.Rngs())
             elif modality == "text":
-                from artifex.generative_models.core.configuration import ModalityConfig
-                from artifex.generative_models.modalities.text.evaluation import (
-                    TextEvaluationSuite,
-                )
-
                 config = ModalityConfig(
                     name="text_modality",
                     modality_name="text",
-                    supported_models=["transformer", "vae"],
-                    default_metrics=["perplexity", "bleu", "rouge"],
-                    preprocessing_steps=[],
-                    metadata={
-                        "text_params": create_default_text_params(max_length=128),
-                    },
+                    metadata={"text_params": create_default_text_params(max_length=128)},
                 )
                 evaluators[modality] = TextEvaluationSuite(config=config, rngs=rngs or nnx.Rngs())
             elif modality == "audio":
-                from artifex.generative_models.core.configuration.modality_config import (
-                    AudioModalityConfig,
-                )
-                from artifex.generative_models.modalities.audio.evaluation import (
-                    AudioEvaluationSuite,
-                )
-
-                config = AudioModalityConfig()
-                evaluators[modality] = AudioEvaluationSuite(config=config)
+                evaluators[modality] = AudioEvaluationSuite(AudioModalityConfig())
 
         self.modality_evaluators = evaluators
 

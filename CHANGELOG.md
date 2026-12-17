@@ -344,6 +344,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Configs that the library builds give tuples where the fields are declared as tuples, so a saved
   and reloaded config equals the original. The metric factories, the benchmark suites and the text
   and tabular defaults passed lists.
+- `MultiModalEvaluationSuite` builds its image evaluator with an `ImageModalityConfig`. It passed a
+  generic `ModalityConfig` without any image setting.
 
 ### Removed
 
