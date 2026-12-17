@@ -358,6 +358,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A saved experiment reloads with the model config class it was saved with. The loader took the
   first class that accepted the fields, so a DCGAN came back as a WGAN and an IAF as a MAF, and
   conditional GAN and CycleGAN configs could not be loaded.
+- A config that holds an enum can be saved to YAML and loaded again, which failed for
+  `DistributedConfig`, `HyperparamSearchConfig` and `AudioModalityConfig`. `to_yaml` refuses a value
+  that YAML cannot hold and leaves an existing file as it was.
+- `ConfigVersionRegistry` stores configs that hold an enum or a path, such as `DataConfig`.
 
 ### Removed
 

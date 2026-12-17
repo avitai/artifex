@@ -119,20 +119,11 @@
     },
     "src/artifex/generative_models/core/cli/config_commands.py:function:_load_supported_typed_document": {
       "complexity": 16,
-      "endline": 257,
+      "endline": 240,
       "kind": "function",
-      "lineno": 190,
+      "lineno": 173,
       "path": "src/artifex/generative_models/core/cli/config_commands.py",
       "qualname": "_load_supported_typed_document",
-      "rank": "C"
-    },
-    "src/artifex/generative_models/core/cli/config_commands.py:function:_normalize_for_output": {
-      "complexity": 12,
-      "endline": 131,
-      "kind": "function",
-      "lineno": 115,
-      "path": "src/artifex/generative_models/core/cli/config_commands.py",
-      "qualname": "_normalize_for_output",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/distributed_config.py:method:DistributedConfig.__post_init__": {
@@ -146,18 +137,18 @@
     },
     "src/artifex/generative_models/core/configuration/gan_config.py:class:CycleGANConfig": {
       "complexity": 12,
-      "endline": 531,
+      "endline": 516,
       "kind": "class",
-      "lineno": 391,
+      "lineno": 376,
       "path": "src/artifex/generative_models/core/configuration/gan_config.py",
       "qualname": "CycleGANConfig",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/gan_config.py:method:CycleGANConfig.__post_init__": {
       "complexity": 11,
-      "endline": 531,
+      "endline": 516,
       "kind": "method",
-      "lineno": 472,
+      "lineno": 457,
       "path": "src/artifex/generative_models/core/configuration/gan_config.py",
       "qualname": "CycleGANConfig.__post_init__",
       "rank": "C"
