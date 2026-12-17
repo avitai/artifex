@@ -57,15 +57,10 @@ from artifex.generative_models.models.flow.real_nvp import (
 )
 
 
-# Aliases for compatibility
-GlowFlow = Glow
-Flow = NormalizingFlow
-
 __all__ = [
     # Base classes
     "FlowLayer",
     "NormalizingFlow",
-    "Flow",  # Alias
     # IAF
     "IAF",
     "IAFLayer",
@@ -81,7 +76,6 @@ __all__ = [
     "CouplingLayer",
     # Glow
     "Glow",
-    "GlowFlow",  # Alias
     "GlowBlock",
     "ActNormLayer",
     "InvertibleConv1x1",

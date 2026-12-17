@@ -60,12 +60,8 @@ VAEConfigs = VAEConfig | BetaVAEConfig | ConditionalVAEConfig | VQVAEConfig
 GANConfigs = GANConfig | DCGANConfig | WGANConfig | LSGANConfig
 DiffusionConfigs = DiffusionConfig | DDPMConfig | ScoreDiffusionConfig
 EBMConfigs = EBMConfig | DeepEBMConfig
-FlowConfigs = FlowConfig
 AutoregressiveConfigs = AutoregressiveConfig | TransformerConfig | PixelCNNConfig | WaveNetConfig
 GeometricConfigs = GeometricConfig | PointCloudConfig | MeshConfig | VoxelConfig | GraphConfig
-
-# Union of all supported dataclass configs
-DataclassConfig = ModelCreationConfig
 
 
 class ModelFactory:
@@ -118,7 +114,7 @@ class ModelFactory:
 
     def create(
         self,
-        config: DataclassConfig,
+        config: ModelCreationConfig,
         *,
         modality: str | None = None,
         rngs: nnx.Rngs,
@@ -170,7 +166,7 @@ class ModelFactory:
 
         return model
 
-    def _extract_model_type(self, config: DataclassConfig) -> str:
+    def _extract_model_type(self, config: ModelCreationConfig) -> str:
         """Extract model type from config type.
 
         Args:
@@ -225,7 +221,7 @@ class ModelFactory:
             f"Use a supported dataclass config (DDPMConfig, VAEConfig, PointCloudConfig, etc.)"
         )
 
-    def _validate_config(self, config: DataclassConfig) -> None:
+    def _validate_config(self, config: ModelCreationConfig) -> None:
         """Validate that config is a supported dataclass config.
 
         Args:
@@ -263,7 +259,7 @@ def _get_default_factory() -> ModelFactory:
 
 
 def create_model(
-    config: DataclassConfig, *, modality: str | None = None, rngs: nnx.Rngs, **kwargs
+    config: ModelCreationConfig, *, modality: str | None = None, rngs: nnx.Rngs, **kwargs
 ) -> Any:
     """Create a model from configuration.
 
@@ -285,7 +281,7 @@ def create_model(
 
 
 def create_model_with_extensions(
-    config: DataclassConfig,
+    config: ModelCreationConfig,
     *,
     extensions_config: dict[str, ExtensionConfig] | None = None,
     modality: str | None = None,

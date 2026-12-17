@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 from substrax.tracking import Logger
 
-from artifex.generative_models.core.protocols.metrics import MetricBase as Metric
+from artifex.generative_models.core.protocols.metrics import MetricBase
 
 
 class MetricsLogger:
@@ -22,7 +22,7 @@ class MetricsLogger:
     def __init__(
         self,
         logger: Logger,
-        metrics: dict[str, Metric] | None = None,
+        metrics: dict[str, MetricBase] | None = None,
         prefix: str = "",
         compute_frequency: int = 100,
     ):
@@ -49,7 +49,7 @@ class MetricsLogger:
         else:
             self.logger.info("Initialized metrics logger with no metrics")
 
-    def add_metric(self, name: str, metric: Metric) -> None:
+    def add_metric(self, name: str, metric: MetricBase) -> None:
         """Add a metric to the logger.
 
         Args:

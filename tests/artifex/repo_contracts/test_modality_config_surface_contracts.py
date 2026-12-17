@@ -15,7 +15,6 @@ from artifex.generative_models.modalities.timeseries.base import TimeseriesModal
 def test_base_modality_config_is_the_shared_runtime_config_surface() -> None:
     """The modality package should expose the same BaseModalityConfig type."""
     assert modality_base.BaseModalityConfig is BaseModalityConfig
-    assert modality_base.ModalityConfig is BaseModalityConfig
 
 
 def test_base_modality_config_is_frozen_and_supports_from_dict() -> None:
