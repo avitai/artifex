@@ -867,9 +867,9 @@
       "ANN204": 1,
       "ARG002": 1,
       "B007": 1,
-      "C901": 3,
-      "PLR0912": 2,
-      "PLR0915": 3,
+      "C901": 2,
+      "PLR0912": 1,
+      "PLR0915": 2,
       "TRY400": 1
     },
     "src/artifex/generative_models/models/geometric/protein_graph.py": {
