@@ -56,12 +56,31 @@ exported from the top-level package.
 ## Minimal Example
 
 ```python
+import jax.numpy as jnp
 from flax import nnx
-from artifex.generative_models.core.configuration import DDPMConfig
+from artifex.generative_models.core.configuration import (
+    DDPMConfig,
+    NoiseScheduleConfig,
+    UNetBackboneConfig,
+)
 from artifex.generative_models.models.diffusion import DDPMModel
 
-rngs = nnx.Rngs(0)
-model = DDPMModel(config=DDPMConfig(), rngs=rngs)
+config = DDPMConfig(
+    name="ddpm",
+    input_shape=(32, 32, 3),
+    backbone=UNetBackboneConfig(
+        name="unet",
+        hidden_dims=(64, 128),
+        activation="silu",
+        in_channels=3,
+        out_channels=3,
+        channel_mult=(1, 2),
+    ),
+    noise_schedule=NoiseScheduleConfig(name="schedule", num_timesteps=1000),
+)
+x = jnp.zeros((4, 32, 32, 3))
+
+model = DDPMModel(config=config, rngs=nnx.Rngs(0))
 model.train()
 losses = model.loss_fn({'x': x})
 model.eval()

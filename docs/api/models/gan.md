@@ -631,11 +631,13 @@ generator = ConvGeneratorConfig(
     latent_dim=100,
     output_shape=(3, 64, 64),
     hidden_dims=(1024, 512, 256),
+    activation="relu",
 )
 discriminator = ConvDiscriminatorConfig(
     name="wgan_discriminator",
     input_shape=(3, 64, 64),
     hidden_dims=(256, 512, 1024),
+    activation="leaky_relu",
 )
 config = WGANConfig(
     name="wgan",
@@ -714,11 +716,13 @@ generator = ConvGeneratorConfig(
     latent_dim=100,
     output_shape=(3, 64, 64),
     hidden_dims=(1024, 512, 256),
+    activation="relu",
 )
 discriminator = ConvDiscriminatorConfig(
     name="wgan_discriminator",
     input_shape=(3, 64, 64),
     hidden_dims=(256, 512, 1024),
+    activation="leaky_relu",
 )
 config = WGANConfig(
     name="wgan",
@@ -930,11 +934,13 @@ generator = ConvGeneratorConfig(
     latent_dim=100,
     output_shape=(3, 64, 64),
     hidden_dims=(512, 256, 128, 64),
+    activation="relu",
 )
 discriminator = ConvDiscriminatorConfig(
     name="lsgan_discriminator",
     input_shape=(3, 64, 64),
     hidden_dims=(64, 128, 256, 512),
+    activation="leaky_relu",
 )
 config = LSGANConfig(
     name="lsgan",
@@ -1119,12 +1125,14 @@ generator = ConditionalGeneratorConfig(
     latent_dim=100,
     output_shape=(1, 28, 28),
     hidden_dims=(512, 256, 128, 64),
+    activation="relu",
     conditional=conditional,
 )
 discriminator = ConditionalDiscriminatorConfig(
     name="conditional_discriminator",
     input_shape=(1, 28, 28),
     hidden_dims=(64, 128, 256, 512),
+    activation="leaky_relu",
     conditional=conditional,
 )
 config = ConditionalGANConfig(
@@ -1171,12 +1179,14 @@ generator = ConditionalGeneratorConfig(
     latent_dim=100,
     output_shape=(1, 28, 28),
     hidden_dims=(512, 256, 128, 64),
+    activation="relu",
     conditional=conditional,
 )
 discriminator = ConditionalDiscriminatorConfig(
     name="conditional_discriminator",
     input_shape=(1, 28, 28),
     hidden_dims=(64, 128, 256, 512),
+    activation="leaky_relu",
     conditional=conditional,
 )
 config = ConditionalGANConfig(

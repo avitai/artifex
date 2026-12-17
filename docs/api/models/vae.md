@@ -37,13 +37,31 @@ objects directly.
 ## Minimal Example
 
 ```python
+import jax.numpy as jnp
 from flax import nnx
-from artifex.generative_models.core.configuration.vae_config import VAEConfig
+from artifex.generative_models.core.configuration import DecoderConfig, EncoderConfig, VAEConfig
 from artifex.generative_models.models.vae import VAE
 
-rngs = nnx.Rngs(0)
-config = VAEConfig()
-model = VAE(config=config, rngs=rngs)
+config = VAEConfig(
+    name="vae",
+    encoder=EncoderConfig(
+        name="encoder",
+        input_shape=(28, 28, 1),
+        latent_dim=32,
+        hidden_dims=(256, 128),
+        activation="relu",
+    ),
+    decoder=DecoderConfig(
+        name="decoder",
+        latent_dim=32,
+        output_shape=(28, 28, 1),
+        hidden_dims=(128, 256),
+        activation="relu",
+    ),
+)
+x = jnp.zeros((4, 28, 28, 1))
+
+model = VAE(config=config, rngs=nnx.Rngs(0))
 outputs = model(x)
 losses = model.loss_fn({'x': x}, outputs)
 ```

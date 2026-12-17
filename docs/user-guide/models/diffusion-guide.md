@@ -79,6 +79,7 @@ from artifex.generative_models.models.diffusion.ddpm import DDPMModel
 backbone_config = UNetBackboneConfig(
     name="unet_32x32",
     hidden_dims=(64, 128, 256),
+    activation="silu",
     in_channels=3,
     out_channels=3,
     time_embedding_dim=128,
@@ -206,6 +207,7 @@ config = ScoreDiffusionConfig(
     backbone=UNetBackboneConfig(
         name="unet_score",
         hidden_dims=(64, 128, 256),
+        activation="silu",
         in_channels=3,
         out_channels=3,
     ),
@@ -260,6 +262,7 @@ config = LatentDiffusionConfig(
     backbone=UNetBackboneConfig(
         name="unet_latent",
         hidden_dims=(64, 128),
+        activation="silu",
         in_channels=1,       # Must match latent spatial channels
         out_channels=1,
     ),
@@ -274,12 +277,14 @@ config = LatentDiffusionConfig(
         input_shape=(64, 64, 3),
         latent_dim=16,
         hidden_dims=(64, 128),
+        activation="relu",
     ),
     decoder=DecoderConfig(
         name="decoder",
         latent_dim=16,
         output_shape=(64, 64, 3),
         hidden_dims=(128, 64),
+        activation="relu",
     ),
     latent_scale_factor=0.18215,   # Latent scaling
 )
@@ -804,6 +809,7 @@ class MultiScaleDiffusion:
                 backbone=UNetBackboneConfig(
                     name=f"unet_{size}",
                     hidden_dims=(32, 64),
+                    activation="silu",
                     in_channels=3,
                     out_channels=3,
                 ),
@@ -955,6 +961,7 @@ def slerp(v1, v2, alpha):
 backbone_config = UNetBackboneConfig(
     name="unet_large",
     hidden_dims=(128, 256, 512),  # Larger network
+    activation="silu",
     in_channels=3,
     out_channels=3,
 )

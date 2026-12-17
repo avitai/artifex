@@ -276,11 +276,13 @@ Each section is self-contained and can be run independently.
        latent_dim=100,
        output_shape=(28, 28, 1),
        hidden_dims=(256, 512),
+       activation="relu",
    )
    disc_config = DiscriminatorConfig(
        name="discriminator",
        input_shape=(28, 28, 1),
        hidden_dims=(512, 256),
+       activation="leaky_relu",
    )
    gan_config = GANConfig(
        name="my_gan",
@@ -395,12 +397,14 @@ encoder = EncoderConfig(
     input_shape=(28, 28, 1),
     latent_dim=32,
     hidden_dims=(256, 128),
+    activation="relu",
 )
 decoder = DecoderConfig(
     name="decoder",
     output_shape=(28, 28, 1),
     latent_dim=32,
     hidden_dims=(128, 256),
+    activation="relu",
 )
 config = VAEConfig(
     name="my_vae",

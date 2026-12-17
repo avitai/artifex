@@ -620,6 +620,9 @@ Try a larger model for better quality (if GPU memory allows):
 backbone_config = UNetBackboneConfig(
     name="unet_large",
     hidden_dims=(128, 256, 512),  # Larger channels
+    activation="silu",
+    in_channels=1,
+    out_channels=1,
     attention_resolutions=(8, 16),  # Attention at multiple resolutions
     num_res_blocks=3,  # More residual blocks
     channel_mult=(1, 2, 4),

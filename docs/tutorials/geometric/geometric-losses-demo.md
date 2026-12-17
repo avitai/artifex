@@ -236,7 +236,7 @@ voxel_network = VoxelNetworkConfig(
 bce_config = VoxelConfig(
     name="dense_voxel",
     network=voxel_network,
-    resolution=16,
+    voxel_size=16,
     loss_type="bce",
 )
 
@@ -244,7 +244,7 @@ bce_config = VoxelConfig(
 focal_config = VoxelConfig(
     name="sparse_voxel",
     network=voxel_network,
-    resolution=16,
+    voxel_size=16,
     loss_type="focal",
     focal_gamma=2.0,  # Adjust based on sparsity
 )
@@ -253,7 +253,7 @@ focal_config = VoxelConfig(
 dice_config = VoxelConfig(
     name="overlap_voxel",
     network=voxel_network,
-    resolution=16,
+    voxel_size=16,
     loss_type="dice",
 )
 ```

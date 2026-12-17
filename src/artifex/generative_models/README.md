@@ -46,12 +46,14 @@ encoder = EncoderConfig(
     input_shape=(28, 28, 1),
     latent_dim=32,
     hidden_dims=(256, 128),
+    activation="relu",
 )
 decoder = DecoderConfig(
     name="vae_decoder",
     latent_dim=32,
     output_shape=(28, 28, 1),
     hidden_dims=(128, 256),
+    activation="relu",
 )
 config = VAEConfig(
     name="mnist_vae",
@@ -114,6 +116,7 @@ config = PointCloudConfig(
     network=PointCloudNetworkConfig(
         name="protein_point_cloud_network",
         hidden_dims=(256, 256, 256),
+        activation="gelu",
         embed_dim=256,
         num_heads=8,
         num_layers=6,
