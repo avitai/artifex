@@ -184,6 +184,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `EvaluationConfig.metric_params` holds only the settings of each metric, keyed by its name. A
   setting given outside its metric raises a `TypeError`; only a few names were read there before,
   and any other was ignored. The StyleGAN metrics read `demo_mode` from `metadata`.
+- A saved model config needs a `model_type` where its class has to be chosen, as in the `model_cfg`
+  of an `ExperimentConfig`. Every model config sets and saves it, for example `model_type: dcgan`.
+  A search distribution without a `type` is refused as well. The `model_type`, `backbone_type` and
+  `type` fields name the class and are not constructor arguments.
+- `WGANConfig`, `LSGANConfig`, `DCGANConfig`, `ConditionalGANConfig` and `CycleGANConfig` accept
+  only the generator and discriminator configs their models build. `CycleGANConfig` took plain
+  network configs that `CycleGAN` then refused. Leaving a network out raises a `TypeError`.
+- Loading a config from a dictionary with an unknown field or a value of the wrong type raises a
+  dacite error for every config class. Some classes raised a `TypeError` or accepted the value.
 
 ### Changed
 
@@ -343,6 +352,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and tabular defaults passed lists.
 - `MultiModalEvaluationSuite` builds its image evaluator with an `ImageModalityConfig`. It passed a
   generic `ModalityConfig` without any image setting.
+- A saved experiment reloads with the model config class it was saved with. The loader took the
+  first class that accepted the fields, so a DCGAN came back as a WGAN and an IAF as a MAF, and
+  conditional GAN and CycleGAN configs could not be loaded.
 
 ### Removed
 

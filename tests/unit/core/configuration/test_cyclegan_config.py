@@ -12,8 +12,8 @@ from artifex.generative_models.core.configuration.gan_config import (
     GANConfig,
 )
 from artifex.generative_models.core.configuration.network_configs import (
-    DiscriminatorConfig,
-    GeneratorConfig,
+    CycleGANGeneratorConfig,
+    PatchGANDiscriminatorConfig,
 )
 
 
@@ -26,15 +26,17 @@ def create_cyclegan_networks(
     """Helper to create generator and discriminator dicts for CycleGAN tests."""
     return {
         "generator": {
-            "a_to_b": GeneratorConfig(
+            "a_to_b": CycleGANGeneratorConfig(
                 name="gen_a_to_b",
+                input_shape=input_shape_a,
                 latent_dim=latent_dim,
                 output_shape=input_shape_b,
                 hidden_dims=hidden_dims,
                 activation="relu",
             ),
-            "b_to_a": GeneratorConfig(
+            "b_to_a": CycleGANGeneratorConfig(
                 name="gen_b_to_a",
+                input_shape=input_shape_b,
                 latent_dim=latent_dim,
                 output_shape=input_shape_a,
                 hidden_dims=hidden_dims,
@@ -42,13 +44,13 @@ def create_cyclegan_networks(
             ),
         },
         "discriminator": {
-            "disc_a": DiscriminatorConfig(
+            "disc_a": PatchGANDiscriminatorConfig(
                 name="disc_a",
                 input_shape=input_shape_a,
                 hidden_dims=hidden_dims,
                 activation="leaky_relu",
             ),
-            "disc_b": DiscriminatorConfig(
+            "disc_b": PatchGANDiscriminatorConfig(
                 name="disc_b",
                 input_shape=input_shape_b,
                 hidden_dims=hidden_dims,
@@ -142,12 +144,12 @@ class TestCycleGANConfigValidation:
     """Test CycleGANConfig validation rules."""
 
     def test_cyclegan_requires_dict_of_generators(self):
-        """Test that CycleGAN requires dict of generators, not single GeneratorConfig."""
+        """Test that CycleGAN requires dict of generators, not single CycleGANGeneratorConfig."""
         discriminator_dict = {
-            "disc_a": DiscriminatorConfig(
+            "disc_a": PatchGANDiscriminatorConfig(
                 name="disc_a", input_shape=(256, 256, 3), hidden_dims=(64,), activation="leaky_relu"
             ),
-            "disc_b": DiscriminatorConfig(
+            "disc_b": PatchGANDiscriminatorConfig(
                 name="disc_b", input_shape=(256, 256, 3), hidden_dims=(64,), activation="leaky_relu"
             ),
         }
@@ -158,7 +160,8 @@ class TestCycleGANConfigValidation:
         ):
             CycleGANConfig(
                 name="test",
-                generator=GeneratorConfig(  # type: ignore
+                generator=CycleGANGeneratorConfig(  # type: ignore
+                    input_shape=(256, 256, 3),
                     name="single_gen",
                     latent_dim=100,
                     output_shape=(256, 256, 3),
@@ -171,16 +174,18 @@ class TestCycleGANConfigValidation:
             )
 
     def test_cyclegan_requires_dict_of_discriminators(self):
-        """Test that CycleGAN requires dict of discriminators, not single DiscriminatorConfig."""
+        """Test that CycleGAN requires dict of discriminators, not single PatchGANDiscriminatorConfig."""
         generator_dict = {
-            "a_to_b": GeneratorConfig(
+            "a_to_b": CycleGANGeneratorConfig(
+                input_shape=(256, 256, 3),
                 name="gen_a_to_b",
                 latent_dim=100,
                 output_shape=(256, 256, 3),
                 hidden_dims=(64,),
                 activation="relu",
             ),
-            "b_to_a": GeneratorConfig(
+            "b_to_a": CycleGANGeneratorConfig(
+                input_shape=(256, 256, 3),
                 name="gen_b_to_a",
                 latent_dim=100,
                 output_shape=(256, 256, 3),
@@ -196,7 +201,7 @@ class TestCycleGANConfigValidation:
             CycleGANConfig(
                 name="test",
                 generator=generator_dict,
-                discriminator=DiscriminatorConfig(  # type: ignore
+                discriminator=PatchGANDiscriminatorConfig(  # type: ignore
                     name="single_disc",
                     input_shape=(256, 256, 3),
                     hidden_dims=(64,),
@@ -209,10 +214,10 @@ class TestCycleGANConfigValidation:
     def test_cyclegan_requires_exactly_two_generators(self):
         """Test that CycleGAN requires exactly 2 generators."""
         discriminator_dict = {
-            "disc_a": DiscriminatorConfig(
+            "disc_a": PatchGANDiscriminatorConfig(
                 name="disc_a", input_shape=(256, 256, 3), hidden_dims=(64,), activation="leaky_relu"
             ),
-            "disc_b": DiscriminatorConfig(
+            "disc_b": PatchGANDiscriminatorConfig(
                 name="disc_b", input_shape=(256, 256, 3), hidden_dims=(64,), activation="leaky_relu"
             ),
         }
@@ -222,7 +227,8 @@ class TestCycleGANConfigValidation:
             CycleGANConfig(
                 name="test",
                 generator={
-                    "a_to_b": GeneratorConfig(
+                    "a_to_b": CycleGANGeneratorConfig(
+                        input_shape=(256, 256, 3),
                         name="gen",
                         latent_dim=100,
                         output_shape=(256, 256, 3),
@@ -240,21 +246,24 @@ class TestCycleGANConfigValidation:
             CycleGANConfig(
                 name="test",
                 generator={
-                    "a_to_b": GeneratorConfig(
+                    "a_to_b": CycleGANGeneratorConfig(
+                        input_shape=(256, 256, 3),
                         name="g1",
                         latent_dim=100,
                         output_shape=(256, 256, 3),
                         hidden_dims=(64,),
                         activation="relu",
                     ),
-                    "b_to_a": GeneratorConfig(
+                    "b_to_a": CycleGANGeneratorConfig(
+                        input_shape=(256, 256, 3),
                         name="g2",
                         latent_dim=100,
                         output_shape=(256, 256, 3),
                         hidden_dims=(64,),
                         activation="relu",
                     ),
-                    "c_to_d": GeneratorConfig(
+                    "c_to_d": CycleGANGeneratorConfig(
+                        input_shape=(256, 256, 3),
                         name="g3",
                         latent_dim=100,
                         output_shape=(256, 256, 3),
@@ -270,14 +279,16 @@ class TestCycleGANConfigValidation:
     def test_cyclegan_requires_exactly_two_discriminators(self):
         """Test that CycleGAN requires exactly 2 discriminators."""
         generator_dict = {
-            "a_to_b": GeneratorConfig(
+            "a_to_b": CycleGANGeneratorConfig(
+                input_shape=(256, 256, 3),
                 name="gen_a_to_b",
                 latent_dim=100,
                 output_shape=(256, 256, 3),
                 hidden_dims=(64,),
                 activation="relu",
             ),
-            "b_to_a": GeneratorConfig(
+            "b_to_a": CycleGANGeneratorConfig(
+                input_shape=(256, 256, 3),
                 name="gen_b_to_a",
                 latent_dim=100,
                 output_shape=(256, 256, 3),
@@ -292,7 +303,7 @@ class TestCycleGANConfigValidation:
                 name="test",
                 generator=generator_dict,
                 discriminator={
-                    "disc_a": DiscriminatorConfig(
+                    "disc_a": PatchGANDiscriminatorConfig(
                         name="disc",
                         input_shape=(256, 256, 3),
                         hidden_dims=(64,),
@@ -484,6 +495,7 @@ class TestCycleGANConfigSerialization:
             "generator": {
                 "a_to_b": {
                     "name": "gen_a_to_b",
+                    "input_shape": [256, 256, 3],
                     "latent_dim": 100,
                     "output_shape": [256, 256, 3],
                     "hidden_dims": [64, 128, 256],
@@ -491,6 +503,7 @@ class TestCycleGANConfigSerialization:
                 },
                 "b_to_a": {
                     "name": "gen_b_to_a",
+                    "input_shape": [256, 256, 3],
                     "latent_dim": 100,
                     "output_shape": [256, 256, 3],
                     "hidden_dims": [64, 128, 256],
@@ -531,6 +544,7 @@ class TestCycleGANConfigSerialization:
             "generator": {
                 "a_to_b": {
                     "name": "gen_a_to_b",
+                    "input_shape": [256, 256, 3],
                     "latent_dim": 128,
                     "output_shape": [256, 256, 3],
                     "hidden_dims": [64, 128, 256],
@@ -538,6 +552,7 @@ class TestCycleGANConfigSerialization:
                 },
                 "b_to_a": {
                     "name": "gen_b_to_a",
+                    "input_shape": [256, 256, 3],
                     "latent_dim": 128,
                     "output_shape": [256, 256, 3],
                     "hidden_dims": [64, 128, 256],

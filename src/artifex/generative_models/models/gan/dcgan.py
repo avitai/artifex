@@ -301,33 +301,20 @@ class DCGAN(GAN):
             )
         self.rngs = rngs
 
-        generator_config = config.generator
-        discriminator_config = config.discriminator
-        if not isinstance(generator_config, ConvGeneratorConfig):
-            raise TypeError(
-                "config.generator must be ConvGeneratorConfig, "
-                f"got {type(generator_config).__name__}"
-            )
-        if not isinstance(discriminator_config, ConvDiscriminatorConfig):
-            raise TypeError(
-                "config.discriminator must be ConvDiscriminatorConfig, "
-                f"got {type(discriminator_config).__name__}"
-            )
-
         # Create generator from nested ConvGeneratorConfig
         self.generator = DCGANGenerator(
-            config=generator_config,
+            config=config.generator,
             rngs=rngs,
         )
 
         # Create discriminator from nested ConvDiscriminatorConfig
         self.discriminator = DCGANDiscriminator(
-            config=discriminator_config,
+            config=config.discriminator,
             rngs=rngs,
         )
 
         # Store hyperparameters for training (extracted from nested configs)
-        self.latent_dim = generator_config.latent_dim
+        self.latent_dim = config.generator.latent_dim
         self.loss_type = config.loss_type
         self.gradient_penalty_weight = config.gradient_penalty_weight
         self.generator_lr = config.generator_lr

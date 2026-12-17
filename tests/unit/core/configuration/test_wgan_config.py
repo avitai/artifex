@@ -252,7 +252,7 @@ class TestWGANConfigValidation:
             padding="SAME",
         )
 
-        with pytest.raises(TypeError, match="WGANConfig requires ConvGeneratorConfig"):
+        with pytest.raises(TypeError, match="generator must be ConvGeneratorConfig"):
             WGANConfig(
                 name="test",
                 generator=generator,
@@ -282,7 +282,7 @@ class TestWGANConfigValidation:
             activation="leaky_relu",
         )
 
-        with pytest.raises(TypeError, match="WGANConfig requires ConvDiscriminatorConfig"):
+        with pytest.raises(TypeError, match="discriminator must be ConvDiscriminatorConfig"):
             WGANConfig(
                 name="test",
                 generator=generator,

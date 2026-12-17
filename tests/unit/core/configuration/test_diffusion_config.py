@@ -387,7 +387,7 @@ class TestDiffusionConfigSerialization:
             "noise_schedule": {"name": "schedule"},
         }
 
-        with pytest.raises(ValueError, match="Unknown backbone_type: 'uvit'"):
+        with pytest.raises(ValueError, match="needs a backbone_type .* got 'uvit'"):
             DiffusionConfig.from_dict(data)
 
     def test_roundtrip(self, backbone_config, schedule_config):

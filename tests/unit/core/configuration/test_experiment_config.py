@@ -187,6 +187,7 @@ class TestExperimentConfigSerialization:
             "name": "experiment",
             "model_cfg": {
                 "name": "vae_model",
+                "model_type": "vae",
                 "encoder": {
                     "name": "encoder",
                     "input_shape": [28, 28, 1],
@@ -245,7 +246,7 @@ class TestExperimentConfigSerialization:
             },
         }
 
-        with pytest.raises(ValueError, match="family-specific typed model config"):
+        with pytest.raises(ValueError, match="needs a model_type"):
             ExperimentConfig.from_dict(payload)
 
     def test_roundtrip_preserves_nested_types(self) -> None:

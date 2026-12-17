@@ -196,7 +196,7 @@ class TestDCGANConfigValidation:
 
     def test_requires_single_generator(self, generator_config, discriminator_config):
         """Test that DCGANConfig requires a single GeneratorConfig, not a dict."""
-        with pytest.raises(TypeError, match="single.*GeneratorConfig"):
+        with pytest.raises(TypeError, match="generator must be ConvGeneratorConfig, got dict"):
             DCGANConfig(
                 name="invalid",
                 generator={"gen1": generator_config, "gen2": generator_config},
@@ -205,7 +205,9 @@ class TestDCGANConfigValidation:
 
     def test_requires_single_discriminator(self, generator_config, discriminator_config):
         """Test that DCGANConfig requires a single DiscriminatorConfig, not a dict."""
-        with pytest.raises(TypeError, match="single.*DiscriminatorConfig"):
+        with pytest.raises(
+            TypeError, match="discriminator must be ConvDiscriminatorConfig, got dict"
+        ):
             DCGANConfig(
                 name="invalid",
                 generator=generator_config,

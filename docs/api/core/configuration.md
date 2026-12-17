@@ -59,6 +59,7 @@ assert isinstance(template, ExperimentTemplateConfig)
 
 - configs are immutable, slotted, keyword-only dataclasses
 - `from_dict()` and `from_yaml()` are the canonical materialization paths
+- a saved model config names its class in `model_type`, and the loader builds that class
 - validation lives in `__post_init__(self) -> None`
 - nested config sections stay typed all the way through template generation and
   YAML loading
