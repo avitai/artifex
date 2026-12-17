@@ -214,7 +214,7 @@ class TestTrainerSchedulerIntegration:
         scheduler_config = SchedulerConfig(
             name="multistep",
             scheduler_type="multistep",
-            milestones=[20, 40, 60],
+            milestones=(20, 40, 60),
             gamma=0.5,
         )
         training_config = TrainingConfig(

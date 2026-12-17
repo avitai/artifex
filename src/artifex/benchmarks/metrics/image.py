@@ -644,7 +644,7 @@ def create_fid_metric(
 
     config = EvaluationConfig(
         name=config_name,
-        metrics=["fid"],
+        metrics=("fid",),
         metric_params={"fid": fid_params},
         eval_batch_size=batch_size,
     )
@@ -671,7 +671,7 @@ def create_lpips_metric(
     """
     config = EvaluationConfig(
         name=config_name,
-        metrics=["lpips"],
+        metrics=("lpips",),
         metric_params={
             "lpips": {
                 "mock_implementation": mock_implementation,
@@ -703,7 +703,7 @@ def create_ssim_metric(
     """
     config = EvaluationConfig(
         name=config_name,
-        metrics=["ssim"],
+        metrics=("ssim",),
         metric_params={
             "ssim": {
                 "window_size": window_size,
@@ -747,7 +747,7 @@ def create_is_metric(
 
     config = EvaluationConfig(
         name=config_name,
-        metrics=["inception_score"],
+        metrics=("inception_score",),
         metric_params={"inception_score": is_params},
         eval_batch_size=batch_size,
     )

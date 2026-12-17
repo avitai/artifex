@@ -33,7 +33,7 @@ class TestImageMetricsUnifiedConfig:
         # Should only accept EvaluationConfig, not dict
         config = EvaluationConfig(
             name="fid_metric",
-            metrics=["fid"],
+            metrics=("fid",),
             metric_params={
                 "fid": {
                     "mock_inception": True,
@@ -59,7 +59,7 @@ class TestImageMetricsUnifiedConfig:
 
         config = EvaluationConfig(
             name="fid_test",
-            metrics=["fid"],
+            metrics=("fid",),
             metric_params={
                 "fid": {
                     "mock_inception": True,
@@ -85,7 +85,7 @@ class TestImageMetricsUnifiedConfig:
 
         missing_config = EvaluationConfig(
             name="fid_missing_extractor",
-            metrics=["fid"],
+            metrics=("fid",),
             metric_params={"fid": {"higher_is_better": False}},
         )
         with pytest.raises(ValueError, match="feature_extractor"):
@@ -97,7 +97,7 @@ class TestImageMetricsUnifiedConfig:
 
         config = EvaluationConfig(
             name="fid_supported",
-            metrics=["fid"],
+            metrics=("fid",),
             metric_params={
                 "fid": {
                     "feature_extractor": feature_extractor,
@@ -118,7 +118,7 @@ class TestImageMetricsUnifiedConfig:
 
         config = EvaluationConfig(
             name="lpips_metric",
-            metrics=["lpips"],
+            metrics=("lpips",),
             metric_params={
                 "lpips": {
                     "mock_implementation": True,
@@ -160,7 +160,7 @@ class TestImageMetricsUnifiedConfig:
 
         config = EvaluationConfig(
             name="ssim_metric",
-            metrics=["ssim"],
+            metrics=("ssim",),
             metric_params={
                 "ssim": {
                     "higher_is_better": True,
@@ -184,7 +184,7 @@ class TestImageMetricsUnifiedConfig:
 
         config = EvaluationConfig(
             name="is_metric",
-            metrics=["inception_score"],
+            metrics=("inception_score",),
             metric_params={
                 "inception_score": {
                     "mock_inception": True,
@@ -206,7 +206,7 @@ class TestImageMetricsUnifiedConfig:
             rngs=rngs,
             config=EvaluationConfig(
                 name="is_metric",
-                metrics=["inception_score"],
+                metrics=("inception_score",),
                 metric_params={
                     "inception_score": {"mock_inception": True, "demo_mode": True, "splits": 2}
                 },
@@ -224,7 +224,7 @@ class TestImageMetricsUnifiedConfig:
 
         missing_config = EvaluationConfig(
             name="is_missing_classifier",
-            metrics=["inception_score"],
+            metrics=("inception_score",),
             metric_params={"inception_score": {"higher_is_better": True}},
         )
         with pytest.raises(ValueError, match="classifier"):
@@ -237,7 +237,7 @@ class TestImageMetricsUnifiedConfig:
 
         config = EvaluationConfig(
             name="is_supported",
-            metrics=["inception_score"],
+            metrics=("inception_score",),
             metric_params={
                 "inception_score": {
                     "classifier": classifier,
@@ -271,7 +271,7 @@ class TestImageMetricsUnifiedConfig:
 
         config = EvaluationConfig(
             name="fid_base_test",
-            metrics=["fid"],
+            metrics=("fid",),
             metric_params={"fid": {"mock_inception": True, "demo_mode": True}},
         )
 
@@ -306,7 +306,7 @@ class TestTextMetricsUnifiedConfig:
 
         config = EvaluationConfig(
             name="bleu_metric",
-            metrics=["bleu"],
+            metrics=("bleu",),
             metric_params={
                 "bleu": {
                     "max_n": 4,
@@ -336,7 +336,7 @@ class TestAudioMetricsUnifiedConfig:
 
         config = EvaluationConfig(
             name="spectral_metric",
-            metrics=["spectral_distance"],
+            metrics=("spectral_distance",),
             metric_params={
                 "spectral_distance": {
                     "sample_rate": 16000,

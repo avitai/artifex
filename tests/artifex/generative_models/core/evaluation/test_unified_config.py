@@ -13,7 +13,7 @@ class TestPerformanceTracker:
     def test_init_with_evaluation_config(self):
         config = EvaluationConfig(
             name="test_tracker",
-            metrics=["accuracy", "latency_ms"],
+            metrics=("accuracy", "latency_ms"),
             metric_params={"target_metrics": {"accuracy": 0.95, "latency_ms": 100}},
         )
         tracker = PerformanceTracker(config)
@@ -27,7 +27,7 @@ class TestPerformanceTracker:
     def test_track_and_check_targets(self):
         config = EvaluationConfig(
             name="test_track",
-            metrics=["accuracy", "latency_ms"],
+            metrics=("accuracy", "latency_ms"),
             metric_params={"target_metrics": {"accuracy": 0.90, "latency_ms": 50}},
         )
         tracker = PerformanceTracker(config)
@@ -67,7 +67,7 @@ class TestBenchmarkRunner:
     def mock_benchmark(self, rngs):
         config = EvaluationConfig(
             name="test_benchmark",
-            metrics=["accuracy"],
+            metrics=("accuracy",),
             metric_params={"target_metrics": {"accuracy": 0.90}},
         )
         return MockBenchmark(config, rngs=rngs)

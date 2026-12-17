@@ -597,7 +597,7 @@ step_schedule = SchedulerConfig(
 multistep_schedule = SchedulerConfig(
     name="multistep",
     scheduler_type="multistep",
-    milestones=[10000, 20000, 30000],
+    milestones=(10000, 20000, 30000),
     gamma=0.1,
 )
 ```

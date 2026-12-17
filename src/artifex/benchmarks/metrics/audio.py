@@ -163,7 +163,7 @@ def create_spectral_metric(
     """
     config = EvaluationConfig(
         name=config_name,
-        metrics=["spectral"],
+        metrics=("spectral",),
         metric_params={
             "spectral": {
                 "n_fft": n_fft,
@@ -201,7 +201,7 @@ def create_mcd_metric(
     """
     config = EvaluationConfig(
         name=config_name,
-        metrics=["mcd"],
+        metrics=("mcd",),
         metric_params={
             "mcd": {
                 "n_mels": n_mels,

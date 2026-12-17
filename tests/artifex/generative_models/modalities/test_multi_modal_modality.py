@@ -46,7 +46,7 @@ class TestMultiModalModality:
     def config(self):
         """Create test multi-modal configuration."""
         return MultiModalModalityConfig(
-            modalities=["image", "text"],
+            modalities=("image", "text"),
             fusion_strategy="concatenate",
             alignment_method="attention",
             shared_embedding_dim=256,
@@ -56,7 +56,7 @@ class TestMultiModalModality:
         """Test multi-modal configuration validation."""
         # Valid config
         config = MultiModalModalityConfig(
-            modalities=["image", "text", "audio"],
+            modalities=("image", "text", "audio"),
             fusion_strategy="attention",
             alignment_method="contrastive",
             shared_embedding_dim=512,
@@ -67,14 +67,14 @@ class TestMultiModalModality:
         # Test invalid modality
         with pytest.raises(ValueError, match="Unsupported multi-modal helper modality"):
             MultiModalModalityConfig(
-                modalities=["image", "unknown_modality"],
+                modalities=("image", "unknown_modality"),
                 fusion_strategy="concatenate",
             )
 
         # Test invalid fusion strategy
         with pytest.raises(ValueError, match="Unknown fusion strategy"):
             MultiModalModalityConfig(
-                modalities=["image", "text"],
+                modalities=("image", "text"),
                 fusion_strategy="invalid_fusion",
             )
 
@@ -86,7 +86,7 @@ class TestMultiModalModality:
         """The helper package should only accept its retained image/text/audio set."""
         with pytest.raises(ValueError, match="Unsupported multi-modal helper modality"):
             MultiModalModalityConfig(
-                modalities=["image", unsupported_modality],
+                modalities=("image", unsupported_modality),
                 fusion_strategy="concatenate",
             )
 

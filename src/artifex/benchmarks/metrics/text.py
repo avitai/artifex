@@ -467,7 +467,7 @@ def create_bleu_metric(
 
     config = EvaluationConfig(
         name=config_name,
-        metrics=["bleu"],
+        metrics=("bleu",),
         metric_params={
             "bleu": {
                 "max_n": max_n,
@@ -507,7 +507,7 @@ def create_rouge_metric(
 
     config = EvaluationConfig(
         name=config_name,
-        metrics=["rouge"],
+        metrics=("rouge",),
         metric_params={
             "rouge": {
                 "rouge_types": rouge_types,
@@ -546,7 +546,7 @@ def create_perplexity_metric(
         params["model"] = model
     config = EvaluationConfig(
         name=config_name,
-        metrics=["perplexity"],
+        metrics=("perplexity",),
         metric_params={"perplexity": params},
         eval_batch_size=batch_size,
     )
@@ -579,7 +579,7 @@ def create_diversity_metric(
 
     config = EvaluationConfig(
         name=config_name,
-        metrics=["diversity"],
+        metrics=("diversity",),
         metric_params={
             "diversity": {
                 "n_gram_sizes": n_gram_sizes,

@@ -21,7 +21,7 @@ def sample_config():
     """Sample benchmark configuration."""
     return EvaluationConfig(
         name="test_benchmark",
-        metrics=["accuracy", "latency_ms"],
+        metrics=("accuracy", "latency_ms"),
         metric_params={
             "target_metrics": {"accuracy": 0.95, "latency_ms": 100.0},
             "hardware_requirements": {"gpu_memory_gb": 8.0, "compute_capability": "7.0"},

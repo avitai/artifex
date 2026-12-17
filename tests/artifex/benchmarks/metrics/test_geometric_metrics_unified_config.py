@@ -49,7 +49,7 @@ class TestGeometricMetricsUnifiedConfig:
         # Should only accept EvaluationConfig
         config = EvaluationConfig(
             name="point_cloud_metric",
-            metrics=["point_cloud"],
+            metrics=("point_cloud",),
             metric_params={
                 "point_cloud": {
                     "higher_is_better": True,
@@ -79,7 +79,7 @@ class TestGeometricMetricsUnifiedConfig:
 
         config = EvaluationConfig(
             name="point_cloud_test",
-            metrics=["point_cloud"],
+            metrics=("point_cloud",),
             metric_params={
                 "point_cloud": {
                     "coverage_threshold": 0.2,
@@ -132,7 +132,7 @@ class TestGeometricMetricsUnifiedConfig:
         from artifex.benchmarks.metrics.geometric import PointCloudMetrics
 
         config = EvaluationConfig(
-            name="test_inheritance", metrics=["point_cloud"], metric_params={"point_cloud": {}}
+            name="test_inheritance", metrics=("point_cloud",), metric_params={"point_cloud": {}}
         )
 
         pc_metric = PointCloudMetrics(rngs=rngs, config=config)
@@ -148,7 +148,7 @@ class TestGeometricMetricsUnifiedConfig:
         from artifex.benchmarks.metrics.geometric import PointCloudMetrics
 
         config = EvaluationConfig(
-            name="validation_test", metrics=["point_cloud"], metric_params={"point_cloud": {}}
+            name="validation_test", metrics=("point_cloud",), metric_params={"point_cloud": {}}
         )
 
         metric = PointCloudMetrics(rngs=rngs, config=config)

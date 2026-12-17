@@ -512,7 +512,7 @@ def create_mig_metric(
     """
     config = EvaluationConfig(
         name=config_name,
-        metrics=["mig"],
+        metrics=("mig",),
         metric_params={
             "mig": {
                 "higher_is_better": True,
@@ -542,7 +542,7 @@ def create_sap_metric(
     """
     config = EvaluationConfig(
         name=config_name,
-        metrics=["sap"],
+        metrics=("sap",),
         metric_params={
             "sap": {
                 "higher_is_better": True,
@@ -578,7 +578,7 @@ def create_dci_metric(
     """
     config = EvaluationConfig(
         name=config_name,
-        metrics=["dci"],
+        metrics=("dci",),
         metric_params={
             "dci": {
                 "higher_is_better": True,

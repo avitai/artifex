@@ -223,7 +223,7 @@ def create_precision_recall_metric(
         params["feature_extractor"] = feature_extractor
     config = EvaluationConfig(
         name=config_name,
-        metrics=["precision_recall"],
+        metrics=("precision_recall",),
         metric_params={"precision_recall": params},
         eval_batch_size=batch_size,
     )

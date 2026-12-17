@@ -45,7 +45,7 @@ def _float64_stft(signal: jnp.ndarray, n_fft: int, hop_length: int) -> np.ndarra
 def _metric_config(metric_name: str, params: dict) -> EvaluationConfig:
     return EvaluationConfig(
         name=f"{metric_name}_calibrax_semantics",
-        metrics=[metric_name],
+        metrics=(metric_name,),
         metric_params={metric_name: params},
         eval_batch_size=2,
     )

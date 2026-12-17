@@ -185,7 +185,7 @@ def test_disentanglement_metrics(rngs):
     # Test MIG metric
     mig_config = EvaluationConfig(
         name="mig_test",
-        metrics=["mig"],
+        metrics=("mig",),
         metric_params={"mig": {"higher_is_better": True}},
         eval_batch_size=32,
     )
@@ -198,7 +198,7 @@ def test_disentanglement_metrics(rngs):
     # Test SAP metric
     sap_config = EvaluationConfig(
         name="sap_test",
-        metrics=["sap"],
+        metrics=("sap",),
         metric_params={"sap": {"higher_is_better": True}},
         eval_batch_size=32,
     )
@@ -210,7 +210,7 @@ def test_disentanglement_metrics(rngs):
     # Test DCI metric
     dci_config = EvaluationConfig(
         name="dci_test",
-        metrics=["dci"],
+        metrics=("dci",),
         metric_params={
             "dci": {
                 "higher_is_better": True,
@@ -258,7 +258,7 @@ def test_image_metrics(rngs):
     # Test FID metric
     fid_config = EvaluationConfig(
         name="fid_test",
-        metrics=["fid"],
+        metrics=("fid",),
         metric_params={
             "fid": {"mock_inception": True, "demo_mode": True, "higher_is_better": False}
         },
@@ -272,7 +272,7 @@ def test_image_metrics(rngs):
     # Test LPIPS metric
     lpips_config = EvaluationConfig(
         name="lpips_test",
-        metrics=["lpips"],
+        metrics=("lpips",),
         metric_params={
             "lpips": {"mock_implementation": True, "demo_mode": True, "higher_is_better": False}
         },
@@ -286,7 +286,7 @@ def test_image_metrics(rngs):
     # Test SSIM metric
     ssim_config = EvaluationConfig(
         name="ssim_test",
-        metrics=["ssim"],
+        metrics=("ssim",),
         metric_params={"ssim": {"higher_is_better": True}},
         eval_batch_size=32,
     )
