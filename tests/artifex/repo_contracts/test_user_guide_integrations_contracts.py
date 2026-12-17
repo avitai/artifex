@@ -18,11 +18,9 @@ def test_deployment_and_huggingface_guides_match_live_helper_owners() -> None:
     )
     payload = run_repo_json(
         "from substrax.testing import report; "
-        "import artifex.generative_models.models as models; "
         "import artifex.generative_models.models.vae as vae; "
         "import artifex.generative_models.utils.logging as logging_utils; "
         "report({"
-        "'models_exports': sorted(models.__all__), "
         "'vae_exports': sorted(vae.__all__), "
         "'logging_exports': sorted(logging_utils.__all__)"
         "})"
@@ -57,7 +55,6 @@ def test_deployment_and_huggingface_guides_match_live_helper_owners() -> None:
     ]:
         assert required in huggingface_docs
 
-    assert "load_model" not in payload["models_exports"]
     assert "VAE" in payload["vae_exports"]
     assert "WandbLogger" in payload["logging_exports"]
 

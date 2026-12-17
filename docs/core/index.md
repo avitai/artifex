@@ -5,17 +5,10 @@ The retained `artifex.generative_models.core` package is a narrower shared-runti
 ## Overview
 
 ```python
-from artifex.generative_models import core
-
-configuration = core.configuration
-layers = core.layers
-losses = core.losses
-protocols = core.protocols
-sampling = core.sampling
+from artifex.generative_models.core import configuration, layers, losses, protocols, sampling
 ```
 
-`core` stays lazy at import time and should be read through its surviving
-child-module boundaries.
+`core` loads none of its packages itself, so an import loads only what it names.
 
 ## Sampling
 
@@ -98,7 +91,7 @@ See the owner pages in this section for the detailed module-level contracts.
 | `core.sampling` | BlackJAX, MCMC, and SDE sampling helpers |
 | `artifex.benchmarks.core` | benchmark configs, results, NNX benchmark bases, and runners |
 | `artifex.benchmarks.metrics` | the metric classes, over calibrax's functions |
-| `core` top-level helpers | checkpointing, rematerialization, and device helpers |
+| `core.gradient_checkpointing` | `apply_remat` and the checkpoint policies |
 
 ## Related Documentation
 
