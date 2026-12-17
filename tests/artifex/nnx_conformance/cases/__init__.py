@@ -35,6 +35,7 @@ from tests.artifex.nnx_conformance.cases import (
     signal_modalities,
     tabular_modality,
     text_modality,
+    training,
     vae,
 )
 
@@ -66,6 +67,7 @@ def all_cases() -> dict[str, Case]:
         **tabular_modality.cases(),
         **signal_modalities.cases(),
         **benchmarks.cases(),
+        **training.cases(),
     }
 
 
@@ -85,6 +87,7 @@ EXEMPT: dict[str, str] = {
     **tabular_modality.EXEMPT,
     **signal_modalities.EXEMPT,
     **benchmarks.EXEMPT,
+    **training.EXEMPT,
 }
 """Classes with no case of their own, each with the reason."""
 

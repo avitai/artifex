@@ -943,7 +943,6 @@
     },
     "src/artifex/generative_models/training/trainer.py": {
       "ANN204": 1,
-      "B004": 1,
       "C901": 1,
       "PLR0912": 1,
       "PLR0913": 1
