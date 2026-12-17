@@ -150,10 +150,9 @@ class TestGeneratorConfigValidation:
 class TestGeneratorConfigDefaults:
     """Test GeneratorConfig default values."""
 
-    def test_default_activation(self) -> None:
-        """Test that activation is required (no default)."""
-        # activation is required from BaseNetworkConfig, so this should fail
-        with pytest.raises(ValueError, match="activation is required"):
+    def test_activation_required(self) -> None:
+        """Test that activation is required."""
+        with pytest.raises(TypeError, match="required keyword-only argument: 'activation'"):
             GeneratorConfig(
                 name="test",
                 latent_dim=100,

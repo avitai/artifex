@@ -446,9 +446,9 @@ class CycleGANConfig(GANConfig):
     generator: dict[str, CycleGANGeneratorConfig]
     discriminator: dict[str, PatchGANDiscriminatorConfig]
 
-    # Domain shapes (dummy defaults, validated in __post_init__)
-    input_shape_a: tuple[int, int, int] = (0, 0, 0)
-    input_shape_b: tuple[int, int, int] = (0, 0, 0)
+    # Domain shapes
+    input_shape_a: tuple[int, int, int]
+    input_shape_b: tuple[int, int, int]
 
     # CycleGAN-specific loss weights
     lambda_cycle: float = 10.0

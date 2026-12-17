@@ -81,8 +81,8 @@ class TestEvaluationConfigValidation:
     """Test EvaluationConfig validation."""
 
     def test_metrics_required(self):
-        """Test that metrics is required (validated in __post_init__)."""
-        with pytest.raises(ValueError, match="metrics cannot be empty"):
+        """Test that metrics is required."""
+        with pytest.raises(TypeError, match="required keyword-only argument: 'metrics'"):
             EvaluationConfig(name="test")
 
     def test_metrics_empty_tuple(self):

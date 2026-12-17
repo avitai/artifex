@@ -7910,7 +7910,6 @@
   "tests/unit/core/configuration/test_generator_config.py::TestGeneratorConfigBasics::test_create_minimal": 0.001,
   "tests/unit/core/configuration/test_generator_config.py::TestGeneratorConfigBasics::test_frozen": 0.001,
   "tests/unit/core/configuration/test_generator_config.py::TestGeneratorConfigBasics::test_hash": 0.001,
-  "tests/unit/core/configuration/test_generator_config.py::TestGeneratorConfigDefaults::test_default_activation": 0.001,
   "tests/unit/core/configuration/test_generator_config.py::TestGeneratorConfigDefaults::test_default_batch_norm": 0.001,
   "tests/unit/core/configuration/test_generator_config.py::TestGeneratorConfigDefaults::test_default_dropout_rate": 0.001,
   "tests/unit/core/configuration/test_generator_config.py::TestGeneratorConfigDefaults::test_default_output_activation": 0.001,

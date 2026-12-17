@@ -40,9 +40,8 @@ class OptimizerConfig(BaseConfig):
         gradient_clip_value: Gradient clipping by value (optional, must be positive if set)
     """
 
-    # Required fields (have dummy defaults for dataclass field ordering)
-    optimizer_type: str = ""  # Will validate in __post_init__
-    learning_rate: float = 0.0  # Will validate in __post_init__
+    optimizer_type: str
+    learning_rate: float
 
     # Common parameters - Optional with defaults
     weight_decay: float = 0.0
@@ -68,7 +67,6 @@ class OptimizerConfig(BaseConfig):
         # Call parent validation first
         super(OptimizerConfig, self).__post_init__()
 
-        # Validate required fields (they have dummy defaults for dataclass compatibility)
         if not self.optimizer_type:
             raise ValueError("optimizer_type is required and cannot be empty")
 

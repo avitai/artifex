@@ -164,20 +164,18 @@ class TestVAEConfigValidation:
 
     def test_encoder_required(self, decoder_config: DecoderConfig) -> None:
         """Test that encoder config is required."""
-        with pytest.raises(ValueError, match="encoder.*required"):
+        with pytest.raises(TypeError, match="required keyword-only argument: 'encoder'"):
             VAEConfig(
                 name="vae",
-                encoder=None,  # type: ignore
                 decoder=decoder_config,
             )
 
     def test_decoder_required(self, encoder_config: EncoderConfig) -> None:
         """Test that decoder config is required."""
-        with pytest.raises(ValueError, match="decoder.*required"):
+        with pytest.raises(TypeError, match="required keyword-only argument: 'decoder'"):
             VAEConfig(
                 name="vae",
                 encoder=encoder_config,
-                decoder=None,  # type: ignore
             )
 
     def test_encoder_wrong_type(self, decoder_config: DecoderConfig) -> None:

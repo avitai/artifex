@@ -56,8 +56,7 @@ class ModalityConfig(BaseConfig):
         extensions: Additional modality-specific configuration options
     """
 
-    # Required field with dummy default (validated in __post_init__)
-    modality_name: str = ""
+    modality_name: str
 
     # Modality configuration
     supported_models: tuple[str, ...] = ()
@@ -73,7 +72,6 @@ class ModalityConfig(BaseConfig):
         """
         super(ModalityConfig, self).__post_init__()
 
-        # Validate modality_name (required field with dummy default)
         if not self.modality_name or not self.modality_name.strip():
             raise ValueError("modality_name cannot be empty")
 

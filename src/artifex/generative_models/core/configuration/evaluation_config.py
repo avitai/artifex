@@ -30,8 +30,7 @@ class EvaluationConfig(BaseConfig):
         output_dir: Directory for evaluation outputs
     """
 
-    # Required field with dummy default (validated in __post_init__)
-    metrics: tuple[str, ...] = ()
+    metrics: tuple[str, ...]
 
     # Metric configuration
     metric_params: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
@@ -54,7 +53,6 @@ class EvaluationConfig(BaseConfig):
         """
         super(EvaluationConfig, self).__post_init__()
 
-        # Validate metrics (required field with dummy default)
         if not self.metrics:
             raise ValueError("metrics cannot be empty")
 

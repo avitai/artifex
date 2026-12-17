@@ -119,7 +119,7 @@ class TestExperimentConfigValidation:
     """Validation rules for nested configs and defaults."""
 
     def test_model_cfg_is_required(self) -> None:
-        with pytest.raises(ValueError, match="model_cfg is required"):
+        with pytest.raises(TypeError, match="required keyword-only argument: 'model_cfg'"):
             ExperimentConfig(
                 name="missing_model",
                 training_cfg=_training_cfg(),
@@ -127,7 +127,7 @@ class TestExperimentConfigValidation:
             )
 
     def test_training_cfg_is_required(self) -> None:
-        with pytest.raises(ValueError, match="training_cfg is required"):
+        with pytest.raises(TypeError, match="required keyword-only argument: 'training_cfg'"):
             ExperimentConfig(
                 name="missing_training",
                 model_cfg=_model_cfg(),
@@ -135,7 +135,7 @@ class TestExperimentConfigValidation:
             )
 
     def test_data_cfg_is_required(self) -> None:
-        with pytest.raises(ValueError, match="data_cfg is required"):
+        with pytest.raises(TypeError, match="required keyword-only argument: 'data_cfg'"):
             ExperimentConfig(
                 name="missing_data",
                 model_cfg=_model_cfg(),

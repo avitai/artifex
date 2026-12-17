@@ -55,7 +55,7 @@ class CategoricalDistribution(ParameterDistribution):
     """
 
     type: Literal["categorical"] = dataclasses.field(default="categorical", init=False)
-    categories: tuple[Any, ...] = ()
+    categories: tuple[Any, ...]
 
     def __post_init__(self) -> None:
         """Validate categorical distribution fields."""
@@ -127,7 +127,7 @@ class ChoiceDistribution(ParameterDistribution):
     """
 
     type: Literal["choice"] = dataclasses.field(default="choice", init=False)
-    choices: tuple[Any, ...] = ()
+    choices: tuple[Any, ...]
     weights: tuple[float, ...] | None = None
 
     def __post_init__(self) -> None:

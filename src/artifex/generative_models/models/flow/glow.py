@@ -633,8 +633,6 @@ class Glow(NormalizingFlow):
         super().__init__(config, rngs=rngs)
 
         # Extract configuration from GlowConfig
-        assert config.image_shape is not None
-        assert config.coupling_network is not None
         self.image_shape = config.image_shape
         self.blocks_per_scale = config.blocks_per_scale
         self.hidden_dims = list(config.coupling_network.hidden_dims)

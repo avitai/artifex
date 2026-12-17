@@ -31,8 +31,8 @@ class UNetBackboneConfig(BaseNetworkConfig):
 
     backbone_type: Literal["unet"] = dataclasses.field(default="unet", init=False)
 
-    in_channels: int = 0
-    out_channels: int = 0
+    in_channels: int
+    out_channels: int
 
     time_embedding_dim: int = 128
     num_res_blocks: int = 2
@@ -117,7 +117,7 @@ class UNet2DConditionBackboneConfig(BaseConfig):
         default="unet2d_condition", init=False
     )
 
-    hidden_dims: tuple[int, ...] = ()
+    hidden_dims: tuple[int, ...]
     in_channels: int = 4
     out_channels: int = 4
     cross_attention_dim: int = 768

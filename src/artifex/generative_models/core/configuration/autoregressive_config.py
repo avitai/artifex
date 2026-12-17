@@ -100,9 +100,8 @@ class AutoregressiveConfig(BaseConfig):
 
     model_type: Literal["autoregressive"] = dataclasses.field(default="autoregressive", init=False)
 
-    # Required autoregressive fields
-    vocab_size: int = 0
-    sequence_length: int = 0
+    vocab_size: int
+    sequence_length: int
 
     # Common optional fields
     dropout_rate: float = 0.0
@@ -138,8 +137,7 @@ class TransformerConfig(AutoregressiveConfig):
 
     model_type: Literal["transformer"] = dataclasses.field(default="transformer", init=False)
 
-    # Nested network configuration (required)
-    network: TransformerNetworkConfig | None = None
+    network: TransformerNetworkConfig
 
     # Transformer-specific fields
     num_layers: int = 6
@@ -148,10 +146,6 @@ class TransformerConfig(AutoregressiveConfig):
     def __post_init__(self) -> None:
         """Validate Transformer configuration."""
         super(TransformerConfig, self).__post_init__()
-
-        # Validate network is provided
-        if self.network is None:
-            raise ValueError("network is required and cannot be None")
 
         # Validate network type
         if not isinstance(self.network, TransformerNetworkConfig):
@@ -185,7 +179,7 @@ class PixelCNNConfig(BaseConfig):
     model_type: Literal["pixel_cnn"] = dataclasses.field(default="pixel_cnn", init=False)
 
     # Image-specific fields
-    image_shape: tuple[int, int, int] | None = None
+    image_shape: tuple[int, int, int]
 
     # Architecture fields
     hidden_channels: int = 128
@@ -197,10 +191,6 @@ class PixelCNNConfig(BaseConfig):
     def __post_init__(self) -> None:
         """Validate PixelCNN configuration."""
         super(PixelCNNConfig, self).__post_init__()
-
-        # Validate image_shape is provided
-        if self.image_shape is None:
-            raise ValueError("image_shape is required for PixelCNNConfig")
 
         # Validate image_shape dimensions
         if len(self.image_shape) != 3:
@@ -234,8 +224,6 @@ class PixelCNNConfig(BaseConfig):
     @property
     def derived_sequence_length(self) -> int:
         """Get sequence length (H * W * C for images)."""
-        if self.image_shape is None:
-            return 0
         h, w, c = self.image_shape
         return h * w * c
 
