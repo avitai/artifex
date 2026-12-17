@@ -274,7 +274,8 @@ class EnergyTrainer:
         Returns:
             Final samples from the MCMC chain.
         """
-        num_steps = num_steps or self.config.mcmc_steps
+        if num_steps is None:
+            num_steps = self.config.mcmc_steps
 
         def mcmc_body(
             carry: tuple[jax.Array, jax.Array],
@@ -553,6 +554,7 @@ class EnergyTrainer:
                 raise ValueError(msg)
             x_init = jax.random.uniform(init_key, (batch_size, *shape), minval=-1.0, maxval=1.0)
 
-        num_steps = num_steps or self.config.mcmc_steps * 10
+        if num_steps is None:
+            num_steps = self.config.mcmc_steps * 10
 
         return self.run_mcmc_chain(model, x_init, mcmc_key, num_steps)

@@ -100,7 +100,7 @@ class TextProcessor(nnx.Module):
         Returns:
             Truncated sequences
         """
-        max_len = max_length or self.max_length
+        max_len = self.max_length if max_length is None else max_length
         return sequences[:, :max_len]
 
     def pad_sequences(
@@ -117,7 +117,7 @@ class TextProcessor(nnx.Module):
         Returns:
             Padded sequences
         """
-        max_len = max_length or self.max_length
+        max_len = self.max_length if max_length is None else max_length
         padded = []
 
         for seq in sequences:
