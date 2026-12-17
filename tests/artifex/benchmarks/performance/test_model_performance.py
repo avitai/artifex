@@ -465,12 +465,13 @@ class TestRegressionBenchmarks:
 
         model = create_model(config, rngs=nnx.Rngs(params=rng, sample=rng))
         optimizer = nnx.Optimizer(model, optax.adam(1e-3), wrt=nnx.Param)
-        train_step = nnx.jit(VAETrainer(VAETrainingConfig()).train_step)
+        trainer = VAETrainer(VAETrainingConfig())
+        train_step = nnx.jit(VAETrainer.train_step)
         batch = {"image": jnp.ones((8, 32, 32, 3))}
 
-        jax.block_until_ready(train_step(model, optimizer, batch))
+        jax.block_until_ready(train_step(trainer, model, optimizer, batch))
 
-        loss, metrics = benchmark(_blocking(train_step, model, optimizer, batch))
+        loss, metrics = benchmark(_blocking(train_step, trainer, model, optimizer, batch))
 
         assert jnp.isfinite(loss)
         assert "reconstruction_loss" in metrics

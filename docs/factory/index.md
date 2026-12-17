@@ -152,17 +152,19 @@ model = create_model(config, rngs=rngs)
 
 ### `create_model_with_extensions`
 
-Create a model with extensions for enhanced functionality.
+Create a model and the extensions named in `extensions_config`. The loss and model extensions are
+assigned to `model.extensions`, so an optimizer built afterwards trains their parameters. The
+names are those of the [extensions registry](../extensions/registry.md).
 
 ```python
 def create_model_with_extensions(
     config: ModelCreationConfig,
     *,
-    extensions_config: dict[str, ExtensionConfig] | None = None,
+    extensions_config: Mapping[str, ExtensionConfig] | None = None,
     modality: str | None = None,
     rngs: nnx.Rngs,
     **kwargs,
-) -> tuple[Any, dict[str, ModelExtension]]:
+) -> tuple[Any, dict[str, Extension]]:
     """Create a model and its extensions from configuration.
 
     Returns:
@@ -173,17 +175,22 @@ def create_model_with_extensions(
 **Example:**
 
 ```python
+from artifex.generative_models.core.configuration import BoxConstraintConfig
 from artifex.generative_models.factory import create_model_with_extensions
+from artifex.generative_models.training.trainers import VAETrainer, VAETrainingConfig
 
-# Create model with extensions
 model, extensions = create_model_with_extensions(
     config,
     extensions_config={
-        "augmentation": augmentation_config,
-        "regularization": reg_config,
+        "box_constraint": BoxConstraintConfig(
+            name="pixel_range", lower=0.0, upper=1.0, value_key="reconstructed"
+        ),
     },
     rngs=rngs,
 )
+
+# The objective adds the losses of the extensions in model.extensions.
+loss_fn = VAETrainer(VAETrainingConfig()).create_loss_fn()
 ```
 
 ### `ModelFactory`

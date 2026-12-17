@@ -4,7 +4,7 @@ These tests define the expected behavior for autoregressive model training inclu
 - Teacher forcing training
 - Scheduled sampling for reducing exposure bias
 - Label smoothing for regularization
-- Causal masking utilities
+- Padding masks
 - Text generation with various sampling strategies
 
 References:
@@ -15,11 +15,24 @@ References:
 
 from __future__ import annotations
 
+import math
+
 import jax
 import jax.numpy as jnp
 import optax
 import pytest
 from flax import nnx
+
+from artifex.generative_models.core.configuration import (
+    TransformerConfig,
+    TransformerNetworkConfig,
+)
+from artifex.generative_models.models.autoregressive import TransformerAutoregressiveModel
+from artifex.generative_models.training.trainers import (
+    AutoregressiveTrainer,
+    AutoregressiveTrainingConfig,
+    create_padding_mask,
+)
 
 
 # =============================================================================
@@ -40,21 +53,26 @@ class SimpleAutoregressiveModel(nnx.Module):
         self.output = nnx.Linear(hidden_size, vocab_size, rngs=rngs)
         self.vocab_size = vocab_size
 
-    def __call__(self, input_ids: jax.Array, mask: jax.Array | None = None) -> jax.Array:
+    def __call__(
+        self,
+        input_ids: jax.Array,
+        mask: jax.Array | None = None,
+        rngs: nnx.Rngs | None = None,
+    ) -> dict[str, jax.Array]:
         """Forward pass returning logits.
 
         Args:
             input_ids: Token IDs, shape (batch, seq_length).
-            mask: Optional attention mask (unused in simple model).
+            mask: Optional padding mask (unused in simple model).
+            rngs: Dropout keys (unused in simple model).
 
         Returns:
-            Logits of shape (batch, seq_length, vocab_size).
+            A dict whose logits have shape (batch, seq_length, vocab_size).
         """
-        del mask  # Unused in simple model
+        del mask, rngs  # Unused in simple model
         x = self.embed(input_ids)
         x = nnx.relu(self.linear(x))
-        logits = self.output(x)
-        return logits
+        return {"logits": self.output(x)}
 
 
 @pytest.fixture
@@ -86,35 +104,23 @@ class TestAutoregressiveTrainingConfig:
 
     def test_config_exists(self) -> None:
         """AutoregressiveTrainingConfig should be importable."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainingConfig,
-        )
-
         assert AutoregressiveTrainingConfig is not None
 
     def test_config_default_values(self) -> None:
         """AutoregressiveTrainingConfig should have sensible defaults."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainingConfig,
-        )
-
         config = AutoregressiveTrainingConfig()
         assert config.use_teacher_forcing is True
         assert config.scheduled_sampling == "none"
         assert config.sampling_warmup_steps == 0
         assert config.sampling_decay_steps == 10000
+        assert config.sampling_decay_rate is None
         assert config.min_teacher_forcing_prob == 0.0
         assert config.label_smoothing == 0.0
-        assert config.use_causal_mask is True
         assert config.pad_token_id is None
         assert config.ignore_index == -100
 
     def test_config_custom_values(self) -> None:
         """AutoregressiveTrainingConfig should accept custom values."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainingConfig,
-        )
-
         config = AutoregressiveTrainingConfig(
             use_teacher_forcing=True,
             scheduled_sampling="linear",
@@ -122,7 +128,6 @@ class TestAutoregressiveTrainingConfig:
             sampling_decay_steps=5000,
             min_teacher_forcing_prob=0.1,
             label_smoothing=0.1,
-            use_causal_mask=True,
             pad_token_id=0,
             ignore_index=-100,
         )
@@ -135,57 +140,43 @@ class TestAutoregressiveTrainingConfig:
 
     def test_config_all_sampling_schedules(self) -> None:
         """AutoregressiveTrainingConfig should support all sampling schedules."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainingConfig,
-        )
-
-        for schedule in ["none", "linear", "exponential", "inverse_sigmoid"]:
-            config = AutoregressiveTrainingConfig(scheduled_sampling=schedule)
+        rates = {"none": None, "linear": None, "exponential": 0.999, "inverse_sigmoid": 1000.0}
+        for schedule, rate in rates.items():
+            config = AutoregressiveTrainingConfig(
+                scheduled_sampling=schedule, sampling_decay_rate=rate
+            )
             assert config.scheduled_sampling == schedule
 
+    @pytest.mark.parametrize(
+        "options",
+        [
+            {"scheduled_sampling": "exponential"},
+            {"scheduled_sampling": "exponential", "sampling_decay_rate": 1.0},
+            {"scheduled_sampling": "inverse_sigmoid"},
+            {"scheduled_sampling": "inverse_sigmoid", "sampling_decay_rate": 0.5},
+        ],
+    )
+    def test_a_decay_rate_outside_its_schedule_is_refused(self, options: dict) -> None:
+        """The exponential needs k < 1 and the inverse sigmoid k >= 1 (Bengio et al. 2015)."""
+        with pytest.raises(ValueError, match="sampling_decay_rate"):
+            AutoregressiveTrainingConfig(**options)
+
+    def test_a_schedule_without_teacher_forcing_is_refused(self) -> None:
+        """A schedule decays teacher forcing, so there has to be some."""
+        with pytest.raises(ValueError, match="use_teacher_forcing"):
+            AutoregressiveTrainingConfig(use_teacher_forcing=False, scheduled_sampling="linear")
+
 
 # =============================================================================
-# Causal Mask Tests
+# Padding Mask Tests
 # =============================================================================
 
 
-class TestCausalMask:
-    """Tests for causal masking utilities."""
-
-    def test_create_causal_mask_shape(self) -> None:
-        """create_causal_mask should return correct shape."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            create_causal_mask,
-        )
-
-        mask = create_causal_mask(8)
-        assert mask.shape == (8, 8)
-
-    def test_create_causal_mask_lower_triangular(self) -> None:
-        """create_causal_mask should be lower triangular."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            create_causal_mask,
-        )
-
-        mask = create_causal_mask(4)
-
-        # Check it's lower triangular (True on and below diagonal)
-        expected = jnp.array(
-            [
-                [True, False, False, False],
-                [True, True, False, False],
-                [True, True, True, False],
-                [True, True, True, True],
-            ]
-        )
-        assert jnp.array_equal(mask, expected)
+class TestPaddingMask:
+    """Tests for the padding mask."""
 
     def test_create_padding_mask(self) -> None:
         """create_padding_mask should mask padding tokens."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            create_padding_mask,
-        )
-
         tokens = jnp.array([[1, 2, 3, 0, 0], [4, 5, 0, 0, 0]])  # 0 is padding
         mask = create_padding_mask(tokens, pad_token_id=0)
 
@@ -196,18 +187,6 @@ class TestCausalMask:
             ]
         )
         assert jnp.array_equal(mask, expected)
-
-    def test_create_combined_mask(self) -> None:
-        """create_combined_mask should combine causal and padding masks."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            create_combined_mask,
-        )
-
-        tokens = jnp.array([[1, 2, 3, 0]])  # 0 is padding
-        mask = create_combined_mask(tokens, pad_token_id=0)
-
-        # Shape should be (batch, 1, seq, seq) for broadcasting
-        assert mask.shape == (1, 1, 4, 4)
 
 
 # =============================================================================
@@ -220,11 +199,6 @@ class TestScheduledSampling:
 
     def test_no_sampling_returns_one(self) -> None:
         """No scheduled sampling should always return 1.0."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainer,
-            AutoregressiveTrainingConfig,
-        )
-
         config = AutoregressiveTrainingConfig(scheduled_sampling="none")
         trainer = AutoregressiveTrainer(config)
 
@@ -234,11 +208,6 @@ class TestScheduledSampling:
 
     def test_linear_sampling_warmup(self) -> None:
         """Linear sampling should respect warmup period."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainer,
-            AutoregressiveTrainingConfig,
-        )
-
         config = AutoregressiveTrainingConfig(
             scheduled_sampling="linear",
             sampling_warmup_steps=100,
@@ -253,11 +222,6 @@ class TestScheduledSampling:
 
     def test_linear_sampling_decay(self) -> None:
         """Linear sampling should decay linearly after warmup."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainer,
-            AutoregressiveTrainingConfig,
-        )
-
         config = AutoregressiveTrainingConfig(
             scheduled_sampling="linear",
             sampling_warmup_steps=0,
@@ -271,57 +235,36 @@ class TestScheduledSampling:
         assert trainer.get_teacher_forcing_prob(50) == pytest.approx(0.5)
         assert trainer.get_teacher_forcing_prob(100) == pytest.approx(0.0)
 
-    def test_exponential_sampling_decay(self) -> None:
-        """Exponential sampling should decay exponentially."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainer,
-            AutoregressiveTrainingConfig,
-        )
-
+    @pytest.mark.parametrize("step", [0, 1, 500, 5000])
+    def test_exponential_sampling_decay(self, step: int) -> None:
+        """The probability is k ** i in the steps since the warmup."""
         config = AutoregressiveTrainingConfig(
-            scheduled_sampling="exponential",
-            sampling_warmup_steps=0,
-            sampling_decay_steps=100,
-            min_teacher_forcing_prob=0.01,
+            scheduled_sampling="exponential", sampling_warmup_steps=10, sampling_decay_rate=0.999
         )
-        trainer = AutoregressiveTrainer(config)
+        probability = AutoregressiveTrainer(config).get_teacher_forcing_prob(step + 10)
 
-        # Should decay exponentially
-        prob_start = trainer.get_teacher_forcing_prob(0)
-        prob_mid = trainer.get_teacher_forcing_prob(50)
-        prob_end = trainer.get_teacher_forcing_prob(100)
+        # k ** i is exp(i log k): one rounding in each factor of the exponent, scaled by it.
+        exponent = step * math.log(0.999)
+        tolerance = (4 + 4 * abs(exponent)) * float(jnp.finfo(jnp.float32).eps)
+        assert float(probability) == pytest.approx(math.exp(exponent), rel=tolerance)
 
-        assert prob_start > prob_mid > prob_end
-        assert prob_end >= config.min_teacher_forcing_prob
-
-    def test_inverse_sigmoid_sampling(self) -> None:
-        """Inverse sigmoid sampling should have smooth S-shaped decay."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainer,
-            AutoregressiveTrainingConfig,
-        )
-
+    @pytest.mark.parametrize("step", [0, 1, 7000, 100000])
+    def test_inverse_sigmoid_sampling(self, step: int) -> None:
+        """The probability is k / (k + exp(i / k)), which starts at k / (k + 1)."""
+        rate = 1000.0
         config = AutoregressiveTrainingConfig(
-            scheduled_sampling="inverse_sigmoid",
-            sampling_warmup_steps=0,
-            sampling_decay_steps=100,
-            min_teacher_forcing_prob=0.0,
+            scheduled_sampling="inverse_sigmoid", sampling_decay_rate=rate
         )
-        trainer = AutoregressiveTrainer(config)
+        probability = AutoregressiveTrainer(config).get_teacher_forcing_prob(step)
 
-        # Should decay smoothly
-        prob_start = trainer.get_teacher_forcing_prob(0)
-        prob_end = trainer.get_teacher_forcing_prob(100)
-
-        assert prob_start > prob_end
+        # sigmoid(log k - i / k): the exponent's rounding errors scale with its terms.
+        terms = math.log(rate) + step / rate
+        tolerance = (4 + 4 * terms) * float(jnp.finfo(jnp.float32).eps)
+        expected = rate / (rate + math.exp(step / rate))
+        assert float(probability) == pytest.approx(expected, rel=tolerance)
 
     def test_min_teacher_forcing_prob_respected(self) -> None:
         """Minimum teacher forcing probability should be respected."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainer,
-            AutoregressiveTrainingConfig,
-        )
-
         config = AutoregressiveTrainingConfig(
             scheduled_sampling="linear",
             sampling_warmup_steps=0,
@@ -333,6 +276,99 @@ class TestScheduledSampling:
         # Even after decay, should not go below min
         prob = trainer.get_teacher_forcing_prob(200)
         assert prob >= 0.2
+
+    def test_without_teacher_forcing_the_probability_is_zero(self) -> None:
+        """``use_teacher_forcing=False`` trains on the model's own tokens throughout."""
+        trainer = AutoregressiveTrainer(AutoregressiveTrainingConfig(use_teacher_forcing=False))
+        assert trainer.get_teacher_forcing_prob(0) == 0.0
+
+
+class _Recorder(nnx.Module):
+    """Predicts each token's successor and keeps the tokens of its last call."""
+
+    def __init__(self, vocab_size: int) -> None:
+        self.vocab_size = vocab_size
+        self.seen = nnx.Variable(jnp.zeros((1, 1), jnp.int32))
+
+    def __call__(
+        self,
+        tokens: jax.Array,
+        mask: jax.Array | None = None,
+        rngs: nnx.Rngs | None = None,
+    ) -> dict[str, jax.Array]:
+        """Logits of the successor."""
+        del mask, rngs
+        self.seen.set_value(tokens)
+        successor = (tokens + 1) % self.vocab_size
+        return {"logits": 10.0 * jax.nn.one_hot(successor, self.vocab_size)}
+
+
+class TestSampledInputs:
+    """What the model is fed when it does not see the ground truth."""
+
+    def test_an_input_is_the_prediction_made_one_position_earlier(self) -> None:
+        """The token at ``t`` comes from the logits at ``t - 1``; the first stays given."""
+        trainer = AutoregressiveTrainer(AutoregressiveTrainingConfig(use_teacher_forcing=False))
+        model = _Recorder(vocab_size=50)
+        tokens = jnp.array([[5, 20, 11, 30, 2]])
+
+        trainer.compute_loss(model, {"input_ids": tokens}, key=jax.random.key(0))
+
+        # The inputs are the first four tokens; position t holds the successor of token t - 1.
+        assert model.seen[...].tolist() == [[5, 6, 21, 12]]
+
+    def test_the_model_receives_its_dropout_key(self) -> None:
+        """A model of this package with dropout trains, and the step's key decides the units."""
+        model = TransformerAutoregressiveModel(
+            TransformerConfig(
+                name="dropout",
+                vocab_size=16,
+                sequence_length=8,
+                dropout_rate=0.5,
+                network=TransformerNetworkConfig(
+                    name="network",
+                    hidden_dims=(8,),
+                    activation="gelu",
+                    embed_dim=8,
+                    num_heads=2,
+                    mlp_ratio=2.0,
+                ),
+                num_layers=1,
+            ),
+            rngs=nnx.Rngs(0),
+        )
+        trainer = AutoregressiveTrainer()
+        batch = {"input_ids": jnp.arange(16).reshape(2, 8)}
+
+        first, again, other = (
+            trainer.compute_loss(model, batch, key=jax.random.key(seed))[0] for seed in (0, 0, 1)
+        )
+
+        assert first == again
+        assert first != other
+
+    def test_tokens_are_chosen_one_by_one(self) -> None:
+        """Part way through the schedule a sequence mixes both sources."""
+        config = AutoregressiveTrainingConfig(scheduled_sampling="linear", sampling_decay_steps=100)
+        model = _Recorder(vocab_size=50)
+        tokens = jnp.full((1, 65), 5)
+        AutoregressiveTrainer(config).compute_loss(
+            model, {"input_ids": tokens}, step=50, key=jax.random.key(0)
+        )
+        assert set(model.seen[...][0].tolist()) == {5, 6}
+
+    @pytest.mark.parametrize(
+        "options", [{"use_teacher_forcing": False}, {"scheduled_sampling": "linear"}]
+    )
+    def test_sampling_without_a_key_is_refused(
+        self, options: dict, simple_autoregressive_model: SimpleAutoregressiveModel
+    ) -> None:
+        """Training falls back to nothing silently."""
+        trainer = AutoregressiveTrainer(AutoregressiveTrainingConfig(**options))
+        with pytest.raises(ValueError, match="key"):
+            trainer.compute_loss(
+                simple_autoregressive_model, {"input_ids": jnp.ones((1, 4), jnp.int32)}
+            )
 
 
 # =============================================================================
@@ -349,11 +385,6 @@ class TestAutoregressiveLossComputation:
         sample_batch: dict,
     ) -> None:
         """compute_loss should return scalar loss."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainer,
-            AutoregressiveTrainingConfig,
-        )
-
         config = AutoregressiveTrainingConfig()
         trainer = AutoregressiveTrainer(config)
 
@@ -368,11 +399,6 @@ class TestAutoregressiveLossComputation:
         sample_batch: dict,
     ) -> None:
         """compute_loss should return expected metrics."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainer,
-            AutoregressiveTrainingConfig,
-        )
-
         config = AutoregressiveTrainingConfig()
         trainer = AutoregressiveTrainer(config)
 
@@ -390,11 +416,6 @@ class TestAutoregressiveLossComputation:
         sample_batch: dict,
     ) -> None:
         """Perplexity should be exp(loss)."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainer,
-            AutoregressiveTrainingConfig,
-        )
-
         config = AutoregressiveTrainingConfig()
         trainer = AutoregressiveTrainer(config)
 
@@ -409,11 +430,6 @@ class TestAutoregressiveLossComputation:
         sample_batch: dict,
     ) -> None:
         """Label smoothing should produce different loss than without."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainer,
-            AutoregressiveTrainingConfig,
-        )
-
         # Without smoothing
         config_no_smooth = AutoregressiveTrainingConfig(label_smoothing=0.0)
         trainer_no_smooth = AutoregressiveTrainer(config_no_smooth)
@@ -447,11 +463,6 @@ class TestAutoregressiveTrainStep:
         sample_batch: dict,
     ) -> None:
         """train_step should update model parameters."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainer,
-            AutoregressiveTrainingConfig,
-        )
-
         config = AutoregressiveTrainingConfig()
         optimizer = nnx.Optimizer(simple_autoregressive_model, optax.adam(1e-3), wrt=nnx.Param)
         trainer = AutoregressiveTrainer(config)
@@ -476,11 +487,6 @@ class TestAutoregressiveTrainStep:
         sample_batch: dict,
     ) -> None:
         """train_step should return loss and metrics."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainer,
-            AutoregressiveTrainingConfig,
-        )
-
         config = AutoregressiveTrainingConfig()
         optimizer = nnx.Optimizer(simple_autoregressive_model, optax.adam(1e-3), wrt=nnx.Param)
         trainer = AutoregressiveTrainer(config)
@@ -508,11 +514,6 @@ class TestAutoregressiveGeneration:
         sample_key: jax.Array,
     ) -> None:
         """generate should return correct shape."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainer,
-            AutoregressiveTrainingConfig,
-        )
-
         config = AutoregressiveTrainingConfig()
         trainer = AutoregressiveTrainer(config)
 
@@ -532,11 +533,6 @@ class TestAutoregressiveGeneration:
         sample_key: jax.Array,
     ) -> None:
         """generate should preserve the prompt at the beginning."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainer,
-            AutoregressiveTrainingConfig,
-        )
-
         config = AutoregressiveTrainingConfig()
         trainer = AutoregressiveTrainer(config)
 
@@ -551,17 +547,34 @@ class TestAutoregressiveGeneration:
         # First 3 tokens should be the prompt
         assert jnp.array_equal(generated[0, :3], prompt[0])
 
+    def test_generate_compiles_once_for_models_of_one_structure(self, monkeypatch) -> None:
+        """Training changes the weights between two generations, not the program."""
+        traces = []
+        forward = SimpleAutoregressiveModel.__call__
+
+        def counted(
+            self: SimpleAutoregressiveModel, *args: jax.Array, **kwargs: jax.Array | None
+        ) -> dict[str, jax.Array]:
+            traces.append(1)
+            return forward(self, *args, **kwargs)
+
+        monkeypatch.setattr(SimpleAutoregressiveModel, "__call__", counted)
+        trainer, prompt = AutoregressiveTrainer(), jnp.array([[1, 2, 3]])
+        first, second = (
+            SimpleAutoregressiveModel(vocab_size=11, hidden_size=7, rngs=nnx.Rngs(seed))
+            for seed in range(2)
+        )
+        trainer.generate(first, prompt, max_length=9, key=jax.random.key(0))
+        traces_of_the_program = len(traces)
+        trainer.generate(second, prompt, max_length=9, key=jax.random.key(0))
+        assert len(traces) == traces_of_the_program
+
     def test_generate_with_temperature(
         self,
         simple_autoregressive_model: SimpleAutoregressiveModel,
         sample_key: jax.Array,
     ) -> None:
         """generate should accept temperature parameter."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainer,
-            AutoregressiveTrainingConfig,
-        )
-
         config = AutoregressiveTrainingConfig()
         trainer = AutoregressiveTrainer(config)
 
@@ -592,11 +605,6 @@ class TestAutoregressiveGeneration:
         sample_key: jax.Array,
     ) -> None:
         """generate should support top-k sampling."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainer,
-            AutoregressiveTrainingConfig,
-        )
-
         config = AutoregressiveTrainingConfig()
         trainer = AutoregressiveTrainer(config)
 
@@ -617,11 +625,6 @@ class TestAutoregressiveGeneration:
         sample_key: jax.Array,
     ) -> None:
         """generate should support nucleus (top-p) sampling."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainer,
-            AutoregressiveTrainingConfig,
-        )
-
         config = AutoregressiveTrainingConfig()
         trainer = AutoregressiveTrainer(config)
 
@@ -650,11 +653,6 @@ class TestAutoregressiveLossFunctionIntegration:
         simple_autoregressive_model: SimpleAutoregressiveModel,
     ) -> None:
         """AutoregressiveTrainer should provide loss_fn compatible with base Trainer."""
-        from artifex.generative_models.training.trainers.autoregressive_trainer import (
-            AutoregressiveTrainer,
-            AutoregressiveTrainingConfig,
-        )
-
         config = AutoregressiveTrainingConfig()
         trainer = AutoregressiveTrainer(config)
 
@@ -680,16 +678,6 @@ class TestAutoregressiveTrainerExports:
 
     def test_exports_from_trainers_init(self) -> None:
         """Autoregressive trainer classes should be exported from trainers __init__."""
-        from artifex.generative_models.training.trainers import (
-            AutoregressiveTrainer,
-            AutoregressiveTrainingConfig,
-            create_causal_mask,
-            create_combined_mask,
-            create_padding_mask,
-        )
-
         assert AutoregressiveTrainer is not None
         assert AutoregressiveTrainingConfig is not None
-        assert create_causal_mask is not None
         assert create_padding_mask is not None
-        assert create_combined_mask is not None

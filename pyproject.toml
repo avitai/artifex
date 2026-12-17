@@ -433,7 +433,7 @@ typeCheckingMode = "standard"
 # Configuration with smart parallel execution and coverage
 # Note: -n auto removed to prevent GPU conflicts. Removed --maxfail=1 to run all tests
 # Canonical coverage values live in [tool.artifex.repo_standards.coverage].
-addopts = "--strict-markers --strict-config --verbose --tb=short --color=yes --durations=10 --disable-warnings --cov=src/artifex --cov-report=term-missing --cov-report=html --cov-fail-under=80 --timeout=300 --json-report --json-report-file=temp/test-results.json --json-report-indent=2"
+addopts = "--ignore=tests/examples --strict-markers --strict-config --verbose --tb=short --color=yes --durations=10 --disable-warnings --cov=src/artifex --cov-report=term-missing --cov-report=html --cov-fail-under=80 --timeout=300 --json-report --json-report-file=temp/test-results.json --json-report-indent=2"
 cache_dir = ".pytest_cache"
 # Additional settings
 console_output_style = "progress"
@@ -687,7 +687,7 @@ max-complexity = 10
 "src/artifex/generative_models/core/sampling/mcmc.py" = ["PLR0913"]
 "src/artifex/generative_models/core/sampling/ode.py" = ["PLR0913"]
 "src/artifex/generative_models/core/sampling/sde.py" = ["PLR0913"]
-"src/artifex/generative_models/extensions/base/extensions.py" = ["ARG002", "PLR0911", "RET505"]
+"src/artifex/generative_models/extensions/base/extensions.py" = ["ARG002"]
 "src/artifex/generative_models/extensions/nlp/embeddings.py" = ["C901", "RET504"]
 "src/artifex/generative_models/extensions/protein/backbone.py" = ["ARG002", "RET504"]
 "src/artifex/generative_models/extensions/protein/constraints.py" = ["ANN001", "ANN003", "ANN202", "ANN204", "ARG002", "C901", "PLR0915", "RET504", "RET505"]
@@ -777,11 +777,11 @@ max-complexity = 10
 "src/artifex/generative_models/models/gan/patchgan.py" = ["ANN204"]
 "src/artifex/generative_models/models/gan/stylegan3.py" = ["ANN003", "ANN204", "B007", "PLR0402", "RET504"]
 "src/artifex/generative_models/models/gan/wgan.py" = ["ANN001", "ANN202", "ANN204", "ARG002", "PLR0402", "RET504"]
-"src/artifex/generative_models/models/geometric/base.py" = ["ANN003", "ANN204"]
-"src/artifex/generative_models/models/geometric/graph.py" = ["ANN003", "ANN204", "B009", "RET504"]
+"src/artifex/generative_models/models/geometric/base.py" = ["ANN204"]
+"src/artifex/generative_models/models/geometric/graph.py" = ["ANN204", "B009", "RET504"]
 "src/artifex/generative_models/models/geometric/mesh.py" = ["ANN001", "ANN003", "ANN202", "ANN204", "ARG002", "PLR5501"]
-"src/artifex/generative_models/models/geometric/point_cloud.py" = ["ANN003", "ANN204", "ARG002", "B007", "C901", "PLR0912", "PLR0915", "TRY400"]
-"src/artifex/generative_models/models/geometric/protein_graph.py" = ["ANN003", "ANN204", "RET504"]
+"src/artifex/generative_models/models/geometric/point_cloud.py" = ["ANN204", "ARG002", "B007", "C901", "PLR0912", "PLR0915", "TRY400"]
+"src/artifex/generative_models/models/geometric/protein_graph.py" = ["ANN204", "RET504"]
 "src/artifex/generative_models/models/geometric/protein_point_cloud.py" = ["ANN204", "ARG002", "RET504"]
 "src/artifex/generative_models/models/geometric/voxel.py" = ["ANN001", "ANN003", "ANN204", "ARG002", "B007", "B905"]
 "src/artifex/generative_models/models/vae/base.py" = ["ARG002", "RET505"]
@@ -801,7 +801,7 @@ max-complexity = 10
 "src/artifex/generative_models/training/rl/rewards.py" = ["B905", "RET505"]
 "src/artifex/generative_models/training/rl/types.py" = ["PLR0913"]
 "src/artifex/generative_models/training/schedulers/factory.py" = ["ANN001", "ANN202", "C901", "PLR0911", "PLR0912", "PLR1714", "RET505"]
-"src/artifex/generative_models/training/trainer.py" = ["ANN204", "B004", "C901", "PLR0912", "PLR0913"]
+"src/artifex/generative_models/training/trainer.py" = ["ANN204", "C901", "PLR0912", "PLR0913"]
 "src/artifex/generative_models/training/trainers/autoregressive_trainer.py" = ["PLR0913"]
 "src/artifex/generative_models/training/trainers/energy_trainer.py" = ["PLR0913", "RET504"]
 "src/artifex/generative_models/training/trainers/gan_trainer.py" = ["PLR0913"]
@@ -814,9 +814,8 @@ max-complexity = 10
 convention = "google"
 
 [tool.substrax.examples]
-# Bazel's "short" test timeout. The one example that runs, advanced_training_example, took 3.5 and
-# 3.7 s on one CPU as its notebook, kernel start included (its page, 2026-11-24), under the 30 s
-# floor of "moderate". A rebuilt example needing more gets its own budgets entry.
+# Bazel's "short" test timeout. Each example that runs records its duration on its page, kernel
+# start included. A rebuilt example needing more than this gets its own budgets entry.
 budget_seconds = 60
 # Where a generated page links its example's script and notebook.
 source_url = "https://github.com/avitai/artifex/blob/main"

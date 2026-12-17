@@ -19,15 +19,30 @@ Training VAEs requires balancing reconstruction quality against latent space reg
 ## Quick Start
 
 ```python
-from artifex.generative_models.training.trainers import (
-    VAETrainer,
-    VAETrainingConfig,
-)
-from flax import nnx
+import jax
 import optax
+from flax import nnx
+
+from artifex.generative_models.core.configuration import DecoderConfig, EncoderConfig, VAEConfig
+from artifex.generative_models.factory import create_model
+from artifex.generative_models.training.trainers import VAETrainer, VAETrainingConfig
 
 # Create model and optimizer
-model = create_vae_model(rngs=nnx.Rngs(0))
+encoder = EncoderConfig(
+    name="encoder",
+    input_shape=(28, 28, 1),
+    latent_dim=16,
+    hidden_dims=(128, 64),
+    activation="relu",
+)
+decoder = DecoderConfig(
+    name="decoder",
+    latent_dim=16,
+    output_shape=(28, 28, 1),
+    hidden_dims=(64, 128),
+    activation="relu",
+)
+model = create_model(VAEConfig(name="vae", encoder=encoder, decoder=decoder), rngs=nnx.Rngs(0))
 optimizer = nnx.Optimizer(model, optax.adam(1e-4), wrt=nnx.Param)
 
 # Configure VAE-specific training
@@ -38,14 +53,18 @@ config = VAETrainingConfig(
     free_bits=0.5,
 )
 
-trainer = VAETrainer(config)
+vae_trainer = VAETrainer(config)
 
-# Training loop
-for step, batch in enumerate(train_loader):
-    loss, metrics = trainer.train_step(model, optimizer, batch, step=step, loss_type="bce")
-    if step % 100 == 0:
-        print(f"Step {step}: loss={metrics['loss']:.4f}, "
-              f"recon={metrics['reconstruction_loss']:.4f}, kl={metrics['kl_loss']:.4f}")
+# The trainer is a module: compile the method of the class and pass the trainer to it
+train_step = nnx.jit(VAETrainer.train_step)
+
+# Training loop, with random images in place of a data loader
+images = jax.random.uniform(jax.random.key(0), (64, 28, 28, 1))
+for step in range(4):
+    batch = {"image": images[16 * step : 16 * (step + 1)]}
+    loss, metrics = train_step(vae_trainer, model, optimizer, batch, step=step)
+    print(f"Step {step}: loss={metrics['loss']:.4f}, "
+          f"recon={metrics['reconstruction_loss']:.4f}, kl={metrics['kl_loss']:.4f}")
 ```
 
 ## Configuration
@@ -153,25 +172,28 @@ The free bits constraint ensures each latent dimension carries at least the spec
 
 ## Integration with Base Trainer
 
-The VAE Trainer provides a step-aware `create_loss_fn()` closure for integration with the base
-Trainer's callbacks, checkpointing, and logging infrastructure:
+`create_loss_fn()` returns a step-aware objective, called as `(model, batch, rng, step)`, which the
+base Trainer runs with its callbacks, checkpoints and logging:
 
 ```python
+from artifex.generative_models.core.configuration import OptimizerConfig, TrainingConfig
 from artifex.generative_models.training import Trainer
-from artifex.generative_models.training.callbacks import CallbackList
-from artifex.generative_models.training.trainers import VAETrainer, VAETrainingConfig
 from artifex.generative_models.training.callbacks import (
+    CallbackList,
     EarlyStoppingCallback,
     EarlyStoppingConfig,
     ModelCheckpoint,
     CheckpointConfig,
 )
 
-# Create VAE-specific trainer
-vae_config = VAETrainingConfig(kl_annealing="cyclical", beta=4.0)
-vae_trainer = VAETrainer(vae_config)
+training_config = TrainingConfig(
+    name="vae_run",
+    batch_size=16,
+    num_epochs=1,
+    optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-4),
+)
 
-# Create an explicit step-aware objective closure
+# Create the step-aware objective
 loss_fn = vae_trainer.create_loss_fn()
 
 # Use with base Trainer for callbacks
@@ -188,37 +210,29 @@ trainer = Trainer(
 )
 ```
 
+The trainer adds the loss of each extension in `model.extensions`. See the
+[extensions guide](../guides/extensions.md).
+
 ## Model Requirements
 
-The VAE Trainer expects models with the following interface:
+The trainer calls `model(x)` with the batch's `"image"` or `"data"` entry and reads three entries
+of the dictionary it returns, as the models of the VAE family do. Anything other than a dictionary
+raises `TypeError`.
 
-```python
-class VAEModel(nnx.Module):
-    def __call__(self, x: jax.Array) -> tuple[jax.Array, jax.Array, jax.Array]:
-        """Forward pass returning (reconstruction, mean, logvar).
-
-        Args:
-            x: Input data, shape (batch, ...).
-
-        Returns:
-            Tuple of:
-                - recon_x: Reconstructed data, shape (batch, ...)
-                - mean: Latent mean, shape (batch, latent_dim)
-                - logvar: Latent log-variance, shape (batch, latent_dim)
-        """
-        ...
-```
+| Key | Shape | Description |
+|-----|-------|-------------|
+| `reconstructed` | `(batch, ...)`, as the input | Reconstructed data |
+| `mean` | `(batch, latent_dim)` | Latent mean |
+| `log_var` | `(batch, latent_dim)` | Latent log-variance |
 
 ## Reconstruction Loss Types
 
-The trainer supports MSE and BCE reconstruction losses:
+`loss_type` selects the reconstruction loss of `train_step`, `compute_loss` and
+`create_loss_fn`: `"mse"` (the default), `"mae"` or `"bce"`. `"bce"` takes probabilities, so the
+input and the reconstruction both lie in [0, 1].
 
 ```python
-# Mean Squared Error (default, for continuous data)
-loss, metrics = trainer.train_step(model, optimizer, batch, step=100, loss_type="mse")
-
-# Binary Cross-Entropy (for images normalized to [0, 1])
-loss, metrics = trainer.train_step(model, optimizer, batch, step=100, loss_type="bce")
+loss, metrics = vae_trainer.compute_loss(model, batch, step=100, loss_type="mae")
 ```
 
 ## Training Metrics

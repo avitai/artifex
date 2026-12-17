@@ -51,17 +51,15 @@ from datarax.core.data_source import DataSourceModule
 from datarax.core.element_batch import Batch
 from flax import nnx
 
-
-# Type alias for loss function signature
-# Note: step is passed dynamically to support KL annealing and other schedules
-LossFn = Callable[
-    [nnx.Module, dict[str, Any], jax.Array, jax.Array],  # (model, batch, rng, step)
-    tuple[jax.Array, dict[str, jax.Array]],
-]
+from artifex.generative_models.training.objective import (
+    LossFn,
+    objective_module,
+    objective_value_and_grad,
+)
 
 
 _TrainStepFn = Callable[
-    [nnx.Module, nnx.Optimizer, dict[str, Any], jax.Array, jax.Array],
+    [tuple[nnx.Module, nnx.Module | None], nnx.Optimizer, dict[str, Any], jax.Array, jax.Array],
     tuple[jax.Array, dict[str, jax.Array]],
 ]
 
@@ -82,7 +80,7 @@ def _create_train_step(loss_fn: LossFn) -> _TrainStepFn:
 
     @nnx.jit
     def train_step(
-        model: nnx.Module,
+        model_and_objective: tuple[nnx.Module, nnx.Module | None],
         optimizer: nnx.Optimizer,
         batch: dict[str, Any],
         step_rng: jax.Array,
@@ -93,10 +91,10 @@ def _create_train_step(loss_fn: LossFn) -> _TrainStepFn:
             msg = "Cached streaming train step invoked after its loss_fn was garbage collected."
             raise RuntimeError(msg)
 
-        def compute_loss(m: nnx.Module) -> tuple[jax.Array, dict[str, jax.Array]]:
-            return resolved_loss_fn(m, batch, step_rng, step)
-
-        (loss, metrics), grads = nnx.value_and_grad(compute_loss, has_aux=True)(model)
+        model, objective = model_and_objective
+        (loss, metrics), grads = objective_value_and_grad(
+            model, resolved_loss_fn if objective is None else objective, batch, step_rng, step
+        )
         optimizer.update(model, grads)
 
         return loss, metrics
@@ -180,8 +178,9 @@ def train_epoch_streaming(
         optimizer: NNX optimizer
         data_iterator: Iterator yielding batch dicts, or a datarax ``Pipeline``
         rng: Epoch RNG key
-        loss_fn: Step-aware objective closure. Signature:
-            (model, batch, rng, step) -> (loss, metrics)
+        loss_fn: Step-aware objective. Signature:
+            (model, batch, rng, step) -> (loss, metrics). The state of an objective that
+            is an ``nnx.Module`` is updated in place.
         base_step: Starting step number
 
     Returns:
@@ -199,6 +198,7 @@ def train_epoch_streaming(
     """
     # Reuse cached JIT-compiled train step across epochs for the same loss_fn
     train_step = _get_or_create_train_step(loss_fn)
+    objective = objective_module(loss_fn)
 
     metric_totals: dict[str, jax.Array] | None = None
     step = base_step
@@ -209,7 +209,9 @@ def train_epoch_streaming(
     for batch in data_iterator:
         batch_data: dict[str, Any] = batch.data if isinstance(batch, Batch) else batch
         rng, step_rng = jax.random.split(rng)
-        _loss, metrics = train_step(model, optimizer, batch_data, step_rng, jnp.array(step))
+        _loss, metrics = train_step(
+            (model, objective), optimizer, batch_data, step_rng, jnp.array(step)
+        )
         if metric_totals is None:
             metric_totals = {key: jnp.zeros_like(value) for key, value in metrics.items()}
         metric_totals = jax.tree.map(lambda a, b: a + b, metric_totals, metrics)

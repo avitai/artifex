@@ -81,13 +81,12 @@ class BondLengthExtension(ConstraintExtension):
             "extension_type": "bond_length",
         }
 
-    def loss_fn(self, batch: dict[str, Any], model_outputs: Any, **kwargs: Any) -> jax.Array:
+    def loss_fn(self, batch: dict[str, Any], model_outputs: Any) -> jax.Array:
         """Calculate bond length loss.
 
         Args:
             batch: Batch of data.
             model_outputs: Outputs from the model.
-            **kwargs: Additional keyword arguments.
 
         Returns:
             Bond length constraint loss.
@@ -97,7 +96,7 @@ class BondLengthExtension(ConstraintExtension):
         mask = self._extract_mask(batch)
 
         # Calculate bond length loss
-        return self.weight * self._calculate_bond_length_loss(coords, mask)
+        return self._calculate_bond_length_loss(coords, mask)
 
     def _extract_coordinates(self, outputs: Any) -> jax.Array:
         """Extract coordinates from model outputs.
@@ -306,13 +305,12 @@ class BondAngleExtension(ConstraintExtension):
             "extension_type": "bond_angle",
         }
 
-    def loss_fn(self, batch: dict[str, Any], model_outputs: Any, **kwargs: Any) -> jax.Array:
+    def loss_fn(self, batch: dict[str, Any], model_outputs: Any) -> jax.Array:
         """Calculate bond angle loss.
 
         Args:
             batch: Batch of data.
             model_outputs: Outputs from the model.
-            **kwargs: Additional keyword arguments.
 
         Returns:
             Bond angle constraint loss.
@@ -322,7 +320,7 @@ class BondAngleExtension(ConstraintExtension):
         mask = self._extract_mask(batch)
 
         # Calculate bond angle loss
-        return self.weight * self._calculate_bond_angle_loss(coords, mask)
+        return self._calculate_bond_angle_loss(coords, mask)
 
     def _extract_coordinates(self, outputs: Any) -> jax.Array:
         """Extract coordinates from model outputs.

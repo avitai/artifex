@@ -46,8 +46,6 @@ Example:
 from artifex.generative_models.training.trainers.autoregressive_trainer import (
     AutoregressiveTrainer,
     AutoregressiveTrainingConfig,
-    create_causal_mask,
-    create_combined_mask,
     create_padding_mask,
 )
 from artifex.generative_models.training.trainers.diffusion_trainer import (
@@ -93,7 +91,5 @@ __all__ = [
     # Autoregressive
     "AutoregressiveTrainer",
     "AutoregressiveTrainingConfig",
-    "create_causal_mask",
     "create_padding_mask",
-    "create_combined_mask",
 ]

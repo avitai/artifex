@@ -20,7 +20,6 @@ modality-agnostic generative models.
 - `EvaluationExtension`
 - `CallbackExtension`
 - `ModalityExtension`
-- `ExtensionDict`
 
 ## Imported Config Types
 
@@ -31,6 +30,11 @@ Imported config types remain owned by `artifex.generative_models.core.configurat
 ### `Extension`
 
 - `is_enabled()`
+- `get_weight()`
+
+### `LossExtension`
+
+- `loss_fn()`
 
 ### `ModelExtension`
 
@@ -51,11 +55,6 @@ Imported config types remain owned by `artifex.generative_models.core.configurat
 - `modify_score()`
 - `filter_samples()`
 
-### `LossExtension`
-
-- `compute_loss()`
-- `get_weight_at_step()`
-
 ### `EvaluationExtension`
 
 - `compute_metrics()`
@@ -72,7 +71,3 @@ Imported config types remain owned by `artifex.generative_models.core.configurat
 - `preprocess()`
 - `postprocess()`
 - `get_input_spec()`
-
-### `ExtensionDict`
-
-- `__contains__()`

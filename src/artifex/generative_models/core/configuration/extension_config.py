@@ -11,7 +11,8 @@ Key Design Decisions:
 """
 
 import dataclasses
-from typing import Literal
+from collections.abc import Callable
+from typing import Any, Literal
 
 from .base_dataclass import BaseConfig
 from .validation import (
@@ -32,17 +33,19 @@ class ExtensionConfig(BaseConfig):
     """Base configuration for all extensions.
 
     Attributes:
-        weight: Weight for the extension's contribution to loss (default: 1.0).
+        weight: Weight of the extension's loss: a number, or a schedule of the training
+            step such as an ``optax`` one (default: 1.0).
         enabled: Whether the extension is enabled (default: True).
     """
 
-    weight: float = 1.0
+    weight: float | Callable[[Any], Any] = 1.0
     enabled: bool = True
 
     def __post_init__(self) -> None:
         """Validate extension configuration."""
         super(ExtensionConfig, self).__post_init__()
-        validate_non_negative_float(self.weight, "weight")
+        if not callable(self.weight):
+            validate_non_negative_float(self.weight, "weight")
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -153,33 +156,6 @@ class SamplingExtensionConfig(ExtensionConfig):
         super(SamplingExtensionConfig, self).__post_init__()
         validate_non_negative_float(self.guidance_scale, "guidance_scale")
         validate_non_negative_float(self.temperature, "temperature")
-
-
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
-class LossExtensionConfig(ExtensionConfig):
-    """Configuration for loss extensions.
-
-    Loss extensions provide modular loss components.
-
-    Attributes:
-        weight_schedule: Schedule for weight adjustment during training.
-        warmup_steps: Number of warmup steps before full weight.
-    """
-
-    weight_schedule: Literal["constant", "linear", "cosine", "exponential"] = "constant"
-    warmup_steps: int = 0
-
-    def __post_init__(self) -> None:
-        """Validate loss extension configuration."""
-        super(LossExtensionConfig, self).__post_init__()
-        if self.warmup_steps < 0:
-            raise ValueError(f"warmup_steps must be non-negative, got {self.warmup_steps}")
-
-        valid_schedules = {"constant", "linear", "cosine", "exponential"}
-        if self.weight_schedule not in valid_schedules:
-            raise ValueError(
-                f"weight_schedule must be one of {valid_schedules}, got {self.weight_schedule}"
-            )
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)

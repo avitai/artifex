@@ -6,6 +6,7 @@ families are imported from their own modules, such as ``extensions.registry`` an
 """
 
 from artifex.generative_models.extensions.base import (
+    add_extension_losses,
     AugmentationExtension,
     box_project,
     BoxConstraintExtension,
@@ -13,12 +14,13 @@ from artifex.generative_models.extensions.base import (
     ConstraintExtension,
     EvaluationExtension,
     Extension,
-    ExtensionDict,
+    extension_losses,
     flat_bottom_excess,
     flat_bottom_penalty,
     FlatBottomConstraintExtension,
     LossExtension,
     ModalityExtension,
+    model_extensions,
     ModelExtension,
     PotentialGuidanceExtension,
     SamplingExtension,
@@ -27,7 +29,6 @@ from artifex.generative_models.extensions.base import (
 
 __all__ = [
     "Extension",
-    "ExtensionDict",
     "ModelExtension",
     "ConstraintExtension",
     "BoxConstraintExtension",
@@ -39,6 +40,9 @@ __all__ = [
     "AugmentationExtension",
     "SamplingExtension",
     "LossExtension",
+    "add_extension_losses",
+    "extension_losses",
+    "model_extensions",
     "EvaluationExtension",
     "CallbackExtension",
     "ModalityExtension",

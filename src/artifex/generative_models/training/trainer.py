@@ -21,22 +21,31 @@ from artifex.generative_models.core.configuration import (
     SchedulerConfig,
     TrainingConfig,
 )
-from artifex.generative_models.extensions.base import CallbackExtension, Extension
+from artifex.generative_models.extensions.base import (
+    CallbackExtension,
+    Extension,
+    LossExtension,
+)
 from artifex.generative_models.training.callbacks import CallbackList
 from artifex.generative_models.training.loops.streaming import create_data_pipeline
+from artifex.generative_models.training.objective import (
+    evaluate_objective,
+    LossFn,
+    objective_module,
+    objective_state,
+    objective_value_and_grad,
+    require_separate_state,
+)
 from artifex.generative_models.training.optimizers import create_optimizer
 from artifex.generative_models.training.schedulers import create_scheduler
 from artifex.generative_models.utils.logging import Logger, MetricsLogger
 
 
-TrainerLossFn = Callable[
-    [nnx.Module, dict[str, Any], jax.Array, jax.Array],
-    tuple[jax.Array, dict[str, Any]],
-]
-
-
 # The record's producer: this package and its installed version.
 _PRODUCER = Producer(name="artifex", version=version("avitai-artifex"))
+
+# The entry of the ``extensions`` checkpoint item that holds the objective's own state.
+_OBJECTIVE_ENTRY = "objective"
 
 # The schedule field the run supplies when the configuration leaves it unset.
 _HORIZON_FIELDS = {
@@ -57,9 +66,18 @@ class _EpochContext(NamedTuple):
     val_interval: int
 
 
-def _require_no_callbacks(extensions: dict[str, Extension]) -> None:
-    """Refuse callback extensions, whose hooks run through the trainer's callback list."""
+def _require_state_only(extensions: dict[str, Extension]) -> None:
+    """Refuse extensions the trainer would never call, and the name it uses itself."""
+    if _OBJECTIVE_ENTRY in extensions:
+        raise ValueError(
+            f"the extension name {_OBJECTIVE_ENTRY!r} is taken by the objective's state"
+        )
     for name, extension in extensions.items():
+        if isinstance(extension, LossExtension):
+            raise ValueError(
+                f"extension {name!r} takes part in the loss or the forward pass: assign it to "
+                "the model's extensions, where the objective reads it"
+            )
         if isinstance(extension, CallbackExtension):
             raise ValueError(f"extension {name!r} is a callback: pass it in callbacks=")
 
@@ -76,6 +94,12 @@ class Trainer:
 
     The model is passed directly (not extracted params), allowing the objective
     to call model methods that may use internal state like rngs.
+
+    An objective that is itself an ``nnx.Module`` may hold state that the model does not, such
+    as a running average or a fixed reference network: the compiled step updates it, and a
+    checkpoint stores it. The optimizer trains the model's parameters only, so a loss term is
+    assigned to ``model.extensions`` before the trainer is built, and the objective reads it
+    through the model.
     """
 
     def __init__(
@@ -88,7 +112,7 @@ class Trainer:
         workdir: str | None = None,
         rng: jax.Array | None = None,
         *,
-        loss_fn: TrainerLossFn,
+        loss_fn: LossFn,
         metrics_logger: MetricsLogger | None = None,
         logger: Logger | None = None,
         log_callback: Callable | None = None,
@@ -96,6 +120,11 @@ class Trainer:
         extensions: dict[str, Extension] | None = None,
     ):
         """Initialize the trainer.
+
+        ``ValueError`` is raised when ``loss_fn`` holds a Variable of the model or an extension
+        with a parameter, and when ``extensions`` holds a loss, model or callback extension,
+        which the trainer would never call, or uses the name ``objective``, under which a
+        checkpoint keeps the objective's state.
 
         Args:
             model: The NNX model to train (must be nnx.Module).
@@ -111,13 +140,14 @@ class Trainer:
                      It runs inside the compiled step: ``step`` is a traced
                      int32 scalar (use ``jnp`` arithmetic on it, never
                      ``int()``), and Python side effects run at trace time only.
+                     Make it an ``nnx.Module`` when it holds state.
             metrics_logger: Logger for training metrics.
             logger: Artifex logger for general logging.
             log_callback: Callback function for logging.
             callbacks: CallbackList for training lifecycle hooks.
-            extensions: Dictionary mapping extension names to Extension instances.
-                       Extensions can provide auxiliary losses. A ``CallbackExtension``
-                       here raises ``ValueError``: it goes in ``callbacks``.
+            extensions: Extensions that only hold state, which is checkpointed beside the
+                model's. One with a loss or one that changes the forward pass belongs to
+                ``model.extensions``, and a callback to ``callbacks``.
 
         Raises:
             TypeError: If model is not an nnx.Module or training_config is invalid.
@@ -145,6 +175,9 @@ class Trainer:
         self.rng = rng if rng is not None else jax.random.PRNGKey(0)
         if not callable(loss_fn):
             raise TypeError("loss_fn must be callable")
+        require_separate_state(model, loss_fn)
+        self.extensions: dict[str, Extension] = extensions if extensions is not None else {}
+        _require_state_only(self.extensions)
 
         self.loss_fn = loss_fn
         self.metrics_logger = metrics_logger
@@ -160,8 +193,6 @@ class Trainer:
         )
         self.log_callback = log_callback
         self.callbacks = callbacks
-        self.extensions: dict[str, Extension] = extensions if extensions is not None else {}
-        _require_no_callbacks(self.extensions)
 
         # Store training metrics for convenience
         self.train_metrics: list[dict[str, Any]] = []
@@ -175,12 +206,26 @@ class Trainer:
 
         self.optimizer: optax.GradientTransformation | None
         self.opt_state: Any
+        self._give_parameters_their_own_dtype()
         self._set_up_optimizer(optimizer)
 
         # Training state (step counter and rng)
         self.step = 0
         # The compiled gradient step, built on first use (see _build_compiled_step).
         self._compiled_step: Callable[..., tuple[jax.Array, dict[str, Any], Any]] | None = None
+
+    def _give_parameters_their_own_dtype(self) -> None:
+        """Make every parameter strongly typed, so that the step compiles once.
+
+        A parameter made from a Python number, as ``nnx.Param(jnp.array(0.5))``, is weakly
+        typed, and the value the optimizer returns for it is not: the second step would see
+        another input type and compile again.
+        """
+        parameters = nnx.state(self.model, nnx.Param)
+        nnx.update(
+            self.model,
+            jax.tree.map(lambda leaf: jnp.asarray(leaf, dtype=leaf.dtype), parameters),
+        )
 
     def _set_up_optimizer(self, optimizer: optax.GradientTransformation | None) -> None:
         """Take the caller's optimizer, or build one now unless its schedule needs the run.
@@ -327,10 +372,10 @@ class Trainer:
     def _build_compiled_step(self) -> Callable[..., tuple[jax.Array, dict[str, Any], Any]]:
         """Compile the gradient step once: loss, gradients, optimizer update.
 
-        The compiled function takes the model, the extensions, the optimizer
-        state, a batch and ``(step_rng, step_index)``, updates the model in
-        place and returns ``(loss, metrics, new_opt_state)``. Everything with a
-        Python side effect (callbacks, logging, metric history) stays outside.
+        The compiled function takes the model, the objective's module if it is one, the
+        optimizer state, a batch and ``(step_rng, step_index)``, updates both modules in
+        place and returns ``(loss, metrics, new_opt_state)``. Everything with a Python
+        side effect (callbacks, logging, metric history) stays outside.
         """
         loss_fn = self.loss_fn
         optimizer = self._require_optimizer()
@@ -338,35 +383,16 @@ class Trainer:
         @nnx.jit
         def compiled_step(
             model: nnx.Module,
-            extensions: dict[str, Extension],
+            objective: nnx.Module | None,
             opt_state: Any,
             batch: dict[str, Any],
             step_state: tuple[jax.Array, jax.Array],
         ) -> tuple[jax.Array, dict[str, Any], Any]:
             step_rng, step_index = step_state
 
-            def total_loss_fn(model: nnx.Module) -> tuple[jax.Array, dict[str, Any]]:
-                base_loss, base_metrics = loss_fn(model, batch, step_rng, step_index)
-                ext_losses: dict[str, jax.Array] = {}
-                total_ext_loss = jnp.array(0.0)
-                model_outputs = None
-                if extensions:
-                    if hasattr(model, "__call__") and "input" in batch:
-                        model_outputs = model(batch["input"])
-                    else:
-                        encode_fn = getattr(model, "encode", None)
-                        if encode_fn is not None and "input" in batch:
-                            model_outputs = encode_fn(batch["input"])
-                for ext_name, ext in extensions.items():
-                    if ext.is_enabled():
-                        ext_loss_fn = getattr(ext, "loss_fn", None)
-                        if ext_loss_fn is not None:
-                            weighted_loss = ext.weight * ext_loss_fn(batch, model_outputs)
-                            ext_losses[f"{ext_name}_loss"] = weighted_loss
-                            total_ext_loss = total_ext_loss + weighted_loss
-                return base_loss + total_ext_loss, {**base_metrics, **ext_losses}
-
-            (loss, metrics), grads = nnx.value_and_grad(total_loss_fn, has_aux=True)(model)
+            (loss, metrics), grads = objective_value_and_grad(
+                model, loss_fn if objective is None else objective, batch, step_rng, step_index
+            )
             param_grads = cast(optax.Updates, nnx.state(grads, nnx.Param))
             params = cast(optax.Params, nnx.state(model, nnx.Param))
             updates, new_opt_state = optimizer.update(param_grads, opt_state, params)
@@ -378,15 +404,14 @@ class Trainer:
     def train_step(self, batch: dict[str, Any]) -> dict[str, Any]:
         """Execute a single training step through the compiled gradient step.
 
-        The step (base loss plus enabled extension losses, gradients, optimizer
-        update) is compiled once per batch shape; callbacks, logging and the
-        metric history run around it in Python.
+        The step (loss, gradients, optimizer update) is compiled once per batch
+        shape; callbacks, logging and the metric history run around it in Python.
 
         Args:
             batch: Batch of training data
 
         Returns:
-            Dictionary of training metrics including loss and extension losses
+            Dictionary of training metrics: the loss, the step and what the objective returns
         """
         if self.callbacks is not None:
             self.callbacks.on_batch_begin(self, self.step)
@@ -396,7 +421,7 @@ class Trainer:
             self._compiled_step = self._build_compiled_step()
         loss, metrics, self.opt_state = self._compiled_step(
             self.model,
-            self.extensions,
+            objective_module(self.loss_fn),
             self.opt_state,
             batch,
             (step_rng, jnp.asarray(self.step, dtype=jnp.int32)),
@@ -416,7 +441,7 @@ class Trainer:
         return metrics
 
     def validate_step(self, batch: dict[str, Any]) -> dict[str, Any]:
-        """Execute a single validation step.
+        """Evaluate the objective on one batch; no training state changes but the key.
 
         Args:
             batch: Batch of validation data
@@ -428,7 +453,9 @@ class Trainer:
         self.rng, val_rng = jax.random.split(self.rng)
 
         # Compute validation loss (no gradients needed)
-        loss, metrics = self.loss_fn(self.model, batch, val_rng, jnp.array(self.step))
+        loss, metrics = evaluate_objective(
+            self.model, self.loss_fn, batch, val_rng, jnp.array(self.step)
+        )
 
         metrics = {**metrics, "loss": float(loss), "step": self.step}
 
@@ -613,7 +640,8 @@ class Trainer:
 
         One pass serves every record once; the last batch holds the records left, which may be
         fewer than ``batch_size``. Each batch's metrics weigh in by the records it holds, so
-        the result is the per-record average over ``data``.
+        the result is the per-record average over ``data``. The state of the model and of the
+        objective is left as it was.
 
         Args:
             data: Evaluation data dictionary
@@ -631,7 +659,9 @@ class Trainer:
             if not records:
                 continue
             self.rng, eval_rng = jax.random.split(self.rng)
-            loss, metrics = self.loss_fn(self.model, batch.data, eval_rng, jnp.array(self.step))
+            loss, metrics = evaluate_objective(
+                self.model, self.loss_fn, batch.data, eval_rng, jnp.array(self.step)
+            )
             weighted.append(({**metrics, "loss": float(loss)}, records))
 
         if not weighted:
@@ -647,11 +677,12 @@ class Trainer:
         """Return the checkpoint items, for storing trainer state beside application state.
 
         The items are substrax's ``model``, ``optimizer``, ``rng`` and ``extensions``,
-        as :meth:`save_checkpoint` writes them; the step is the record's. The outer
-        dictionary is new on every call, but the ``model`` and ``extensions`` entries
-        are live ``nnx.State`` views whose Variables belong to the trainer, so
-        assigning to a leaf changes the trainer. Copy the leaves first, for example
-        with ``jax.tree.map(jnp.array, tree)``, when a detached snapshot is needed.
+        as :meth:`save_checkpoint` writes them; the step is the record's. State that the
+        objective holds and the model does not is the ``objective`` entry of
+        ``extensions``. The outer dictionary is new on every call, but the ``model`` and
+        ``extensions`` entries are live ``nnx.State`` views whose Variables belong to the
+        trainer, so assigning to a leaf changes the trainer. Copy the leaves first, for
+        example with ``jax.tree.map(jnp.array, tree)``, when a detached snapshot is needed.
 
         Pass the items as the restore templates to a checkpoint store, validate the
         restored record, then hand the restored items to
@@ -661,11 +692,15 @@ class Trainer:
             The checkpoint items: model, optimizer, RNG and extension state.
         """
         self._require_optimizer()
+        extensions = {name: nnx.state(ext) for name, ext in self.extensions.items()}
+        held_by_objective = objective_state(self.loss_fn)
+        if held_by_objective:
+            extensions[_OBJECTIVE_ENTRY] = held_by_objective
         return {
             "model": nnx.state(self.model),
             "optimizer": self.opt_state,
             "rng": self.rng,
-            "extensions": {name: nnx.state(ext) for name, ext in self.extensions.items()},
+            "extensions": extensions,
         }
 
     def _checkpoint_is_due(self) -> bool:
@@ -693,7 +728,7 @@ class Trainer:
         )
 
     def save_checkpoint(self, step: int | None = None) -> Path:
-        """Save the model, optimizer, RNG and extension state under ``step``.
+        """Save the model, objective, optimizer, RNG and extension state under ``step``.
 
         Args:
             step: Checkpoint step; defaults to the trainer's current step.
@@ -709,7 +744,7 @@ class Trainer:
         return path
 
     def load_checkpoint(self, step: int | None = None) -> None:
-        """Restore the model, optimizer, RNG and extension state from ``step``.
+        """Restore the model, objective, optimizer, RNG and extension state from ``step``.
 
         A ``step`` the directory holds no checkpoint at propagates the store's
         ``CheckpointNotFoundError``, a ``FileNotFoundError``.
@@ -747,6 +782,9 @@ class Trainer:
             step: Checkpoint step the restored state belongs to.
         """
         nnx.update(self.model, payload["model"])
+        objective = objective_module(self.loss_fn)
+        if objective is not None and objective_state(self.loss_fn):
+            nnx.update(objective, payload["extensions"][_OBJECTIVE_ENTRY])
         self.opt_state = payload["optimizer"]
         self.rng = payload["rng"]
         for name, extension_state in payload["extensions"].items():

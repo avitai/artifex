@@ -14,6 +14,7 @@ from artifex.generative_models.core.configuration.geometric_config import (
 from artifex.generative_models.extensions.base import (
     ConstraintExtension,
     Extension,
+    extension_losses,
     ModelExtension,
 )
 
@@ -137,22 +138,16 @@ class GeometricModel(GenerativeModel):
         return processed_outputs, extension_outputs
 
     def get_extension_losses(
-        self, batch: dict[str, Any], model_outputs: Any, **kwargs
+        self, batch: dict[str, Any], model_outputs: Any, *, step: jax.Array | int | None = None
     ) -> dict[str, jax.Array]:
-        """Get losses from all registered extensions.
+        """Get the weighted loss of every enabled extension.
 
         Args:
             batch: Batch of data.
             model_outputs: Outputs from the model.
-            **kwargs: Additional keyword arguments.
+            step: Training step, required when an extension's weight is a schedule.
 
         Returns:
-            dictionary of extension losses.
+            The weighted scalar losses, by extension name.
         """
-        extension_losses = {}
-
-        for name, extension in self.extensions.items():
-            if isinstance(extension, ModelExtension):
-                extension_losses[name] = extension.loss_fn(batch, model_outputs, **kwargs)
-
-        return extension_losses
+        return extension_losses(self.extensions, batch, model_outputs, step=step)
