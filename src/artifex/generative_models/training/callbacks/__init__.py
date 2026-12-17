@@ -2,7 +2,9 @@
 
 The callback protocol, the base class, the callback list and the early-stopping
 callback are substrax's; this package re-exports them next to the checkpoint,
-logging and profiling callbacks that are specific to artifex trainers.
+logging, progress and profiling callbacks that are specific to artifex trainers.
+The TensorBoard callback needs the ``logging`` extra and is imported from
+``artifex.generative_models.training.callbacks.tensorboard``.
 """
 
 from substrax.callbacks import (
@@ -16,16 +18,12 @@ from substrax.callbacks import (
 
 from artifex.generative_models.training.callbacks.checkpoint import (
     CheckpointConfig,
-    CheckpointingTrainer,
     ModelCheckpoint,
 )
 from artifex.generative_models.training.callbacks.logging import (
     LoggerCallback,
     LoggerCallbackConfig,
-    ProgressBarCallback,
-    ProgressBarConfig,
-    TensorBoardLoggerCallback,
-    TensorBoardLoggerConfig,
+    ScalarLogger,
     WandbLoggerCallback,
     WandbLoggerConfig,
 )
@@ -35,11 +33,17 @@ from artifex.generative_models.training.callbacks.profiling import (
     MemoryProfiler,
     ProfilingConfig,
 )
+from artifex.generative_models.training.callbacks.progress import (
+    ProgressBarCallback,
+    ProgressBarConfig,
+)
+from artifex.generative_models.training.callbacks.trainer import SteppedTrainer
 
 
 __all__ = [
     # Base classes
     "TrainerLike",
+    "SteppedTrainer",
     "TrainingCallback",
     "BaseCallback",
     "CallbackList",
@@ -49,14 +53,13 @@ __all__ = [
     # Checkpointing
     "ModelCheckpoint",
     "CheckpointConfig",
-    "CheckpointingTrainer",
     # Logging
     "LoggerCallback",
     "LoggerCallbackConfig",
     "WandbLoggerCallback",
     "WandbLoggerConfig",
-    "TensorBoardLoggerCallback",
-    "TensorBoardLoggerConfig",
+    "ScalarLogger",
+    # Progress
     "ProgressBarCallback",
     "ProgressBarConfig",
     # Profiling

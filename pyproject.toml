@@ -67,6 +67,9 @@ dependencies = [
   "pyasn1>=0.6.4",
   "pydantic>=2",
   "requests>=2.33.0",
+  # The progress bar needs 12.3 (TaskProgressColumn, tasks without a total). 13.6 is the first
+  # release that declares support for Python 3.12, the oldest version artifex runs on.
+  "rich>=13.6",
   "python-dotenv>=1.1",
   "scikit-learn>=1.6.1",
   "scipy>=1.12.1",
@@ -760,7 +763,7 @@ max-complexity = 10
 "src/artifex/generative_models/models/diffusion/stable_diffusion_pipeline.py" = ["ANN201", "ANN204", "PLR0913", "RET504"]
 "src/artifex/generative_models/models/energy/base.py" = ["ANN003", "ANN204", "ARG002", "PLR0913"]
 "src/artifex/generative_models/models/energy/ebm.py" = ["PLR0913", "RET504"]
-"src/artifex/generative_models/models/energy/mcmc.py" = ["ANN204", "PLR0913"]
+"src/artifex/generative_models/models/energy/mcmc.py" = ["PLR0913"]
 "src/artifex/generative_models/models/flow/base.py" = ["ANN003", "ANN204", "ARG002", "C901", "RET504"]
 "src/artifex/generative_models/models/flow/conditional.py" = ["ANN001", "ANN003", "ARG002"]
 "src/artifex/generative_models/models/flow/glow.py" = ["ANN003", "ANN202", "ANN204", "ARG002"]
@@ -790,7 +793,6 @@ max-complexity = 10
 "src/artifex/generative_models/models/vae/encoders.py" = ["ANN001", "ANN204", "ARG002", "C901"]
 "src/artifex/generative_models/models/vae/spatial_autoencoder.py" = ["ANN001", "ANN204", "RET504"]
 "src/artifex/generative_models/models/vae/vq_vae.py" = ["ANN003", "ANN204", "ARG002", "RET504", "RET505"]
-"src/artifex/generative_models/training/callbacks/logging.py" = ["ANN204"]
 "src/artifex/generative_models/training/callbacks/profiling.py" = ["PTH123"]
 "src/artifex/generative_models/training/loops/staged.py" = ["PLR0913"]
 "src/artifex/generative_models/training/loops/streaming.py" = ["PLR0913"]
@@ -800,14 +802,13 @@ max-complexity = 10
 "src/artifex/generative_models/training/rl/reinforce.py" = ["ANN201"]
 "src/artifex/generative_models/training/rl/rewards.py" = ["B905", "RET505"]
 "src/artifex/generative_models/training/rl/types.py" = ["PLR0913"]
-"src/artifex/generative_models/training/schedulers/factory.py" = ["ANN001", "ANN202", "C901", "PLR0911", "PLR0912", "PLR1714", "RET505"]
 "src/artifex/generative_models/training/trainer.py" = ["ANN204", "C901", "PLR0912", "PLR0913"]
 "src/artifex/generative_models/training/trainers/autoregressive_trainer.py" = ["PLR0913"]
 "src/artifex/generative_models/training/trainers/energy_trainer.py" = ["PLR0913", "RET504"]
 "src/artifex/generative_models/training/trainers/gan_trainer.py" = ["PLR0913"]
 "src/artifex/generative_models/utils/code_analysis/dependency_analyzer.py" = ["ANN204", "C901", "PLR0912", "PTH123", "PTH201"]
 "src/artifex/generative_models/utils/code_analysis/test_structure_analyzer.py" = ["ANN204", "C901", "PLR0912", "PTH123"]
-"src/artifex/generative_models/utils/logging/metrics.py" = ["ANN003", "ANN204", "BLE001", "C901", "RET505", "TRY400"]
+"src/artifex/generative_models/utils/logging/metrics.py" = ["ANN003", "ANN204", "BLE001", "RET505"]
 "src/artifex/visualization/protein_viz.py" = ["ANN205", "B028", "B905", "C901", "PLR0913", "PTH123"]
 
 [tool.ruff.lint.pydocstyle]

@@ -39,7 +39,6 @@ def test_template_manager_generates_training_configs_via_public_surface() -> Non
     assert generated.optimizer.learning_rate == pytest.approx(2e-4)
     assert generated.scheduler is not None
     assert generated.scheduler.warmup_steps == 500
-    assert generated.log_frequency == 100
     assert generated.save_frequency == 1000
 
 

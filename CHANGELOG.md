@@ -283,6 +283,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an optimizer built afterwards trains their parameters and a checkpoint of the model holds their
   state, and a family objective reads their losses there. A name the model already uses is
   refused. It returns the extensions too, typed `dict[str, Extension]`.
+- `SampleBuffer` is an `nnx.Module` that takes the shape of one sample first, as in
+  `SampleBuffer((2,), capacity=8192)`. `sample_initial` no longer takes a `sample_shape`, the
+  `buffer` list is replaced by the `samples` array and its `count` and `write_index`, and
+  `num_samples` is an array. The buffer is part of the state of `EBM` and `DeepEBM`, so a checkpoint
+  of an earlier energy model does not load.
+- `TrainingConfig` has no `gradient_clip_norm`, `log_frequency`, `use_wandb` and `wandb_project`,
+  and `Trainer` takes no `val_data_loader`. Nothing read them. Clipping is
+  `OptimizerConfig.gradient_clip_norm`, logging is set up with callbacks, and validation data goes
+  to `Trainer.train(val_data=...)` or `Trainer.evaluate`.
+- `SchedulerConfig` refuses `warmup_steps` on the `cyclic` and `one_cycle` schedules, which start at
+  their lowest rate and rise, and a warmup that reaches `total_steps`, the cosine schedule's
+  `cycle_length` or a milestone. Such a warmup was ignored or failed in optax.
+- `MetricBase.__call__` takes `real_data` and `generated_data` and raises the `ValueError` of
+  `validate_inputs` for inputs that the metric does not accept.
+- `MetricsLogger.compute_metrics` raises the error of a failing metric, with the metric's name as
+  a note, instead of logging it and returning the other results.
+- `TensorBoardLoggerCallback` and `TensorBoardLoggerConfig` are in
+  `artifex.generative_models.training.callbacks.tensorboard`, which needs the `logging` extra.
+- The callback configurations are frozen and take keyword arguments only, `WandbLoggerConfig.tags`
+  is a tuple, and the intervals must be positive. The trainer's `step` is not recorded as a metric.
+- A logging callback that records epochs needs a trainer with an integer `step`. The
+  `CheckpointingTrainer` protocol is `SteppedTrainer`.
 
 ### Changed
 
@@ -482,6 +504,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An ignored label outside the vocabulary no longer makes the autoregressive loss NaN.
 - `AutoregressiveTrainer.generate` runs the model in inference mode and compiles once per shape. It
   used to run the model on a new shape for every token.
+- The energy models' `SampleBuffer` keeps its samples in arrays of fixed size. Before, a compiled
+  training step lost the stored samples, and a step that was not compiled made JAX compile again
+  for each new number of fresh starts and each new fill of the buffer.
+  `persistent_contrastive_divergence` returns samples that carry no gradient, and
+  `EBM.sample_from_buffer` returns stored samples only, without a share of fresh noise.
+- `create_scheduler`: the `cyclic` schedule runs in a compiled step, where it raised an error; the
+  `step` schedule keeps dropping after 19 drops; `warmup_steps` applies to the `constant`,
+  `exponential`, `polynomial`, `step` and `multistep` schedules, and `min_lr_ratio` to
+  `exponential`, `step` and `multistep`, which ignored them. `SchedulerConfig.power` sets the
+  exponent of the `polynomial` schedule, which was always linear.
+- Metrics: calling a metric runs its `validate_inputs` first, which nothing called before.
+  `FIDMetric` accepts sets of different sizes, `FIDMetric` and `ISMetric` any number of channels
+  that the feature network takes, and `SSIMMetric` images of any number of channels.
+- The logging callbacks record epoch and validation metrics at the trainer's global step, with the
+  epoch as a value. They used the epoch number as the step, so Weights & Biases dropped those rows
+  and TensorBoard put them on another axis than the batch metrics.
+- `ProgressBarCallback` reads metrics when the bar is drawn and not at every step, and keeps the
+  epoch's label after the first step. `rich` is a declared dependency.
+- The logging callbacks read metrics from the device in one transfer, and only for the steps they
+  record. A metric that is not a scalar raises a `ValueError` that names it.
 
 ### Removed
 

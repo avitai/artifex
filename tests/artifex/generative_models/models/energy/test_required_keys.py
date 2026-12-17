@@ -27,7 +27,7 @@ def _energy(x: jax.Array) -> jax.Array:
 
 def _persistent(energy_fn: Callable, start: jax.Array, n_steps: int, **key: object) -> jax.Array:
     """Run the persistent chains with the arguments of the other chain functions."""
-    buffer = SampleBuffer()
+    buffer = SampleBuffer(start.shape[1:], capacity=8)
     return persistent_contrastive_divergence(energy_fn, start, buffer, n_mcmc_steps=n_steps, **key)[
         1
     ]
@@ -79,7 +79,7 @@ def test_the_key_decides_the_samples(name: str) -> None:
 def test_the_buffer_needs_a_key() -> None:
     """Starting points are drawn from the caller's key."""
     with pytest.raises(TypeError, match="key"):
-        SampleBuffer().sample_initial(2, (3,))
+        SampleBuffer((3,), capacity=8).sample_initial(2)
 
 
 @pytest.mark.parametrize(

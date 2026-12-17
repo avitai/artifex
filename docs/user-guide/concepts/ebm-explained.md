@@ -35,7 +35,7 @@
 
 ## Overview
 
-Energy-Based Models (EBMs), formalised in the influential tutorial by [LeCun, Chopra, Hadsell, Ranzato & Huang (2006)](http://yann.lecun.com/exdb/publis/pdf/lecun-06.pdf) and put on a deep-learning footing by [Du & Mordatch (2019)](https://arxiv.org/abs/1903.08689), are a class of **deep generative models** that learn data distributions by assigning scalar energy values to every possible configuration. Unlike models that explicitly parameterize probability distributions, EBMs define probabilities implicitly through an energy function: **lower energy corresponds to higher probability**. The 2024–2026 wave of *energy-flow* methods (**Energy Matching**, **Equilibrium Matching**, **Energy-Based Diffusion Language Models**) has put EBMs back at the centre of generative-modelling research after a quiet 2020–2023 — see [Recent Advances (2024–2026)](#recent-advances-20242026-energy-flow-methods-and-implicit-ebms) below.
+Energy-Based Models (EBMs), formalised in the influential tutorial by [LeCun, Chopra, Hadsell, Ranzato & Huang (2006)](http://yann.lecun.com/exdb/publis/pdf/lecun-06.pdf) and put on a deep-learning footing by [Du & Mordatch (2019)](https://arxiv.org/abs/1903.08689), are a class of **deep generative models** that learn data distributions by assigning scalar energy values to every possible configuration. Unlike models that explicitly parameterize probability distributions, EBMs define probabilities implicitly through an energy function: **lower energy corresponds to higher probability**. Later work trains them without long Markov chains, or combines them with flows and diffusion: see [Recent Advances (2024–2026)](#recent-advances-20242026-energy-flow-methods-and-implicit-ebms) below.
 
 **What makes EBMs special?**
 
@@ -58,7 +58,7 @@ Think of EBMs like a physical landscape with hills and valleys:
 
 4. **Probability is Energy-Based** - The probability of any configuration depends on its energy through the Boltzmann distribution: $p(x) \propto e^{-E(x)}$. Lower energy means exponentially higher probability.
 
-The critical insight: by learning to distinguish data from non-data through energy assignment, EBMs capture complex distributions without explicit density modeling or generation mechanisms.
+An EBM is therefore an explicit density known up to its normalizing constant. It needs neither a normalized density nor a separate generator network.
 
 ---
 
@@ -106,7 +106,7 @@ $$
 This integral sums over **all possible configurations** of $x$, which becomes intractable for high-dimensional data:
 
 - **Images (256×256×3)**: $Z_\theta$ requires integration over $196{,}608$-dimensional space
-- **Text (512 tokens, vocab 50k)**: $Z_\theta$ requires summing over $(50{,}000)^{512} \approx 10^{2414}$ configurations
+- **Text (512 tokens, vocab 50k)**: $Z_\theta$ requires summing over $(50{,}000)^{512} \approx 10^{2406}$ configurations
 
 The intractability of $Z_\theta$ makes **maximum likelihood training** directly infeasible and necessitates alternative training methods.
 
@@ -205,7 +205,7 @@ $$
 Taking gradients with respect to $\theta$:
 
 $$
-\nabla_\theta \log p_\theta(x) = -\nabla_\theta E_\theta(x) + \nabla_\theta \log Z_\theta
+\nabla_\theta \log p_\theta(x) = -\nabla_\theta E_\theta(x) - \nabla_\theta \log Z_\theta
 $$
 
 The first term $-\nabla_\theta E_\theta(x)$ is tractable—just backpropagation through the energy function evaluated at data $x$.
@@ -220,7 +220,13 @@ $$
 = -\int \frac{e^{-E_\theta(x')}}{Z_\theta} \nabla_\theta E_\theta(x') dx' = -\mathbb{E}_{x' \sim p_\theta}[\nabla_\theta E_\theta(x')]
 $$
 
-This requires **sampling from the model distribution** $p_\theta(x)$, which is exactly what we're trying to learn! This chicken-and-egg problem necessitates approximate training methods.
+The two terms together give
+
+$$
+\nabla_\theta \log p_\theta(x) = -\nabla_\theta E_\theta(x) + \mathbb{E}_{x' \sim p_\theta}[\nabla_\theta E_\theta(x')].
+$$
+
+The expectation requires **samples from the model distribution** $p_\theta(x)$, which have to be drawn again as the model changes. The methods below approximate it or avoid it.
 
 ### Contrastive Divergence: Practical Approximation
 
@@ -240,11 +246,11 @@ This requires **sampling from the model distribution** $p_\theta(x)$, which is e
 
 ```mermaid
 graph TD
-    Data["Data x⁺<br/>(real sample)"] --> PosGrad["Positive Gradient<br/>-∇E(x⁺)"]
+    Data["Data x⁺<br/>(real sample)"] --> PosGrad["Update direction from data<br/>-∇E(x⁺)"]
     Data --> Init["Initialize<br/>x⁻ = x⁺"]
     Init --> MCMC["k MCMC Steps<br/>(typically k=1-60)"]
     MCMC --> Neg["Model Sample<br/>x⁻"]
-    Neg --> NegGrad["Negative Gradient<br/>+∇E(x⁻)"]
+    Neg --> NegGrad["Update direction from samples<br/>+∇E(x⁻)"]
     PosGrad --> Update["Parameter Update"]
     NegGrad --> Update
 
@@ -255,13 +261,13 @@ graph TD
 
 **Why it works:**
 
-- **Positive gradient** pushes down energy at data points
-- **Negative gradient** pushes up energy at model samples
-- **Short chains** approximate the full expectation with $k \ll \infty$ steps
-- **Persistent chains** (PCD) reuse samples across iterations for better mixing
+- The data term pushes the energy down at data points.
+- The sample term pushes the energy up at model samples.
+- Short chains replace the expectation under the model, at the price of a biased gradient.
+- Persistent chains (PCD) continue from earlier samples, so they run for more steps in total.
 
 !!!warning "CD-k Limitations"
-    CD with very short chains ($k=1$) can be unstable. Persistent Contrastive Divergence (PCD) maintains a persistent pool of samples across training iterations, providing better gradient estimates.
+    A truncated chain does not reach the model distribution, so the gradient is biased and the trained model "may not capture the data distribution faithfully" ([Song & Kingma, 2021](https://arxiv.org/abs/2101.03288)). Persistent Contrastive Divergence (PCD) reduces the bias by continuing its chains across training iterations.
 
 ### Persistent Contrastive Divergence (PCD)
 
@@ -275,8 +281,8 @@ graph TD
     - Sample buffer batch $\{x^-_j\} \sim \mathcal{B}$
     - Run $k$ MCMC steps from each $x^-_j$ to get updated $\tilde{x}^-_j$
     - Update buffer: $\mathcal{B} \leftarrow \mathcal{B} \cup \{\tilde{x}^-_j\}$
-    - Compute gradient: $\nabla_\theta \mathcal{L} \approx -\frac{1}{N}\sum_i \nabla E(x^+_i) + \frac{1}{N}\sum_j \nabla E(\tilde{x}^-_j)$
-    - Update parameters
+    - Compute gradient: $\nabla_\theta \mathcal{L} \approx \frac{1}{N}\sum_i \nabla_\theta E_\theta(x^+_i) - \frac{1}{N}\sum_j \nabla_\theta E_\theta(\tilde{x}^-_j)$
+    - Update parameters by gradient descent, with $\tilde{x}^-_j$ held constant
 
 ```python
 def persistent_contrastive_divergence(
@@ -284,14 +290,11 @@ def persistent_contrastive_divergence(
     n_mcmc_steps=60, step_size=0.01, noise_scale=0.005
 ):
     """Persistent Contrastive Divergence training step."""
-    batch_size = real_samples.shape[0]
-    sample_shape = real_samples.shape[1:]
-
     # Independent keys for the buffer draw and the chain's noise
     buffer_key, chain_key = jax.random.split(rng_key)
 
     # Sample initial points from buffer
-    init_samples = sample_buffer.sample_initial(batch_size, sample_shape, key=buffer_key)
+    init_samples = sample_buffer.sample_initial(real_samples.shape[0], key=buffer_key)
 
     # Run MCMC chain
     final_samples = langevin_dynamics(
@@ -306,25 +309,30 @@ def persistent_contrastive_divergence(
 
 **Advantages over CD**:
 
-- **Better mixing**: Chains continue across iterations
-- **More accurate gradients**: Samples closer to true model distribution
-- **Stable training**: Reduces oscillations and mode collapse
+- Chains continue across iterations, so a sample has behind it the steps of many iterations.
+- When the model changes slowly between updates, the samples stay closer to the model distribution than those of a chain restarted each time.
 
 ### Langevin Dynamics: MCMC Sampling
 
-**Langevin dynamics** ([Welling & Teh, 2011 — ICML](https://www.stats.ox.ac.uk/~teh/research/compstats/WelTeh2011a.pdf)) provides the MCMC sampler for EBMs. The continuous-time SDE has the well-calibrated discretisation
+**Langevin dynamics** ([Welling & Teh, 2011 — ICML](https://www.stats.ox.ac.uk/~teh/research/compstats/WelTeh2011a.pdf)) provides the MCMC sampler for EBMs. Its discretisation uses one number $\epsilon$ for the gradient step and the noise,
 
 $$
 x_{t+1} = x_t - \frac{\epsilon}{2} \nabla_x E_\theta(x_t) + \sqrt{\epsilon} \, \xi_t, \qquad \xi_t \sim \mathcal{N}(0, I),
 $$
 
-which is **unbiased** for $p_\theta$ in the limit $\epsilon \to 0$. In practice, modern deep-EBM training (Du & Mordatch 2019 onward) instead uses an **SGLD-style decoupled** step where the gradient step size $\eta$ and the noise scale $\sigma$ are tuned independently:
+and its samples follow $p_\theta$ when $\epsilon \to 0$ and the number of steps goes to infinity, under regularity conditions. Most deep-EBM training code uses a **decoupled** step instead, with the gradient step size $\eta$ and the noise scale $\sigma$ chosen separately:
 
 $$
-x_{t+1} = x_t - \eta\, \nabla_x E_\theta(x_t) + \sigma\, \xi_t,
+x_{t+1} = x_t - \eta\, \nabla_x E_\theta(x_t) + \sigma\, \xi_t.
 $$
 
-typically with $\eta \approx 10$–$100\times$ larger than the well-calibrated $\epsilon/2$ would suggest, plus a per-step clip to a valid data range (e.g. $[-1, 1]$ for images). This **breaks the formal Langevin sampling guarantee** but empirically produces much sharper samples within a feasible step budget; the implementation below uses this convention.
+For small steps this samples from a distribution at another temperature,
+
+$$
+p_T(x) \propto e^{-E_\theta(x) / T}, \qquad T = \frac{\sigma^2}{2\eta},
+$$
+
+so the choice $\eta = \sigma^2 / 2$ gives $T = 1$ and the model's own distribution. [Du & Mordatch (2019)](https://arxiv.org/abs/1903.08689) use $\sigma = 0.005$ with step sizes of 10 to 100, far above the $1.25 \times 10^{-5}$ that $T = 1$ asks for. [Grathwohl et al. (2020)](https://arxiv.org/abs/1912.03263) describe the result as "a biased sampler which allows for faster training". Training code also limits the size of the gradient and clips the sample to the data range, for example $[-1, 1]$ for images. Both change the distribution that the chain samples.
 
 **Two components:**
 
@@ -358,13 +366,13 @@ def langevin_dynamics(
 
 # One PCD step on 2-D data, with artifex's persistent buffer
 real_samples = jax.random.uniform(jax.random.key(0), (8, 2), minval=-1.0, maxval=1.0)
-sample_buffer = ebm.SampleBuffer(capacity=64, reinit_prob=0.05)
+sample_buffer = ebm.SampleBuffer((2,), capacity=64, reinit_prob=0.05)
 init_samples, final_samples = persistent_contrastive_divergence(
     energy_fn, real_samples, sample_buffer, jax.random.key(1), n_mcmc_steps=10
 )
 ```
 
-**Convergence**: As $n_{\text{steps}} \to \infty$ and $\epsilon \to 0$, Langevin dynamics samples from $p_\theta(x)$ exactly. In practice, finite steps and step sizes introduce bias.
+The defaults here, $\eta = 0.01$ and $\sigma = 0.005$, are artifex's and give $T = 1.25 \times 10^{-3}$ for small gradients. artifex's `langevin_dynamics` also limits each entry of the gradient to `grad_clip=0.03`, so one step moves an entry by at most $3 \times 10^{-4}$, against noise of $5 \times 10^{-3}$. Where gradients exceed the limit, such a chain is close to a random walk. To sample the model's distribution, set `step_size` to `noise_scale ** 2 / 2` and `grad_clip` above the gradients of the energy. The [user guide](../models/ebm-guide.md#choosing-the-sampler-settings) shows the difference on a small problem.
 
 ### Score Matching: Avoiding Sampling
 
@@ -377,10 +385,10 @@ $$
 **Objective** - Minimize the Fisher divergence:
 
 $$
-\mathcal{L}_{\text{SM}} = \mathbb{E}_{p_{\text{data}}}[\|\nabla_x E_\theta(x) + \nabla_x \log p_{\text{data}}(x)\|^2]
+\mathcal{L}_{\text{SM}} = \frac{1}{2} \mathbb{E}_{p_{\text{data}}}[\|\nabla_x E_\theta(x) + \nabla_x \log p_{\text{data}}(x)\|^2]
 $$
 
-Since $\nabla_x \log p_{\text{data}}(x)$ is unknown, Hyvärinen showed this is equivalent to:
+Since $\nabla_x \log p_{\text{data}}(x)$ is unknown, Hyvärinen showed that, up to a constant that does not depend on $\theta$, this equals:
 
 $$
 \mathcal{L}_{\text{SM}} = \mathbb{E}_{p_{\text{data}}}[-\text{tr}(\nabla_x^2 E_\theta(x)) + \frac{1}{2}\|\nabla_x E_\theta(x)\|^2]
@@ -390,13 +398,13 @@ $$
 
 - **No sampling required** during training
 - **No partition function** computation needed
-- **Fast training** compared to CD/PCD
+- **No Markov chain** to tune or to keep in a buffer
 
 **Disadvantages**:
 
-- **Second derivatives** $\nabla_x^2 E_\theta(x)$ in the Hyvärinen objective are expensive to compute (sliced score matching ([Song et al., 2019](https://arxiv.org/abs/1905.07088)) and DSM both side-step this).
+- **Second derivatives** $\nabla_x^2 E_\theta(x)$ in the Hyvärinen objective are expensive: the trace in $D$ dimensions takes $D$ times more backward passes than the gradient ([Song et al., 2019](https://arxiv.org/abs/1905.07088)). Sliced score matching projects it onto random directions, and denoising score matching needs no second derivative.
 - **Generation still requires MCMC** at test time (or a learned sampler).
-- The vanilla Hyvärinen objective scales poorly with dimension because the trace term has high variance; **denoising / sliced score matching** completely fix this and are the basis of modern score-based diffusion ([Song & Ermon, 2019 — NCSN](https://arxiv.org/abs/1907.05600); [Song et al., 2021 — score-SDE](https://arxiv.org/abs/2011.13456)).
+- Denoising score matching learns the score of the **noisy** data. Score-based diffusion models use it at many noise levels ([Song & Ermon, 2019 — NCSN](https://arxiv.org/abs/1907.05600); [Song et al., 2021 — score-SDE](https://arxiv.org/abs/2011.13456)).
 
 **Denoising Score Matching** ([Vincent, 2011 — Neural Computation](https://www.iro.umontreal.ca/~vincentp/Publications/smdae_techreport.pdf)): A practical variant adds noise to data:
 
@@ -412,7 +420,7 @@ where $\tilde{x} = x + \sigma \epsilon$ with $\epsilon \sim \mathcal{N}(0, I)$.
 
 **Setup**: Given data samples $\{x_i\}$ and noise samples $\{\tilde{x}_j\}$ from distribution $p_n$, train a classifier to distinguish them.
 
-**Decision rule**: sample $x$ comes from data if $\frac{p_\theta(x)}{p_n(x)} > 1$. Substituting $\log p_\theta(x) = -E_\theta(x) - c$ where $c = \log Z_\theta$ is treated as a **learnable scalar** (a key NCE trick that turns $Z$ from a doomed integral into one extra parameter):
+**Decision rule**: sample $x$ comes from data if $\frac{p_\theta(x)}{p_n(x)} > 1$. Substituting $\log p_\theta(x) = -E_\theta(x) - c$ where $c = \log Z_\theta$ is treated as a **learnable scalar** (so NCE estimates $\log Z_\theta$ as one extra parameter):
 
 $$
 h_\theta(x) = \sigma(-E_\theta(x) - c - \log p_n(x)).
@@ -428,13 +436,14 @@ $$
 
 - **No partition function** in gradient
 - **Simple implementation** like standard classification
-- **Flexible noise distribution** $p_n$ (typically Gaussian)
+- **Free choice of the noise distribution** $p_n$, as long as it can be sampled and its density is known
 
 **When to use**:
 
-- High-dimensional problems where MCMC is slow
-- When generation quality is secondary to density estimation
-- Contrastive learning scenarios
+- When a noise distribution close to the data is available, such as a trained normalizing flow or autoregressive model
+- When the normalizing constant itself is wanted
+
+A simple noise distribution fails in high dimensions, because the classifier separates it from the data without learning the density. [Rhodes, Xu & Gutmann (2020)](https://arxiv.org/abs/2006.12204) see this once the KL divergence between the two exceeds about 20 nats, and bridge larger gaps with a chain of intermediate distributions.
 
 ---
 
@@ -507,7 +516,7 @@ where:
    - Update parameters
 4. Alternate or combine both losses
 
-**Capabilities of JEM**:
+**Results of the JEM paper**:
 
 <div class="grid cards" markdown>
 
@@ -515,47 +524,47 @@ where:
 
     ---
 
-    Achieves competitive accuracy on CIFAR-10, SVHN, ImageNet
+    92.9 % accuracy on CIFAR-10, 96.7 % on SVHN and 72.2 % on CIFAR-100
 
 - :material-image-multiple:{ .lg .middle } **Generation**
 
     ---
 
-    Realistic samples — historically below GAN quality on CIFAR-10 (FID 38), reaching FID ≈ 9–11 with stabilised training ([Zhang et al., 2023](https://arxiv.org/abs/2303.04187)).
+    Inception score 8.76 and FID 38.4 on CIFAR-10
 
 - :material-shield-alert:{ .lg .middle } **Out-of-Distribution Detection**
 
     ---
 
-    Uses $\log p(x)$ as an OOD score; achieves AUROC > 0.90 on standard CIFAR-10-vs-SVHN benchmarks.
+    For CIFAR-10 against SVHN, AUROC 0.67 with $\log p(x)$ as the score, 0.83 with the size of its input gradient, and 0.89 with $\max_y p(y|x)$. The baseline classifier reaches 0.93 with the last one.
 
 - :material-shield-check:{ .lg .middle } **Adversarial Robustness**
 
     ---
 
-    More robust to adversarial examples than standard classifiers
+    More robust to adversarial examples than the same classifier trained without the generative term
 
 - :material-label-variant:{ .lg .middle } **Calibration**
 
     ---
 
-    Better uncertainty estimates than standard softmax
+    Confidence closer to the accuracy than the baseline classifier on CIFAR-100
 
 - :material-chart-scatter-plot:{ .lg .middle } **Hybrid Discriminative-Generative**
 
     ---
 
-    Leverages both labeled and unlabeled data
+    The generative term needs no labels, so unlabeled data can be added to it
 
 </div>
 
 **Challenges**:
 
-- **Training instability**: SGLD can fail to produce quality samples
+- **Training instability**: The sampler can fail during training, and the energies then diverge
 - **Computational cost**: Requires MCMC sampling during training
 - **Hyperparameter sensitivity**: Step size, noise scale, buffer size critical
 
-Recent work has substantially stabilised JEM — see [Recent Advances → Foundational Refinements](#foundational-refinements-20212023) for *Stabilized JEM* ([Zhang et al., 2023](https://arxiv.org/abs/2303.04187)), which delivers the first stable JEM training on ImageNet-scale data via better initialisation, curriculum learning, and adaptive SGLD.
+[Sustek et al. (2023)](https://arxiv.org/abs/2303.04187) make the training more stable, see [Foundational Refinements](#foundational-refinements-20212023). artifex has no JEM class: write the loss above with a classifier whose energy is minus the `logsumexp` of its logits.
 
 ---
 
@@ -568,7 +577,7 @@ Recent work has substantially stabilised JEM — see [Recent Advances → Founda
 1. **Scalar output**: $E_\theta: \mathcal{X} \to \mathbb{R}$ must map inputs to single energy value
 2. **Sufficient capacity**: Deep networks capture complex dependencies
 3. **Residual connections**: Enable deep architectures (10+ layers)
-4. **Normalization layers**: GroupNorm or LayerNorm (BatchNorm can interfere with MCMC)
+4. **Normalization layers**: BatchNorm makes the energy of one sample depend on the rest of the batch. Reports on the other kinds differ: [Du & Mordatch (2019)](https://arxiv.org/abs/1903.08689) found that group and layer normalization hurt sampling and used spectral normalization, and [Nijkamp et al. (2020)](https://arxiv.org/abs/1903.12370) needed none
 5. **Stable optimization**: Regularization, gradient clipping, and conservative step sizes keep training tractable
 
 ### MLP Energy Function (Tabular Data)
@@ -607,11 +616,10 @@ image_energies = image_energy_fn(images)  # [4]
 
 ### Deep Energy Functions with Residual Blocks
 
-For complex distributions, deeper architectures with residual blocks and explicit normalization improve stability:
+Residual connections make deeper networks trainable:
 
 ```python
-# Deeper stack: GroupNorm after every convolution keeps activations well-scaled during
-# MCMC. Every block adds its input to its output, through a 1x1 convolution where the
+# Every block adds its input to its output, through a 1x1 convolution where the
 # resolution or the number of channels changes
 deep_energy_fn = ebm.DeepCNNEnergyFunction(
     [16, 32, 32, 32], input_channels=3, use_residual=True, rngs=nnx.Rngs(params=0)
@@ -619,19 +627,13 @@ deep_energy_fn = ebm.DeepCNNEnergyFunction(
 deep_energies = deep_energy_fn(images)  # [4]
 ```
 
-**Benefits**:
-
-- **Group normalization**: Keeps intermediate activations well-scaled during sampling
-- **Residual connections**: Enable training of 10+ layer networks
-- **Better sample quality**: Captures finer details in distribution
-
 ---
 
 ## Training Dynamics and Best Practices
 
 ### Sample Buffer Management
 
-**Persistent sample buffers** are critical for stable EBM training:
+A persistent sample buffer keeps the end points of earlier chains:
 
 **Buffer initialization**:
 
@@ -643,12 +645,11 @@ deep_energies = deep_energy_fn(images)  # [4]
 
 ```python
 # artifex's SampleBuffer keeps the most recent `capacity` chain end-points
-buffer = ebm.SampleBuffer(capacity=8192, reinit_prob=0.05)
-sample_shape = (2,)
+buffer = ebm.SampleBuffer((2,), capacity=8192, reinit_prob=0.05)
 init_key, chain_key, next_key = jax.random.split(jax.random.key(0), 3)
 
 # Empty buffer: every chain starts from uniform noise in [-1, 1]
-init_samples = buffer.sample_initial(16, sample_shape, key=init_key)
+init_samples = buffer.sample_initial(16, key=init_key)
 
 # Run the chains, then store their end-points for the next iteration
 final_samples = langevin_dynamics(energy_fn, init_samples, 10, 0.01, 0.005, chain_key)
@@ -656,35 +657,31 @@ buffer.update_buffer(final_samples)
 
 # Later draws restart each chain from a stored sample, except a fraction
 # reinit_prob (on average) that restarts from fresh noise
-init_samples = buffer.sample_initial(16, sample_shape, key=next_key)
+init_samples = buffer.sample_initial(16, key=next_key)
 ```
 
-**Reinitialization probability**: Setting $p_{\text{reinit}} = 0.05$ helps escape local minima.
+**Reinitialization probability**: $p_{\text{reinit}} = 0.05$ starts 5 % of the chains from noise, as [Du & Mordatch (2019)](https://arxiv.org/abs/1903.08689) do, so that new regions are visited.
 
 ### Hyperparameter Guidelines
 
-**MCMC sampling**:
+**MCMC sampling.** Published settings differ by orders of magnitude, because the energy has no fixed scale and the gradient limit sets the move that a step can make:
 
-| Parameter | Value Range | Typical | Notes |
-|-----------|-------------|---------|-------|
-| **MCMC steps** | 20-200 | 60 | More steps = better samples, slower |
-| **Step size** | 0.001-0.05 | 0.01 | Too large: instability, too small: slow |
-| **Noise scale** | 0.001-0.01 | 0.005 | Exploration vs exploitation |
+| Source | Steps | Step size $\eta$ | Noise $\sigma$ | Gradient limit | Buffer, restarts |
+|--------|-------|------------------|----------------|----------------|------------------|
+| [Du & Mordatch (2019)](https://arxiv.org/abs/1903.08689) | 60 | 10–100 | 0.005 | 0.01 | 10,000, 5 % |
+| [JEM (2020)](https://arxiv.org/abs/1912.03263) | 40 in the released command | 1 | 0.01 | not stated | 10,000, 5 % |
+| [Improved CD (2021)](https://arxiv.org/abs/2012.01316) | 40 | 500 | 0.001 | not stated | 10,000 |
+| [UvA tutorial 8](https://uvadlc-notebooks.readthedocs.io/en/latest/tutorial_notebooks/tutorial8/Deep_Energy_Models.html) | 60 | 10 | 0.005 | 0.03 | 8,192, 5 % |
+| artifex defaults | 60 | 0.01 | 0.005 | 0.03 | 8,192, 5 % |
 
-**Training**:
+With a gradient limit $g$, one step moves an entry by at most $\eta g$: 0.3 in the tutorial and $3 \times 10^{-4}$ with artifex's defaults. Compare this number with $\sigma$ before a training run.
 
-| Parameter | Value Range | Typical | Notes |
-|-----------|-------------|---------|-------|
-| **Learning rate** | 1e-5 to 1e-3 | 1e-4 | Lower than standard supervised |
-| **Batch size** | 32-256 | 128 | Larger batches stabilize |
-| **Buffer capacity** | 2048-16384 | 8192 | More = better mixing |
-| **Alpha (regularization)** | 0.001-0.1 | 0.01 | Prevents energy collapse |
+**Training.** The learning rate, the batch size and the regularization weight $\alpha$ depend on the problem. $\alpha$ is the weight of $\mathbb{E}[E(x)^2]$. It keeps the energies bounded, since the contrastive loss does not change when a constant is added to all of them. The UvA tutorial uses 0.1, artifex defaults to 0.01.
 
 **Data preprocessing**:
 
-- **Normalize** images to $[-1, 1]$ or $[0, 1]$
-- **Add noise** to real data during training (noise scale ~0.005)
-- **Clip samples** after MCMC to valid range
+- **Scale** the data to the range that the sampler clips to, $[-1, 1]$ by default
+- **Add noise** to real data during training, at the noise scale of the sampler
 
 ### Common Training Issues
 
@@ -696,7 +693,7 @@ init_samples = buffer.sample_initial(16, sample_shape, key=next_key)
 
     **Symptom**: Generated samples lack diversity, all similar
 
-    **Solutions**: Increase buffer size, use reinitialize probability, longer MCMC chains, reduce learning rate
+    **Try**: Longer chains, a larger buffer, more restarts from noise
 
 - :material-alert-circle: **Energy Explosion**
 
@@ -704,7 +701,7 @@ init_samples = buffer.sample_initial(16, sample_shape, key=next_key)
 
     **Symptom**: Energy values grow unbounded, NaN losses
 
-    **Solutions**: Add regularization term $\alpha \mathbb{E}[E(x)^2]$, gradient clipping, smaller learning rate, and stronger residual/group-normalized architectures
+    **Try**: First check that the chains reach low energies. When they do not, the loss can fall without bound. Then a larger $\alpha$, a smaller learning rate or spectral normalization
 
 - :material-alert-circle: **Poor Sample Quality**
 
@@ -712,7 +709,7 @@ init_samples = buffer.sample_initial(16, sample_shape, key=next_key)
 
     **Symptom**: Samples look like noise or blurry averages
 
-    **Solutions**: More MCMC steps (100+), better step size tuning, deeper energy function, larger model capacity
+    **Try**: Compare the move of a step, $\eta$ times the gradient, with the noise $\sigma$. Then more steps
 
 - :material-alert-circle: **Training Instability**
 
@@ -720,7 +717,7 @@ init_samples = buffer.sample_initial(16, sample_shape, key=next_key)
 
     **Symptom**: Oscillating losses, sudden divergence
 
-    **Solutions**: Persistent buffer, lower learning rate, gradient clipping, and careful residual/group-normalized architecture scaling
+    **Try**: A persistent buffer, a lower learning rate, clipping of the parameter gradients
 
 </div>
 
@@ -729,12 +726,13 @@ init_samples = buffer.sample_initial(16, sample_shape, key=next_key)
 **Essential metrics**:
 
 1. **Energy values**: Monitor $\mathbb{E}[E(x_{\text{data}})]$ and $\mathbb{E}[E(x_{\text{gen}})]$
-   - Should satisfy $E(x_{\text{data}}) < E(x_{\text{gen}})$
-   - Gap should be positive and stable
+   - Their difference should **oscillate around zero**. Once the model matches the data and the chains sample the model, the two averages agree.
+   - A difference that stays large means that the chains do not sample the model or that learning has not converged ([Nijkamp et al., 2020](https://arxiv.org/abs/1903.12370)). It is not a sign of a good model.
 
 2. **MCMC diagnostics**:
-   - **Acceptance rate**: Track how many proposed moves are accepted
-   - **Energy trajectory**: Plot energy over MCMC steps (should decrease)
+   - **Energy trajectory**: Plot the energy over the steps of a chain. It should fall and then level off.
+   - **Move against noise**: Compare the size of $\eta \nabla_x E$ with $\sigma$.
+   - Langevin dynamics as written above accepts every move, so it has no acceptance rate. Only a Metropolis-adjusted sampler has one.
 
 3. **Sample quality**: Visual inspection, FID/IS scores
 
@@ -748,7 +746,7 @@ def training_step_with_diagnostics(
     buffer_key, chain_key = jax.random.split(rng_key)
 
     # Generate samples: short Langevin chains started from the persistent buffer
-    init_samples = buffer.sample_initial(real_data.shape[0], real_data.shape[1:], key=buffer_key)
+    init_samples = buffer.sample_initial(real_data.shape[0], key=buffer_key)
     fake_data = langevin_dynamics(
         model.energy, init_samples, n_mcmc_steps, 0.01, 0.005, chain_key
     )
@@ -772,7 +770,7 @@ def training_step_with_diagnostics(
         "loss": loss,
         "real_energy": real_energy,
         "fake_energy": fake_energy,
-        "energy_gap": fake_energy - real_energy,  # should stay positive and stable
+        "energy_gap": fake_energy - real_energy,  # should oscillate around zero
         "grad_norm": optax.global_norm(grads),  # should stay bounded
     }
     return diagnostics
@@ -784,7 +782,7 @@ model = ebm.create_simple_ebm(
 optimizer = nnx.Optimizer(model, optax.adam(1e-4), wrt=nnx.Param)
 batch = {"x": jax.random.uniform(jax.random.key(0), (16, 2), minval=-1.0, maxval=1.0)}
 diagnostics = training_step_with_diagnostics(
-    model, optimizer, batch, ebm.SampleBuffer(capacity=256), jax.random.key(1)
+    model, optimizer, batch, ebm.SampleBuffer((2,), capacity=256), jax.random.key(1)
 )
 ```
 
@@ -796,20 +794,18 @@ diagnostics = training_step_with_diagnostics(
 
 | Aspect | Energy-Based Models | GANs |
 |--------|---------------------|------|
-| **Training stability** | Stable with PCD / DRL / Energy Matching; classical CD with short chains is brittle | Adversarial; needs spectral norm + R1 |
-| **Sample quality** | Pre-2024 below GANs; modern EqM hits **FID 1.90 on ImageNet 256²** ([Wang et al., 2025](https://arxiv.org/abs/2510.02300)), surpassing GAN-class | Strong; modern R3GAN / GigaGAN remain competitive |
-| **Sampling speed** | Classical: 50–200 MCMC steps. EqM: a few adaptive-optimiser steps | 1 forward pass |
-| **Mode coverage** | Excellent (explicit density) | Prone to mode collapse |
+| **Training** | Contrastive divergence depends on a sampler that keeps up with the model; DRL and Energy Matching avoid long chains | Adversarial; commonly regularised with spectral normalization or R1 |
+| **Sample quality** | Explicit energy: FID 3.34 on CIFAR-10 ([Energy Matching](https://arxiv.org/abs/2504.10612)). Implicit energy: FID 1.90 on class-conditional ImageNet 256² ([EqM](https://arxiv.org/abs/2510.02300)) | Strong; modern R3GAN / GigaGAN remain competitive |
+| **Sampling speed** | Classical: tens to hundreds of MCMC steps. EqM: 250 steps for the FID above | 1 forward pass |
+| **Mode coverage** | The likelihood penalises missing modes, but short chains may not visit them all | Prone to mode collapse |
 | **Likelihood** | Unnormalised; exact only in small / special structures, otherwise estimated or bounded because $Z$ is intractable | None (implicit) |
 | **Architecture** | Any neural network producing a scalar | Generator-discriminator pair |
 | **Strong use cases** | Density estimation, OOD detection, scientific applications, hybrid generative-discriminative tasks | Real-time image synthesis, latent editing |
 
 **When to use EBMs over GANs**:
 
-- Unnormalised scoring or density-ratio estimates needed
-- Out-of-distribution detection
-- Training stability priority
-- Avoiding mode collapse essential
+- A score for a given input is needed, such as an unnormalised log-density or a density ratio
+- Several energies are to be added, which multiplies their densities
 
 ### EBMs vs VAEs: Flexibility vs Efficiency
 
@@ -817,8 +813,8 @@ diagnostics = training_step_with_diagnostics(
 |--------|---------------------|------|
 | **Architecture** | Unrestricted (any scalar-output network) | Encoder-decoder with bottleneck |
 | **Likelihood** | Unnormalised; exact only in small / special structures, otherwise estimated or bounded because $Z$ is intractable | Tractable lower bound (ELBO) |
-| **Sample quality** | Modern EqM matches diffusion (FID 1.90 on ImageNet 256²) | Blurry under L2 / Gaussian decoder; sharp once paired with adversarial / VQ losses (the SD-VAE recipe) |
-| **Sampling speed** | Classical: MCMC (slow). Modern (EqM): a few gradient-descent steps | Single forward pass |
+| **Sample quality** | See the table above | Blurry under L2 / Gaussian decoder; sharp once paired with adversarial / VQ losses (the SD-VAE recipe) |
+| **Sampling speed** | Many steps of MCMC or gradient descent | Single forward pass |
 | **Training** | CD / PCD / DRL / Energy Matching | Stable (reparameterisation trick) |
 | **Latent space** | No explicit latent (the energy *is* the model) | Structured, interpretable, supports interpolation |
 | **Role in modern stacks** | Scoring, OOD detection, joint discriminative-generative | The *codec* feeding diffusion / flow priors |
@@ -835,90 +831,79 @@ diagnostics = training_step_with_diagnostics(
 | Aspect | Energy-Based Models | Diffusion Models |
 |--------|---------------------|------------------|
 | **Conceptual framework** | Stationary energy landscape; samples are fixed points | Time-dependent score field; samples are end of a denoising trajectory |
-| **Training** | Classical CD/PCD: brittle. Modern Energy Matching / EqM / DRL: stable, simulation-free | Stable (MSE denoising) |
-| **Sampling** | Classical: 50–200 MCMC steps. Modern (EqM): adaptive gradient descent, often 5–50 steps | 20–1000 steps un-distilled; 1–4 steps distilled |
-| **Sample quality** | Modern EqM: FID 1.90 on ImageNet 256², surpassing several diffusion baselines | Leading across many image / video / 3D settings |
+| **Training** | CD/PCD: a Markov chain per update. Energy Matching: a flow-matching loss, then a contrastive phase. EqM: a regression loss | A regression loss (denoising) |
+| **Sampling** | Classical: tens to hundreds of MCMC steps. EqM: gradient descent, 250 steps for its best FID | 20–1000 steps un-distilled; 1–4 steps distilled |
+| **Sample quality** | EqM: FID 1.90 on class-conditional ImageNet 256², better than the diffusion and flow baselines of its paper | Used across image, video and 3D generation |
 | **Likelihood** | Unnormalised; $Z$ is usually intractable | ELBO / probability-flow ODE estimates |
 | **Architecture** | Any scalar-output network | DiT / U-Net / MMDiT (flexible but conventionally chosen) |
-| **2026 status** | Energy Matching (NeurIPS 2025), EqM (2025), EDLM (ICLR 2025), ARM↔EBM bijection (2026) — actively competitive again | Mature; flow-matching DiTs in production (SD3, FLUX.1) |
+| **Recent work** | Energy Matching (NeurIPS 2025), EqM (2025), EDLM (ICLR 2025), ARM↔EBM bijection (2025) | Flow-matching transformers (SD3, FLUX.1) |
 
 !!! note "Three formal connections"
     1. **Score-based diffusion as time-indexed EBMs**: when $s_\theta(x, t)$ is a true score field, it can be written as $s_\theta(x, t) = -\nabla_x E_\theta(x, t)$ for an energy defined up to an additive constant — the score-SDE perspective ([Song et al., 2021](https://arxiv.org/abs/2011.13456)). An unconstrained vector field is not automatically conservative.
     2. **Diffusion Recovery Likelihood** ([Gao et al., 2021](https://arxiv.org/abs/2012.08125)) explicitly parameterises a *sequence* of EBMs at progressively noisier scales, recovering each from the next.
-    3. **Energy Matching / Equilibrium Matching** invert the relationship: train a *time-invariant* energy whose gradient behaves like a denoising / flow-matching velocity field. The two paradigms share mathematical structure without becoming identical in likelihood, sampler, or modelling constraints.
+    3. **Energy Matching / Equilibrium Matching** drop the time. They train a *time-invariant* energy, or for EqM a field read as its gradient, that behaves like a denoising / flow-matching velocity field. The two paradigms share mathematical structure without becoming identical in likelihood, sampler, or modelling constraints.
 
 ---
 
 ## Recent Advances (2024–2026): Energy-Flow Methods and Implicit EBMs
 
-Between 2014 and 2023, EBM research focused on *making MCMC work* (Improved CD, PCD variants, Diffusion Recovery Likelihood). Between 2024 and 2026, the field has pivoted toward **simulation-free energy training** that borrows the regression objectives of flow matching and the architectural freedom of diffusion. This section organises the headline contributions, grounded in the recent comprehensive survey [*Hitchhiker's Guide on the Relation of EBMs with Other Generative Models*](https://arxiv.org/abs/2406.13661) (updated May 2025) and the continuously-updated [Awesome-EBM](https://github.com/yataobian/awesome-ebm) reading list.
+Work up to 2023 made the Markov chains of training shorter or better (Improved CD, PCD variants, Diffusion Recovery Likelihood). Several methods since then borrow the **regression objectives** of flow matching and need no chain for most of the training. For a survey see [*Hitchhiker's Guide on the Relation of EBMs with Other Generative Models*](https://arxiv.org/abs/2406.13661) (Carbone, TMLR 2025), and for a reading list [Awesome-EBM](https://github.com/yataobian/awesome-ebm).
 
 ### Foundational Refinements (2021–2023)
 
-Before discussing the 2024–2026 wave, three earlier pieces set the table:
+Earlier work that the newer methods build on:
 
-- **Improved CD** ([Du, Li, Tenenbaum & Mordatch, 2021 — ICML](https://arxiv.org/abs/2012.01316)) — adds a KL-divergence term to address gradient bias, plus data augmentation, multi-scale processing, and reservoir-sampled buffers. Achieves Inception Score 8.30 on CIFAR-10.
-- **Diffusion Recovery Likelihood (DRL)** ([Gao, Song, Poole, Wu & Kingma, 2021 — ICLR](https://arxiv.org/abs/2012.08125)) — trains a *sequence* of EBMs at progressively noisier scales, each one a tractable conditional that recovers the previous scale; bridges EBMs with diffusion.
-- **Cooperative Diffusion Recovery Likelihood (CDRL)** ([Zhu et al., 2024 — ICLR](https://arxiv.org/abs/2309.05153)) — pairs each scale's EBM with an explicit initialiser model, dramatically improving CIFAR-10 / ImageNet generation while retaining tractable training.
-- **Persistently Trained Diffusion-Assisted EBMs** ([Yu et al., 2023](https://arxiv.org/abs/2304.10707)) — combines persistent training with diffusion-assisted sampling for long-run stability, post-training generation, and superior OOD detection.
-- **Stabilized JEM** ([Zhang et al., 2023](https://arxiv.org/abs/2303.04187)) — addresses JEM training instability via better initialisation, curriculum learning, and adaptive SGLD; first stable JEM training on ImageNet-scale data.
+- **Improved CD** ([Du, Li, Tenenbaum & Mordatch, 2021 — ICML](https://arxiv.org/abs/2012.01316)) — adds a KL-divergence term that contrastive divergence leaves out, plus data augmentation and multi-scale processing. Inception score 7.85 and FID 25.1 on CIFAR-10.
+- **Diffusion Recovery Likelihood (DRL)** ([Gao, Song, Poole, Wu & Kingma, 2021 — ICLR](https://arxiv.org/abs/2012.08125)) — trains a *sequence* of EBMs at progressively noisier scales, each one a conditional that recovers the previous scale and is easier to sample than the marginal. Inception score 8.30 and FID 9.58 on CIFAR-10.
+- **Cooperative Diffusion Recovery Likelihood (CDRL)** ([Zhu et al., 2024 — ICLR](https://arxiv.org/abs/2309.05153)) — pairs each scale's EBM with an initialiser model that proposes its samples. FID 4.31 on CIFAR-10, 3.68 with a larger model, and 9.35 on ImageNet 32×32.
+- **Persistently Trained Diffusion-Assisted EBMs** ([Zhang, Tan & Ou, 2023](https://arxiv.org/abs/2304.10707)) — trains one EBM over the noise levels of a diffusion with persistent chains, aiming at stable long chains, generation after training and out-of-distribution detection.
+- **Stabilized training of JEMs** ([Sustek et al., 2023](https://arxiv.org/abs/2303.04187)) — adds the data sample to the estimate of the normalizer, a mutual-information term and adaptive sampler settings. Tested for accuracy and calibration on CIFAR-10, CIFAR-100 and speech data.
 
 ### Energy Matching: Unifying Flows and EBMs
 
-**Energy Matching** ([Balcerak et al., 2025 — NeurIPS](https://arxiv.org/abs/2504.10612)) is the key conceptual unification of the 2024–2026 wave:
+**Energy Matching** ([Balcerak et al., 2025 — NeurIPS](https://arxiv.org/abs/2504.10612)) joins flow matching and energy-based models:
 
 - Far from the data manifold, samples follow **irrotational, optimal-transport** paths from noise to data — like flow matching.
 - Near the data manifold, an **entropic energy** term takes over and guides the system into a Boltzmann equilibrium — like a classical EBM.
 - A *single scalar potential* parameterises both regimes; **no time conditioning, no auxiliary generators, no second network**.
 
-The result substantially outperforms prior EBMs on CIFAR-10 and ImageNet generation while retaining simulation-free training away from the data manifold. The framework also supports interaction-energy terms for diverse-mode exploration, demonstrated on protein generation.
+The paper reports FID 3.34 on CIFAR-10 with 325 steps and 6.64 on ImageNet 32×32, better than earlier EBMs. The framework also supports interaction energies between samples, for diverse sets of samples.
 
 ### Equilibrium Matching: Implicit Energy via Gradient Descent
 
-**Equilibrium Matching (EqM)** ([Wang et al., 2025](https://arxiv.org/abs/2510.02300)) discards the time-conditional dynamics of diffusion / flow matching entirely:
+**Equilibrium Matching (EqM)** ([Wang & Du, 2025](https://arxiv.org/abs/2510.02300)) drops the time-conditional dynamics of diffusion and flow matching:
 
-- Learn a **time-invariant gradient field** $\nabla E_\theta(x)$ such that the data manifold is a set of equilibrium (zero-gradient) points.
-- At inference, samples are produced by **gradient descent on the learned energy landscape** with *adjustable step sizes, adaptive optimisers, and adaptive compute* — replacing fixed-horizon ODE solvers with general optimisation.
-- Achieves **FID 1.90 on ImageNet 256×256**, surpassing diffusion / flow models at matched compute.
+- It learns a **time-invariant field**, read as the gradient of an implicit energy, that vanishes on the data. The network returns the field directly, so it is a true gradient only approximately. The paper also studies variants with an explicit energy.
+- Samples come from **gradient descent** on this landscape, with a free choice of step size and optimizer. The best results use 250 steps of gradient descent with Nesterov momentum. Stopping each sample once its gradient is small saves up to 60 % of the evaluations.
+- It reaches **FID 1.90 on class-conditional ImageNet 256×256**, better than the diffusion and flow baselines of the paper.
 
-EqM also handles partially-noised denoising, OOD detection, and image composition under a single unified framework — recovering the classical EBM "one model, many tasks" promise on modern benchmarks.
+The paper also uses the field to denoise partly noised images, to detect out-of-distribution inputs and to compose models.
 
 ### Energy-Based Diffusion Language Models (EDLM)
 
-**EDLM** ([NVIDIA, 2025 — ICLR](https://arxiv.org/abs/2410.21357)) attacks discrete-text diffusion's approximation gap by attaching a **full-sequence energy model** at each diffusion step:
+**EDLM** ([Xu et al., 2025 — ICLR](https://arxiv.org/abs/2410.21357)) adds a **full-sequence energy** to each step of a discrete diffusion model:
 
-- The standard discrete-diffusion factorisation $p(x_0 \mid x_t) \approx \prod_i p(x_0^{(i)} \mid x_t)$ breaks down for long sequences.
-- EDLM replaces the per-token approximation with a **sequence-level energy** $E_\theta(x_0, x_t)$ trained to score full reconstructions, then samples via NCE-style contrastive training plus importance-weighted decoding.
-- Closes a substantial chunk of the perplexity gap to autoregressive language models on PTB, OWT, and LM1B.
+- The standard denoiser predicts the tokens independently, $p(x_0 \mid x_t) \approx \prod_i p(x_0^{(i)} \mid x_t)$, which ignores how they depend on each other.
+- EDLM multiplies this prediction by $e^{-E_\theta(x_0, x_t)}$, with an energy of the whole sequence. The energy comes from a pretrained autoregressive model or from fine-tuning with noise contrastive estimation. Sampling draws candidates from the denoiser and reweights them by importance.
+- On OpenWebText its best variant has perplexity 17.58, against 17.56 for the autoregressive baseline and 23.83 for the diffusion baseline.
 
-This places EBMs at the centre of the discrete-diffusion-LM line of work alongside LLaDA and Mercury — see the [Diffusion explainer](diffusion-explained.md#diffusion-language-models-20242026).
+See the [Diffusion explainer](diffusion-explained.md#diffusion-language-models-20242026) for other diffusion language models.
 
-### ARMs are Secretly EBMs (2026)
+### ARMs are Secretly EBMs (2025)
 
-**Autoregressive Language Models are Secretly Energy-Based Models** ([Wang et al., 2026](https://arxiv.org/abs/2512.15605)) establishes an explicit *bijection* between autoregressive models and EBMs in function space:
+**Autoregressive Language Models are Secretly Energy-Based Models** ([Blondel et al., 2025](https://arxiv.org/abs/2512.15605)) establishes an explicit *bijection* between autoregressive models and EBMs in function space:
 
 - The mapping corresponds to a special case of the **soft Bellman equation** in maximum-entropy reinforcement learning.
-- Implications: post-training alignment (RLHF, DPO) becomes natural energy-shaping; ARMs gain principled lookahead through their EBM dual.
+- Through it, next-token prediction can be read as planning ahead over the whole sequence.
 
-A companion 2026 paper ([*A Theoretical Lens for RL-Tuned LLMs via EBMs*](https://arxiv.org/abs/2512.18730)) develops the practical consequences for RLHF analysis.
+[Tan & Hong (2025)](https://arxiv.org/abs/2512.18730) use an energy-based view to analyse language models tuned with reinforcement learning.
 
 ### Maximum-Entropy IRL for Diffusion Models
 
-**MaxEnt IRL for Diffusion** ([Anonymous, 2024 — NeurIPS](https://neurips.cc/virtual/2024/poster/94930)) interprets diffusion sample-quality fine-tuning as **inverse reinforcement learning with an EBM-shaped reward**:
+[Yoon et al. (2024 — NeurIPS)](https://arxiv.org/abs/2407.00626) improve a diffusion model by **maximum-entropy inverse reinforcement learning**, with an EBM as the reward:
 
-- Especially helpful when the diffusion sampler uses few steps, where standard losses become harder to optimise.
-- Connects EBMs back to the post-training-of-diffusion thread (DPO, DDPO, SiD).
-
-### Practical Recipes for Modern EBMs
-
-Reading across the 2024–2026 papers above, the consistent practical recipe is:
-
-1. **Pre-train a flow-matching or diffusion model** on the same data as a strong initialiser.
-2. **Add a scalar-potential head** (Energy Matching / EqM) or a **sequence-level energy** (EDLM) on top.
-3. **Train with simulation-free regression** for the bulk of the data manifold and **short MCMC / gradient-descent steps** near it.
-4. **Sample with adaptive optimisers** (Adam-like updates on $x$) rather than fixed ODE / SDE schedules — this is the EqM contribution and pairs cleanly with the production fast-inference stack.
-
-This recipe sidesteps the 2014–2020 era's combination of long-run MCMC instability and short-MCMC gradient bias — *the* historical reason EBMs stayed niche.
+- The EBM estimates the log-density of the data and gives the diffusion model its reward, which helps most when sampling uses few steps.
+- The diffusion model in turn supplies the samples, so the EBM trains without MCMC.
 
 ---
 
@@ -930,31 +915,32 @@ EBMs are evaluated on **density-estimation**, **sample-quality**, **out-of-distr
 
 The partition function $Z_\theta$ makes *exact* likelihood intractable, so EBMs use *bounds and ratios*:
 
-- **Annealed Importance Sampling (AIS)** — gold-standard estimator of $\log Z_\theta$ for small-to-moderate dimensions; reported as **bits per dimension** on images.
-- **Reverse AIS** — provides upper-bound estimates; pair with AIS to bracket the true NLL.
-- **NCE log-Z estimate** — when training with NCE, the learned $c = \log Z$ parameter is itself an estimate.
-- **Energy-gap reporting** — $\mathbb{E}[E_\theta(x_\mathrm{data})] - \mathbb{E}[E_\theta(x_\mathrm{sample})]$; should be *positive and stable* during healthy training even when $Z$ is unknown.
+- **Annealed Importance Sampling (AIS)** — estimates $\log Z_\theta$. The estimate is a stochastic *lower* bound on $\log Z_\theta$, so it tends to make the likelihood look too good.
+- **Reverse AIS** (RAISE, [Burda, Grosse & Salakhutdinov, 2015](https://arxiv.org/abs/1412.8566)) — runs the chain from the model's side and tends to underestimate the likelihood. The two together bracket it in practice.
+- **NCE estimate** — when training with NCE, the learned $c = \log Z_\theta$ is itself an estimate.
+
+The difference of the mean energies of data and samples is a check on training, not a measure of fit. See [Monitoring and Diagnostics](#monitoring-and-diagnostics).
 
 ### Sample-Quality Metrics
 
 EBM sampling is unconditional by default; the standard image-generation metrics apply:
 
 - **FID** ([Heusel et al., 2017](https://arxiv.org/abs/1706.08500)), **Inception Score**, **CMMD** ([Jayasumana et al., 2024](https://arxiv.org/abs/2401.09603)).
-- Reference numbers from the [Recent Advances](#recent-advances-20242026-energy-flow-methods-and-implicit-ebms) section: **EqM achieves FID 1.90 on ImageNet 256²** ([Wang et al., 2025](https://arxiv.org/abs/2510.02300)); **CDRL** matches or surpasses diffusion baselines on CIFAR-10.
-- For language, **EDLM** ([NVIDIA, 2025](https://arxiv.org/abs/2410.21357)) reports **perplexity** competitive with similar-scale autoregressive LMs.
+- Figures for recent methods are in [Recent Advances](#recent-advances-20242026-energy-flow-methods-and-implicit-ebms). On CIFAR-10, CDRL's FID of 3.68 is close to DDPM's 3.17 and behind NCSN++'s 2.20.
+- For language, EDLM reports **perplexity**.
 
 ### Out-of-Distribution Detection
 
-EBMs *naturally* support OOD detection via the energy score, which has been a historic strength:
+The energy gives every input a score, which can be used to detect inputs unlike the data:
 
-- **AUROC, AUPR** on standard CIFAR-10 vs SVHN / Textures / LSUN benchmarks. JEM and successors typically achieve **AUROC > 0.90**.
-- **Likelihood-ratio scores** ([Ren et al., 2019](https://arxiv.org/abs/1906.02845)) — divide by the energy of a "background" model to fix the well-known counter-intuitive higher-likelihood-on-OOD problem (cf. [Nalisnick et al., 2019](https://arxiv.org/abs/1810.09136)).
+- **AUROC, AUPR** on standard CIFAR-10 vs SVHN / Textures / LSUN benchmarks. The density alone is a weak score here: JEM's $\log p(x)$ reaches AUROC 0.67 on CIFAR-10 against SVHN.
+- **Likelihood-ratio scores** ([Ren et al., 2019](https://arxiv.org/abs/1906.02845)) — divide the likelihood by that of a "background" model trained on perturbed data. Plain likelihoods can be higher on OOD data than on the training data ([Nalisnick et al., 2019](https://arxiv.org/abs/1810.09136)).
 
 ### Representation Quality (JEM, conditional EBMs)
 
-- **Linear probing** on top of the JEM classifier head.
-- **Adversarial robustness** under PGD / AutoAttack — JEM and its successors are typically more robust than equivalent vanilla classifiers.
-- **Calibration** (ECE — Expected Calibration Error) — JEM-class models calibrate better than softmax baselines.
+- **Linear probing** on the features below the classifier head.
+- **Adversarial robustness** under PGD / AutoAttack — the JEM paper reports higher robustness than the same classifier trained without the generative term.
+- **Calibration** (ECE — Expected Calibration Error) — the JEM paper reports better calibration than the baseline classifier on CIFAR-100.
 
 ---
 
@@ -962,27 +948,21 @@ EBMs *naturally* support OOD detection via the energy score, which has been a hi
 
 ### Inference Cost
 
-EBMs have historically had bad reputations at inference because of MCMC. The 2024–2026 landscape splits into three regimes:
+A step of Langevin dynamics needs the gradient of the energy with respect to the input, so it costs a forward and a backward pass. A method whose network returns the field itself needs one forward pass per step. The papers above report these step counts:
 
-| Sampling regime | NFEs | 1024² latency on H100 |
+| Method | Steps | Setting |
 | --- | --- | --- |
-| Classical Langevin / SGLD | 50–200 | ~5–20 s (uncompetitive) |
-| Diffusion-Recovery-Likelihood ladder | 50–200 | ~5–20 s |
-| Equilibrium Matching gradient descent + Adam | 5–50 | ~200 ms – 2 s |
-| Mean-Flow-style 1-step distilled EBM | 1 | ~40 ms |
+| Langevin dynamics from a buffer | 40–60 | Training chains, see [Hyperparameter Guidelines](#hyperparameter-guidelines) |
+| Diffusion Recovery Likelihood | 6 noise levels × 30 | CIFAR-10 |
+| Energy Matching | 325 | CIFAR-10, FID 3.34 |
+| Equilibrium Matching | 250 | ImageNet 256², FID 1.90 |
 
-Equilibrium Matching's **adaptive-optimiser sampling** is the key practical contribution: trade the rigidity of fixed ODE / SDE schedules for variable per-step costs and add early-termination criteria.
-
-### Quantisation and Deployment
-
-- **FP16 / BF16** universally safe for the energy network.
-- **INT8 PTQ** is risky — small errors in the energy gradient compound over MCMC steps. Quantise *only* the forward pass and keep gradients in FP16.
-- **Distillation** of EBMs into a single-step student is an active 2025–2026 research area (see [Equilibrium Matching's appendix on adaptive-NFE sampling](https://arxiv.org/abs/2510.02300)).
+The chains of one batch run in parallel. Write the steps as a compiled loop such as `jax.lax.scan`, so that they add no Python overhead.
 
 ### Common Pitfalls in Production
 
-- **Long-run sample collapse** — a classic EBM bug: samples slowly drift to a single low-energy mode after thousands of MCMC steps. Use a persistent buffer with periodic re-init (5 % per step) or switch to EqM-style adaptive sampling.
-- **Energy explosion during fine-tuning** — add a $\lambda \mathbb{E}[E^2]$ regulariser ($\lambda \approx 0.01$) to keep the energy bounded.
+- **Long chains that leave the data** — a model trained with short chains can give good samples at the trained chain length and poor ones after many more steps, because its own distribution differs from the data ([Nijkamp et al., 2020](https://arxiv.org/abs/1903.12370)). Sample with the chain length used in training, or train until long chains stay on the data.
+- **Energies that diverge during fine-tuning** — check the chains first, then the weight $\alpha$ of the $\mathbb{E}[E^2]$ term.
 - **OOD detection drift** — the AUROC on a held-out OOD set should be tracked as a *training metric*, not just a final-evaluation one.
 
 For the broader unified picture and how EBMs fit alongside diffusion / flow / VAE / GAN / AR systems in 2026, see [Generative Models — A Unified View](generative-models-unified.md).
@@ -991,7 +971,7 @@ For the broader unified picture and how EBMs fit alongside diffusion / flow / VA
 
 ## Summary and Key Takeaways
 
-Energy-Based Models provide a principled framework for learning probability distributions through energy functions. While training challenges have historically limited their adoption, recent advances in contrastive divergence and hybrid methods are revitalizing the field.
+An energy-based model gives every input an energy and defines its probability up to a constant. Training needs samples from the model, or an objective that avoids them.
 
 ### Core Principles
 
@@ -1028,7 +1008,7 @@ Energy-Based Models provide a principled framework for learning probability dist
 | Method | Sampling During Training | Pros | Cons |
 |--------|-------------------------|------|------|
 | **Contrastive Divergence** | Short MCMC chains (k=1-60) | Practical, widely used | Biased gradient estimates |
-| **Persistent CD** | Persistent buffer + MCMC | Better gradients, stable | Requires careful buffer management |
+| **Persistent CD** | Persistent buffer + MCMC | Longer effective chains | Chains must keep up with the changing model |
 | **Score Matching** | None | No sampling needed | Expensive second derivatives |
 | **NCE** | Noise samples only | Simple, no MCMC | Requires good noise distribution |
 
@@ -1036,25 +1016,16 @@ Energy-Based Models provide a principled framework for learning probability dist
 
 **Best suited for**:
 
-- **Density estimation** where exact likelihood matters
-- **Out-of-distribution detection** leveraging $p(x)$
-- **Anomaly detection** in high-stakes applications
+- **Scoring** where an unnormalized log-density is enough, such as ranking or rejecting inputs
+- **Composition** of several models by adding their energies
 - **Hybrid tasks** combining generation and classification (JEM)
 - **Structured prediction** with complex dependencies
 
 **Avoid when**:
 
-- Real-time generation required (use GANs or fast flows)
-- Training data limited (VAEs/diffusion more sample-efficient)
-- Computational resources constrained at training time
-
-### Future Directions (2026 and Beyond)
-
-- **Energy-flow unification** — Energy Matching ([Balcerak et al., 2025](https://arxiv.org/abs/2504.10612)) and Equilibrium Matching ([Wang et al., 2025](https://arxiv.org/abs/2510.02300)) have shown that simulation-free EBM training can match diffusion FID; expect the next wave of large-scale generators to ship with energy heads.
-- **EBM dual of LLMs** — the bijection between ARMs and EBMs ([Wang et al., 2026](https://arxiv.org/abs/2512.15605)) suggests that post-training alignment (RLHF, DPO) is most cleanly understood as energy shaping; new RLHF methods built on this duality are emerging.
-- **Energy-based discrete diffusion for text** — EDLM ([NVIDIA, 2025](https://arxiv.org/abs/2410.21357)) closes the perplexity gap with autoregression on long sequences; expect this to extend to multimodal LLMs.
-- **Unified one-model-many-tasks** — EqM's single landscape solves generation, OOD detection, denoising, and composition; reviving the classical EBM ambition.
-- **Scientific applications** — protein design (Energy Matching), molecular generation, materials discovery, and physics-informed simulation continue to be where EBMs *naturally* dominate diffusion / flow alternatives.
+- An exact likelihood is needed (use a flow or an autoregressive model)
+- Samples are needed in one network pass (use a GAN or a distilled model)
+- The cost of a Markov chain in every training step is too high
 
 ---
 
@@ -1072,19 +1043,19 @@ Energy-Based Models provide a principled framework for learning probability dist
 
     ---
 
-    Complete API documentation for EBM, DeepEBM, and JEM classes
+    The EBM and DeepEBM classes and the factory functions
 
 - :material-school:{ .lg .middle } **[EBM Tutorial](../../tutorials/energy/simple-ebm.md)**
 
     ---
 
-    Step-by-step hands-on tutorial: train an EBM on MNIST from scratch
+    Energies, sampling and the contrastive loss on small examples
 
 - :material-flask:{ .lg .middle } **[Advanced Examples](../../tutorials/index.md)**
 
     ---
 
-    Explore Joint Energy-Based Models, hybrid training, and applications
+    Examples for the other model families
 
 </div>
 
@@ -1134,51 +1105,51 @@ Energy-Based Models provide a principled framework for learning probability dist
 
 ### Recent Advances (2023–2026)
 
-:material-file-document: **Wu, D., Wang, L., & Hong, P. (2023).** "Training Energy-Based Models with Diffusion Contrastive Divergences"<br>
+:material-file-document: **Luo, W., Jiang, H., Hu, T., Sun, J., Li, Z., & Zhang, Z. (2023).** "Training Energy-Based Models with Diffusion Contrastive Divergences"<br>
 &nbsp;&nbsp;&nbsp;&nbsp;:material-link: [arXiv:2307.01668](https://arxiv.org/abs/2307.01668)<br>
 &nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: Replaces Langevin with general diffusion processes for the negative phase.
 
-:material-file-document: **Zhu, Y., et al. (2024 — ICLR).** "Learning Energy-Based Models by Cooperative Diffusion Recovery Likelihood" (CDRL)<br>
+:material-file-document: **Zhu, Y., Xie, J., Wu, Y. N., & Gao, R. (2024 — ICLR).** "Learning Energy-Based Models by Cooperative Diffusion Recovery Likelihood" (CDRL)<br>
 &nbsp;&nbsp;&nbsp;&nbsp;:material-link: [arXiv:2309.05153](https://arxiv.org/abs/2309.05153)<br>
-&nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: Per-scale EBMs paired with explicit initialiser models; major CIFAR-10 / ImageNet improvements.
+&nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: An EBM per noise scale, each paired with an initialiser model.
 
-:material-file-document: **Yu, X., et al. (2023).** "Persistently Trained, Diffusion-Assisted Energy-Based Models"<br>
+:material-file-document: **Zhang, X., Tan, Z., & Ou, Z. (2023).** "Persistently Trained, Diffusion-Assisted Energy-Based Models"<br>
 &nbsp;&nbsp;&nbsp;&nbsp;:material-link: [arXiv:2304.10707](https://arxiv.org/abs/2304.10707)<br>
-&nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: Combines persistent training with diffusion-assisted sampling; long-run stability + post-training generation.
+&nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: Persistent training over the noise levels of a diffusion.
 
-:material-file-document: **Zhang, Y., et al. (2023).** "Stabilized Training of Joint Energy-based Models and their Practical Applications"<br>
+:material-file-document: **Sustek, M., Sadhu, S., Burget, L., Hermansky, H., Villalba, J., Moro-Velazquez, L., & Dehak, N. (2023).** "Stabilized Training of Joint Energy-based Models and their Practical Applications"<br>
 &nbsp;&nbsp;&nbsp;&nbsp;:material-link: [arXiv:2303.04187](https://arxiv.org/abs/2303.04187)<br>
-&nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: First stable JEM training on ImageNet-scale data.
+&nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: More stable JEM training on CIFAR-10, CIFAR-100 and speech data.
 
-:material-file-document: **(2024 — NeurIPS).** "Maximum Entropy Inverse Reinforcement Learning of Diffusion Models with Energy-Based Models"<br>
-&nbsp;&nbsp;&nbsp;&nbsp;:material-link: [neurips.cc/virtual/2024/poster/94930](https://neurips.cc/virtual/2024/poster/94930)<br>
-&nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: Re-frames diffusion sample-quality fine-tuning as MaxEnt IRL with an EBM-shaped reward.
+:material-file-document: **Yoon, S., Hwang, H., Kwon, D., Noh, Y.-K., & Park, F. C. (2024 — NeurIPS).** "Maximum Entropy Inverse Reinforcement Learning of Diffusion Models with Energy-Based Models"<br>
+&nbsp;&nbsp;&nbsp;&nbsp;:material-link: [arXiv:2407.00626](https://arxiv.org/abs/2407.00626)<br>
+&nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: Fine-tunes a diffusion model with an EBM as the reward, and trains the EBM without MCMC.
 
 :material-file-document: **Balcerak, M., et al. (2025 — NeurIPS).** "Energy Matching: Unifying Flow Matching and Energy-Based Models for Generative Modeling"<br>
 &nbsp;&nbsp;&nbsp;&nbsp;:material-link: [arXiv:2504.10612](https://arxiv.org/abs/2504.10612) | [github.com/m1balcerak/EnergyMatching](https://github.com/m1balcerak/EnergyMatching)<br>
-&nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: Single scalar potential — OT flow far from data, Boltzmann equilibrium near data; substantially outperforms prior EBMs.
+&nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: Single scalar potential — OT flow far from data, Boltzmann equilibrium near data.
 
-:material-file-document: **Wang, R., et al. (2025).** "Equilibrium Matching: Generative Modeling with Implicit Energy-Based Models" (EqM)<br>
+:material-file-document: **Wang, R., & Du, Y. (2025).** "Equilibrium Matching: Generative Modeling with Implicit Energy-Based Models" (EqM)<br>
 &nbsp;&nbsp;&nbsp;&nbsp;:material-link: [arXiv:2510.02300](https://arxiv.org/abs/2510.02300) | [project page](https://raywang4.github.io/equilibrium_matching/)<br>
-&nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: Time-invariant gradient field; gradient-descent sampling; FID 1.90 on ImageNet 256² beats diffusion / flow.
+&nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: Time-invariant field; gradient-descent sampling; FID 1.90 on class-conditional ImageNet 256².
 
-:material-file-document: **(NVIDIA, 2025 — ICLR).** "Energy-Based Diffusion Language Models for Text Generation" (EDLM)<br>
+:material-file-document: **Xu, M., Geffner, T., Kreis, K., Nie, W., Xu, Y., Leskovec, J., Ermon, S., & Vahdat, A. (2025 — ICLR).** "Energy-Based Diffusion Language Models for Text Generation" (EDLM)<br>
 &nbsp;&nbsp;&nbsp;&nbsp;:material-link: [arXiv:2410.21357](https://arxiv.org/abs/2410.21357)<br>
-&nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: Sequence-level energy at each diffusion step closes the AR-LLM perplexity gap on PTB / OWT / LM1B.
+&nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: A sequence-level energy corrects the factorised denoiser at each diffusion step.
 
-:material-file-document: **Wang, J., et al. (2026).** "Autoregressive Language Models are Secretly Energy-Based Models: Insights into the Lookahead Capabilities of Next-Token Prediction"<br>
+:material-file-document: **Blondel, M., et al. (2025).** "Autoregressive Language Models are Secretly Energy-Based Models: Insights into the Lookahead Capabilities of Next-Token Prediction"<br>
 &nbsp;&nbsp;&nbsp;&nbsp;:material-link: [arXiv:2512.15605](https://arxiv.org/abs/2512.15605)<br>
 &nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: Explicit bijection between ARMs and EBMs corresponding to the soft Bellman equation in MaxEnt RL.
 
-:material-file-document: **(2026).** "A Theoretical Lens for RL-Tuned Language Models via Energy-Based Models"<br>
+:material-file-document: **Tan & Hong (2025).** "A Theoretical Lens for RL-Tuned Language Models via Energy-Based Models"<br>
 &nbsp;&nbsp;&nbsp;&nbsp;:material-link: [arXiv:2512.18730](https://arxiv.org/abs/2512.18730)<br>
-&nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: Uses the ARM↔EBM duality to analyse RLHF and DPO theoretically.
+&nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: Analyses language models tuned with reinforcement learning as energy-based models.
 
 ### Surveys
 
-:material-file-document: **(2024–2025).** "Hitchhiker's Guide on the Relation of Energy-Based Models with Other Generative Models, Sampling and Statistical Physics: A Comprehensive Review"<br>
+:material-file-document: **Carbone, D. (2025 — TMLR).** "Hitchhiker's Guide on the Relation of Energy-Based Models with Other Generative Models, Sampling and Statistical Physics: A Comprehensive Review"<br>
 &nbsp;&nbsp;&nbsp;&nbsp;:material-link: [arXiv:2406.13661](https://arxiv.org/abs/2406.13661)<br>
-&nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: Recent comprehensive review (updated May 2025) connecting EBMs with GANs, VAEs, flows, MCMC, and statistical physics.
+&nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: Review connecting EBMs with GANs, VAEs, flows, MCMC, and statistical physics.
 
 :material-github: **Awesome-EBM**<br>
 &nbsp;&nbsp;&nbsp;&nbsp;:material-link: [github.com/yataobian/awesome-ebm](https://github.com/yataobian/awesome-ebm)<br>
@@ -1208,4 +1179,4 @@ Energy-Based Models provide a principled framework for learning probability dist
 
 ---
 
-**Ready to explore Energy-Based Models?** Start with the [EBM User Guide](../models/ebm-guide.md) for practical implementations, check the [API Reference](../../api/models/ebm.md) for complete documentation, or run the [Simple EBM Example](../../tutorials/energy/simple-ebm.md) for a retained working walkthrough.
+**Ready to explore Energy-Based Models?** Start with the [EBM User Guide](../models/ebm-guide.md) for practical implementations, check the [API Reference](../../api/models/ebm.md) for complete documentation, or run the [Simple EBM Example](../../tutorials/energy/simple-ebm.md) for a working walkthrough.

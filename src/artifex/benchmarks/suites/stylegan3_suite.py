@@ -281,9 +281,7 @@ class StyleGAN3Benchmark(BenchmarkBase):
         real_sample = real_images[: min(10, len(real_images))]  # Use only 10 real images
         fake_sample = sample_images[: min(10, len(sample_images))]  # Use only 10 fake images
 
-        results["fid_score"] = self.metrics.fid_metric.compute(real_sample, fake_sample)[
-            "fid_score"
-        ]
+        results["fid_score"] = self.metrics.fid_metric(real_sample, fake_sample)["fid_score"]
 
         # Style mixing quality (reduced samples)
         style_quality = self.metrics.style_mixing_metric.compute_style_mixing_quality(

@@ -25,7 +25,6 @@ Trainer(
     training_config: TrainingConfig,
     optimizer: optax.GradientTransformation | None = None,
     train_data_loader: Callable | None = None,
-    val_data_loader: Callable | None = None,
     workdir: str | None = None,
     rng: jax.Array | None = None,
     *,
@@ -46,7 +45,6 @@ Trainer(
 | `training_config` | `TrainingConfig` | Typed training configuration. |
 | `optimizer` | `optax.GradientTransformation \| None` | Optional explicit optimizer. If omitted, one is built from `training_config`. |
 | `train_data_loader` | `Callable \| None` | Optional batch loader for `train_epoch()`. |
-| `val_data_loader` | `Callable \| None` | Optional validation loader for `train_epoch()`. |
 | `workdir` | `str \| None` | Output/work directory; when `training_config.checkpoint_dir` is unset, checkpoints go to its `checkpoints` subdirectory. |
 | `rng` | `jax.Array \| None` | Initial RNG key. Defaults to `jax.random.PRNGKey(0)`. |
 | `loss_fn` | `Callable` | Required explicit objective: `loss_fn(model, batch, rng, step) -> (loss, metrics)`. |
@@ -64,9 +62,7 @@ from artifex.generative_models.training import Trainer
 trainer = Trainer(
     model=model,
     training_config=training_config,
-    loss_fn=task_loss_fn,
-    train_data_loader=train_loader,
-    val_data_loader=val_loader,
+    loss_fn=loss_fn,
     workdir="./experiments/run-01",
 )
 ```
@@ -75,7 +71,7 @@ trainer = Trainer(
 
 ### train_step
 
-Run one gradient-update step.
+Run one gradient-update step. The step is compiled once for each batch shape.
 
 ```python
 def train_step(batch: dict[str, Any]) -> dict[str, Any]
@@ -90,7 +86,7 @@ The method:
 
 - splits RNG state
 - evaluates the explicit objective, which adds the losses of the extensions in `model.extensions`
-- computes gradients with `nnx.value_and_grad`
+- computes gradients for the model's `nnx.Param` variables
 - updates parameters through the configured optimizer
 - emits callback and logging hooks
 
@@ -138,7 +134,11 @@ This path:
 
 - shuffles training data each epoch
 - logs via `metrics_logger` and `logger` when configured
-- validates every `val_interval` steps when validation data is provided
+- validates every `val_interval` steps when validation data is given, and sends those metrics to
+  `metrics_logger`
+- validates again at the end of each epoch, and passes the metrics to the callbacks with a `val_`
+  prefix
+- drops the last batch of an epoch when it is smaller than `batch_size`
 - saves built-in trainer checkpoints every `training_config.save_frequency` steps
 
 ### evaluate
@@ -166,7 +166,7 @@ artifex as the producer:
 - `model`: the model state
 - `optimizer`: the optimizer state
 - `rng`: the RNG key
-- `extensions`: every extension's state
+- `extensions`: the state of `Trainer(extensions=...)` and of the objective
 
 Returns the directory of the saved checkpoint. If you want best-model
 checkpointing during training, use

@@ -11,6 +11,11 @@ import jax.numpy as jnp
 from flax import nnx
 from substrax.rng import require_key
 
+from artifex.generative_models.core.configuration.validation import (
+    validate_positive_int,
+    validate_probability,
+)
+
 
 def langevin_dynamics(
     energy_fn: Callable[[jax.Array], jax.Array],
@@ -166,147 +171,110 @@ def langevin_dynamics_with_trajectory(
     return final_samples, trajectory
 
 
-class SampleBuffer:
-    """Buffer for storing and reusing MCMC samples.
+class SampleBuffer(nnx.Module):
+    """The most recent end points of MCMC chains, from which later chains start.
 
-    This buffer implements the sampling strategy from EBM literature where
-    95% of initial samples come from previous iterations (stored in buffer)
-    and 5% are initialized from scratch. This significantly reduces the
-    number of MCMC steps needed for good samples.
+    Starting most chains from stored samples and the rest from noise lets short chains go on
+    from where earlier ones stopped (Du & Mordatch, 2019, https://arxiv.org/abs/1903.08689).
+
+    The samples are an array with one row for each of the ``capacity`` places, written in turn,
+    so every operation has the same shapes whatever the buffer holds. The buffer can be used and
+    updated inside ``nnx.jit`` and ``nnx.scan``, and it is part of the state of a model that
+    holds it.
     """
 
     def __init__(
         self,
+        sample_shape: tuple[int, ...],
+        *,
         capacity: int = 8192,
         reinit_prob: float = 0.05,
-        sample_shape: tuple[int, ...] | None = None,
-    ):
-        """Initialize sample buffer.
+    ) -> None:
+        """Allocate an empty buffer.
 
         Args:
-            capacity: Maximum number of retained samples to store
-            reinit_prob: Probability of reinitializing samples from scratch
-            sample_shape: Shape of individual samples (excluding batch dim)
+            sample_shape: Shape of one sample, without the batch dimension
+            capacity: Number of samples the buffer keeps; anything below 1 is refused
+            reinit_prob: Probability that a chain starts from noise and not from a stored sample;
+                anything outside [0, 1] is refused
         """
+        validate_positive_int(capacity, "capacity")
+        validate_probability(reinit_prob, "reinit_prob")
+        self.sample_shape = tuple(sample_shape)
         self.capacity = capacity
         self.reinit_prob = reinit_prob
-        self.sample_shape = sample_shape
-        self.buffer: list[jax.Array] = []
+        self.samples = nnx.Variable(jnp.zeros((capacity, *self.sample_shape)))
+        self.count = nnx.Variable(jnp.zeros((), jnp.int32))
+        self.write_index = nnx.Variable(jnp.zeros((), jnp.int32))
 
     @property
-    def num_samples(self) -> int:
-        """Return the total number of retained samples across all stored batches."""
-        return sum(int(batch.shape[0]) for batch in self.buffer)
+    def num_samples(self) -> jax.Array:
+        """Number of samples the buffer holds."""
+        return self.count[...]
 
     def clear(self) -> None:
-        """Remove all retained samples from the buffer."""
-        self.buffer.clear()
+        """Remove every sample from the buffer."""
+        self.count[...] = jnp.zeros((), jnp.int32)
+        self.write_index[...] = jnp.zeros((), jnp.int32)
 
-    def sample_initial(
-        self,
-        batch_size: int,
-        sample_shape: tuple[int, ...] | None = None,
-        *,
-        key: jax.Array,
-    ) -> jax.Array:
-        """Sample initial points for MCMC.
+    def sample(self, batch_size: int, *, key: jax.Array) -> jax.Array:
+        """Draw stored samples uniformly, with replacement.
 
         Args:
-            batch_size: Number of samples to generate
-            sample_shape: Shape of individual samples
+            batch_size: Number of samples to draw
             key: The draw's key: one JAX key
 
         Returns:
-            Initial samples of shape (batch_size, *sample_shape)
+            Samples of shape (batch_size, *sample_shape); zeros when the buffer is empty
         """
-        if sample_shape is None:
-            sample_shape = self.sample_shape
-        if sample_shape is None:
-            raise ValueError("sample_shape must be provided")
+        n_stored = jnp.maximum(self.num_samples, 1)
+        places = jax.random.randint(require_key(key), (batch_size,), 0, n_stored)
+        return self.samples[places]
 
-        count_key, fresh_key, buffer_key, padding_key = jax.random.split(require_key(key), 4)
+    def sample_initial(self, batch_size: int, *, key: jax.Array) -> jax.Array:
+        """Draw the points a batch of chains starts from.
 
-        # If buffer is empty, just use random samples
-        if len(self.buffer) == 0:
-            return jax.random.uniform(
-                fresh_key, (batch_size, *sample_shape), minval=-1.0, maxval=1.0
-            )
-
-        # Determine how many samples to reinitialize
-        n_reinit = int(jax.random.binomial(count_key, n=batch_size, p=self.reinit_prob))
-        n_from_buffer = batch_size - n_reinit
-
-        samples = []
-
-        # Add reinitialized samples
-        if n_reinit > 0:
-            reinit_samples = jax.random.uniform(
-                fresh_key,
-                (n_reinit, *sample_shape),
-                minval=-1.0,
-                maxval=1.0,
-            )
-            samples.append(reinit_samples)
-
-        # Add samples from buffer
-        if n_from_buffer > 0:
-            # Randomly select from buffer
-            buffer_array = jnp.concatenate(self.buffer, axis=0)
-            n_available = buffer_array.shape[0]
-
-            if n_available >= n_from_buffer:
-                indices = jax.random.choice(
-                    buffer_key, n_available, (n_from_buffer,), replace=False
-                )
-                buffer_samples = buffer_array[indices]
-            else:
-                # If not enough samples in buffer, use all and pad with random
-                buffer_samples = buffer_array
-                n_additional = n_from_buffer - n_available
-                additional_samples = jax.random.uniform(
-                    padding_key,
-                    (n_additional, *sample_shape),
-                    minval=-1.0,
-                    maxval=1.0,
-                )
-                buffer_samples = jnp.concatenate([buffer_samples, additional_samples])
-
-            samples.append(buffer_samples)
-
-        # Should not be empty at this point, but just in case
-        if not samples:
-            return jax.random.uniform(
-                fresh_key, (batch_size, *sample_shape), minval=-1.0, maxval=1.0
-            )
-
-        # Concatenate all samples
-        return jnp.concatenate(samples, axis=0)
-
-    def update_buffer(self, new_samples: jax.Array) -> None:
-        """Update buffer with new samples.
+        Each point is uniform noise in [-1, 1] with probability ``reinit_prob`` and a stored
+        sample otherwise. All are noise while the buffer is empty.
 
         Args:
-            new_samples: New samples to add to buffer
+            batch_size: Number of chains
+            key: The draw's key: one JAX key
+
+        Returns:
+            Start points of shape (batch_size, *sample_shape)
         """
-        if self.sample_shape is None:
-            self.sample_shape = tuple(int(dim) for dim in new_samples.shape[1:])
+        choice_key, noise_key, stored_key = jax.random.split(require_key(key), 3)
+        chosen = jax.random.bernoulli(choice_key, self.reinit_prob, (batch_size,))
+        starts_from_noise = (chosen | (self.num_samples == 0)).reshape(
+            batch_size, *(1 for _ in self.sample_shape)
+        )
+        noise = jax.random.uniform(
+            noise_key, (batch_size, *self.sample_shape), minval=-1.0, maxval=1.0
+        )
+        return jnp.where(starts_from_noise, noise, self.sample(batch_size, key=stored_key))
 
-        # Keep batch storage for efficient concatenation, but enforce capacity
-        # in retained samples rather than retained batches.
-        self.buffer.append(new_samples)
+    def update_buffer(self, new_samples: jax.Array) -> None:
+        """Store samples, in place of the oldest ones once the buffer is full.
 
-        overflow = self.num_samples - self.capacity
-        while overflow > 0 and self.buffer:
-            oldest_batch = self.buffer[0]
-            oldest_count = int(oldest_batch.shape[0])
+        Args:
+            new_samples: Samples of shape (batch_size, *sample_shape); the last ``capacity`` of
+                a larger batch are kept
 
-            if overflow >= oldest_count:
-                self.buffer.pop(0)
-                overflow -= oldest_count
-                continue
-
-            self.buffer[0] = oldest_batch[overflow:]
-            overflow = 0
+        Raises:
+            ValueError: If the samples do not have the buffer's sample shape
+        """
+        if new_samples.shape[1:] != self.sample_shape:
+            raise ValueError(
+                f"The samples have shape {new_samples.shape[1:]} and the buffer holds samples "
+                f"of shape {self.sample_shape}"
+            )
+        kept = new_samples[-self.capacity :]
+        n_kept = kept.shape[0]
+        places = (self.write_index[...] + jnp.arange(n_kept)) % self.capacity
+        self.samples[places] = kept
+        self.count[...] = jnp.minimum(self.num_samples + n_kept, self.capacity)
+        self.write_index[...] = (self.write_index[...] + n_kept) % self.capacity
 
 
 def improved_langevin_dynamics(
@@ -432,18 +400,10 @@ def persistent_contrastive_divergence(
         key: The run's key: one JAX key
 
     Returns:
-        Tuple of (real_samples, generated_samples)
+        Tuple of (real_samples, generated_samples); no gradient flows through the generated samples
     """
     start_key, chain_key = jax.random.split(require_key(key))
-    batch_size = real_samples.shape[0]
-    sample_shape = real_samples.shape[1:]
-
-    # Get initial samples from buffer
-    initial_samples = sample_buffer.sample_initial(
-        batch_size=batch_size,
-        key=start_key,
-        sample_shape=sample_shape,
-    )
+    initial_samples = sample_buffer.sample_initial(real_samples.shape[0], key=start_key)
 
     # Run MCMC
     generated_samples = langevin_dynamics(
@@ -457,7 +417,8 @@ def persistent_contrastive_divergence(
         temperature=temperature,
     )
 
-    # Update buffer
+    # The samples are constants of the loss, so no gradient follows the chain
+    generated_samples = jax.lax.stop_gradient(generated_samples)
     sample_buffer.update_buffer(generated_samples)
 
     return real_samples, generated_samples

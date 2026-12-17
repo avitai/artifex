@@ -156,7 +156,7 @@ class EnergyTrainer:
 
         # Create model and optimizer separately
         model = EnergyModel(config, rngs=nnx.Rngs(0))
-        optimizer = nnx.Optimizer(model, optax.adam(1e-4))
+        optimizer = nnx.Optimizer(model, optax.adam(1e-4), wrt=nnx.Param)
 
         # Training loop
         for batch in data:

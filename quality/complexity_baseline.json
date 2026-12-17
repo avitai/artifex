@@ -74,9 +74,9 @@
     },
     "src/artifex/benchmarks/suites/multi_beta_vae_suite.py:method:MultiBetaVAEBenchmarkSuite.run_all": {
       "complexity": 13,
-      "endline": 501,
+      "endline": 497,
       "kind": "method",
-      "lineno": 450,
+      "lineno": 446,
       "path": "src/artifex/benchmarks/suites/multi_beta_vae_suite.py",
       "qualname": "MultiBetaVAEBenchmarkSuite.run_all",
       "rank": "C"
@@ -380,9 +380,9 @@
     },
     "src/artifex/generative_models/extensions/protein/constraints.py:function:calculate_dihedral_angles": {
       "complexity": 14,
-      "endline": 1149,
+      "endline": 1144,
       "kind": "function",
-      "lineno": 1048,
+      "lineno": 1043,
       "path": "src/artifex/generative_models/extensions/protein/constraints.py",
       "qualname": "calculate_dihedral_angles",
       "rank": "C"
@@ -576,29 +576,11 @@
       "qualname": "create_encoder",
       "rank": "C"
     },
-    "src/artifex/generative_models/training/callbacks/logging.py:method:ProgressBarCallback.on_batch_end": {
-      "complexity": 11,
-      "endline": 602,
-      "kind": "method",
-      "lineno": 564,
-      "path": "src/artifex/generative_models/training/callbacks/logging.py",
-      "qualname": "ProgressBarCallback.on_batch_end",
-      "rank": "C"
-    },
-    "src/artifex/generative_models/training/schedulers/factory.py:function:create_scheduler": {
-      "complexity": 21,
-      "endline": 178,
-      "kind": "function",
-      "lineno": 8,
-      "path": "src/artifex/generative_models/training/schedulers/factory.py",
-      "qualname": "create_scheduler",
-      "rank": "D"
-    },
     "src/artifex/generative_models/training/trainer.py:method:Trainer.train": {
       "complexity": 16,
-      "endline": 578,
+      "endline": 595,
       "kind": "method",
-      "lineno": 473,
+      "lineno": 490,
       "path": "src/artifex/generative_models/training/trainer.py",
       "qualname": "Trainer.train",
       "rank": "C"
@@ -649,8 +631,8 @@
       "rank": "C"
     },
     "src/artifex/generative_models/utils/logging/metrics.py:method:MetricsLogger.compute_metrics": {
-      "complexity": 15,
-      "endline": 153,
+      "complexity": 13,
+      "endline": 145,
       "kind": "method",
       "lineno": 79,
       "path": "src/artifex/generative_models/utils/logging/metrics.py",

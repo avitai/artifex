@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import jax
 from substrax.callbacks import BaseCallback, TrainerLike
 
 
@@ -24,7 +25,7 @@ from substrax.callbacks import BaseCallback, TrainerLike
 IS_MACOS = platform.system() == "Darwin"
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ProfilingConfig:
     """Configuration for JAX trace profiling.
 
@@ -64,7 +65,9 @@ class JAXProfiler(BaseCallback):
             start_step=10,
             end_step=20,
         ))
-        trainer.fit(callbacks=[profiler])
+        trainer = Trainer(
+            model, config, loss_fn=loss_fn, callbacks=CallbackList([profiler])
+        )
 
         # View in TensorBoard:
         # tensorboard --logdir logs/profiles
@@ -123,8 +126,6 @@ class JAXProfiler(BaseCallback):
                 )
                 return
 
-            import jax
-
             jax.profiler.start_trace(
                 self.config.log_dir,
                 create_perfetto_link=False,
@@ -141,8 +142,6 @@ class JAXProfiler(BaseCallback):
         """
         del trainer, logs  # Unused
         if batch == self.config.end_step and self._profiling:
-            import jax
-
             jax.profiler.stop_trace()
             self._profiling = False
 
@@ -154,13 +153,11 @@ class JAXProfiler(BaseCallback):
         """
         del trainer  # Unused
         if self._profiling:
-            import jax
-
             jax.profiler.stop_trace()
             self._profiling = False
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class MemoryProfileConfig:
     """Configuration for memory profiling.
 
@@ -198,7 +195,9 @@ class MemoryProfiler(BaseCallback):
             log_dir="logs/memory",
             profile_every_n_steps=50,
         ))
-        trainer.fit(callbacks=[profiler])
+        trainer = Trainer(
+            model, config, loss_fn=loss_fn, callbacks=CallbackList([profiler])
+        )
 
         # Memory profile saved to logs/memory/memory_profile.json
         ```
@@ -229,8 +228,6 @@ class MemoryProfiler(BaseCallback):
         if batch % self.config.profile_every_n_steps != 0:
             return
 
-        import jax
-
         memory_info: dict[str, dict[str, int]] = {}
 
         if self.config.log_device_memory:
@@ -260,5 +257,5 @@ class MemoryProfiler(BaseCallback):
         log_dir.mkdir(parents=True, exist_ok=True)
 
         profile_path = log_dir / "memory_profile.json"
-        with open(profile_path, "w") as f:
+        with open(profile_path, "w", encoding="utf-8") as f:
             json.dump(self._memory_history, f, indent=2)

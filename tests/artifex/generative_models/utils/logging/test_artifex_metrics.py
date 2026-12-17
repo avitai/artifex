@@ -145,6 +145,28 @@ def test_compute_metrics(console_logger, dummy_metric, test_data):
     assert isinstance(results["dummy"]["value"], float)
 
 
+class FailingMetric(DummyMetric):
+    """A metric that cannot be computed."""
+
+    def compute(self, real_data, generated_data, **kwargs):
+        """Raise instead of returning a result."""
+        raise ValueError("features are not finite")
+
+
+def test_a_failing_metric_ends_the_computation(console_logger, dummy_metric, test_data):
+    """The caller gets the metric's error, with the name of the metric on it."""
+    metrics_logger = MetricsLogger(
+        logger=console_logger,
+        metrics={"dummy": dummy_metric, "failing": FailingMetric()},
+    )
+
+    with pytest.raises(ValueError, match="features are not finite") as raised:
+        metrics_logger.compute_metrics(*test_data, step=0)
+
+    assert raised.value.__notes__ == ["while computing the metric 'failing'"]
+    assert metrics_logger.should_compute(0)
+
+
 def test_compute_frequency(console_logger, dummy_metric, test_data):
     """Test metric computation frequency."""
     real_data, generated_data = test_data

@@ -85,13 +85,16 @@ class EBM(EnergyBasedModel):
             rngs=rngs,
         )
 
-        self._initialize(config, energy_fn, rngs=rngs, precision=precision)
+        self._initialize(
+            config, energy_fn, sample_shape=(config.input_dim,), rngs=rngs, precision=precision
+        )
 
     def _initialize(
         self,
         config: EBMConfig,
         energy_fn: EnergyFunction,
         *,
+        sample_shape: tuple[int, ...],
         rngs: nnx.Rngs,
         precision: jax.lax.Precision | None,
     ) -> None:
@@ -99,6 +102,7 @@ class EBM(EnergyBasedModel):
         EnergyBasedModel.__init__(self, energy_fn, mcmc=config.mcmc, rngs=rngs, precision=precision)
         self.config = config
         self.sample_buffer = SampleBuffer(
+            sample_shape,
             capacity=config.sample_buffer.capacity,
             reinit_prob=config.sample_buffer.reinit_prob,
         )
@@ -110,11 +114,15 @@ class EBM(EnergyBasedModel):
         *,
         rngs: nnx.Rngs | None = None,
     ) -> dict[str, Any]:
-        """Perform one training step with persistent contrastive divergence.
+        """Compute the losses of a batch with persistent contrastive divergence.
+
+        The chains start from the sample buffer and their end points go back into it. The
+        parameters do not change: an update takes the gradient of
+        ``contrastive_divergence_loss`` with the samples held constant.
 
         Args:
             batch: Training batch
-            rngs: Dropout keys for the loss; required to train with dropout.
+            rngs: Dropout keys for the loss; required for a network with dropout.
                 The MCMC chains draw from the model's ``noise`` and ``sample`` streams.
 
         Returns:
@@ -155,28 +163,24 @@ class EBM(EnergyBasedModel):
         return loss_dict
 
     def sample_from_buffer(self, n_samples: int) -> jax.Array:
-        """Sample from the current sample buffer.
+        """Draw samples that the training chains left in the buffer, with replacement.
+
+        Whether the buffer is empty is known only outside a compiled function. Inside one, use
+        ``sample_buffer.sample``.
 
         Args:
             n_samples: Number of samples to return
 
         Returns:
-            Samples from the buffer
+            Samples of shape (n_samples, *sample_shape)
+
+        Raises:
+            RuntimeError: If the buffer is empty
         """
-        if not self.sample_buffer.buffer:
+        if self.sample_buffer.num_samples == 0:
             raise RuntimeError("Sample buffer is empty")
 
-        # Extract raw JAX key from internal rngs
-        sample_key = self.rngs.sample()
-
-        # Get a representative shape from the buffer
-        sample_shape = self.sample_buffer.buffer[0].shape[1:]
-
-        return self.sample_buffer.sample_initial(
-            batch_size=n_samples,
-            key=sample_key,
-            sample_shape=sample_shape,
-        )
+        return self.sample_buffer.sample(n_samples, key=self.rngs.sample())
 
 
 class DeepEBM(EBM):
@@ -234,7 +238,9 @@ class DeepEBM(EBM):
                 network, input_dim=math.prod(config.input_shape), rngs=rngs
             )
 
-        self._initialize(config, energy_fn, rngs=rngs, precision=precision)
+        self._initialize(
+            config, energy_fn, sample_shape=config.input_shape, rngs=rngs, precision=precision
+        )
 
 
 class DeepCNNEnergyFunction(EnergyFunction):

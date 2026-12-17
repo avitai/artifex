@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import jax
 from flax import nnx
 from substrax.testing.nnx_conformance import Case
 
@@ -35,6 +36,12 @@ def _sampling() -> dict[str, object]:
     }
 
 
+def _stored_and_drawn(module: nnx.Module, samples: jax.Array) -> jax.Array:
+    """Store a batch of samples and draw the starts of as many chains."""
+    module.update_buffer(samples)
+    return module.sample_initial(samples.shape[0], key=jax.random.key(0))
+
+
 def cases() -> dict[str, Case]:
     """Return the energy-based cases, by the qualified name of the class each builds."""
 
@@ -42,7 +49,7 @@ def cases() -> dict[str, Case]:
         DeepEBMConfig,
         EBMConfig,
     )
-    from artifex.generative_models.models.energy import base, blocks, ebm  # noqa: PLC0415
+    from artifex.generative_models.models.energy import base, blocks, ebm, mcmc  # noqa: PLC0415
 
     def mlp_energy(r: nnx.Rngs) -> nnx.Module:
         return base.MLPEnergyFunction(
@@ -98,6 +105,13 @@ def cases() -> dict[str, Case]:
         f"{_ENERGY}.ebm.DeepEBM": Case(
             build=lambda r: ebm.DeepEBM(deep_config, rngs=r),
             inputs=normal(*_IMAGE),
+        ),
+        f"{_ENERGY}.mcmc.SampleBuffer": Case(
+            build=lambda r: mcmc.SampleBuffer((_FEATURES,), capacity=16),
+            inputs=normal(_FEATURES),
+            call=_stored_and_drawn,
+            is_rowwise=False,
+            is_differentiable=False,
         ),
     }
 

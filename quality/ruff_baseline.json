@@ -330,8 +330,8 @@
       "ARG002": 2
     },
     "src/artifex/generative_models/core/protocols/metrics.py": {
-      "ANN002": 3,
-      "ANN003": 3,
+      "ANN002": 2,
+      "ANN003": 2,
       "PLR0402": 1
     },
     "src/artifex/generative_models/core/sampling/blackjax_samplers.py": {
@@ -720,7 +720,6 @@
       "RET504": 1
     },
     "src/artifex/generative_models/models/energy/mcmc.py": {
-      "ANN204": 1,
       "PLR0913": 4
     },
     "src/artifex/generative_models/models/flow/base.py": {
@@ -897,9 +896,6 @@
       "RET504": 1,
       "RET505": 1
     },
-    "src/artifex/generative_models/training/callbacks/logging.py": {
-      "ANN204": 3
-    },
     "src/artifex/generative_models/training/callbacks/profiling.py": {
       "PTH123": 1
     },
@@ -931,15 +927,6 @@
     },
     "src/artifex/generative_models/training/rl/types.py": {
       "PLR0913": 1
-    },
-    "src/artifex/generative_models/training/schedulers/factory.py": {
-      "ANN001": 1,
-      "ANN202": 1,
-      "C901": 1,
-      "PLR0911": 1,
-      "PLR0912": 1,
-      "PLR1714": 1,
-      "RET505": 4
     },
     "src/artifex/generative_models/training/trainer.py": {
       "ANN204": 1,
@@ -973,10 +960,8 @@
     "src/artifex/generative_models/utils/logging/metrics.py": {
       "ANN003": 1,
       "ANN204": 1,
-      "BLE001": 2,
-      "C901": 1,
-      "RET505": 1,
-      "TRY400": 1
+      "BLE001": 1,
+      "RET505": 1
     },
     "src/artifex/visualization/protein_viz.py": {
       "ANN205": 1,

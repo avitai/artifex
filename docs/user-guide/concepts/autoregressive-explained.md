@@ -967,7 +967,7 @@ $$
 p(x_1, \ldots, x_n) = \prod_{i=1}^{n} \frac{\exp(-E_i(x_i \mid x_{<i}))}{Z_i(x_{<i})}
 $$
 
-trained with per-step contrastive divergence. A 2026 result ([Wang et al., 2026 — *ARMs are Secretly EBMs*](https://arxiv.org/abs/2512.15605)) goes further and establishes a *formal bijection* between autoregressive language models and energy-based models in function space; this corresponds to a special case of the soft Bellman equation in maximum-entropy reinforcement learning, and reframes RLHF / DPO as energy shaping. See the [EBM explainer](ebm-explained.md#recent-advances-20242026-energy-flow-methods-and-implicit-ebms) for the full picture.
+trained with per-step contrastive divergence. A 2025 result ([Blondel et al., 2025 — *ARMs are Secretly EBMs*](https://arxiv.org/abs/2512.15605)) goes further and establishes a *formal bijection* between autoregressive language models and energy-based models in function space; this corresponds to a special case of the soft Bellman equation in maximum-entropy reinforcement learning, and reframes RLHF / DPO as energy shaping. See the [EBM explainer](ebm-explained.md#recent-advances-20242026-energy-flow-methods-and-implicit-ebms) for the full picture.
 
 ### Sparse Transformers and Efficient Attention
 
@@ -1088,7 +1088,7 @@ A serious 2025 challenger to autoregression is **discrete diffusion language mod
 - **LLaDA** ([Nie et al., 2025](https://arxiv.org/abs/2502.09992)) — 8B-parameter masked-diffusion LLM trained from scratch; competitive with LLaMA3-8B on instruction following and in-context learning.
 - **Mercury** ([Inception Labs, 2025](https://arxiv.org/abs/2506.17298)) — commercial-scale diffusion LLM with parallel multi-token decoding; 92ms latency vs ~450ms for AR baselines at matched quality.
 
-[ARMs are Secretly EBMs (Wang et al., 2026)](https://arxiv.org/abs/2512.15605) establishes a formal bijection between autoregressive models and energy-based models, reframing post-training (RLHF, DPO) as energy shaping. See the [EBM explainer](ebm-explained.md#recent-advances-20242026-energy-flow-methods-and-implicit-ebms) for the full picture.
+[ARMs are Secretly EBMs (Blondel et al., 2025)](https://arxiv.org/abs/2512.15605) establishes a formal bijection between autoregressive models and energy-based models, reframing post-training (RLHF, DPO) as energy shaping. See the [EBM explainer](ebm-explained.md#recent-advances-20242026-energy-flow-methods-and-implicit-ebms) for the full picture.
 
 ### Modern Building Blocks: RoPE, GQA, MLA, RMSNorm, SwiGLU
 
@@ -1622,7 +1622,7 @@ Autoregressive models decompose joint distributions via the chain rule, enabling
 &nbsp;&nbsp;&nbsp;&nbsp;:material-link: [arXiv:2510.27688](https://arxiv.org/abs/2510.27688)<br>
 &nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: Compress $k$ discrete tokens into one continuous vector; trades discreteness for semantic bandwidth per step.
 
-:material-file-document: **(2026).** "Autoregressive Language Models are Secretly Energy-Based Models"<br>
+:material-file-document: **Blondel, M., et al. (2025).** "Autoregressive Language Models are Secretly Energy-Based Models"<br>
 &nbsp;&nbsp;&nbsp;&nbsp;:material-link: [arXiv:2512.15605](https://arxiv.org/abs/2512.15605)<br>
 &nbsp;&nbsp;&nbsp;&nbsp;:material-lightbulb-outline: Formal ARM↔EBM bijection corresponding to soft Bellman equation in MaxEnt RL.
 

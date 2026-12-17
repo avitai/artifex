@@ -1,4 +1,4 @@
-"""The python blocks on the theory pages and the extension guides run, in page order, against the installed artifex.
+"""The python blocks on the theory pages and the listed guides run, in page order.
 
 A page's blocks build on each other, so each page runs as one program: its blocks joined in
 order, in a fresh interpreter. A block that is not meant to run is fenced as ``text``.
@@ -21,6 +21,21 @@ PAGES = (
     ),
     DOCS / "guides" / "extensions.md",
     DOCS / "guides" / "custom-extensions.md",
+    DOCS / "training" / "checkpoint.md",
+    DOCS / "training" / "energy_trainer.md",
+    DOCS / "training" / "factory.md",
+    DOCS / "training" / "index.md",
+    DOCS / "training" / "logging.md",
+    DOCS / "training" / "profiling.md",
+    DOCS / "tutorials" / "energy" / "simple-ebm.md",
+    DOCS / "user-guide" / "integrations" / "tensorboard.md",
+    DOCS / "user-guide" / "integrations" / "wandb.md",
+    DOCS / "user-guide" / "models" / "autoregressive-guide.md",
+    DOCS / "user-guide" / "models" / "ebm-guide.md",
+    DOCS / "user-guide" / "training" / "logging.md",
+    DOCS / "user-guide" / "training" / "overview.md",
+    DOCS / "user-guide" / "training" / "profiling.md",
+    DOCS / "user-guide" / "training" / "training-guide.md",
 )
 
 # Searched before writing this (2026-11-24): Sybil 10.2.0, pytest-markdown-docs 0.9.2,
