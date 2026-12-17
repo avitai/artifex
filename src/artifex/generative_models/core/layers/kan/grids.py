@@ -10,10 +10,6 @@ Adapted from jaxKAN (MIT license).
 import jax.numpy as jnp
 from flax import nnx
 
-from artifex.generative_models.core.layers.kan._utils import (
-    _solve_full_lstsq,
-)
-
 
 class BSplineBasis(nnx.Module):
     """Reusable B-spline basis evaluator using Cox-de Boor recursion.
@@ -350,7 +346,3 @@ class RBFKANGrid(nnx.Module):
             self.grid_e * grid_uniform + (1.0 - self.grid_e) * grid_adaptive[:, :new_num_centers]
         )
         self.num_centers = new_num_centers
-
-
-# Re-export _solve_full_lstsq for use in layer update_grid methods
-solve_full_lstsq = _solve_full_lstsq

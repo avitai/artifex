@@ -291,13 +291,7 @@ class TestDDPMModel:
         model = DDPMModel(config=ddpm_config, rngs=base_rngs)
 
         # Check total parameter count is reasonable
-        # Get model parameters using NNX approach
-        if hasattr(model, "params"):
-            model_params = model.params
-        else:
-            from flax import nnx
-
-            model_params = nnx.state(model, nnx.Param)
+        model_params = nnx.state(model, nnx.Param)
 
         total_params = sum(p.size for p in jax.tree_util.tree_leaves(model_params))
 

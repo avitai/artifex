@@ -357,12 +357,3 @@ class RealNVP(NormalizingFlow):
             "log_prob": log_prob,
             "log_prob_x": log_prob,  # Alias for convenience
         }
-
-    @property
-    def params(self):
-        """Get model parameters for compatibility.
-
-        Returns:
-            Empty dictionary (NNX handles parameters internally)
-        """
-        return {}

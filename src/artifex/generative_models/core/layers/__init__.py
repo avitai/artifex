@@ -97,8 +97,6 @@ from artifex.generative_models.core.layers.residual import (
     Conv1DResidualBlock,
     Conv2DResidualBlock,
     create_residual_block,
-    ResidualBlock,
-    WaveNetResidualBlock,
 )
 
 # ResNet blocks
@@ -136,10 +134,8 @@ __all__ = [
     "ResidualMLPConfig",
     # Residual blocks
     "BaseResidualBlock",
-    "ResidualBlock",
     "Conv1DResidualBlock",
     "Conv2DResidualBlock",
-    "WaveNetResidualBlock",
     "create_residual_block",
     # ResNet blocks
     "ResNetBlock",
