@@ -21,6 +21,12 @@ import optax
 import pytest
 from flax import nnx
 
+from artifex.generative_models.training.trainers import (
+    EnergyTrainer,
+    EnergyTrainingConfig,
+    ReplayBuffer,
+)
+
 
 # =============================================================================
 # Test Fixtures
@@ -73,20 +79,8 @@ def sample_key() -> jax.Array:
 class TestEnergyTrainingConfig:
     """Tests for EnergyTrainingConfig dataclass."""
 
-    def test_config_exists(self) -> None:
-        """EnergyTrainingConfig should be importable."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            EnergyTrainingConfig,
-        )
-
-        assert EnergyTrainingConfig is not None
-
     def test_config_default_values(self) -> None:
         """EnergyTrainingConfig should have sensible defaults."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            EnergyTrainingConfig,
-        )
-
         config = EnergyTrainingConfig()
         assert config.training_method == "cd"
         assert config.mcmc_steps == 20
@@ -101,10 +95,6 @@ class TestEnergyTrainingConfig:
 
     def test_config_custom_values(self) -> None:
         """EnergyTrainingConfig should accept custom values."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            EnergyTrainingConfig,
-        )
-
         config = EnergyTrainingConfig(
             training_method="pcd",
             mcmc_steps=50,
@@ -127,19 +117,11 @@ class TestEnergyTrainingConfig:
 
     def test_config_rejects_removed_mcmc_sampler(self) -> None:
         """EnergyTrainingConfig should reject sampler names the runtime ignores."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            EnergyTrainingConfig,
-        )
-
         with pytest.raises(TypeError, match="mcmc_sampler"):
             EnergyTrainingConfig(mcmc_sampler="langevin")
 
     def test_config_all_training_methods(self) -> None:
         """EnergyTrainingConfig should support all training methods."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            EnergyTrainingConfig,
-        )
-
         for method in ["cd", "pcd", "score_matching"]:
             config = EnergyTrainingConfig(training_method=method)
             assert config.training_method == method
@@ -155,19 +137,11 @@ class TestReplayBuffer:
 
     def test_buffer_initialization(self) -> None:
         """ReplayBuffer should initialize empty."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            ReplayBuffer,
-        )
-
         buffer = ReplayBuffer(max_size=1000)
         assert buffer.size == 0
 
     def test_buffer_add_samples(self) -> None:
         """ReplayBuffer should add samples correctly."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            ReplayBuffer,
-        )
-
         buffer = ReplayBuffer(max_size=1000)
         samples = jnp.ones((10, 16))
         buffer.add(samples)
@@ -175,10 +149,6 @@ class TestReplayBuffer:
 
     def test_buffer_wraps_around(self) -> None:
         """ReplayBuffer should wrap around when full."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            ReplayBuffer,
-        )
-
         buffer = ReplayBuffer(max_size=20)
         for i in range(5):
             samples = jnp.ones((10, 16)) * i
@@ -189,10 +159,6 @@ class TestReplayBuffer:
 
     def test_buffer_sample(self) -> None:
         """ReplayBuffer should sample correctly."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            ReplayBuffer,
-        )
-
         buffer = ReplayBuffer(max_size=1000)
         samples = jax.random.normal(jax.random.key(0), (100, 16))
         buffer.add(samples)
@@ -203,10 +169,6 @@ class TestReplayBuffer:
 
     def test_buffer_sample_empty_raises(self) -> None:
         """ReplayBuffer should raise when sampling from empty buffer."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            ReplayBuffer,
-        )
-
         buffer = ReplayBuffer(max_size=1000)
 
         with pytest.raises(ValueError, match="Cannot sample from empty buffer"):
@@ -228,11 +190,6 @@ class TestLangevinDynamics:
         sample_key: jax.Array,
     ) -> None:
         """Langevin step should preserve input shape."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            EnergyTrainer,
-            EnergyTrainingConfig,
-        )
-
         config = EnergyTrainingConfig()
         nnx.Optimizer(simple_energy_model, optax.adam(1e-3), wrt=nnx.Param)
         trainer = EnergyTrainer(config)
@@ -249,11 +206,6 @@ class TestLangevinDynamics:
         sample_key: jax.Array,
     ) -> None:
         """Langevin step should modify the input samples."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            EnergyTrainer,
-            EnergyTrainingConfig,
-        )
-
         config = EnergyTrainingConfig(step_size=0.1)  # Larger step for visibility
         nnx.Optimizer(simple_energy_model, optax.adam(1e-3), wrt=nnx.Param)
         trainer = EnergyTrainer(config)
@@ -270,11 +222,6 @@ class TestLangevinDynamics:
         sample_key: jax.Array,
     ) -> None:
         """MCMC chain should run multiple steps."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            EnergyTrainer,
-            EnergyTrainingConfig,
-        )
-
         config = EnergyTrainingConfig(mcmc_steps=10)
         nnx.Optimizer(simple_energy_model, optax.adam(1e-3), wrt=nnx.Param)
         trainer = EnergyTrainer(config)
@@ -300,11 +247,6 @@ class TestEnergyLossComputation:
         sample_batch: dict,
     ) -> None:
         """compute_energy should return scalar per sample."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            EnergyTrainer,
-            EnergyTrainingConfig,
-        )
-
         config = EnergyTrainingConfig()
         nnx.Optimizer(simple_energy_model, optax.adam(1e-3), wrt=nnx.Param)
         trainer = EnergyTrainer(config)
@@ -321,11 +263,6 @@ class TestEnergyLossComputation:
         sample_key: jax.Array,
     ) -> None:
         """CD loss should compute correctly."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            EnergyTrainer,
-            EnergyTrainingConfig,
-        )
-
         config = EnergyTrainingConfig(training_method="cd", mcmc_steps=5)
         nnx.Optimizer(simple_energy_model, optax.adam(1e-3), wrt=nnx.Param)
         trainer = EnergyTrainer(config)
@@ -346,11 +283,6 @@ class TestEnergyLossComputation:
         sample_key: jax.Array,
     ) -> None:
         """PCD loss should use replay buffer."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            EnergyTrainer,
-            EnergyTrainingConfig,
-        )
-
         config = EnergyTrainingConfig(
             training_method="pcd",
             mcmc_steps=5,
@@ -375,11 +307,6 @@ class TestEnergyLossComputation:
         sample_key: jax.Array,
     ) -> None:
         """Score matching loss should compute correctly."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            EnergyTrainer,
-            EnergyTrainingConfig,
-        )
-
         config = EnergyTrainingConfig(training_method="score_matching")
         nnx.Optimizer(simple_energy_model, optax.adam(1e-3), wrt=nnx.Param)
         trainer = EnergyTrainer(config)
@@ -397,11 +324,6 @@ class TestEnergyLossComputation:
         sample_key: jax.Array,
     ) -> None:
         """Energy regularization should be added to loss."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            EnergyTrainer,
-            EnergyTrainingConfig,
-        )
-
         config = EnergyTrainingConfig(
             training_method="cd",
             mcmc_steps=3,
@@ -422,11 +344,6 @@ class TestEnergyLossComputation:
         sample_key: jax.Array,
     ) -> None:
         """Gradient penalty should be added to loss."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            EnergyTrainer,
-            EnergyTrainingConfig,
-        )
-
         config = EnergyTrainingConfig(
             training_method="cd",
             mcmc_steps=3,
@@ -455,11 +372,6 @@ class TestEnergyTrainStep:
         sample_key: jax.Array,
     ) -> None:
         """train_step should update model parameters."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            EnergyTrainer,
-            EnergyTrainingConfig,
-        )
-
         config = EnergyTrainingConfig(training_method="cd", mcmc_steps=3)
         optimizer = nnx.Optimizer(simple_energy_model, optax.adam(1e-3), wrt=nnx.Param)
         trainer = EnergyTrainer(config)
@@ -485,11 +397,6 @@ class TestEnergyTrainStep:
         sample_key: jax.Array,
     ) -> None:
         """train_step should return loss and metrics."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            EnergyTrainer,
-            EnergyTrainingConfig,
-        )
-
         config = EnergyTrainingConfig(training_method="cd", mcmc_steps=3)
         optimizer = nnx.Optimizer(simple_energy_model, optax.adam(1e-3), wrt=nnx.Param)
         trainer = EnergyTrainer(config)
@@ -515,11 +422,6 @@ class TestEnergyGeneration:
         sample_key: jax.Array,
     ) -> None:
         """generate_samples should return correct shape."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            EnergyTrainer,
-            EnergyTrainingConfig,
-        )
-
         config = EnergyTrainingConfig()
         trainer = EnergyTrainer(config)
 
@@ -539,11 +441,6 @@ class TestEnergyGeneration:
         sample_key: jax.Array,
     ) -> None:
         """generate_samples should accept initial samples."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            EnergyTrainer,
-            EnergyTrainingConfig,
-        )
-
         config = EnergyTrainingConfig()
         trainer = EnergyTrainer(config)
 
@@ -574,11 +471,6 @@ class TestEnergyLossFunctionIntegration:
         simple_energy_model: SimpleEnergyModel,
     ) -> None:
         """EnergyTrainer should provide loss_fn compatible with base Trainer."""
-        from artifex.generative_models.training.trainers.energy_trainer import (
-            EnergyTrainer,
-            EnergyTrainingConfig,
-        )
-
         config = EnergyTrainingConfig(training_method="cd", mcmc_steps=3)
         trainer = EnergyTrainer(config)
 
@@ -592,24 +484,3 @@ class TestEnergyLossFunctionIntegration:
 
         assert isinstance(loss, jax.Array)
         assert "energy_data" in metrics
-
-
-# =============================================================================
-# Module Exports Tests
-# =============================================================================
-
-
-class TestEnergyTrainerExports:
-    """Tests for Energy trainer exports."""
-
-    def test_exports_from_trainers_init(self) -> None:
-        """Energy trainer classes should be exported from trainers __init__."""
-        from artifex.generative_models.training.trainers import (
-            EnergyTrainer,
-            EnergyTrainingConfig,
-            ReplayBuffer,
-        )
-
-        assert EnergyTrainer is not None
-        assert EnergyTrainingConfig is not None
-        assert ReplayBuffer is not None
