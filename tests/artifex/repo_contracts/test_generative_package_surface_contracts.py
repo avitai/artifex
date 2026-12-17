@@ -186,64 +186,28 @@ def test_models_exports_resolve_lazily() -> None:
     assert payload["has_registry_attr"] is False
 
 
-def test_factory_package_import_keeps_default_builders_lazy() -> None:
-    """Importing the factory package should keep its public surface lazy."""
+def test_factory_package_exports_its_names_without_the_builders() -> None:
+    """The package imports the names it exports; a builder loads when a model needs it."""
     payload = run_repo_json(
         "import sys; from substrax.testing import report; "
         "import artifex.generative_models.factory as factory; "
+        "prefix = 'artifex.generative_models.factory.builders.'; "
         "report({"
-        "'core_loaded': 'artifex.generative_models.factory.core' in sys.modules, "
-        "'registry_loaded': 'artifex.generative_models.factory.registry' in sys.modules, "
-        "'autoregressive_builder_loaded': "
-        "'artifex.generative_models.factory.builders.autoregressive' in sys.modules, "
-        "'diffusion_builder_loaded': "
-        "'artifex.generative_models.factory.builders.diffusion' in sys.modules, "
-        "'ebm_builder_loaded': 'artifex.generative_models.factory.builders.ebm' in sys.modules, "
-        "'flow_builder_loaded': 'artifex.generative_models.factory.builders.flow' in sys.modules, "
-        "'gan_builder_loaded': 'artifex.generative_models.factory.builders.gan' in sys.modules, "
-        "'geometric_builder_loaded': "
-        "'artifex.generative_models.factory.builders.geometric' in sys.modules, "
-        "'vae_builder_loaded': 'artifex.generative_models.factory.builders.vae' in sys.modules, "
-        "'all': list(getattr(factory, '__all__'))"
-        "})"
-    )
-
-    assert payload["core_loaded"] is False
-    assert payload["registry_loaded"] is False
-    assert payload["autoregressive_builder_loaded"] is False
-    assert payload["diffusion_builder_loaded"] is False
-    assert payload["ebm_builder_loaded"] is False
-    assert payload["flow_builder_loaded"] is False
-    assert payload["gan_builder_loaded"] is False
-    assert payload["geometric_builder_loaded"] is False
-    assert payload["vae_builder_loaded"] is False
-    assert payload["all"] == ["ModelFactory", "create_model", "create_model_with_extensions"]
-
-
-def test_factory_exports_resolve_without_preloading_builders() -> None:
-    """Accessing factory exports should not eagerly register builders."""
-    payload = run_repo_json(
-        "import sys; from substrax.testing import report; "
-        "import artifex.generative_models.factory as factory; "
-        "report({"
-        "'create_model_module': factory.create_model.__module__, "
-        "'create_model_with_extensions_module': factory.create_model_with_extensions.__module__, "
-        "'model_factory_module': factory.ModelFactory.__module__, "
+        "'all': list(factory.__all__), "
+        "'missing': [name for name in factory.__all__ if name not in vars(factory)], "
+        "'replaces_attribute_access': '__getattr__' in vars(factory), "
         "'has_registry_symbol': hasattr(factory, 'ModelTypeRegistry'), "
         "'has_builder_symbol': hasattr(factory, 'ModelBuilder'), "
-        "'builder_module_loaded': "
-        "'artifex.generative_models.factory.builders.diffusion' in sys.modules"
+        "'loaded_builders': sorted(name for name in sys.modules if name.startswith(prefix))"
         "})"
     )
 
-    assert payload["create_model_module"] == "artifex.generative_models.factory.core"
-    assert (
-        payload["create_model_with_extensions_module"] == "artifex.generative_models.factory.core"
-    )
-    assert payload["model_factory_module"] == "artifex.generative_models.factory.core"
+    assert payload["all"] == ["ModelFactory", "create_model", "create_model_with_extensions"]
+    assert payload["missing"] == []
+    assert payload["replaces_attribute_access"] is False
     assert payload["has_registry_symbol"] is False
     assert payload["has_builder_symbol"] is False
-    assert payload["builder_module_loaded"] is False
+    assert payload["loaded_builders"] == []
 
 
 def test_extensions_package_import_keeps_children_lazy() -> None:

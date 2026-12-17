@@ -209,42 +209,22 @@ def test_config_shim_packages_are_removed() -> None:
     assert not (REPO_ROOT / "src/artifex/configs/utils/__init__.py").exists()
 
 
-def test_top_level_config_package_keeps_deeper_modules_lazy() -> None:
-    """Importing artifex.configs should not eagerly import the full config runtime."""
+def test_top_level_config_package_exports_its_names_without_jax() -> None:
+    """The package imports the names it exports, so a type checker sees their real types."""
     payload = run_repo_json(
         "import sys; from substrax.testing import report; "
         "import artifex.configs as configs; "
         "report({"
-        "'loader_loaded': 'artifex.configs.utils.config_loader' in sys.modules, "
-        "'environment_loaded': "
-        "'artifex.generative_models.core.configuration.environment' in sys.modules, "
-        "'templates_loaded': "
-        "'artifex.generative_models.core.configuration.management.templates' in sys.modules, "
-        "'versioning_loaded': "
-        "'artifex.generative_models.core.configuration.management.versioning' in sys.modules, "
-        "'configuration_loaded': "
-        "'artifex.generative_models.core.configuration' in sys.modules, "
+        "'missing': [name for name in configs.__all__ if name not in vars(configs)], "
+        "'replaces_attribute_access': '__getattr__' in vars(configs), "
         "'jax_loaded': 'jax' in sys.modules, "
-        "'config_template_visible': hasattr(configs, 'ConfigTemplate'), "
-        "'apply_env_overrides_visible': hasattr(configs, 'apply_env_overrides'), "
-        "'get_env_name_visible': hasattr(configs, 'get_env_name'), "
-        "'get_env_config_path_visible': hasattr(configs, 'get_env_config_path'), "
-        "'load_env_config_visible': hasattr(configs, 'load_env_config'), "
-        "'all': list(getattr(configs, '__all__'))"
+        "'all': list(configs.__all__)"
         "})"
     )
 
-    assert payload["loader_loaded"] is False
-    assert payload["environment_loaded"] is False
-    assert payload["templates_loaded"] is False
-    assert payload["versioning_loaded"] is False
-    assert payload["configuration_loaded"] is False
+    assert payload["missing"] == []
+    assert payload["replaces_attribute_access"] is False
     assert payload["jax_loaded"] is False
-    assert payload["config_template_visible"] is False
-    assert payload["apply_env_overrides_visible"] is False
-    assert payload["get_env_name_visible"] is False
-    assert payload["get_env_config_path_visible"] is False
-    assert payload["load_env_config_visible"] is False
     assert "TrainingConfig" in payload["all"]
     assert "get_training_config" in payload["all"]
     assert "load_experiment_config" in payload["all"]
@@ -258,33 +238,6 @@ def test_top_level_config_package_keeps_deeper_modules_lazy() -> None:
     assert "load_yaml_config" not in payload["all"]
     assert "create_config_from_yaml" not in payload["all"]
     assert "get_model_config" not in payload["all"]
-
-
-def test_top_level_config_exports_resolve_lazily() -> None:
-    """Documented config exports should still resolve on explicit access."""
-    payload = run_repo_json(
-        "from substrax.testing import report; "
-        "import artifex.configs as configs; "
-        "report({"
-        "'training_config_module': configs.TrainingConfig.__module__, "
-        "'get_training_module': configs.get_training_config.__module__, "
-        "'load_experiment_module': configs.load_experiment_config.__module__, "
-        "'template_manager_module': configs.template_manager.__class__.__module__, "
-        "'config_version_registry_module': configs.ConfigVersionRegistry.__module__"
-        "})"
-    )
-
-    assert payload["training_config_module"] == (
-        "artifex.generative_models.core.configuration.training_config"
-    )
-    assert payload["get_training_module"] == "artifex.configs.utils.config_loader"
-    assert payload["load_experiment_module"] == "artifex.configs.utils.config_loader"
-    assert payload["template_manager_module"] == (
-        "artifex.generative_models.core.configuration.management.templates"
-    )
-    assert payload["config_version_registry_module"] == (
-        "artifex.generative_models.core.configuration.management.versioning"
-    )
 
 
 def test_core_protocols_package_does_not_export_concrete_template_helpers() -> None:
@@ -307,34 +260,23 @@ def test_core_protocols_package_does_not_export_concrete_template_helpers() -> N
     )
 
 
-def test_core_configuration_package_keeps_children_lazy() -> None:
-    """Importing core.configuration should not eagerly load its child modules."""
+def test_core_configuration_package_exports_its_classes_without_jax() -> None:
+    """The package imports the classes it exports, so a type checker sees their real types."""
     payload = run_repo_json(
         "import sys; from substrax.testing import report; "
         "import artifex.generative_models.core.configuration as configuration; "
         "report({"
-        "'base_dataclass_loaded': "
-        "'artifex.generative_models.core.configuration.base_dataclass' in sys.modules, "
-        "'training_loaded': "
-        "'artifex.generative_models.core.configuration.training_config' in sys.modules, "
-        "'hyperparam_loaded': "
-        "'artifex.generative_models.core.configuration.hyperparam_config' in sys.modules, "
-        "'templates_loaded': "
-        "'artifex.generative_models.core.configuration.management.templates' in sys.modules, "
-        "'versioning_loaded': "
-        "'artifex.generative_models.core.configuration.management.versioning' in sys.modules, "
+        "'missing': [name for name in configuration.__all__ if name not in vars(configuration)], "
+        "'replaces_attribute_access': '__getattr__' in vars(configuration), "
         "'jax_loaded': 'jax' in sys.modules, "
         "'config_document_visible': hasattr(configuration, 'ConfigDocument'), "
         "'validate_positive_float_visible': hasattr(configuration, 'validate_positive_float'), "
-        "'all': list(getattr(configuration, '__all__'))"
+        "'all': list(configuration.__all__)"
         "})"
     )
 
-    assert payload["base_dataclass_loaded"] is False
-    assert payload["training_loaded"] is False
-    assert payload["hyperparam_loaded"] is False
-    assert payload["templates_loaded"] is False
-    assert payload["versioning_loaded"] is False
+    assert payload["missing"] == []
+    assert payload["replaces_attribute_access"] is False
     assert payload["jax_loaded"] is False
     assert payload["config_document_visible"] is False
     assert payload["validate_positive_float_visible"] is False
@@ -343,33 +285,6 @@ def test_core_configuration_package_keeps_children_lazy() -> None:
     assert "ParameterDistribution" in payload["all"]
     assert "ConfigDocument" not in payload["all"]
     assert "validate_positive_float" not in payload["all"]
-
-
-def test_core_configuration_exports_resolve_lazily() -> None:
-    """Documented core.configuration exports should resolve on explicit access."""
-    payload = run_repo_json(
-        "from substrax.testing import report; "
-        "import artifex.generative_models.core.configuration as configuration; "
-        "report({"
-        "'training_module': configuration.TrainingConfig.__module__, "
-        "'base_config_module': configuration.BaseConfig.__module__, "
-        "'parameter_distribution_module': configuration.ParameterDistribution.__module__, "
-        "'experiment_template_module': configuration.ExperimentTemplateConfig.__module__"
-        "})"
-    )
-
-    assert payload["training_module"] == (
-        "artifex.generative_models.core.configuration.training_config"
-    )
-    assert payload["base_config_module"] == (
-        "artifex.generative_models.core.configuration.base_dataclass"
-    )
-    assert payload["parameter_distribution_module"] == (
-        "artifex.generative_models.core.configuration.hyperparam_config"
-    )
-    assert payload["experiment_template_module"] == (
-        "artifex.generative_models.core.configuration.experiment_config"
-    )
 
 
 def test_experiment_templates_stay_distinct_from_named_runtime_configs() -> None:
