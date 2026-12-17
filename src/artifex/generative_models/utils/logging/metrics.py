@@ -95,6 +95,9 @@ class MetricsLogger:
 
         Returns:
             Dictionary mapping metric names to their results.
+
+        Raises:
+            Exception: The error of a metric, with the metric's name as a note on it.
         """
         # Skip if no metrics are registered
         if not self.metrics:
@@ -111,34 +114,23 @@ class MetricsLogger:
         # Compute each metric
         for name, metric in self.metrics.items():
             try:
-                # Handle shape differences gracefully
-                if real_data.shape != generated_data.shape:
-                    self.logger.warning(
-                        f"Shape mismatch for metric {name}: "
-                        f"real_data {real_data.shape}, generated_data {generated_data.shape}"
-                    )
-
-                # Compute the metric
                 metric_result = metric(real_data, generated_data, **kwargs)
-                results[name] = metric_result
+            except Exception as error:
+                error.add_note(f"while computing the metric {name!r}")
+                raise
+            results[name] = metric_result
 
-                # Extract scalar values for logging
-                scalar_metrics = {}
-                for key, value in metric_result.items():
-                    # Add prefix if specified
-                    metric_name = f"{self.prefix}{name}/{key}" if self.prefix else f"{name}/{key}"
+            # Extract scalar values for logging
+            scalar_metrics = {
+                f"{self.prefix}{name}/{key}": value
+                for key, value in metric_result.items()
+                if isinstance(value, (int, float))
+            }
+            all_scalar_metrics.update(scalar_metrics)
 
-                    # Only log scalar values
-                    if isinstance(value, (int, float)):
-                        scalar_metrics[metric_name] = value
-                        all_scalar_metrics[metric_name] = value
-
-                # Log individual metric results
-                if log_results and scalar_metrics:
-                    self.logger.log_scalars(scalar_metrics, step=step)
-
-            except Exception as e:
-                self.logger.error(f"Error computing metric {name}: {e}")
+            # Log individual metric results
+            if log_results and scalar_metrics:
+                self.logger.log_scalars(scalar_metrics, step=step)
 
         # Log all metrics together if requested
         if log_results and all_scalar_metrics:
