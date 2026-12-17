@@ -14,27 +14,10 @@ from artifex.generative_models.core.configuration import (
     ProteinExtensionsConfig,
     ProteinMixinConfig,
 )
-
-# Import registry functionality and modality classes
 from artifex.generative_models.modalities.protein import ProteinModality
 from artifex.generative_models.modalities.protein.config import (
     create_default_protein_config,
-    register_protein_modality,
 )
-from artifex.generative_models.modalities.registry import _MODALITY_REGISTRY
-
-
-@pytest.fixture(autouse=True)
-def save_registry():
-    """Isolate protein-modality registry setup per test."""
-    saved = dict(_MODALITY_REGISTRY)
-    _MODALITY_REGISTRY.clear()
-    register_protein_modality(force_register=True)
-    try:
-        yield
-    finally:
-        _MODALITY_REGISTRY.clear()
-        _MODALITY_REGISTRY.update(saved)
 
 
 def test_protein_modality_init():

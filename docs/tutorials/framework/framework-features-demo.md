@@ -316,8 +316,9 @@ Each section is self-contained and can be run independently.
 
    ```python
    # Try different modalities
-   audio_modality = get_modality('audio', rngs=rngs)
-   audio_dataset = audio_modality.create_dataset(audio_config)
+   from artifex.generative_models.modalities.audio import AudioModalityConfig, create_audio_dataset
+
+   audio_dataset = create_audio_dataset(config=AudioModalityConfig(), rngs=rngs)
    ```
 
 ## Next Steps

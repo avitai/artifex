@@ -331,8 +331,6 @@ class TestCallbackExtensionConfig:
         config = CallbackExtensionConfig(name="callback")
 
         assert config.frequency == 1
-        assert config.on_train is True
-        assert config.on_eval is True
 
     def test_frequency_validation(self):
         """Test that frequency < 1 raises ValueError."""

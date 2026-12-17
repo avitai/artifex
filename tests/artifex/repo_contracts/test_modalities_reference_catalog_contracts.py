@@ -14,7 +14,6 @@ OWNER_PAGES: dict[str, dict[str, object]] = {
         "module": "artifex.generative_models.modalities.registry",
         "source": "src/artifex/generative_models/modalities/registry.py",
         "top_level": [
-            "MODALITY_REGISTRY",
             "register_modality",
             "get_modality",
             "list_modalities",
@@ -99,7 +98,7 @@ OWNER_PAGES: dict[str, dict[str, object]] = {
         "scope": "**Scope:** `Protein-specific owner`",
         "module": "artifex.generative_models.modalities.protein.config",
         "source": "src/artifex/generative_models/modalities/protein/config.py",
-        "top_level": ["register_protein_modality", "create_default_protein_config"],
+        "top_level": ["create_default_protein_config"],
         "banned": ["## Functions", "## Module Statistics"],
     },
     "losses.md": {

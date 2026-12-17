@@ -6,8 +6,12 @@
 
 **Source:** `src/artifex/generative_models/extensions/base/constraints.py`
 
-Domain-agnostic flat-bottom interval penalties, box projections, and
-differentiable potential-gradient guidance extensions.
+Bounds on a model output, and guidance of a sampler by the gradient of a potential.
+
+Both constraints add a penalty for values outside `[lower, upper]`, with no penalty within
+`tolerance` of it. `project()` clips to the bounds for `BoxConstraintExtension`, and to the bounds
+widened by the tolerance for `FlatBottomConstraintExtension`. `value_key` names the output to
+constrain and `mask_key` names a mask in the batch that leaves padding out.
 
 ## Top-Level Module Exports
 

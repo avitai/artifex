@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with its defaults, and `create_extension` passes further keyword arguments to the constructor.
 - The registry ships `box_constraint` and `flat_bottom_constraint`.
 - `TextEmbeddingConfig.dropout_rate`, 0 by default. A `padding_idx` outside the vocabulary raises.
+- `CallbackExtension.is_due(step)` says whether a hook that works every `frequency` steps runs.
+- `core.sampling.inference_view(model)` returns a view of a model with dropout off and batch
+  normalisation on its running statistics. The model keeps its own mode.
 
 ### Breaking
 
@@ -117,6 +120,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when present) to every extension in the forward pass, matching the dictionary passed to
   `get_loss_fn`. Projecting `atom_positions` directly raises `ValueError`; projections target
   `positions`, and `atom_positions` is rebuilt from it after each projecting extension.
+- A `CallbackExtension` is a `substrax.callbacks.BaseCallback` and runs from the trainer's
+  callback list, `Trainer(callbacks=CallbackList([extension]))`, which calls all eight hooks and
+  honours `should_stop`. `Trainer(extensions=...)` called four of them and now refuses one.
+  `CallbackExtensionConfig` has no `on_train` and `on_eval`, which nothing read.
+- `BoxConstraintExtension` and `FlatBottomConstraintExtension` read their mask from the batch,
+  under `config.mask_key`, which the box constraint gains. They take no `mask=` argument.
+- `PotentialGuidanceExtension.modify_score` raises `KeyError` when its context has no `sample`.
+  It evaluated the potential at the score instead.
+- `register_protein_modality` and the `MODALITY_REGISTRY` alias are gone. The modality registry
+  already holds the shipped modalities; `register_modality` adds one and `list_modalities` reads
+  them.
+- `get_default_backbone` is gone from `core.base`. It read a `parameters` field that no typed
+  configuration has; `create_backbone` builds a backbone from its configuration.
+- `create_backbone` and `get_backbone_config_type` live in
+  `generative_models.models.backbones.builder`, and `create_energy_function` in
+  `generative_models.models.energy.builder`. They were in `factory.builders`, a package
+  that builds whole models and that the models should not import.
 
 ### Changed
 

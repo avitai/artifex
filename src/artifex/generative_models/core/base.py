@@ -20,50 +20,6 @@ from artifex.generative_models.core.layers._utils import (
 PyTree = Any
 
 
-def get_default_backbone(config, *, rngs: nnx.Rngs):
-    """Return a default backbone network for diffusion models.
-
-    Following the unified configuration design pattern, all model-specific
-    parameters are read from config.parameters as the single source of truth.
-
-    Args:
-        config: typed model configuration object with `parameters`
-        rngs: Random number generators
-
-    Returns:
-        A default UNet-like backbone network
-    """
-    from artifex.generative_models.core.configuration.backbone_config import UNetBackboneConfig
-    from artifex.generative_models.factory.builders.backbone_builder import create_backbone
-
-    # Get all parameters from unified config.parameters (single source of truth)
-    params = config.parameters or {}
-
-    # Extract UNet configuration from parameters
-    hidden_dims = params.get("hidden_dims", [32, 64, 128])
-    time_embedding_dim = params.get("time_embedding_dim", 128)
-
-    # Determine input channels from config.input_dim or parameters
-    in_channels = 3  # Default for RGB
-
-    # Extract from input_dim if available
-    input_dim = config.input_dim
-    if input_dim is not None and isinstance(input_dim, (tuple, list)) and len(input_dim) == 3:
-        in_channels = input_dim[-1]  # Assume (H, W, C) format
-
-    # Override with explicit in_channels from parameters if present
-    in_channels = params.get("in_channels", in_channels)
-
-    # Create UNet backbone via factory
-    backbone_config = UNetBackboneConfig(
-        name="default_unet_backbone",
-        hidden_dims=tuple(hidden_dims),
-        time_embedding_dim=time_embedding_dim,
-        in_channels=in_channels,
-    )
-    return create_backbone(backbone_config, rngs=rngs)
-
-
 class GenerativeModule(nnx.Module):
     """Base class for all generative model components."""
 

@@ -156,10 +156,8 @@
       "PTH123": 3
     },
     "src/artifex/generative_models/core/base.py": {
-      "ANN001": 1,
       "ANN002": 1,
       "ANN003": 9,
-      "ANN201": 1,
       "ANN204": 3,
       "PLR0913": 1
     },
@@ -526,9 +524,6 @@
     },
     "src/artifex/generative_models/modalities/protein/adapters.py": {
       "ARG002": 1
-    },
-    "src/artifex/generative_models/modalities/protein/config.py": {
-      "RET505": 1
     },
     "src/artifex/generative_models/modalities/protein/losses.py": {
       "RET504": 1

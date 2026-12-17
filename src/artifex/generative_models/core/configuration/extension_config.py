@@ -66,51 +66,16 @@ class ConstraintExtensionConfig(ExtensionConfig):
         validate_non_negative_float(self.tolerance, "tolerance")
 
 
-def _validate_interval_bounds(
-    lower: float | None,
-    upper: float | None,
-    power: float,
-) -> None:
-    """Validate optional interval bounds and penalty exponent."""
-    if lower is not None and upper is not None and lower > upper:
-        raise ValueError(f"lower ({lower}) must be <= upper ({upper})")
-    if power <= 0.0:
-        raise ValueError(f"power must be positive, got {power}")
-
-
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
-class BoxConstraintConfig(ConstraintExtensionConfig):
-    """Configuration for box-bounded interval constraints.
+class _IntervalConstraintConfig(ConstraintExtensionConfig):
+    """An interval a model output should stay in.
 
     Attributes:
-        lower: Optional lower bound (unbounded below when None).
-        upper: Optional upper bound (unbounded above when None).
-        power: Penalty exponent applied to bound excess (default: 2.0).
-        value_key: Optional mapping key used to extract arrays from dict outputs.
-    """
-
-    tolerance: float = 0.0
-    lower: float | None = None
-    upper: float | None = None
-    power: float = 2.0
-    value_key: str | None = None
-
-    def __post_init__(self) -> None:
-        """Validate box constraint configuration."""
-        super(BoxConstraintConfig, self).__post_init__()
-        _validate_interval_bounds(self.lower, self.upper, self.power)
-
-
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
-class FlatBottomConstraintConfig(ConstraintExtensionConfig):
-    """Configuration for flat-bottom interval constraints with deadband tolerance.
-
-    Attributes:
-        lower: Optional lower bound of the feasible interval.
-        upper: Optional upper bound of the feasible interval.
-        power: Penalty exponent applied to excess outside the deadband (default: 2.0).
-        value_key: Optional mapping key used to extract arrays from dict outputs.
-        mask_key: Optional mapping key used to extract boolean/numeric masks from batch inputs.
+        lower: Lower bound (unbounded below when None).
+        upper: Upper bound (unbounded above when None).
+        power: Exponent of the penalty on the distance to the interval.
+        value_key: Name of the constrained array, when the model returns a mapping.
+        mask_key: Name of a mask in the batch, zero at the entries to leave out.
     """
 
     lower: float | None = None
@@ -120,9 +85,32 @@ class FlatBottomConstraintConfig(ConstraintExtensionConfig):
     mask_key: str | None = None
 
     def __post_init__(self) -> None:
-        """Validate flat-bottom constraint configuration."""
+        """Validate the bounds and the exponent."""
+        super(_IntervalConstraintConfig, self).__post_init__()
+        if self.lower is not None and self.upper is not None and self.lower > self.upper:
+            raise ValueError(f"lower ({self.lower}) must be <= upper ({self.upper})")
+        if self.power <= 0.0:
+            raise ValueError(f"power must be positive, got {self.power}")
+
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class BoxConstraintConfig(_IntervalConstraintConfig):
+    """Configuration for box constraints, which project onto ``[lower, upper]``."""
+
+    tolerance: float = 0.0
+
+    def __post_init__(self) -> None:
+        """Validate the interval."""
+        super(BoxConstraintConfig, self).__post_init__()
+
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class FlatBottomConstraintConfig(_IntervalConstraintConfig):
+    """Configuration for flat-bottom constraints, free within ``tolerance`` of the interval."""
+
+    def __post_init__(self) -> None:
+        """Validate the interval."""
         super(FlatBottomConstraintConfig, self).__post_init__()
-        _validate_interval_bounds(self.lower, self.upper, self.power)
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -220,14 +208,10 @@ class CallbackExtensionConfig(ExtensionConfig):
     Callback extensions hook into training lifecycle events.
 
     Attributes:
-        frequency: How often to run the callback (in steps).
-        on_train: Whether to run during training.
-        on_eval: Whether to run during evaluation.
+        frequency: Steps between two runs of a hook that asks ``CallbackExtension.is_due``.
     """
 
     frequency: int = 1
-    on_train: bool = True
-    on_eval: bool = True
 
     def __post_init__(self) -> None:
         """Validate callback extension configuration."""

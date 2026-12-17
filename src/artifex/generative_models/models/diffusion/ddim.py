@@ -8,6 +8,7 @@ from flax import nnx
 from substrax.math import safe_sqrt
 
 from artifex.generative_models.core.configuration import DDIMConfig
+from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel
 from artifex.generative_models.training.utils import extract_model_prediction
 
@@ -141,13 +142,7 @@ class DDIMModel(DDPMModel):
             [timesteps[1:], jnp.full((1,), -1, dtype=jnp.int32)],
             axis=0,
         )
-        eval_self = nnx.view(
-            self,
-            only=nnx.Module,
-            raise_if_not_found=False,
-            deterministic=True,
-            use_running_average=True,
-        )
+        eval_self = inference_view(self)
 
         graphdef, params, mut_state = nnx.split(eval_self, nnx.Param, ...)
 
@@ -263,13 +258,7 @@ class DDIMModel(DDPMModel):
         batch_size = x0.shape[0]
         t_currs = timesteps[:-1]
         t_nexts = timesteps[1:]
-        eval_self = nnx.view(
-            self,
-            only=nnx.Module,
-            raise_if_not_found=False,
-            deterministic=True,
-            use_running_average=True,
-        )
+        eval_self = inference_view(self)
         graphdef, params, mut_state = nnx.split(eval_self, nnx.Param, ...)
 
         def reverse_step(

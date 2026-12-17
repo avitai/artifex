@@ -12,5 +12,4 @@ Protein modality configuration helpers.
 
 ## Top-Level Module Exports
 
-- `register_protein_modality()`
 - `create_default_protein_config()`

@@ -744,21 +744,23 @@ for epoch in range(num_epochs):
 Artifex provides a global registry for modalities:
 
 ```python
+from flax import nnx
+
 from artifex.generative_models.modalities import (
-    register_modality,
     get_modality,
-    list_modalities
+    list_modalities,
+    register_modality,
 )
 
 # Register custom modality
 register_modality("custom_image", CustomImageModality)
 
-# Get modality by name
-modality_class = get_modality("image")
+# Build a modality by name
+image_modality = get_modality("image", rngs=nnx.Rngs(0))
 
 # List all registered modalities
 available = list_modalities()
-print(available)  # ['image', 'text', 'audio', 'protein', ...]
+print(sorted(available))  # ['custom_image', 'image', 'protein']
 ```
 
 ## Best Practices

@@ -24,7 +24,8 @@ from artifex.generative_models.core.noise_schedule import (
     extract_timesteps_into_tensor,
     NoiseSchedule,
 )
-from artifex.generative_models.factory.builders.backbone_builder import create_backbone
+from artifex.generative_models.core.sampling.inference import inference_view
+from artifex.generative_models.models.backbones.builder import create_backbone
 from artifex.generative_models.training.utils import (
     extract_model_prediction,
     reduce_masked_per_sample_loss,
@@ -446,13 +447,7 @@ class DiffusionModel(GenerativeModel):
         # composes across eager, nnx.jit, and jax.jit / jax.vmap / jax.grad closures
         # without mutating self's BatchNorm stats or Dropout RNG counters.
         reversed_timesteps = jnp.arange(num_timesteps - 1, -1, -1, dtype=jnp.int32)
-        eval_self = nnx.view(
-            self,
-            only=nnx.Module,
-            raise_if_not_found=False,
-            deterministic=True,
-            use_running_average=True,
-        )
+        eval_self = inference_view(self)
         graphdef, params, mut_state = nnx.split(eval_self, nnx.Param, ...)
 
         def denoise_step(

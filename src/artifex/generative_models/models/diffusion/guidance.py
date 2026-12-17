@@ -10,6 +10,7 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 
+from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.diffusion.base import DiffusionModel
 from artifex.generative_models.training.utils import extract_model_prediction
 
@@ -122,13 +123,7 @@ class ClassifierGuidance:
         )
 
         # Compute classifier gradient in eval mode
-        eval_classifier = nnx.view(
-            self.classifier,
-            only=nnx.Module,
-            raise_if_not_found=False,
-            deterministic=True,
-            use_running_average=True,
-        )
+        eval_classifier = inference_view(self.classifier)
 
         def classifier_fn(x_input: jax.Array) -> jax.Array:
             x_scaled = self._scale_for_classifier(x_input)
@@ -294,13 +289,7 @@ class GuidedDiffusionModel(DiffusionModel):
 
         # Get number of timesteps
         num_timesteps = self.noise_schedule.num_timesteps
-        eval_self = nnx.view(
-            self,
-            only=nnx.Module,
-            raise_if_not_found=False,
-            deterministic=True,
-            use_running_average=True,
-        )
+        eval_self = inference_view(self)
 
         # Iterate through timesteps in reverse
         for t in range(num_timesteps - 1, -1, -1):

@@ -17,6 +17,7 @@ from artifex.generative_models.core.configuration.flow_config import (
     FlowMatchingConfig,
     VALID_FLOW_MATCHING_SOLVERS,
 )
+from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.core.sampling.ode import (
     euler_step,
     gauss_legendre2_step,
@@ -403,13 +404,7 @@ class FlowMatchingModel(nnx.Module):
         if steps <= 0:
             raise ValueError(f"num_steps must be positive, got {steps}")
 
-        eval_self = nnx.view(
-            self,
-            only=nnx.Module,
-            raise_if_not_found=False,
-            deterministic=True,
-            use_running_average=True,
-        )
+        eval_self = inference_view(self)
 
         def _advance_x(
             step_fn: ODEStepperFn,
@@ -568,13 +563,7 @@ class FlowMatchingModel(nnx.Module):
                 dtype=x1.dtype,
             )
 
-        eval_self = nnx.view(
-            self,
-            only=nnx.Module,
-            raise_if_not_found=False,
-            deterministic=True,
-            use_running_average=True,
-        )
+        eval_self = inference_view(self)
 
         def _advance_aug(
             step_fn: ODEStepperFn,

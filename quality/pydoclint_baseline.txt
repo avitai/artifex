@@ -132,7 +132,6 @@ src/artifex/data/protein/dataset.py
     DOC503: Function `protein_collate_fn` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------
 src/artifex/generative_models/core/base.py
-    DOC107: Function `get_default_backbone`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
     DOC501: Method `GenerativeModule.__call__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `GenerativeModule.__call__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['NotImplementedError'].
     DOC501: Method `GenerativeModel.__call__` has raise statements, but the docstring does not have a "Raises" section
@@ -327,7 +326,7 @@ src/artifex/generative_models/extensions/registry.py
     DOC501: Method `ExtensionsRegistry.get_extension_info` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `ExtensionsRegistry.get_extension_info` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------
-src/artifex/generative_models/factory/builders/energy_builder.py
+src/artifex/generative_models/models/energy/builder.py
     DOC503: Function `create_energy_function` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: ['ValueError', 'ValueError']. Raised exceptions in the body: ['ValueError'].
 --------------------
 src/artifex/generative_models/factory/core.py
