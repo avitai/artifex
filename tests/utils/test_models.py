@@ -65,11 +65,10 @@ class MockModel(nnx.Module):
             return self.mock_samples[0]
         return jnp.ones_like(x)
 
-    def sample(self, rng_key=None, batch_size=1, *, rngs=None):
+    def sample(self, batch_size=1, *, rngs=None):
         """Mock sample method returning predetermined or generated samples.
 
         Args:
-            rng_key: JAX random key (optional, for compatibility).
             batch_size: Number of samples to generate.
             rngs: Required RNG dict for NNX compatibility.
 
@@ -78,7 +77,6 @@ class MockModel(nnx.Module):
         """
         self.sample_called = True
 
-        # We're fully NNX compliant, so we require rngs and ignore rng_key
         if rngs is None:
             raise ValueError("rngs is required for NNX models")
 
@@ -142,19 +140,17 @@ class SimpleNNXModel(nnx.Module):
         """
         return self(x, rngs=rngs)
 
-    def sample(self, rng_key=None, batch_size=1, *, rngs=None):
+    def sample(self, batch_size=1, *, rngs=None):
         """Generate samples.
 
         Args:
-            rng_key: JAX random key (legacy).
             batch_size: Number of samples to generate.
             rngs: Optional RNG object.
 
         Returns:
             Generated samples.
         """
-        # Use the provided rng_key as default
-        sample_rng = rng_key if rng_key is not None else jax.random.PRNGKey(0)
+        sample_rng = jax.random.PRNGKey(0)
 
         # Proper RNG handling following guidelines
         if rngs is not None and hasattr(rngs, "sample"):
@@ -237,19 +233,17 @@ class SimpleModel(nnx.Module):
         """
         return self(x, rngs=rngs)
 
-    def sample(self, rng_key=None, batch_size=1, *, rngs=None):
+    def sample(self, batch_size=1, *, rngs=None):
         """Generate samples.
 
         Args:
-            rng_key: JAX random key (legacy).
             batch_size: Number of samples to generate.
             rngs: Optional RNG object.
 
         Returns:
             Generated samples.
         """
-        # Use proper RNG handling
-        sample_rng = rng_key if rng_key is not None else jax.random.PRNGKey(0)
+        sample_rng = jax.random.PRNGKey(0)
         if rngs is not None and hasattr(rngs, "sample"):
             sample_rng = rngs.sample()
 
@@ -303,11 +297,10 @@ class MockProteinModel(nnx.Module):
             x = x.reshape(batch_size, -1)
         return self(x, rngs=rngs)
 
-    def sample(self, rng_key=None, batch_size=1, *, rngs=None):
+    def sample(self, batch_size=1, *, rngs=None):
         """Generate samples of protein structures.
 
         Args:
-            rng_key: JAX random key (legacy support)
             batch_size: Number of samples to generate
             rngs: Random number generators
 
@@ -316,9 +309,7 @@ class MockProteinModel(nnx.Module):
         """
         # Get proper random key
         key = jax.random.PRNGKey(42)
-        if rng_key is not None:
-            key = rng_key
-        elif rngs is not None and hasattr(rngs, "sample"):
+        if rngs is not None and hasattr(rngs, "sample"):
             key = rngs.sample()
 
         # Generate random samples

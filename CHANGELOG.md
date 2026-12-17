@@ -553,6 +553,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   than the latent dimension.
 - A forward pass of `VQVAE` no longer changes the module, so `nnx.jit` compiles it once and
   `nnx.vmap` accepts it.
+- `NNXGenerativeModelAdapter.sample` passes the count to the model's `sample` or `generate` by
+  position. It passed `batch_size=`, which the model families do not take: they name the count
+  `n_samples`.
 - `generate` of the GAN models, and `sample` and `generate` of `VoxelModel`, run the networks in
   inference mode. With batch normalisation each call changed the running statistics, and a sample
   depended on the others in its batch. In training mode a generator with dropout raised an error.

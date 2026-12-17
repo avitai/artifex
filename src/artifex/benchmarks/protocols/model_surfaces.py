@@ -34,8 +34,8 @@ class PredictMethodProtocol(Protocol):
 class SamplerProtocol(Protocol):
     """Protocol for models exposing a sample method."""
 
-    def sample(self, *, batch_size: int = 1, rngs: nnx.Rngs) -> jax.Array:
-        """Return generated samples."""
+    def sample(self, n_samples: int = 1, /, *, rngs: nnx.Rngs) -> jax.Array:
+        """Return ``n_samples`` generated samples."""
         ...
 
 
@@ -43,8 +43,8 @@ class SamplerProtocol(Protocol):
 class GeneratorProtocol(Protocol):
     """Protocol for models exposing a generate method."""
 
-    def generate(self, *, batch_size: int = 1, rngs: nnx.Rngs) -> jax.Array:
-        """Return generated samples."""
+    def generate(self, n_samples: int = 1, /, *, rngs: nnx.Rngs) -> jax.Array:
+        """Return ``n_samples`` generated samples."""
         ...
 
 
