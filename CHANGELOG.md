@@ -203,11 +203,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `GlowConfig.image_shape` has to hold three positive sizes, and `ExperimentConfig` and
   `TrainingConfig` refuse nested configs of another type.
 - Removed `validate_positive_int_tuple`, a second name for `validate_positive_tuple`.
+- **Checkpoint policies have JAX's names.** `apply_remat(policy=...)` and
+  `resolve_checkpoint_policy` accept `dots_saveable`, `dots_with_no_batch_dims_saveable`,
+  `everything_saveable` and `nothing_saveable`. `dots_saveable` used to select
+  `dots_with_no_batch_dims_saveable`; it now also keeps batched matrix products, which
+  takes more memory. `checkpoint_dots` and `checkpoint_dots_no_batch` are removed.
+- **Packages that hold subpackages define no names.** `artifex`, `artifex.data`,
+  `generative_models`, `generative_models.core` and `generative_models.models` no longer load a
+  subpackage on attribute access: import it, as in `from artifex.generative_models import core`.
+  `apply_remat`, `resolve_checkpoint_policy` and `CHECKPOINT_POLICIES` come from
+  `artifex.generative_models.core.gradient_checkpointing`.
+- **The config command functions live in `artifex.cli.config_commands`.** They were in
+  `artifex.generative_models.core.cli`, which is gone. `app` and `main` are imported from
+  `artifex.cli.__main__`, no longer from `artifex.cli`.
+- **`ConfigVersionRegistry` stores version files only.** It wrote an `index.json` that a broken
+  file or a second open registry could empty, which lost versions. It does not read a registry
+  that an earlier release wrote. `ConfigVersion` has `version` and `config_hash`, no longer
+  `version_id` and `hash`, takes its arguments by keyword, and has no `save` or `to_dict`. A
+  version or hash that is not stored raises `LookupError`, and a file that cannot be read or has
+  changed raises `ValueError`. `DateTimeEncoder` is gone.
 
 ### Changed
 
 - The audio extensions run under `jit`, `grad` and `vmap` and take a batch in every method but
   `segment_by_energy`. `AudioSpectralConfig` gained `window_type`.
+- **`core.configuration`, `artifex.configs` and `factory` import their exports.** A type
+  checker now sees the real types instead of `Any`. The exported names are unchanged, and the
+  two configuration packages still load no JAX.
 
 ### Fixed
 
@@ -369,6 +391,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `DistributedConfig`, `HyperparamSearchConfig` and `AudioModalityConfig`. `to_yaml` refuses a value
   that YAML cannot hold and leaves an existing file as it was.
 - `ConfigVersionRegistry` stores configs that hold an enum or a path, such as `DataConfig`.
+- **The diffusion and flow MNIST examples train for every epoch.** They trained for one
+  epoch, because a finished `Pipeline` serves nothing until `reset()`. The documentation
+  now also names the `datarax[tfds]` extra that the MNIST examples need.
+- `artifex config validate` and `artifex config show` read the file they are given. A file that
+  shares its name with a shipped config, such as `default.yaml`, was ignored and the shipped one
+  shown. They also report what is wrong with a model config, which was called an arbitrary YAML
+  mapping, read a file against the class its keys belong to, and find the shipped geometric model
+  configs by name.
 
 ### Removed
 

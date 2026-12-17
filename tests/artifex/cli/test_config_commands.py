@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from typer.testing import CliRunner
 
 from artifex.cli.__main__ import app
@@ -14,6 +15,15 @@ from artifex.generative_models.core.configuration import TrainingConfig
 
 runner = CliRunner()
 REPO_ROOT = Path(__file__).resolve().parents[3]
+CONFIG_ROOT = REPO_ROOT / "src/artifex/configs"
+SHIPPED_CONFIGS = sorted(CONFIG_ROOT.glob("*/**/*.yaml"))
+
+
+def _shipped_name(path: Path) -> str:
+    """Return the name of a shipped config: its path below its kind's directory."""
+    relative = path.relative_to(CONFIG_ROOT).with_suffix("")
+    below = 1 if relative.parts[0] == "experiments" else 2
+    return "/".join(relative.parts[below:])
 
 
 class TestMainApp:
@@ -355,3 +365,83 @@ class TestConfigCommandsEndToEnd:
 
         assert result.exit_code == 0
         assert "overrides: model, data, training, inference, distributed" in result.output
+
+    def test_a_file_comes_before_a_shipped_config_of_the_same_name(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        """show reads the named file, not the shipped config that shares its name."""
+        (tmp_path / "default.yaml").write_text(
+            "name: mine\nnum_epochs: 7\n"
+            "optimizer: {name: adam, optimizer_type: adam, learning_rate: 0.1}\n",
+            encoding="utf-8",
+        )
+        monkeypatch.chdir(tmp_path)
+
+        result = runner.invoke(app, ["config", "show", "default.yaml", "-f", "json"])
+
+        assert result.exit_code == 0
+        payload = json.loads(result.output)
+        assert payload["name"] == "mine"
+        assert payload["num_epochs"] == 7
+
+    @pytest.mark.parametrize(
+        ("content", "reason"),
+        [
+            ("name: vae\nmodel_type: vae\nlatent_dimm: 3\n", "latent_dimm"),
+            ("name: ddpm\nmodel_type: ddpm\nbackbone: 3\n", "backbone"),
+            ("name: model\nmodel_type: unknown\n", "unknown"),
+            ("name: run\nnum_epochs: 3\n", "optimizer"),
+            ("name: run\ncheckpoint_path: model\nbatch_size: none\n", "batch_size"),
+            ("name: search\nsearch_type: random\nseed: none\n", "seed"),
+        ],
+    )
+    def test_validate_reports_what_is_wrong(
+        self, content: str, reason: str, tmp_path: Path, monkeypatch
+    ) -> None:
+        """validate names the wrong field, read against the config the file holds."""
+        (tmp_path / "config.yaml").write_text(content, encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+
+        result = runner.invoke(app, ["config", "validate", "config.yaml"])
+
+        assert result.exit_code == 1
+        assert reason in result.output
+        assert "arbitrary YAML mapping" not in result.output
+
+    @pytest.mark.parametrize("path", SHIPPED_CONFIGS, ids=lambda path: path.stem)
+    def test_show_finds_a_shipped_config_by_name_and_by_path(self, path: Path) -> None:
+        """Every shipped config loads as the same document under its name and its path."""
+        by_path = runner.invoke(app, ["config", "show", str(path)])
+        by_name = runner.invoke(app, ["config", "show", _shipped_name(path)])
+
+        assert by_path.exit_code == 0, by_path.output
+        assert by_name.output == by_path.output
+
+    def test_a_registered_config_is_listed_and_read_back(self, tmp_path: Path) -> None:
+        """version, list and get work on one registry."""
+        config_path = tmp_path / "training.yaml"
+        registry = str(tmp_path / "registry")
+        parameters = ["-p", "batch_size=64", "-p", "learning_rate=0.0002"]
+        runner.invoke(app, ["config", "create", "simple_training", str(config_path), *parameters])
+
+        registered = runner.invoke(
+            app, ["config", "version", str(config_path), "-d", "baseline", "-r", registry]
+        )
+        listed = runner.invoke(app, ["config", "list", "-r", registry])
+        version = listed.output.splitlines()[1].split()[0]
+        output_path = tmp_path / "restored.yaml"
+        restored = runner.invoke(
+            app, ["config", "get", version, "-r", registry, "-o", str(output_path)]
+        )
+
+        assert [registered.exit_code, listed.exit_code, restored.exit_code] == [0, 0, 0]
+        assert version in registered.output
+        assert "baseline" in listed.output
+        assert TrainingConfig.from_yaml(output_path) == TrainingConfig.from_yaml(config_path)
+
+    def test_get_reports_an_unknown_version(self, tmp_path: Path) -> None:
+        """get names the version or hash it did not find."""
+        result = runner.invoke(app, ["config", "get", "missing", "-r", str(tmp_path)])
+
+        assert result.exit_code == 1
+        assert "No configuration found with hash prefix missing" in result.output

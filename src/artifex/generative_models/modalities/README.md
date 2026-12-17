@@ -14,13 +14,15 @@ package.
 ## Registry Surface
 
 ```python
+from flax import nnx
+
 from artifex.generative_models.modalities import (
     get_modality,
     list_modalities,
 )
 
 available = list_modalities()
-protein_modality = get_modality("protein", rngs=rngs)
+protein_modality = get_modality("protein", rngs=nnx.Rngs(0))
 ```
 
 ## Factory Integration
@@ -30,7 +32,10 @@ Pass the typed model config to the factory and specify the modality explicitly:
 ```python
 from flax import nnx
 
-from artifex.configs import PointCloudConfig, PointCloudNetworkConfig
+from artifex.generative_models.core.configuration import (
+    PointCloudConfig,
+    PointCloudNetworkConfig,
+)
 from artifex.generative_models.factory import create_model
 
 config = PointCloudConfig(
@@ -56,7 +61,7 @@ For `modality="protein"`, the shared factory still returns the generic model fam
 Use `ModalityConfig` when the modality itself needs structured metadata:
 
 ```python
-from artifex.configs import ModalityConfig
+from artifex.generative_models.core.configuration import ModalityConfig
 from artifex.generative_models.modalities.text import TextModality
 from flax import nnx
 

@@ -1,7 +1,5 @@
 """Tests for gradient checkpointing utility module."""
 
-from collections.abc import Callable
-
 import jax
 import jax.numpy as jnp
 import pytest
@@ -35,16 +33,14 @@ class TestResolveCheckpointPolicy:
         "name",
         [
             "dots_saveable",
+            "dots_with_no_batch_dims_saveable",
             "everything_saveable",
             "nothing_saveable",
-            "checkpoint_dots",
-            "checkpoint_dots_no_batch",
         ],
     )
-    def test_all_named_policies_resolve(self, name: str) -> None:
-        """All 5 named policies resolve to callables."""
-        result = resolve_checkpoint_policy(name)
-        assert isinstance(result, Callable)  # type: ignore[arg-type]
+    def test_a_name_selects_the_jax_policy_of_that_name(self, name: str) -> None:
+        """A name means here what it means in JAX."""
+        assert resolve_checkpoint_policy(name) is getattr(jax.checkpoint_policies, name)
 
 
 class TestApplyRemat:
@@ -83,14 +79,13 @@ class TestApplyRemat:
         "policy_name",
         [
             "dots_saveable",
+            "dots_with_no_batch_dims_saveable",
             "everything_saveable",
             "nothing_saveable",
-            "checkpoint_dots",
-            "checkpoint_dots_no_batch",
         ],
     )
     def test_with_named_policies(self, simple_module: nnx.Module, policy_name: str) -> None:
-        """All 5 named policies produce valid output through apply_remat."""
+        """Every named policy produces valid output through apply_remat."""
         x = jnp.ones((2, 8))
 
         def forward(x_in: jax.Array) -> jax.Array:

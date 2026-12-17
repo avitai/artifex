@@ -73,11 +73,14 @@ the model and its extension instances together.
 ```python
 from flax import nnx
 
+from artifex.generative_models.core.configuration import BoxConstraintConfig
 from artifex.generative_models.factory import create_model_with_extensions
 
 model, extensions = create_model_with_extensions(
     config,
-    extensions_config=extension_configs,
+    extensions_config={
+        "box_constraint": BoxConstraintConfig(name="pixel_range", lower=0.0, upper=1.0),
+    },
     rngs=nnx.Rngs(0),
 )
 ```

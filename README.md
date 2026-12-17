@@ -161,7 +161,7 @@ For detailed package-user and source-checkout options, see the [Installation Gui
 
 ### Start with the checked-in VAE quickstart
 
-The primary onboarding path is the live VAE quickstart under `docs/getting-started/quickstart.py` and `docs/getting-started/quickstart.ipynb`. It trains a VAE on MNIST with `from_tfds(..., in_memory=True)`, `VAETrainer`, and `train_epoch_staged`.
+The primary onboarding path is the live VAE quickstart under `docs/getting-started/quickstart.py` and `docs/getting-started/quickstart.ipynb`. It trains a VAE on MNIST with `from_tfds(..., in_memory=True)`, `VAETrainer`, and `train_epoch_staged`. MNIST is loaded through TensorFlow Datasets, an extra of datarax: `pip install 'datarax[tfds]'`.
 
 ```python
 from datarax.sources import from_tfds

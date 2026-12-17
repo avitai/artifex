@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-from artifex.generative_models.core.cli.config_commands import (
+from artifex.cli.config_commands import (
     create_config,
     diff_config,
     get_config,
@@ -51,7 +51,9 @@ def create(
 
 @app.command()
 def validate(
-    config_file: Path = typer.Argument(..., help="Configuration file to validate"),
+    config_file: Path = typer.Argument(
+        ..., help="Configuration file, or shipped name, to validate"
+    ),
 ) -> None:
     """Validate a configuration file."""
     args = SimpleNamespace(config_file=str(config_file))
@@ -61,7 +63,7 @@ def validate(
 
 @app.command()
 def show(
-    config_file: Path = typer.Argument(..., help="Configuration file to display"),
+    config_file: Path = typer.Argument(..., help="Configuration file, or shipped name, to display"),
     format: str = typer.Option("yaml", "--format", "-f", help="Output format (yaml or json)"),
 ) -> None:
     """Show a configuration in a readable format."""
@@ -126,7 +128,6 @@ def get(
     """Get a specific versioned configuration."""
     args = SimpleNamespace(
         version_or_hash=version_or_hash,
-        version=version_or_hash,
         registry=registry,
         format=format,
         output=output,

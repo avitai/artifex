@@ -142,6 +142,10 @@
     "src/artifex/cli/config.py": {
       "B008": 7
     },
+    "src/artifex/cli/config_commands.py": {
+      "ANN001": 7,
+      "T201": 32
+    },
     "src/artifex/configs/utils/config_loader.py": {
       "C901": 1,
       "PLR0911": 1,
@@ -161,15 +165,6 @@
       "ANN204": 3,
       "PLR0913": 1
     },
-    "src/artifex/generative_models/core/cli/config_commands.py": {
-      "ANN001": 8,
-      "ANN201": 1,
-      "C901": 1,
-      "PLR0911": 1,
-      "PLR0912": 1,
-      "PTH123": 1,
-      "T201": 34
-    },
     "src/artifex/generative_models/core/configuration/distributed_config.py": {
       "C901": 1
     },
@@ -181,11 +176,6 @@
       "C901": 1,
       "PLR0912": 1,
       "TRY301": 1
-    },
-    "src/artifex/generative_models/core/configuration/management/versioning.py": {
-      "ANN204": 3,
-      "PTH103": 3,
-      "PTH123": 5
     },
     "src/artifex/generative_models/core/distributions/base.py": {
       "ANN001": 3,

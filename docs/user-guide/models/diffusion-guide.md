@@ -459,7 +459,7 @@ num_epochs = 5
 step = 0
 
 for epoch in range(num_epochs):
-    source.reset()  # Reset data source for new epoch
+    pipeline.reset()  # Start the next pass: new order, all batches
 
     for batch in pipeline:
         rng, step_rng = jax.random.split(rng)

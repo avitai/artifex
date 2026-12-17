@@ -109,7 +109,7 @@ retained surface remain planned work.
 ## CLI
 
 The supported CLI surface is the retained config command entrypoint under
-`artifex.core.cli.config_commands`. Broader train/generate/serve/evaluate CLI
+`artifex.cli.config_commands`. Broader train/generate/serve/evaluate CLI
 families remain roadmap-only.
 
 ## Utilities

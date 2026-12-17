@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from artifex.generative_models.core.cli.config_commands import (
+from artifex.cli.config_commands import (
     show_config,
     validate_config_file,
 )

@@ -1,8 +1,8 @@
 # Config Commands
 
-**Module:** `artifex.generative_models.core.cli.config_commands`
+**Module:** `artifex.cli.config_commands`
 
-**Source:** `src/artifex/generative_models/core/cli/config_commands.py`
+**Source:** `src/artifex/cli/config_commands.py`
 
 ## Overview
 
@@ -36,12 +36,6 @@ def diff_config()
 def get_config()
 ```
 
-### get_config_registry
-
-```python
-def get_config_registry()
-```
-
 ### list_configs
 
 ```python
@@ -69,5 +63,5 @@ def version_config()
 ## Module Statistics
 
 - **Classes:** 0
-- **Functions:** 8
+- **Functions:** 7
 - **Imports:** 13

@@ -36,6 +36,9 @@
 # - PyTorch official VAE example.
 #   https://github.com/pytorch/examples/tree/main/vae
 #
+# **Prerequisite:** MNIST comes from TensorFlow Datasets, an extra of datarax:
+# `pip install 'datarax[tfds]'`
+#
 # **Expected runtime:** ~30 seconds on GPU, ~2 minutes on CPU.
 
 # %%

@@ -75,6 +75,12 @@ uv run pytest
 
 ## Step 2: Train Your First VAE
 
+The quickstart loads MNIST through TensorFlow Datasets, which is an extra of datarax:
+
+```bash
+pip install 'datarax[tfds]'
+```
+
 Create a new Python file `train_vae.py` using the same supported workflow as the
 executable quickstart pair:
 

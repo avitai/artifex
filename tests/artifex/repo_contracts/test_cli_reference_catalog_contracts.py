@@ -61,12 +61,9 @@ def test_cli_reference_catalog_keeps_only_runtime_pages_and_retired_command_noti
 
 def test_cli_reference_modules_are_importable_and_documented_callables_exist() -> None:
     """Retained CLI reference pages should map to importable modules and real callables."""
-    cli_root = importlib.import_module("artifex.cli")
     entrypoint = importlib.import_module("artifex.cli.__main__")
     config = importlib.import_module("artifex.cli.config")
 
-    assert hasattr(cli_root, "main")
-    assert hasattr(cli_root, "app")
     assert hasattr(entrypoint, "app")
     assert hasattr(entrypoint, "main")
     assert hasattr(entrypoint, "main_callback")

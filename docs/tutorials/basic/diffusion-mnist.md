@@ -20,8 +20,8 @@ This tutorial provides a runnable example of training a DDPM (Denoising Diffusio
 ## Quick Start
 
 ```bash
-# Install Artifex if needed
-pip install avitai-artifex
+# Install Artifex and the dataset reader if needed
+pip install avitai-artifex 'datarax[tfds]'
 
 # Run the Python script
 python examples/generative_models/image/diffusion/diffusion_mnist_training.py
@@ -229,7 +229,7 @@ print(f"📊 MNIST train dataset loaded: {len(train_source)} samples")
 **Datarax Benefits:**
 
 - **Automatic TF→JAX conversion**: No manual array conversion needed
-- **Built-in shuffling**: Configurable shuffle buffer
+- **Built-in shuffling**: A new order each epoch with `Pipeline(shuffle=True)`
 - **Memory efficient**: Streams data instead of loading all at once
 - **JAX-native**: Seamless integration with JAX workflows
 
@@ -241,11 +241,16 @@ Datarax's `Pipeline` builds a batched data pipeline directly from a source:
 # Create an iterable training pipeline for the streaming source.
 # Consume it with `for batch in train_pipeline`, not direct `Pipeline.step()`.
 train_pipeline = Pipeline(
-    source=train_source, stages=[], batch_size=BATCH_SIZE, rngs=data_rngs, shuffle=True
+    source=train_source,
+    stages=[],
+    batch_size=BATCH_SIZE,
+    rngs=data_rngs,
+    shuffle=True,
+    drop_last=True,  # every batch has the same shape, so the training step compiles once
 )
 
 # Calculate number of batches per epoch
-n_batches = len(train_source) // BATCH_SIZE
+n_batches = len(train_pipeline)
 print(f"✅ Training pipeline created: {n_batches} batches per epoch")
 ```
 
@@ -306,7 +311,7 @@ for raw_batch in train_pipeline:
     The Datarax pipeline automatically handles:
 
     - **Batching**: Groups samples into batches of `BATCH_SIZE`
-    - **Shuffling**: Randomizes order each epoch (configured in source)
+    - **Shuffling**: Serves a new order each epoch. `train_pipeline.reset()` starts the epoch
     - **JAX Arrays**: Returns JAX arrays ready for training
     - **Streaming**: Memory-efficient iteration over large datasets
 
@@ -463,6 +468,7 @@ print("-" * 60)
 
 for epoch in range(NUM_EPOCHS):
     epoch_losses = []
+    train_pipeline.reset()  # Start the next pass: new order, all batches
 
     # Datarax pipeline automatically handles batching and shuffling
     pbar = tqdm(train_pipeline, desc=f"Epoch {epoch+1}/{NUM_EPOCHS}", total=n_batches)

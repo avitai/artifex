@@ -8,7 +8,7 @@ should prefer `artifex.configs` for imports and retained config loading.
 - `artifex.configs`
   - reviewed convenience surface for config classes and retained config assets
 - `artifex.generative_models.core.configuration`
-  - lazy package surface for concrete config families used by runtime code
+  - the concrete config classes used by runtime code
 
 Internal serializer bases such as `ConfigDocument` stay in their concrete
 modules and are not part of the normal user-facing config API.

@@ -10,29 +10,12 @@ from tests.utils.fresh_interpreter import run_repo_json
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
-def test_data_package_import_keeps_protein_lazy() -> None:
-    """Importing the top-level data package should stay narrow and lazy."""
-    payload = run_repo_json(
-        "import sys; from substrax.testing import report; "
-        "import artifex.data as data; "
-        "report({"
-        "'protein_loaded': 'artifex.data.protein' in sys.modules, "
-        "'jax_loaded': 'jax' in sys.modules, "
-        "'all': list(getattr(data, '__all__'))"
-        "})"
-    )
-
-    assert payload["protein_loaded"] is False
-    assert payload["jax_loaded"] is False
-    assert payload["all"] == ["protein"]
-
-
 def test_data_package_resolves_only_retained_protein_surface() -> None:
     """The top-level data barrel should not regrow a phantom generic API."""
     payload = run_repo_json(
         "from substrax.testing import report; "
         "import artifex.data as data; "
-        "protein = data.protein; "
+        "from artifex.data import protein; "
         "report({"
         "'protein_module': protein.__name__, "
         "'protein_dataset_module': protein.ProteinDataset.__module__, "

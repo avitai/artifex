@@ -15,15 +15,11 @@ Autoregressive models include:
 
 ### Base Class
 
-```python
-from artifex.generative_models.models.autoregressive.base import AutoregressiveModel
+::: artifex.generative_models.models.autoregressive.base.AutoregressiveModel
 
-model = AutoregressiveModel(
-    config: AutoregressiveConfig,
-    *,
-    rngs: nnx.Rngs,
-)
-```
+`AutoregressiveModel(vocab_size, sequence_length, *, rngs, precision=None)` is the shared base. Build
+one of its subclasses, such as `PixelCNN`, `WaveNet` or `TransformerAutoregressiveModel`, from its
+config.
 
 ### Configuration
 

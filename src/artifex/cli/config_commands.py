@@ -1,0 +1,270 @@
+"""Reusable CLI functions for configuration management."""
+
+import dataclasses
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import yaml  # pyright: ignore[reportMissingModuleSource]
+
+from artifex.configs import template_manager
+from artifex.configs.utils.config_loader import load_config_document, load_yaml_config
+from artifex.configs.utils.error_handling import ConfigError
+from artifex.generative_models.core.configuration.base_dataclass import (
+    ConfigDocument,
+    to_plain_data,
+)
+from artifex.generative_models.core.configuration.management.versioning import (
+    ConfigVersion,
+    ConfigVersionRegistry,
+)
+
+
+_OUTPUT_FORMATS = frozenset({"yaml", "json"})
+
+
+def parse_template_param(param: str) -> tuple[str, Any]:
+    """Parse a flat key=value template parameter."""
+    if "=" not in param:
+        raise ValueError(f"Invalid parameter format: {param}. Expected key=value")
+
+    key, raw_value = param.split("=", 1)
+    key = key.strip()
+    if not key:
+        raise ValueError("Parameter key cannot be empty")
+    if "." in key:
+        raise ValueError("nested dotted keys are not supported; pass flat template params only")
+
+    try:
+        value = json.loads(raw_value)
+    except json.JSONDecodeError:
+        value = raw_value
+
+    return key, value
+
+
+def _parse_template_params(params: list[str]) -> dict[str, Any]:
+    """Parse repeated template params into a typed mapping."""
+    parsed_params: dict[str, Any] = {}
+    for param in params:
+        key, value = parse_template_param(param)
+        parsed_params[key] = value
+    return parsed_params
+
+
+def _serialize_config_data(config_data: Any, output_format: str) -> str:
+    """Serialize typed config data to YAML or JSON."""
+    if output_format not in _OUTPUT_FORMATS:
+        raise ValueError(f"Unsupported output format: {output_format}")
+
+    normalized = to_plain_data(config_data)
+    if output_format == "yaml":
+        return yaml.safe_dump(normalized, default_flow_style=False, sort_keys=False)
+    return json.dumps(normalized, indent=2)
+
+
+def _write_serialized_config(config_data: Any, output_path: str | Path, output_format: str) -> None:
+    """Write serialized config data to disk."""
+    output = _serialize_config_data(config_data, output_format)
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(output, encoding="utf-8")
+
+
+def _typed_document_summary(document: ConfigDocument) -> list[str]:
+    """Build a stable human-readable summary for a typed config document."""
+    summary_lines = [f"Typed document: {type(document).__name__}", "", "Configuration summary:"]
+    for field in dataclasses.fields(document):
+        value = getattr(document, field.name)
+        if field.name == "overrides":
+            populated_sections = [
+                section_name
+                for section_name, section_value in dataclasses.asdict(value).items()
+                if section_value
+            ]
+            summary = populated_sections or ["none"]
+            summary_lines.append(f"  overrides: {', '.join(summary)}")
+            continue
+        summary_lines.append(f"  {field.name}: {type(value).__name__}")
+    return summary_lines
+
+
+def create_config(args) -> int:
+    """Create a new configuration from a template."""
+    try:
+        template_params = _parse_template_params(getattr(args, "param", []))
+        template = template_manager.generate_config(args.template, **template_params)
+        _write_serialized_config(template, args.output, args.format)
+        print(f"Created configuration: {args.output}")
+        return 0
+    except ConfigError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    except OSError as e:
+        print(f"Error creating or writing to output file: {e}", file=sys.stderr)
+        return 1
+    except (ValueError, TypeError, yaml.YAMLError) as e:
+        print(f"Error creating configuration data: {e}", file=sys.stderr)
+        return 1
+
+
+def validate_config_file(args) -> int:
+    """Validate a configuration file."""
+    try:
+        document = load_config_document(args.config_file)
+        print(f"Configuration is valid: {args.config_file}")
+        for line in _typed_document_summary(document):
+            print(line)
+        return 0
+    except ConfigError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+
+
+def show_config(args) -> int:
+    """Show a configuration in a readable format."""
+    try:
+        document = load_config_document(args.config_file)
+        output = _serialize_config_data(document, args.format)
+        print(output)
+        return 0
+    except ConfigError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+
+
+def diff_config(args) -> int:
+    """Show differences between two configurations."""
+    try:
+        # Load configurations
+        config1 = load_yaml_config(args.config1)
+        config2 = load_yaml_config(args.config2)
+
+        # Find differences
+        diff = _dict_diff(config1, config2)
+
+        if not diff:
+            print("Configurations are identical")
+            return 0
+
+        # Print differences
+        print("Differences found:")
+        for path, (val1, val2) in diff.items():
+            print(f"  {path}:")
+            print(f"    - {val1}")
+            print(f"    + {val2}")
+
+        return 0
+    except ConfigError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+
+
+def _dict_diff(d1: dict, d2: dict, path: str = "") -> dict[str, tuple]:
+    """Find differences between two dictionaries."""
+    diff = {}
+
+    # Keys in d1 but not in d2
+    for k in set(d1.keys()) - set(d2.keys()):
+        new_path = f"{path}.{k}" if path else k
+        diff[new_path] = (d1[k], None)
+
+    # Keys in d2 but not in d1
+    for k in set(d2.keys()) - set(d1.keys()):
+        new_path = f"{path}.{k}" if path else k
+        diff[new_path] = (None, d2[k])
+
+    # Keys in both but different values
+    for k in set(d1.keys()) & set(d2.keys()):
+        new_path = f"{path}.{k}" if path else k
+
+        if isinstance(d1[k], dict) and isinstance(d2[k], dict):
+            # Recursively diff nested dictionaries
+            nested_diff = _dict_diff(d1[k], d2[k], new_path)
+            diff.update(nested_diff)
+        elif d1[k] != d2[k]:
+            diff[new_path] = (d1[k], d2[k])
+
+    return diff
+
+
+def version_config(args) -> int:
+    """Version a configuration file."""
+    try:
+        config = load_yaml_config(args.config_file)
+        version = ConfigVersionRegistry(args.registry).register(
+            config, description=args.description
+        )
+
+        print(f"Registered configuration version: {version.version}")
+        print(f"  Hash: {version.config_hash}")
+        print(f"  Timestamp: {version.timestamp.isoformat()}")
+        if version.description:
+            print(f"  Description: {version.description}")
+
+        return 0
+    except ConfigError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    except OSError as e:
+        print(f"Error accessing configuration file or registry: {e}", file=sys.stderr)
+        return 1
+    except (ValueError, TypeError) as e:
+        print(f"Error versioning configuration: {e}", file=sys.stderr)
+        return 1
+
+
+def list_configs(args) -> int:
+    """List versioned configurations."""
+    try:
+        versions = ConfigVersionRegistry(args.registry).list_versions()
+
+        if not versions:
+            print("No versioned configurations found")
+            return 0
+
+        if args.limit > 0:
+            versions = versions[: args.limit]
+
+        print(f"Found {len(versions)} versioned configurations:")
+        for version in versions:
+            print(f"  {version.version} - {version.timestamp.isoformat()}")
+            if version.description:
+                print(f"    {version.description}")
+
+        return 0
+    except OSError as e:
+        print(f"Error accessing registry directory: {e}", file=sys.stderr)
+        return 1
+    except (ValueError, KeyError, TypeError) as e:
+        print(f"Error listing configuration versions: {e}", file=sys.stderr)
+        return 1
+
+
+def _find_version(registry: ConfigVersionRegistry, version_or_hash: str) -> ConfigVersion:
+    """Read a version by its name, else by its hash."""
+    try:
+        return registry.get_by_version(version_or_hash)
+    except LookupError:
+        return registry.get_by_hash(version_or_hash)
+
+
+def get_config(args) -> int:
+    """Get a specific versioned configuration."""
+    try:
+        version = _find_version(ConfigVersionRegistry(args.registry), args.version_or_hash)
+        output = _serialize_config_data(version.config, args.format)
+        if args.output:
+            Path(args.output).write_text(output, encoding="utf-8")
+            print(f"Wrote configuration to {args.output}")
+        else:
+            print(output)
+
+        return 0
+    except OSError as e:
+        print(f"Error accessing registry or output file: {e}", file=sys.stderr)
+        return 1
+    except (ValueError, LookupError, TypeError) as e:
+        print(f"Error retrieving configuration version: {e}", file=sys.stderr)
+        return 1
