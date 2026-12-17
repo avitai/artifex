@@ -19,10 +19,10 @@ def test_advanced_vae_surface_exports_capacity_model_and_uses_real_perplexity() 
     assert hasattr(vae_module, "BetaVAEWithCapacity")
 
     assert 'losses["perplexity"]' in example_text
-    assert 'losses.get("perplexity", 0.0)' not in example_text
+    assert "losses['perplexity']" in docs_text
 
     for text in [example_text, docs_text]:
-        assert "Monitoring VQ-VAE codebook usage and perplexity" in text
+        assert 'losses.get("perplexity", 0.0)' not in text
         assert "BetaVAEWithCapacity" in text
 
     assert "from artifex.generative_models.models.vae import BetaVAEWithCapacity" in docs_text

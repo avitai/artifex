@@ -1,8 +1,9 @@
 # Advanced VAE Examples
 
-**Level:** Advanced | **Runtime:** Varies by variant (30-60 min per model) | **Format:** Python + Jupyter
+**Level:** Advanced | **Format:** Python + Jupyter
 
-Advanced Variational Autoencoder variants and techniques, including β-VAE, β-VAE with Capacity Control, Conditional VAE, and VQ-VAE.
+How to build and train four VAE variants with Artifex: β-VAE, β-VAE with capacity
+control, conditional VAE and VQ-VAE.
 
 ## Files
 
@@ -11,29 +12,8 @@ Advanced Variational Autoencoder variants and techniques, including β-VAE, β-V
 
 ## Prerequisites
 
-**Required Knowledge:**
-
-- Strong understanding of standard VAEs and ELBO
-- Familiarity with the [Basic VAE Tutorial](../basic/vae-mnist.md)
-- Experience with JAX and Flax NNX
-- Understanding of latent space representations
-- Knowledge of training dynamics and loss functions
-
-**Skill Level:** Advanced - requires solid foundation in variational inference and generative modeling
-
-**Estimated Time:** 2-3 hours to work through all variants
-
-!!! info "Multiple Implementations"
-    This guide contains **four complete VAE variant implementations**:
-
-    - **β-VAE**: Disentangled representations with β-weighting and annealing
-    - **β-VAE with Capacity Control**: Burgess et al. capacity-based training for stable disentanglement
-    - **Conditional VAE**: Label-conditioned generation for controlled sampling
-    - **VQ-VAE**: Discrete latent codes using vector quantization
-
-- **Monitoring VQ-VAE codebook usage and perplexity** with the runtime metric surfaced by `VQVAE.loss_fn(...)`
-
-    Each variant includes complete working code that you can run independently or integrate into your projects.
+You need the [Basic VAE Tutorial](../basic/vae-mnist.md) and some experience with JAX and
+Flax NNX. The code blocks on this page build on each other, so run them in order.
 
 <div class="grid cards" markdown>
 
@@ -73,35 +53,38 @@ Advanced Variational Autoencoder variants and techniques, including β-VAE, β-V
 
 ## Beta-VAE
 
-β-VAE adds a weight β to the KL divergence term, encouraging disentangled representations.
+β-VAE ([Higgins et al., 2017](https://dblp.uni-trier.de/db/conf/iclr/iclr2017.html#HigginsMPBGBML17)) weights the KL
+divergence term of the VAE loss by β. With β > 1 the approximate posterior is pushed
+closer to the factorised prior, which encourages disentangled latent dimensions at the
+cost of reconstruction quality.
 
 ### Basic β-VAE
 
 ```python
-from artifex.generative_models.core.configuration import (
-    BetaVAEConfig,
-    EncoderConfig,
-    DecoderConfig,
-)
-from artifex.generative_models.models.vae import BetaVAE
-from flax import nnx
 import jax
 import jax.numpy as jnp
+import optax
+from flax import nnx
 
-# Create β-VAE configuration using frozen dataclass configs
+from artifex.generative_models.core.configuration import (
+    BetaVAEConfig,
+    DecoderConfig,
+    EncoderConfig,
+)
+from artifex.generative_models.models.vae import BetaVAE
+
 encoder_config = EncoderConfig(
-    name="beta_vae_encoder",
-    input_shape=(64, 64, 3),  # RGB images
-    latent_dim=10,  # Smaller latent dim encourages disentanglement
-    hidden_dims=(512, 256, 128),  # Tuple for frozen dataclass
+    name="encoder",
+    input_shape=(28, 28, 1),
+    latent_dim=10,
+    hidden_dims=(512, 256),
     activation="relu",
 )
-
 decoder_config = DecoderConfig(
-    name="beta_vae_decoder",
-    output_shape=(64, 64, 3),
+    name="decoder",
+    output_shape=(28, 28, 1),
     latent_dim=10,
-    hidden_dims=(128, 256, 512),  # Tuple for frozen dataclass
+    hidden_dims=(256, 512),
     activation="relu",
 )
 
@@ -110,724 +93,242 @@ config = BetaVAEConfig(
     encoder=encoder_config,
     decoder=decoder_config,
     encoder_type="dense",
-    beta_default=4.0,  # β > 1 for disentanglement
+    beta_default=4.0,
+    beta_warmup_steps=1000,  # Raise β linearly from 0 to 4 over 1,000 steps
+    reconstruction_loss_type="bce",
 )
+model = BetaVAE(config, rngs=nnx.Rngs(params=0, dropout=1, sample=2))
 
-# Create model
-rngs = nnx.Rngs(params=0, dropout=1, sample=2)
-model = BetaVAE(config, rngs=rngs)
 
-# Custom β-VAE loss
-def beta_vae_loss(model, batch, beta=4.0):
-    """β-VAE loss with weighted KL divergence."""
-    output = model(batch["data"])
+@nnx.jit
+def train_step(model, optimizer, images, step):
+    """Update the model once and return its loss terms."""
 
-    # Reconstruction loss
-    recon_loss = jnp.mean((batch["data"] - output["reconstructed"]) ** 2)
+    def loss_fn(model):
+        losses = model.loss_fn(images, model(images), step=step)
+        return losses["total_loss"], losses
 
-    # KL divergence
-    kl_loss = -0.5 * jnp.mean(
-        1 + output["log_var"] - output["mean"] ** 2 - jnp.exp(output["log_var"])
-    )
+    (_, losses), grads = nnx.value_and_grad(loss_fn, has_aux=True)(model)
+    optimizer.update(model, grads)
+    return losses
 
-    # β-weighted total loss
-    total_loss = recon_loss + beta * kl_loss
 
-    return total_loss, {
-        "total_loss": total_loss,
-        "reconstruction_loss": recon_loss,
-        "kl_loss": kl_loss,
-    }
+# Replace these random images with batches of your own data in [0, 1]
+images = jax.random.uniform(jax.random.key(0), (32, 28, 28, 1))
 
-# Training step
-@jax.jit
-def train_step(model_state, batch, optimizer_state, beta=4.0):
-    """Training step with β-VAE loss."""
-    model = nnx.merge(model_graphdef, model_state)
+optimizer = nnx.Optimizer(model, optax.adam(1e-3), wrt=nnx.Param)
+for step in range(10):
+    losses = train_step(model, optimizer, images, jnp.asarray(step))
 
-    (loss, metrics), grads = nnx.value_and_grad(
-        lambda m: beta_vae_loss(m, batch, beta=beta),
-        has_aux=True
-    )(model)
-
-    updates, optimizer_state = optimizer.update(grads, optimizer_state)
-    model_state = optax.apply_updates(model_state, updates)
-
-    return model_state, optimizer_state, metrics
-
-# Split model
-model_graphdef, model_state = nnx.split(model)
-
-# Training loop with different β values
-for epoch in range(num_epochs):
-    # Anneal β from 1.0 to 4.0
-    beta = 1.0 + (4.0 - 1.0) * min(epoch / 10, 1.0)
-
-    for batch in dataloader:
-        model_state, optimizer_state, metrics = train_step(
-            model_state, batch, optimizer_state, beta=beta
-        )
-
-    print(f"Epoch {epoch}, β={beta:.2f}, Loss={metrics['total_loss']:.4f}")
+print(f"Loss: {losses['total_loss']:.2f}, KL: {losses['kl_loss']:.2f}, β: {losses['beta']:.3f}")
 ```
 
-!!! tip "Choosing β Values"
-    **β value guidelines:**
+`loss_fn` reads the step to compute the current β. Pass `beta=` to set the weight
+yourself.
 
-    - **β = 1.0**: Standard VAE (no disentanglement bias)
-    - **β = 2.0-4.0**: Good balance for disentanglement on simple datasets
-    - **β = 6.0-10.0**: Strong disentanglement, may sacrifice reconstruction quality
-    - **β annealing**: Start at 1.0, gradually increase to target β over 10-20 epochs
+### Active latent dimensions
 
-    Higher β encourages independence between latent dimensions but can lead to posterior collapse if too large.
-
-### Disentanglement Evaluation
+A large β can switch latent dimensions off: their posterior equals the prior for every
+input. The variance of the posterior mean over a dataset shows which dimensions still
+carry information. The threshold of 0.01 is the one used by
+[Burda et al. (2016)](https://arxiv.org/abs/1509.00519).
 
 ```python
-def evaluate_disentanglement(model, dataset, num_samples=1000):
-    """Evaluate disentanglement of learned representations."""
-    import numpy as np
+means, _ = model.encode(images)
+variances = jnp.var(means, axis=0)
 
-    # Collect latent representations
-    latents = []
-    labels = []
-
-    for batch in dataset.take(num_samples // 32):
-        output = model(batch["data"])
-        latents.append(np.array(output["mean"]))
-        if "labels" in batch:
-            labels.append(np.array(batch["labels"]))
-
-    latents = np.concatenate(latents, axis=0)
-    if labels:
-        labels = np.concatenate(labels, axis=0)
-
-    # Compute variance per latent dimension
-    latent_variances = np.var(latents, axis=0)
-
-    # Active dimensions (high variance)
-    active_dims = latent_variances > 0.01
-
-    print(f"Active dimensions: {np.sum(active_dims)} / {latents.shape[1]}")
-    print(f"Latent variances: {latent_variances}")
-
-    # If labels available, compute mutual information
-    if labels:
-        from sklearn.metrics import mutual_info_score
-
-        mi_scores = []
-        for dim in range(latents.shape[1]):
-            # Discretize latent dimension
-            latent_discrete = np.digitize(latents[:, dim], bins=10)
-
-            # Compute MI with each label dimension
-            for label_dim in range(labels.shape[1]):
-                mi = mutual_info_score(label_dim, latent_discrete)
-                mi_scores.append(mi)
-
-        print(f"Mean mutual information: {np.mean(mi_scores):.4f}")
-
-    return {
-        "active_dimensions": int(np.sum(active_dims)),
-        "latent_variances": latent_variances.tolist(),
-    }
-
-# Evaluate
-results = evaluate_disentanglement(model, val_dataset)
+print(f"Active dimensions: {int(jnp.sum(variances > 0.01))} of {variances.size}")
 ```
 
-### Latent Traversal Visualization
+### Latent traversals
+
+A traversal changes one latent dimension and keeps the others fixed. In a disentangled
+model, each dimension changes one property of the image.
 
 ```python
-def visualize_latent_traversals(model, z_base, dim, values=None):
-    """Visualize effect of traversing a single latent dimension."""
-    import matplotlib.pyplot as plt
+import matplotlib.pyplot as plt
 
-    if values is None:
-        values = jnp.linspace(-3, 3, 11)
 
-    samples = []
-    for value in values:
-        z = z_base.copy()
-        z[dim] = value
-        sample = model.decode(z[None, :])[0]
-        samples.append(sample)
+def plot_traversal(model, latent, dimension, values):
+    """Decode a latent vector with one dimension replaced by each value."""
+    latents = jnp.tile(latent, (len(values), 1)).at[:, dimension].set(values)
+    decoded = model.decode(latents)
 
-    # Plot traversal
-    fig, axes = plt.subplots(1, len(values), figsize=(15, 2))
-    for i, (ax, sample) in enumerate(zip(axes, samples)):
-        ax.imshow(sample, cmap="gray")
-        ax.set_title(f"z[{dim}]={values[i]:.1f}")
-        ax.axis("off")
+    figure, axes = plt.subplots(1, len(values), figsize=(15, 2))
+    for axis, value, image in zip(axes, values, decoded):
+        axis.imshow(image.squeeze(-1), cmap="gray", vmin=0.0, vmax=1.0)
+        axis.set_title(f"{value:.1f}")
+        axis.axis("off")
+    return figure
 
-    plt.suptitle(f"Latent Dimension {dim} Traversal")
-    plt.tight_layout()
-    return fig
 
-# Get base latent vector
-sample = next(iter(val_dataset))
-output = model(sample["data"][:1])
-z_base = jnp.array(output["mean"][0])
-
-# Visualize each dimension
-for dim in range(model.latent_dim):
-    fig = visualize_latent_traversals(model, z_base, dim)
-    # fig.savefig(f"traversal_dim_{dim}.png")
+figure = plot_traversal(model, means[0], dimension=0, values=jnp.linspace(-3.0, 3.0, 11))
 ```
 
 ## VQ-VAE
 
-Vector-Quantized VAE uses discrete latent codes from a learnable codebook.
+VQ-VAE ([van den Oord et al., 2017](https://arxiv.org/abs/1711.00937)) replaces each
+continuous encoding with the nearest vector of a learned codebook. The gradient of the
+reconstruction loss is copied from the quantised vector to the encoder output.
 
-### VQ-VAE Implementation
+### VQ-VAE training
+
+`embedding_dim` is the size of a codebook vector. With a dense encoder, set it to the
+latent dimension and each image gets one code. A smaller `embedding_dim` that divides the
+latent dimension gives several codes per image, as here.
 
 ```python
-from flax import nnx
-import jax
-import jax.numpy as jnp
+from artifex.generative_models.core.configuration import VQVAEConfig
+from artifex.generative_models.models.vae import VQVAE
 
-class VectorQuantizer(nnx.Module):
-    """Vector quantization layer."""
-
-    def __init__(
-        self,
-        embedding_dim: int,
-        num_embeddings: int,
-        commitment_cost: float = 0.25,
-        *,
-        rngs: nnx.Rngs,
-    ):
-        super().__init__()
-
-        self.embedding_dim = embedding_dim
-        self.num_embeddings = num_embeddings
-        self.commitment_cost = commitment_cost
-
-        # Codebook
-        self.embeddings = nnx.Param(
-            jax.random.uniform(
-                rngs.params(),
-                (num_embeddings, embedding_dim),
-                minval=-1.0,
-                maxval=1.0,
-            )
-        )
-
-    def __call__(self, z: jax.Array) -> tuple[jax.Array, dict]:
-        """Quantize continuous latents.
-
-        Args:
-            z: Continuous latents (batch, ..., embedding_dim)
-
-        Returns:
-            (quantized, info_dict)
-        """
-        # Flatten spatial dimensions
-        flat_z = z.reshape(-1, self.embedding_dim)
-
-        # Compute distances to codebook vectors
-        distances = (
-            jnp.sum(flat_z ** 2, axis=1, keepdims=True)
-            + jnp.sum(self.embeddings[...] ** 2, axis=1)
-            - 2 * flat_z @ self.embeddings[...].T
-        )
-
-        # Get nearest codebook indices
-        indices = jnp.argmin(distances, axis=1)
-
-        # Quantize
-        quantized_flat = self.embeddings[...][indices]
-
-        # Reshape to original shape
-        quantized = quantized_flat.reshape(z.shape)
-
-        # Compute losses
-        e_latent_loss = jnp.mean((jax.lax.stop_gradient(quantized) - z) ** 2)
-        q_latent_loss = jnp.mean((quantized - jax.lax.stop_gradient(z)) ** 2)
-
-        # VQ loss
-        vq_loss = q_latent_loss + self.commitment_cost * e_latent_loss
-
-        # Straight-through estimator
-        quantized = z + jax.lax.stop_gradient(quantized - z)
-
-        return quantized, {
-            "vq_loss": vq_loss,
-            "perplexity": self._compute_perplexity(indices),
-            "indices": indices,
-        }
-
-    def _compute_perplexity(self, indices: jax.Array) -> jax.Array:
-        """Compute codebook perplexity (measure of usage)."""
-        # Count frequency of each code
-        counts = jnp.bincount(indices, length=self.num_embeddings)
-        probs = counts / jnp.sum(counts)
-
-        # Perplexity
-        perplexity = jnp.exp(-jnp.sum(probs * jnp.log(probs + 1e-10)))
-
-        return perplexity
-
-
-class VQVAE(nnx.Module):
-    """VQ-VAE model."""
-
-    def __init__(
-        self,
-        input_shape: tuple,
-        embedding_dim: int = 64,
-        num_embeddings: int = 512,
-        *,
-        rngs: nnx.Rngs,
-    ):
-        super().__init__()
-
-        self.input_shape = input_shape
-
-        # Encoder (CNN for images)
-        self.encoder = nnx.Sequential(
-            nnx.Conv(3, 64, kernel_size=(4, 4), strides=(2, 2), padding="SAME", rngs=rngs),
-            nnx.relu,
-            nnx.Conv(64, 128, kernel_size=(4, 4), strides=(2, 2), padding="SAME", rngs=rngs),
-            nnx.relu,
-            nnx.Conv(128, embedding_dim, kernel_size=(3, 3), padding="SAME", rngs=rngs),
-        )
-
-        # Vector quantizer
-        self.vq = VectorQuantizer(
-            embedding_dim=embedding_dim,
-            num_embeddings=num_embeddings,
-            rngs=rngs,
-        )
-
-        # Decoder
-        self.decoder = nnx.Sequential(
-            nnx.Conv(embedding_dim, 128, kernel_size=(3, 3), padding="SAME", rngs=rngs),
-            nnx.relu,
-            nnx.ConvTranspose(128, 64, kernel_size=(4, 4), strides=(2, 2), padding="SAME", rngs=rngs),
-            nnx.relu,
-            nnx.ConvTranspose(64, 3, kernel_size=(4, 4), strides=(2, 2), padding="SAME", rngs=rngs),
-        )
-
-    def __call__(self, x: jax.Array) -> dict[str, jax.Array]:
-        """Forward pass.
-
-        Args:
-            x: Input images (batch, height, width, channels)
-
-        Returns:
-            Dictionary with reconstruction and losses
-        """
-        # Encode
-        z = self.encoder(x)
-
-        # Quantize
-        z_quantized, vq_info = self.vq(z)
-
-        # Decode
-        reconstruction = self.decoder(z_quantized)
-        reconstruction = nnx.sigmoid(reconstruction)
-
-        # Reconstruction loss
-        recon_loss = jnp.mean((x - reconstruction) ** 2)
-
-        # Total loss
-        total_loss = recon_loss + vq_info["vq_loss"]
-
-        return {
-            "reconstructed": reconstruction,
-            "total_loss": total_loss,
-            "reconstruction_loss": recon_loss,
-            "vq_loss": vq_info["vq_loss"],
-            "perplexity": vq_info["perplexity"],
-        }
-
-
-# Create VQ-VAE
-vqvae = VQVAE(
-    input_shape=(64, 64, 3),
-    embedding_dim=64,
-    num_embeddings=512,
-    rngs=nnx.Rngs(0),
+vqvae_config = VQVAEConfig(
+    name="vqvae",
+    encoder=EncoderConfig(
+        name="encoder",
+        input_shape=(28, 28, 1),
+        latent_dim=64,
+        hidden_dims=(512, 256),
+        activation="relu",
+    ),
+    decoder=DecoderConfig(
+        name="decoder",
+        output_shape=(28, 28, 1),
+        latent_dim=64,
+        hidden_dims=(256, 512),
+        activation="relu",
+    ),
+    encoder_type="dense",
+    num_embeddings=128,
+    embedding_dim=16,  # Four codes per image
+    commitment_cost=0.25,
 )
+vqvae = VQVAE(vqvae_config, rngs=nnx.Rngs(params=0, dropout=1, sample=2))
 
-# Training
-x = jnp.ones((32, 64, 64, 3))
-output = vqvae(x)
+optimizer = nnx.Optimizer(vqvae, optax.adam(1e-3), wrt=nnx.Param)
+for step in range(10):
+    losses = train_step(vqvae, optimizer, images, jnp.asarray(step))
 
-print(f"Reconstruction loss: {output['reconstruction_loss']:.4f}")
-print(f"VQ loss: {output['vq_loss']:.4f}")
-print(f"Perplexity: {output['perplexity']:.2f}")
+print(f"Reconstruction: {losses['reconstruction_loss']:.2f}")
+print(f"Codebook: {losses['codebook_loss']:.4f}, commitment: {losses['commitment_loss']:.4f}")
+print(f"Perplexity: {losses['perplexity']:.2f} of {vqvae_config.num_embeddings}")
 ```
 
-!!! warning "Monitor Codebook Usage"
-    **Perplexity** measures how many codebook vectors are actively used:
+!!! warning "Monitor codebook usage"
+    Perplexity is the effective number of codes a batch uses. It is 1 when every encoding
+    gets the same code and `num_embeddings` when all codes are used equally often. It
+    cannot exceed the number of encodings in the batch, so measure it on a batch with
+    more encodings than codes.
 
-    - **Perplexity = num_embeddings**: Perfect usage, all codes used equally
-    - **Perplexity < 10%  of codebook**: Codebook collapse - many codes unused
-    - **Healthy range**: 30-70% of codebook size
-
-    **If perplexity is low:**
-
-    - Increase commitment cost (e.g., 0.25 → 0.5)
-    - Use exponential moving average (EMA) updates for codebook
-    - Add codebook reset mechanism for unused codes
-    - Reduce learning rate for decoder
+    A value that stays close to 1 means the codebook has collapsed. Try fewer codes or a
+    lower learning rate.
 
 ## Conditional VAE
 
-Conditional VAE generates samples conditioned on labels or attributes.
+A conditional VAE ([Sohn et al.,
+2015](https://papers.nips.cc/paper/5775-learning-structured-output-representation-using-deep-conditional-generative-models))
+gives the encoder and the decoder a label, so a sample can be drawn for a chosen class.
 
-### Label-Conditional VAE
+### Label-conditional VAE
 
 ```python
-class ConditionalVAE(nnx.Module):
-    """VAE conditioned on labels."""
+from artifex.generative_models.core.configuration import ConditionalVAEConfig
+from artifex.generative_models.models.vae import ConditionalVAE
 
-    def __init__(
-        self,
-        input_dim: int,
-        latent_dim: int,
-        num_classes: int,
-        hidden_dims: list[int],
-        *,
-        rngs: nnx.Rngs,
-    ):
-        super().__init__()
-
-        self.input_dim = input_dim
-        self.latent_dim = latent_dim
-        self.num_classes = num_classes
-
-        # Label embedding
-        self.label_embedding = nnx.Embed(
-            num_embeddings=num_classes,
-            features=hidden_dims[0],
-            rngs=rngs,
-        )
-
-        # Encoder (input + label embedding)
-        encoder_layers = []
-        encoder_layers.append(
-            nnx.Linear(input_dim + hidden_dims[0], hidden_dims[0], rngs=rngs)
-        )
-
-        for i in range(len(hidden_dims) - 1):
-            encoder_layers.append(
-                nnx.Linear(hidden_dims[i], hidden_dims[i + 1], rngs=rngs)
-            )
-
-        self.encoder = encoder_layers
-
-        # Latent layers
-        self.mean_layer = nnx.Linear(hidden_dims[-1], latent_dim, rngs=rngs)
-        self.logvar_layer = nnx.Linear(hidden_dims[-1], latent_dim, rngs=rngs)
-
-        # Decoder (latent + label embedding)
-        decoder_layers = []
-        decoder_layers.append(
-            nnx.Linear(latent_dim + hidden_dims[0], hidden_dims[-1], rngs=rngs)
-        )
-
-        for i in range(len(hidden_dims) - 1, 0, -1):
-            decoder_layers.append(
-                nnx.Linear(hidden_dims[i], hidden_dims[i - 1], rngs=rngs)
-            )
-
-        decoder_layers.append(
-            nnx.Linear(hidden_dims[0], input_dim, rngs=rngs)
-        )
-
-        self.decoder = decoder_layers
-
-    def encode(self, x: jax.Array, labels: jax.Array) -> dict:
-        """Encode with label conditioning."""
-        # Embed labels
-        label_emb = self.label_embedding(labels)
-
-        # Concatenate input and label
-        h = jnp.concatenate([x, label_emb], axis=-1)
-
-        # Forward through encoder
-        for layer in self.encoder:
-            h = nnx.relu(layer(h))
-
-        # Latent parameters
-        mean = self.mean_layer(h)
-        logvar = self.logvar_layer(h)
-
-        return {"mean": mean, "log_var": logvar}
-
-    def decode(self, z: jax.Array, labels: jax.Array) -> jax.Array:
-        """Decode with label conditioning."""
-        # Embed labels
-        label_emb = self.label_embedding(labels)
-
-        # Concatenate latent and label
-        h = jnp.concatenate([z, label_emb], axis=-1)
-
-        # Forward through decoder
-        for layer in self.decoder:
-            h = nnx.relu(layer(h))
-
-        # Sigmoid output
-        reconstruction = nnx.sigmoid(h)
-
-        return reconstruction
-
-    def __call__(
-        self,
-        x: jax.Array,
-        labels: jax.Array,
-        *,
-        rngs: nnx.Rngs | None = None,
-    ) -> dict:
-        """Forward pass with conditioning."""
-        # Flatten input
-        batch_size = x.shape[0]
-        x_flat = x.reshape(batch_size, -1)
-
-        # Encode
-        latent_params = self.encode(x_flat, labels)
-
-        # Reparameterize
-        if rngs is not None and "sample" in rngs:
-            key = rngs.sample()
-        else:
-            key = jax.random.key(0)
-
-        std = jnp.exp(0.5 * latent_params["log_var"])
-        eps = jax.random.normal(key, latent_params["mean"].shape)
-        z = latent_params["mean"] + eps * std
-
-        # Decode
-        reconstruction = self.decode(z, labels)
-
-        # Reshape
-        reconstruction = reconstruction.reshape(x.shape)
-
-        # Loss
-        recon_loss = jnp.mean((x_flat - reconstruction.reshape(batch_size, -1)) ** 2)
-        kl_loss = -0.5 * jnp.mean(
-            1 + latent_params["log_var"]
-            - latent_params["mean"] ** 2
-            - jnp.exp(latent_params["log_var"])
-        )
-
-        return {
-            "reconstructed": reconstruction,
-            "total_loss": recon_loss + kl_loss,
-            "reconstruction_loss": recon_loss,
-            "kl_loss": kl_loss,
-        }
-
-
-# Create conditional VAE
-cvae = ConditionalVAE(
-    input_dim=784,  # 28x28
-    latent_dim=20,
-    num_classes=10,  # MNIST digits
-    hidden_dims=[512, 256],
-    rngs=nnx.Rngs(0),
+cvae_config = ConditionalVAEConfig(
+    name="conditional_vae",
+    encoder=encoder_config,
+    decoder=decoder_config,
+    encoder_type="dense",
+    num_classes=10,
 )
+cvae = ConditionalVAE(cvae_config, rngs=nnx.Rngs(params=0, dropout=1, sample=2))
 
-# Training with labels
-x = jnp.ones((32, 28, 28, 1))
-labels = jnp.array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9] * 3 + [0, 1])
 
-output = cvae(x, labels, rngs=nnx.Rngs(1))
-losses = cvae.loss_fn(x, output)
-print(f"Loss: {losses['total_loss']:.4f}")
+@nnx.jit
+def conditional_train_step(model, optimizer, images, labels):
+    """Update the model once on labelled images."""
 
-# Generate specific digit
-z = jax.random.normal(jax.random.key(0), (10, 20))
-target_labels = jnp.arange(10)  # One of each digit
-samples = cvae.decode(z, target_labels)
-samples = samples.reshape(10, 28, 28, 1)
+    def loss_fn(model):
+        losses = model.loss_fn(images, model(images, y=labels))
+        return losses["total_loss"], losses
+
+    (_, losses), grads = nnx.value_and_grad(loss_fn, has_aux=True)(model)
+    optimizer.update(model, grads)
+    return losses
+
+
+labels = jnp.arange(32) % 10
+optimizer = nnx.Optimizer(cvae, optax.adam(1e-3), wrt=nnx.Param)
+for _ in range(10):
+    losses = conditional_train_step(cvae, optimizer, images, labels)
+
+# One sample of each class
+samples = cvae.generate(n_samples=10, y=jnp.arange(10))
+print(samples.shape)  # (10, 28, 28, 1)
 ```
-
-!!! tip "Conditional Generation Trade-offs"
-    **Benefits:**
-    - **Controlled generation**: Produce specific classes or attributes on demand
-    - **Better sample quality**: Conditioning provides additional guidance
-    - **Interpretability**: Clear relationship between labels and outputs
-
-    **Considerations:**
-
-    - **Requires labeled data**: Training needs paired (data, label) samples
-    - **Reduced diversity**: Model may ignore parts of latent space
-    - **Label dependency**: Cannot generate without knowing target labels
-
-    **Best for**: Classification tasks, attribute manipulation, targeted generation
 
 ## Beta-VAE with Capacity Control
 
-β-VAE with Capacity Control (Burgess et al.) addresses the training instability of standard β-VAE by gradually increasing the KL capacity instead of using a fixed β weight.
+Capacity control ([Burgess et al., 2018](https://arxiv.org/abs/1804.03599)) raises the
+amount of information the latent code may carry during training instead of fixing β.
 
 ### Key Concept
 
-Instead of minimizing `L = reconstruction_loss + β * KL_loss`, capacity control minimizes:
+Instead of `reconstruction_loss + β * KL`, the model minimises:
 
 ```
-L = reconstruction_loss + γ * |KL_loss - C|
+L = reconstruction_loss + γ * |KL - C|
 ```
 
-Where:
-
-- `C` is the current capacity (gradually increased from 0 to C_max)
-- `γ` is a large weight (e.g., 1000) to enforce the capacity constraint
-- The model learns to match the KL divergence to the target capacity
+- `C` is the current capacity in nats. It rises linearly from 0 to `capacity_max` over
+  `capacity_num_iter` steps.
+- `γ` is a large weight that keeps the KL divergence close to `C`.
 
 ### Implementation
 
+The model trains with the `train_step` defined for the β-VAE: `loss_fn` computes the
+capacity from the step.
+
 ```python
-from artifex.generative_models.core.configuration import (
-    BetaVAEConfig,
-    EncoderConfig,
-    DecoderConfig,
-    CapacityControlConfig,
-)
+from artifex.generative_models.core.configuration import BetaVAEWithCapacityConfig
 from artifex.generative_models.models.vae import BetaVAEWithCapacity
-from flax import nnx
 
-# Create encoder config
-encoder_config = EncoderConfig(
-    name="capacity_encoder",
-    input_shape=(28, 28, 1),  # MNIST
-    latent_dim=10,
-    hidden_dims=(512, 256),  # Tuple for frozen dataclass
-    activation="relu",
-)
-
-# Create decoder config
-decoder_config = DecoderConfig(
-    name="capacity_decoder",
-    output_shape=(28, 28, 1),
-    latent_dim=10,
-    hidden_dims=(256, 512),  # Tuple for frozen dataclass
-    activation="relu",
-)
-
-# Capacity control config
-capacity_config = CapacityControlConfig(
-    capacity_max=25.0,  # Maximum KL capacity in nats
-    capacity_num_iter=5000,  # Steps to reach max capacity
-    gamma=1000.0,  # Weight for capacity constraint
-)
-
-# Create β-VAE with capacity control config
-config = BetaVAEConfig(
+capacity_config = BetaVAEWithCapacityConfig(
     name="beta_vae_capacity",
     encoder=encoder_config,
     decoder=decoder_config,
     encoder_type="dense",
-    beta_default=1.0,  # β fixed at 1.0 when using capacity control
-    reconstruction_loss_type="mse",
+    reconstruction_loss_type="bce",
+    use_capacity_control=True,
+    capacity_max=25.0,
+    capacity_num_iter=5000,
+    gamma=1000.0,
+)
+capacity_model = BetaVAEWithCapacity(
+    capacity_config, rngs=nnx.Rngs(params=0, dropout=1, sample=2)
 )
 
-# Create model
-rngs = nnx.Rngs(params=10, dropout=11, sample=12)
-model = BetaVAEWithCapacity(config, rngs=rngs)
+optimizer = nnx.Optimizer(capacity_model, optax.adam(1e-3), wrt=nnx.Param)
+for step in range(10):
+    losses = train_step(capacity_model, optimizer, images, jnp.asarray(step))
 
-# Training produces stable disentanglement
-# Monitor: reconstruction_loss, kl_loss, capacity_loss, current_capacity
+print(f"KL: {losses['kl_loss']:.2f}, capacity: {losses['current_capacity']:.2f}")
 ```
 
-### Training Dynamics
+During a full run, `kl_loss` should follow `current_capacity`. If it does not, the weight
+`gamma` is too small or the capacity rises too fast.
 
-```python
-# Forward pass
-outputs = model(x)
+## Choosing a variant
 
-# Compute losses with step parameter for capacity annealing
-losses = model.loss_fn(x=x, outputs=outputs, step=current_step)
+| Variant | Use it when | Watch |
+| --- | --- | --- |
+| β-VAE | One factor per latent dimension matters more than sharp reconstructions | `kl_loss`, active dimensions |
+| β-VAE with capacity control | A fixed β gives poor reconstructions or a collapsed posterior | `kl_loss` against `current_capacity` |
+| Conditional VAE | Labels are available and samples must come from a chosen class | Samples per class |
+| VQ-VAE | A discrete code is needed, for compression or for a prior over codes | `perplexity` |
 
-# losses contains:
-# - "total_loss": Total loss to optimize
-# - "reconstruction_loss": Reconstruction term
-# - "kl_loss": KL divergence
-# - "capacity_loss": γ * |KL - C|
-# - "current_capacity": Current capacity value C
-```
-
-!!! tip "Capacity Control Benefits"
-    **Why use capacity control over fixed β:**
-
-    - **More stable training**: Gradual capacity increase prevents KL collapse
-    - **Better reconstructions**: Model isn't forced to compress early in training
-    - **Easier to tune**: Set C_max based on desired disentanglement level
-    - **Automatic scheduling**: No need to manually tune β annealing
-
-    **Recommended settings for MNIST:**
-    - `capacity_max=25.0`: Good balance of quality and disentanglement
-    - `capacity_num_iter=5000-10000`: ~2-4 epochs on MNIST
-    - `gamma=1000.0`: Strong enough to enforce constraint
-
-### Monitoring Training
-
-Track these metrics during training:
-
-```python
-history = {
-    "total_loss": [],
-    "reconstruction_loss": [],
-    "kl_loss": [],
-    "capacity_loss": [],
-    "current_capacity": [],
-}
-
-# During training
-for step in range(num_steps):
-    losses = train_step(model, optimizer, batch, step)
-
-    # Watch current_capacity increase from 0 to capacity_max
-    # KL should track current_capacity closely
-    print(f"Step {step}: KL={losses['kl_loss']:.2f}, C={losses['current_capacity']:.2f}")
-```
-
-## Best Practices
-
-### DO
-
-- ✅ **Tune β carefully** - start with β=1, increase gradually
-- ✅ **Monitor KL divergence** - should not collapse to zero
-- ✅ **Use β annealing** - gradually increase β during training
-- ✅ **Evaluate disentanglement** - use traversals and metrics
-- ✅ **Check codebook usage** in VQ-VAE - perplexity should be high
-- ✅ **Condition on relevant attributes** - match task requirements
-- ✅ **Monitor capacity in capacity-controlled β-VAE** - KL should track current capacity
-- ✅ **Visualize latent space** - understand what's learned
-- ✅ **Use adequate latent dimensions** - not too small
-- ✅ **Save best models** - based on validation metrics
-
-### DON'T
-
-- ❌ **Don't use β=1** if you want disentanglement
-- ❌ **Don't ignore posterior collapse** - KL should not be zero
-- ❌ **Don't skip codebook monitoring** in VQ-VAE
-- ❌ **Don't over-condition** - limits generation diversity
-- ❌ **Don't use same architecture for all variants** - customize per model type
-- ❌ **Don't skip capacity monitoring** in capacity-controlled β-VAE
-- ❌ **Don't forget to normalize inputs** - affects reconstruction
-- ❌ **Don't compare losses across variants** - different objectives
-- ❌ **Don't skip visualization** - hard to debug otherwise
-- ❌ **Don't use too small codebook** in VQ-VAE
-
-## Summary
-
-Advanced VAE variants covered:
-
-1. **β-VAE**: Disentangled representations with β-weighting (β > 1)
-2. **β-VAE with Capacity Control**: Stable disentanglement learning using gradual capacity increase
-3. **Conditional VAE**: Generation conditioned on labels or attributes
-4. **VQ-VAE**: Discrete latent space with vector quantization
-
-Each variant offers different trade-offs:
-
-- **β-VAE**: Better disentanglement through KL weighting, trade-off with reconstruction quality
-- **β-VAE with Capacity Control**: More stable training than standard β-VAE, automatic capacity scheduling
-- **Conditional VAE**: Controlled generation for specific classes, requires labeled data
-- **VQ-VAE**: Discrete latent codes, excellent for compression and hierarchical generation
+Total losses of different variants are not comparable: each minimises a different
+objective.
 
 ## Next Steps
 
