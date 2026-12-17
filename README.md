@@ -223,8 +223,7 @@ artifex/
 │   │   ├── modalities/     # Image, text, audio, protein, tabular, timeseries, multimodal
 │   │   ├── models/         # VAE, GAN, diffusion, flow, energy, autoregressive, geometric
 │   │   ├── training/       # Loops, callbacks, optimizers, schedulers, RL, trainers
-│   │   ├── utils/          # Logging, JAX helpers, visualization, analysis utilities
-│   │   └── zoo/            # Checked-in model zoo configs
+│   │   └── utils/          # Logging, JAX helpers, visualization, analysis utilities
 │   ├── utils/              # Shared package utilities
 │   └── visualization/      # Public visualization helpers
 ├── docs/                   # User, API, and contributor documentation

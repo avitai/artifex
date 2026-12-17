@@ -255,11 +255,10 @@ generative_models/
 │   ├── audio_processing/ # Audio extensions
 │   └── nlp/              # Text extensions
 ├── inference/            # Compilation of a model for generation
-├── factory/              # Model creation
-│   ├── core.py           # ModelFactory implementation
-│   ├── registry.py       # Builder registry
-│   └── builders/         # Model-family builders
-└── zoo/                  # Retired preset compatibility boundary
+└── factory/              # Model creation
+    ├── core.py           # ModelFactory implementation
+    ├── registry.py       # Builder registry
+    └── builders/         # Model-family builders
 ```
 
 ## Design Principles

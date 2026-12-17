@@ -11,8 +11,7 @@ the config type, and optionally applies modality adaptation and extensions.
 - `ModelFactory`
 
 The factory is the only supported public runtime entry point for model
-creation. The legacy zoo preset path has been retired and now raises a
-migration error instead of loading named presets.
+creation.
 
 ## Basic Usage
 
@@ -88,18 +87,6 @@ model, extensions = create_model_with_extensions(
 The extension configs should already be typed and validated before they reach
 the factory boundary.
 
-## Migrating From Zoo Presets
-
-If you still have code that imports `artifex.generative_models.zoo`, replace it
-with an explicit typed config constructor and pass that config to
-`create_model()`.
-
-Typical migration shape:
-
-1. Materialize a typed config such as `VAEConfig`, `DDPMConfig`, or `PointCloudConfig`.
-2. Keep any project-specific preset naming or YAML lookup in your own code.
-3. Call `create_model(config, rngs=...)` with that typed config.
-
 ## Builder Architecture
 
 `ModelFactory` owns the internal builder registry and registers one builder per
@@ -136,4 +123,3 @@ implementation details rather than part of the normal top-level package API.
 - the config type determines the model family
 - modality adaptation is optional and explicit
 - extension creation is explicit and typed
-- named zoo presets are not part of the supported runtime contract
