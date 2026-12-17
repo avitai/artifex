@@ -4,6 +4,8 @@ This module provides utilities for processing images in different representation
 including multi-scale processing and augmentation pipelines.
 """
 
+import functools
+
 import jax
 import jax.numpy as jnp
 from flax import nnx
@@ -208,43 +210,18 @@ class MultiScaleProcessor(nnx.Module):
         self.rngs = rngs
 
     def resize_image(self, image: jax.Array, new_size: tuple[int, int]) -> jax.Array:
-        """Resize image to new size using bilinear interpolation.
+        """Resize an image with the configured ``resize_method``.
 
         Args:
             image: Input image of shape (height, width, channels)
             new_size: Target size (height, width)
 
         Returns:
-            Resized image
+            Resized image. Bilinear shrinking averages every pixel it covers.
         """
-        # Simple implementation using JAX's image resize
-        # Note: This is a basic implementation. For production use,
-        # consider using more sophisticated resizing methods
-
-        height, width = new_size
-        current_height, current_width = image.shape[:2]
-
-        # Create coordinate grids for the new size
-        y_coords = jnp.linspace(0, current_height - 1, height)
-        x_coords = jnp.linspace(0, current_width - 1, width)
-
-        # Create meshgrid for interpolation coordinates
-        y_grid, x_grid = jnp.meshgrid(y_coords, x_coords, indexing="ij")
-
-        # Stack coordinates for map_coordinates
-        coords = (y_grid, x_grid)
-
-        # Interpolate each channel separately
-        if image.ndim == 3:
-            resized_channels = []
-            for c in range(image.shape[2]):
-                resized_channel = jax.scipy.ndimage.map_coordinates(
-                    image[:, :, c], coords, order=1, mode="nearest"
-                )
-                resized_channels.append(resized_channel)
-            return jnp.stack(resized_channels, axis=2)
-        else:
-            return jax.scipy.ndimage.map_coordinates(image, coords, order=1, mode="nearest")
+        return jax.image.resize(
+            image, (*new_size, *image.shape[2:]), method=self.config.resize_method
+        )
 
     def create_multi_scale_pyramid(self, images: jax.Array) -> dict[int, jax.Array]:
         """Create multi-scale pyramid of images.
@@ -263,11 +240,8 @@ class MultiScaleProcessor(nnx.Module):
                 pyramid[scale] = images
             else:
                 # Resize images to this scale
-                resized_batch = []
-                for img in images:
-                    resized_img = self.resize_image(img, (scale, scale))
-                    resized_batch.append(resized_img)
-                pyramid[scale] = jnp.stack(resized_batch)
+                resize = functools.partial(self.resize_image, new_size=(scale, scale))
+                pyramid[scale] = jax.vmap(resize)(images)
 
         return pyramid
 

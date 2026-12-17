@@ -484,8 +484,7 @@
       "ANN204": 3,
       "B905": 1,
       "PLR0913": 1,
-      "RET504": 2,
-      "RET505": 1
+      "RET504": 2
     },
     "src/artifex/generative_models/modalities/multi_modal/adapters.py": {
       "ANN003": 1,
