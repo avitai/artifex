@@ -1,8 +1,8 @@
 # Config Commands
 
-**Module:** `artifex.generative_models.core.cli.config_commands`
+**Module:** `artifex.cli.config_commands`
 
-**Source:** `src/artifex/generative_models/core/cli/config_commands.py`
+**Source:** `src/artifex/cli/config_commands.py`
 
 ## Overview
 

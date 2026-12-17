@@ -12,6 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
     "package",
     [
         "artifex",
+        "artifex.cli",
         "artifex.data",
         "artifex.generative_models",
         "artifex.generative_models.core",
