@@ -464,9 +464,7 @@ def test_build_verification_matches_compatibility_matrix_and_install_smoke_polic
     smoke_command = smoke_step["run"]
 
     assert job["strategy"]["matrix"]["python-version"] == policy["compatibility_python"]
-    assert f"import {policy['smoke_package']}" in smoke_command
-    assert "dir(artifex)" in smoke_command
-    assert "'generative_models'" in smoke_command or '"generative_models"' in smoke_command
+    assert f"from {policy['smoke_package']} import generative_models" in smoke_command
     assert "Successfully imported artifex" not in smoke_command
     assert "uv run pyright" not in _read(".github/workflows/build-verification.yml")
 

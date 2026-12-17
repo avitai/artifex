@@ -1,68 +1,42 @@
 import re
 from pathlib import Path
 
+import pytest
 from tests.utils.fresh_interpreter import run_repo_json
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
-def test_core_package_import_keeps_children_lazy() -> None:
-    """Importing the core package should not eagerly load its heavy children."""
+@pytest.mark.parametrize(
+    "package",
+    [
+        "artifex",
+        "artifex.data",
+        "artifex.generative_models",
+        "artifex.generative_models.core",
+        "artifex.generative_models.models",
+    ],
+)
+def test_a_package_of_subpackages_only_holds_them(package: str) -> None:
+    """Such a package loads nothing else: an import names the subpackage it needs."""
     payload = run_repo_json(
-        "import sys; from substrax.testing import report; "
-        "import artifex.generative_models.core as core; "
+        "import importlib, sys; from substrax.testing import report; "
+        f"package = importlib.import_module({package!r}); "
         "report({"
-        "'cli_loaded': 'artifex.generative_models.core.cli' in sys.modules, "
-        "'configuration_loaded': 'artifex.generative_models.core.configuration' in sys.modules, "
-        "'distributions_loaded': 'artifex.generative_models.core.distributions' in sys.modules, "
-        "'layers_loaded': 'artifex.generative_models.core.layers' in sys.modules, "
-        "'losses_loaded': 'artifex.generative_models.core.losses' in sys.modules, "
-        "'protocols_loaded': 'artifex.generative_models.core.protocols' in sys.modules, "
-        "'sampling_loaded': 'artifex.generative_models.core.sampling' in sys.modules, "
-        "'gradient_checkpointing_loaded': "
-        "'artifex.generative_models.core.gradient_checkpointing' in sys.modules, "
-        "'jax_loaded': 'jax' in sys.modules, "
-        "'all': list(getattr(core, '__all__'))"
+        "'names': [name for name in vars(package) if not name.startswith('__')], "
+        "'replaces_attribute_access': '__getattr__' in vars(package), "
+        f"'loaded': [name for name in sys.modules if name.startswith({package + '.'!r})], "
+        "'jax_loaded': 'jax' in sys.modules"
         "})"
     )
 
-    assert payload["cli_loaded"] is False
-    assert payload["configuration_loaded"] is False
-    assert payload["distributions_loaded"] is False
-    assert payload["layers_loaded"] is False
-    assert payload["losses_loaded"] is False
-    assert payload["protocols_loaded"] is False
-    assert payload["sampling_loaded"] is False
-    assert payload["gradient_checkpointing_loaded"] is False
-    assert payload["jax_loaded"] is False
-    assert payload["all"] == [
-        "cli",
-        "configuration",
-        "distributions",
-        "layers",
-        "losses",
-        "protocols",
-        "sampling",
-        "CHECKPOINT_POLICIES",
-        "apply_remat",
-        "resolve_checkpoint_policy",
-    ]
-
-
-def test_core_exports_resolve_lazily() -> None:
-    """Core exports should remain accessible on explicit attribute access."""
-    payload = run_repo_json(
-        "from substrax.testing import report; "
-        "import artifex.generative_models.core as core; "
-        "report({"
-        "'sampling_module': core.sampling.__name__, "
-        "'apply_remat_module': core.apply_remat.__module__"
-        "})"
-    )
-
-    assert payload["sampling_module"] == "artifex.generative_models.core.sampling"
-    assert payload["apply_remat_module"] == "artifex.generative_models.core.gradient_checkpointing"
+    assert payload == {
+        "names": [],
+        "replaces_attribute_access": False,
+        "loaded": [],
+        "jax_loaded": False,
+    }
 
 
 def test_core_overview_docs_match_live_core_surface() -> None:
@@ -70,7 +44,6 @@ def test_core_overview_docs_match_live_core_surface() -> None:
     docs = (REPO_ROOT / "docs/core/index.md").read_text(encoding="utf-8")
     payload = run_repo_json(
         "from substrax.testing import report; "
-        "from artifex.generative_models import core; "
         "from artifex.generative_models.core.sampling import "
         "nuts_sampling, mcmc_sampling, sde_sampling; "
         "from artifex.generative_models.core.layers import "
@@ -78,7 +51,6 @@ def test_core_overview_docs_match_live_core_surface() -> None:
         "from artifex.generative_models.core.protocols import "
         "BatchableDatasetProtocol, MetricBase, NoiseScheduleProtocol; "
         "report({"
-        "'core_exports': list(core.__all__), "
         "'sampling_module': nuts_sampling.__module__, "
         "'mcmc_module': mcmc_sampling.__module__, "
         "'sde_module': sde_sampling.__module__, "
@@ -92,7 +64,7 @@ def test_core_overview_docs_match_live_core_surface() -> None:
     )
 
     required_terms = [
-        "from artifex.generative_models import core",
+        "from artifex.generative_models.core import configuration, layers",
         "core.sampling",
         "nuts_sampling",
         "mcmc_sampling",
@@ -128,9 +100,6 @@ def test_core_overview_docs_match_live_core_surface() -> None:
     for banned in banned_patterns:
         assert re.search(banned, docs) is None
 
-    assert "sampling" in payload["core_exports"]
-    assert "layers" in payload["core_exports"]
-    assert "protocols" in payload["core_exports"]
     assert payload["sampling_module"] == "artifex.generative_models.core.sampling.blackjax_samplers"
     assert payload["mcmc_module"] == "artifex.generative_models.core.sampling.mcmc"
     assert payload["sde_module"] == "artifex.generative_models.core.sampling.sde"
@@ -142,48 +111,6 @@ def test_core_overview_docs_match_live_core_surface() -> None:
     assert payload["dataset_protocol_module"] == "calibrax.core.protocols"
     assert payload["metric_protocol_module"] == "artifex.generative_models.core.protocols.metrics"
     assert payload["noise_schedule_module"] == "artifex.generative_models.core.protocols.training"
-
-
-def test_models_package_import_keeps_children_lazy() -> None:
-    """Importing the models package should not eagerly import model families."""
-    payload = run_repo_json(
-        "import sys; from substrax.testing import report; "
-        "import artifex.generative_models.models as models; "
-        "report({"
-        "'diffusion_loaded': 'artifex.generative_models.models.diffusion' in sys.modules, "
-        "'geometric_loaded': 'artifex.generative_models.models.geometric' in sys.modules, "
-        "'vae_loaded': 'artifex.generative_models.models.vae' in sys.modules, "
-        "'jax_loaded': 'jax' in sys.modules, "
-        "'all': list(getattr(models, '__all__'))"
-        "})"
-    )
-
-    assert payload["diffusion_loaded"] is False
-    assert payload["geometric_loaded"] is False
-    assert payload["vae_loaded"] is False
-    assert payload["jax_loaded"] is False
-    assert payload["all"] == ["diffusion", "geometric", "vae"]
-
-
-def test_models_exports_resolve_lazily() -> None:
-    """Models exports should stay focused on concrete model families only."""
-    payload = run_repo_json(
-        "from substrax.testing import report; "
-        "import artifex.generative_models.models as models; "
-        "report({"
-        "'diffusion_module': models.diffusion.__name__, "
-        "'vae_module': models.vae.__name__, "
-        "'geometric_module': models.geometric.__name__, "
-        "'registry_in_dir': 'registry' in dir(models), "
-        "'has_registry_attr': hasattr(models, 'registry')"
-        "})"
-    )
-
-    assert payload["diffusion_module"] == "artifex.generative_models.models.diffusion"
-    assert payload["vae_module"] == "artifex.generative_models.models.vae"
-    assert payload["geometric_module"] == "artifex.generative_models.models.geometric"
-    assert payload["registry_in_dir"] is False
-    assert payload["has_registry_attr"] is False
 
 
 def test_factory_package_exports_its_names_without_the_builders() -> None:

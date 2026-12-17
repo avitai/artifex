@@ -59,11 +59,9 @@ jobs:
           uv pip install dist/*.whl
           python scripts/require_python.py ${{ matrix.python-version }}
           python - <<'PY'
-          import artifex
+          from artifex import generative_models
 
-          exports = dir(artifex)
-          assert exports == ["generative_models"], exports
-          print(exports)
+          print(generative_models.__file__)
           PY
           deactivate
 

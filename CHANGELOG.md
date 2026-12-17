@@ -211,6 +211,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `everything_saveable` and `nothing_saveable`. `dots_saveable` used to select
   `dots_with_no_batch_dims_saveable`; it now also keeps batched matrix products, which
   takes more memory. `checkpoint_dots` and `checkpoint_dots_no_batch` are removed.
+- **Packages that hold subpackages define no names.** `artifex`, `artifex.data`,
+  `generative_models`, `generative_models.core` and `generative_models.models` no longer load a
+  subpackage on attribute access: import it, as in `from artifex.generative_models import core`.
+  `apply_remat`, `resolve_checkpoint_policy` and `CHECKPOINT_POLICIES` come from
+  `artifex.generative_models.core.gradient_checkpointing`.
 
 ### Changed
 
