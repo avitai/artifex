@@ -64,6 +64,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- `generate` of `GAN`, `DCGAN`, `WGAN` and `ConditionalGAN` requires `rngs` and draws from it.
+  `CycleGAN.generate` requires it when it draws the images it translates. `GAN` and `DCGAN`
+  ignored the `rngs` they were given, and without them every GAN drew from the model's own
+  stream. The `batch_size` option is removed: the count is `n_samples`.
 - Removed `RationalQuadraticSplineTransform`. `SplineCouplingLayer` builds
   `distrax.RationalQuadraticSpline` from its conditioning network, with distrax's minimum bin size
   and knot slope.
@@ -556,8 +560,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `generate` of the GAN models, and `sample` and `generate` of `VoxelModel`, run the networks in
   inference mode. With batch normalisation each call changed the running statistics, and a sample
   depended on the others in its batch. In training mode a generator with dropout raised an error.
-- `GAN.generate` and `DCGAN.generate` draw from the `rngs` they are given. They ignored them and
-  drew from the model's own stream.
 - `ConditionalGAN.generate` draws the random labels with a key of their own. Labels and latents
   shared one key.
 - **A GAN generator learns from a discriminator that is certain.** The vanilla loss clipped the

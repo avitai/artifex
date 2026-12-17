@@ -40,8 +40,8 @@ def sample_vae(vae: VAE, batch: jax.Array) -> tuple[jax.Array, jax.Array]:
 ## GAN Generation
 
 ```python
-def sample_gan(gan: GAN) -> jax.Array:
-    return gan.generate(8)
+def sample_gan(gan: GAN, rngs: nnx.Rngs) -> jax.Array:
+    return gan.generate(8, rngs=rngs)
 ```
 
 ## Diffusion Generation

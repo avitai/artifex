@@ -90,11 +90,17 @@ _BUILDERS: dict[str, Callable[[nnx.Rngs], _Model]] = {
     "conditional": _conditional_gan,
     "cycle": _cycle_gan,
 }
+_DRAWS: dict[str, Callable[[_Model, nnx.Rngs], jax.Array]] = {
+    "dense": lambda model, rngs: model.generate(3, rngs=rngs),
+    "dcgan": lambda model, rngs: model.generate(3, rngs=rngs),
+    "wgan": lambda model, rngs: model.generate(3, rngs=rngs),
+    "conditional": lambda model, rngs: model.generate(3, labels=_LABELS, rngs=rngs),
+}
 _CALLS: dict[str, tuple[str, Callable[[_Model], jax.Array]]] = {
-    "dense": ("dense", lambda model: model.generate(3)),
-    "dcgan": ("dcgan", lambda model: model.generate(3)),
-    "wgan": ("wgan", lambda model: model.generate(3)),
-    "conditional": ("conditional", lambda model: model.generate(3, labels=_LABELS)),
+    **{
+        family: (family, lambda model, draw=draw: draw(model, nnx.Rngs(sample=3)))
+        for family, draw in _DRAWS.items()
+    },
     "cycle a to b": ("cycle", lambda model: model.generate(input_images=_PHOTOS)),
     "cycle b to a": (
         "cycle",
@@ -159,16 +165,16 @@ def test_running_statistics_and_mode_stay(case: str) -> None:
     assert modes and not any(modes)
 
 
-@pytest.mark.parametrize("family", ["dense", "dcgan", "wgan", "conditional"])
-def test_compiled_generation_moves_on_in_the_stream(family: str) -> None:
-    """Two compiled calls give different samples: the model keeps its place in its stream."""
-    _, call = _CALLS[family]
-    model = _trained(family)
-    compiled = nnx.jit(call)
+@pytest.mark.parametrize("family", _DRAWS)
+def test_compiled_generation_moves_on_in_the_callers_stream(family: str) -> None:
+    """Compiled calls draw as eager ones do, and advance the stream they are given."""
+    draw = _DRAWS[family]
+    model, streams = _trained(family), nnx.Rngs(sample=5)
+    compiled = nnx.jit(draw)
 
-    first, second = compiled(model), compiled(model)
+    first, second = compiled(model, streams), compiled(model, streams)
 
-    assert first.shape == second.shape == call(model).shape
+    assert jnp.array_equal(first, draw(model, nnx.Rngs(sample=5)))
     assert not jnp.array_equal(first, second)
 
 
@@ -176,20 +182,37 @@ def test_generation_needs_no_dropout_stream() -> None:
     """A generator with dropout drops nothing when it generates, so it takes no key for it."""
     model = _dense_gan(nnx.Rngs(params=0, sample=2), dropout_rate=0.5)
 
-    assert model.generate(3).shape == (3, 6)
+    assert model.generate(3, rngs=nnx.Rngs(sample=3)).shape == (3, 6)
+
+
+@pytest.mark.parametrize("family", _DRAWS)
+def test_the_callers_stream_decides_the_samples(family: str) -> None:
+    """Equal streams give equal samples, whatever the model has drawn before."""
+    draw, model = _DRAWS[family], _trained(family)
+
+    first = draw(model, nnx.Rngs(sample=5))
+    draw(model, nnx.Rngs(sample=9))
+
+    assert jnp.array_equal(first, draw(model, nnx.Rngs(sample=5)))
+    assert not jnp.array_equal(first, draw(model, nnx.Rngs(sample=6)))
 
 
 @pytest.mark.parametrize("family", ["dense", "dcgan", "wgan", "conditional"])
-def test_the_callers_stream_decides_the_samples(family: str) -> None:
-    """Equal streams give equal samples, whatever the model has drawn before."""
-    model = _trained(family)
-    labels = {"labels": _LABELS} if family == "conditional" else {}
+def test_generation_takes_its_streams_from_the_caller(family: str) -> None:
+    """A call without streams raises: the model has none of its own to draw from."""
+    with pytest.raises(TypeError, match="rngs"):
+        _trained(family).generate(3)
 
-    first = model.generate(3, rngs=nnx.Rngs(sample=5), **labels)
-    model.generate(3, **labels)
 
-    assert jnp.array_equal(first, model.generate(3, rngs=nnx.Rngs(sample=5), **labels))
-    assert not jnp.array_equal(first, model.generate(3, rngs=nnx.Rngs(sample=6), **labels))
+def test_translation_draws_inputs_only_from_the_callers_stream() -> None:
+    """CycleGAN needs streams only when it draws the images it translates."""
+    model = _trained("cycle")
+
+    assert model.generate(input_images=_PHOTOS).shape == _PHOTOS.shape
+    with pytest.raises(ValueError, match="rngs"):
+        model.generate(3)
+    drawn = model.generate(3, rngs=nnx.Rngs(sample=5))
+    assert jnp.array_equal(drawn, model.generate(3, rngs=nnx.Rngs(sample=5)))
 
 
 def test_random_labels_have_a_key_of_their_own() -> None:
@@ -204,8 +227,11 @@ def test_random_labels_have_a_key_of_their_own() -> None:
     assert jnp.array_equal(samples, model.generate(8, labels=labels, rngs=nnx.Rngs(sample=5)))
 
 
+@pytest.mark.parametrize("option", ["truncation", "batch_size"])
 @pytest.mark.parametrize("family", _BUILDERS)
-def test_an_unknown_option_is_refused(family: str) -> None:
-    """A misspelled option raises and is not ignored."""
-    with pytest.raises(TypeError, match="truncation"):
-        _BUILDERS[family](nnx.Rngs(params=0, sample=2)).generate(3, truncation=0.7)
+def test_an_unknown_option_is_refused(family: str, option: str) -> None:
+    """A misspelled option raises and is not ignored; the count is ``n_samples`` only."""
+    model = _BUILDERS[family](nnx.Rngs(params=0, sample=2))
+
+    with pytest.raises(TypeError, match=option):
+        model.generate(3, rngs=nnx.Rngs(sample=3), **{option: 3})
