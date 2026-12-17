@@ -1,4 +1,5 @@
 name: default_point_cloud_model
+model_type: point_cloud
 description: Default typed config for point-cloud generation models.
 network:
   name: point_cloud_network

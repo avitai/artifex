@@ -384,15 +384,11 @@ class WGAN(nnx.Module):
 
         super().__init__()
 
-        # Extract nested configs (already validated by WGANConfig.__post_init__)
-        gen_config: ConvGeneratorConfig = config.generator  # type: ignore
-        disc_config: ConvDiscriminatorConfig = config.discriminator  # type: ignore
-
         # Create generator with config
-        self.generator = WGANGenerator(config=gen_config, rngs=rngs)
+        self.generator = WGANGenerator(config=config.generator, rngs=rngs)
 
         # Create discriminator with config
-        self.discriminator = WGANDiscriminator(config=disc_config, rngs=rngs)
+        self.discriminator = WGANDiscriminator(config=config.discriminator, rngs=rngs)
 
         # Store RNGs for sampling
         self.rngs = rngs
@@ -400,7 +396,7 @@ class WGAN(nnx.Module):
         # Store WGAN-specific parameters from config
         self.lambda_gp = config.gradient_penalty_weight
         self.n_critic = config.critic_iterations
-        self.latent_dim = gen_config.latent_dim
+        self.latent_dim = config.generator.latent_dim
         self.config = config
 
     def generate(

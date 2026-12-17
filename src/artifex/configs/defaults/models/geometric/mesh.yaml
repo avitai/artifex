@@ -1,4 +1,5 @@
 name: default_mesh_model
+model_type: mesh
 description: Default typed config for sphere-template mesh generation models.
 network:
   name: mesh_network

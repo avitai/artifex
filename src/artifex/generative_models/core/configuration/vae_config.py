@@ -5,6 +5,7 @@ nested network configurations for true plug-and-play architecture.
 """
 
 import dataclasses
+from typing import Literal
 
 from artifex.generative_models.core.configuration.base_dataclass import BaseConfig
 from artifex.generative_models.core.configuration.network_configs import (
@@ -60,6 +61,8 @@ class VAEConfig(BaseConfig):
         )
     """
 
+    model_type: Literal["vae"] = dataclasses.field(default="vae", init=False)
+
     # Required nested network configurations
     encoder: EncoderConfig = dataclasses.field(default=None)  # type: ignore
     decoder: DecoderConfig = dataclasses.field(default=None)  # type: ignore
@@ -107,33 +110,6 @@ class VAEConfig(BaseConfig):
         # Validate kl_weight
         validate_non_negative_float(self.kl_weight, "kl_weight")
 
-    @classmethod
-    def from_dict(cls, data: dict) -> "VAEConfig":
-        """Create VAEConfig from dictionary with proper nested config handling.
-
-        Args:
-            data: Dictionary representation of the config
-
-        Returns:
-            VAEConfig instance
-
-        Raises:
-            ValueError: If data is invalid
-        """
-        # Make a copy to avoid modifying the input
-        data = dict(data)
-
-        # Convert encoder field if it's a dict
-        if "encoder" in data and isinstance(data["encoder"], dict):
-            data["encoder"] = EncoderConfig.from_dict(data["encoder"])
-
-        # Convert decoder field if it's a dict
-        if "decoder" in data and isinstance(data["decoder"], dict):
-            data["decoder"] = DecoderConfig.from_dict(data["decoder"])
-
-        # Use parent from_dict for remaining fields
-        return super(VAEConfig, cls).from_dict(data)
-
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class BetaVAEConfig(VAEConfig):
@@ -157,6 +133,8 @@ class BetaVAEConfig(VAEConfig):
             reconstruction_loss_type="mse",
         )
     """
+
+    model_type: Literal["beta_vae"] = dataclasses.field(default="beta_vae", init=False)
 
     # BetaVAE-specific parameters
     beta_default: float = 1.0
@@ -213,6 +191,10 @@ class BetaVAEWithCapacityConfig(BetaVAEConfig):
         )
     """
 
+    model_type: Literal["beta_vae_with_capacity"] = dataclasses.field(
+        default="beta_vae_with_capacity", init=False
+    )
+
     # Capacity control parameters
     use_capacity_control: bool = False
     capacity_max: float = 25.0
@@ -255,6 +237,10 @@ class ConditionalVAEConfig(VAEConfig):
             condition_type="concat",
         )
     """
+
+    model_type: Literal["conditional_vae"] = dataclasses.field(
+        default="conditional_vae", init=False
+    )
 
     # ConditionalVAE-specific parameters
     num_classes: int = 0  # Required, validated in __post_init__
@@ -311,6 +297,8 @@ class VQVAEConfig(VAEConfig):
             commitment_cost=0.25,
         )
     """
+
+    model_type: Literal["vq_vae"] = dataclasses.field(default="vq_vae", init=False)
 
     # VQ-VAE-specific parameters
     num_embeddings: int = 512

@@ -42,7 +42,14 @@ class ConfigDocument:
     """
 
     def __post_init__(self) -> None:
-        """Support cooperative dataclass validation in subclasses."""
+        """Set the fields that hold one fixed value per class.
+
+        A dataclass leaves such a field to the class attribute of the same name. A subclass
+        without slots has none, because the slot of its parent takes that name.
+        """
+        for field in dataclasses.fields(self):
+            if not field.init and field.default is not dataclasses.MISSING:
+                object.__setattr__(self, field.name, field.default)
 
     @classmethod
     def from_dict(cls: type[TConfigDocument], config_dict: dict[str, Any]) -> TConfigDocument:
@@ -128,7 +135,42 @@ class BaseConfig(ConfigDocument):
         This runs automatically after __init__.
         Raises ValueError if validation fails (fail-fast).
         """
+        super(BaseConfig, self).__post_init__()
         # Validate name is non-empty
         name = self.name.strip() if isinstance(self.name, str) else self.name
         if not name:
             raise ValueError("name must be non-empty")
+
+
+def load_by_tag(
+    config_dict: dict[str, Any], tag: str, config_classes: tuple[type[TConfigDocument], ...]
+) -> TConfigDocument:
+    """Load a saved config as the class its tag names.
+
+    A tag is a field that holds one fixed value per class, so a saved config says which class wrote
+    it. Trying the classes until one accepts the fields would pick the wrong one whenever two of
+    them have the same fields.
+
+    Args:
+        config_dict: The saved config, including its tag
+        tag: Name of the tag field
+        config_classes: The classes the config may have
+
+    Returns:
+        The config, as the class whose tag it carries
+
+    Raises:
+        ValueError: If the tag is missing or belongs to none of the classes
+    """
+    classes_by_tag = {
+        field.default: config_class
+        for config_class in config_classes
+        for field in dataclasses.fields(config_class)
+        if field.name == tag
+    }
+    if config_dict.get(tag) not in classes_by_tag:
+        raise ValueError(
+            f"the config needs a {tag} out of {sorted(map(str, classes_by_tag))}, "
+            f"got {config_dict.get(tag)!r}"
+        )
+    return classes_by_tag[config_dict[tag]].from_dict(config_dict)

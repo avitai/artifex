@@ -9,7 +9,7 @@ depends only on previously generated tokens (via the chain rule of probability).
 """
 
 import dataclasses
-from typing import Any
+from typing import Literal
 
 from .base_dataclass import BaseConfig
 from .base_network import BaseNetworkConfig
@@ -83,20 +83,6 @@ class TransformerNetworkConfig(BaseNetworkConfig):
         if self.layer_norm_eps <= 0.0:
             raise ValueError(f"layer_norm_eps must be positive, got {self.layer_norm_eps}")
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "TransformerNetworkConfig":
-        """Create config from dictionary.
-
-        Handles conversion of lists to tuples for hidden_dims.
-        """
-        data = data.copy()
-
-        # Convert lists to tuples for immutability
-        if "hidden_dims" in data and isinstance(data["hidden_dims"], list):
-            data["hidden_dims"] = tuple(data["hidden_dims"])
-
-        return cls(**data)
-
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class AutoregressiveConfig(BaseConfig):
@@ -111,6 +97,8 @@ class AutoregressiveConfig(BaseConfig):
         sequence_length: Maximum sequence length
         dropout_rate: Global dropout rate for regularization
     """
+
+    model_type: Literal["autoregressive"] = dataclasses.field(default="autoregressive", init=False)
 
     # Required autoregressive fields
     vocab_size: int = 0
@@ -148,6 +136,8 @@ class TransformerConfig(AutoregressiveConfig):
         use_cache: Whether to use KV cache for fast generation
     """
 
+    model_type: Literal["transformer"] = dataclasses.field(default="transformer", init=False)
+
     # Nested network configuration (required)
     network: TransformerNetworkConfig | None = None
 
@@ -172,27 +162,6 @@ class TransformerConfig(AutoregressiveConfig):
         # Validate num_layers
         validate_positive_int(self.num_layers, "num_layers")
 
-    def to_dict(self) -> dict[str, Any]:
-        """Convert to dictionary with nested config handling."""
-        data = AutoregressiveConfig.to_dict(self)
-
-        # Convert nested config to dict
-        if self.network is not None:
-            data["network"] = self.network.to_dict()
-
-        return data
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "TransformerConfig":
-        """Create config from dictionary with nested config handling."""
-        data = data.copy()
-
-        # Convert nested dict to TransformerNetworkConfig
-        if "network" in data and isinstance(data["network"], dict):
-            data["network"] = TransformerNetworkConfig.from_dict(data["network"])
-
-        return cls(**data)
-
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class PixelCNNConfig(BaseConfig):
@@ -212,6 +181,8 @@ class PixelCNNConfig(BaseConfig):
         kernel_size: Size of convolution kernels
         dropout_rate: Dropout rate for regularization
     """
+
+    model_type: Literal["pixel_cnn"] = dataclasses.field(default="pixel_cnn", init=False)
 
     # Image-specific fields
     image_shape: tuple[int, int, int] | None = None
@@ -268,17 +239,6 @@ class PixelCNNConfig(BaseConfig):
         h, w, c = self.image_shape
         return h * w * c
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "PixelCNNConfig":
-        """Create config from dictionary."""
-        data = data.copy()
-
-        # Convert image_shape list to tuple
-        if "image_shape" in data and isinstance(data["image_shape"], list):
-            data["image_shape"] = tuple(data["image_shape"])
-
-        return cls(**data)
-
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class WaveNetConfig(AutoregressiveConfig):
@@ -296,6 +256,8 @@ class WaveNetConfig(AutoregressiveConfig):
         dilation_base: Base for exponential dilation (typically 2)
         use_gated_activation: Whether to use gated activation units
     """
+
+    model_type: Literal["wavenet"] = dataclasses.field(default="wavenet", init=False)
 
     # WaveNet architecture fields
     residual_channels: int = 32
@@ -338,8 +300,3 @@ class WaveNetConfig(AutoregressiveConfig):
                 dilation = self.dilation_base**layer
                 receptive_field += (self.kernel_size - 1) * dilation
         return receptive_field
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "WaveNetConfig":
-        """Create config from dictionary."""
-        return cls(**data)
