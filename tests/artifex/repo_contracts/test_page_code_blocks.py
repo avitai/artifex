@@ -19,6 +19,7 @@ PAGES = (
         DOCS / "user-guide" / "concepts" / f"{family}-explained.md"
         for family in ("autoregressive", "diffusion", "ebm", "flow", "gan", "vae")
     ),
+    DOCS / "community" / "faq.md",
     DOCS / "guides" / "extensions.md",
     DOCS / "guides" / "custom-extensions.md",
     DOCS / "training" / "checkpoint.md",
