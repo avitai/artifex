@@ -308,6 +308,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `DiffusionTrainingConfig` has no `ema_decay` and `ema_update_every`, and `DiffusionTrainer` no
   `update_ema` and `get_ema_params`. Average the parameters with
   `nnx.EMA(model, decay, only=nnx.Param)`, and update it in the compiled training step.
+- `VQVAE.sample` and `VQVAE.generate` take the number of samples and nothing else. The temperature
+  had no effect.
+- `VQVAEConfig` requires `embedding_dim` and refuses one that does not divide the latent dimension.
+  Such a model failed at most batch sizes, and at the others a code could span two inputs. The
+  default of 64 was valid only for some encoders.
 
 ### Changed
 
@@ -532,6 +537,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `sample`, `generate`, `reconstruct`, `interpolate` and `latent_traversal` of the VAE models run
   the networks in inference mode. With batch normalisation, `interpolate` gave the same output at
   every step, and each call changed the running statistics.
+- `VQVAE.decode` uses the codebook entries nearest to its argument. `reconstruct` added noise and,
+  like `interpolate` and `latent_traversal`, decoded vectors that are not in the codebook.
+- `VQVAE.sample` draws all codes of a latent vector. It failed when `embedding_dim` was smaller
+  than the latent dimension.
+- A forward pass of `VQVAE` no longer changes the module, so `nnx.jit` compiles it once and
+  `nnx.vmap` accepts it.
 
 ### Removed
 
