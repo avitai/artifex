@@ -359,7 +359,7 @@ class TestCrossComponentIntegration:
         assert jnp.all(jnp.isfinite(final_samples))
 
         # Test persistent contrastive divergence integration
-        sample_buffer = SampleBuffer(capacity=32, reinit_prob=0.1)
+        sample_buffer = SampleBuffer(initial_samples.shape[1:], capacity=32, reinit_prob=0.1)
         sample_buffer.update_buffer(initial_samples)
 
         _, pcd_samples = persistent_contrastive_divergence(

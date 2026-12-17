@@ -18,7 +18,7 @@ def _one_flat_step(noise_scale: float) -> np.ndarray:
     _, samples = persistent_contrastive_divergence(
         lambda x: jnp.zeros(x.shape[0]),
         jnp.zeros((1, _SIZE)),
-        SampleBuffer(),
+        SampleBuffer((_SIZE,), capacity=1),
         n_mcmc_steps=1,
         noise_scale=noise_scale,
         key=jax.random.key(0),
@@ -41,14 +41,11 @@ def test_the_noise_is_independent_of_the_start() -> None:
     assert abs(correlation) < 5.0 / np.sqrt(is_unclipped.sum())
 
 
-def test_the_buffer_choice_is_independent_of_the_fresh_samples() -> None:
-    """Fresh samples do not depend on how many samples the buffer holds."""
+def test_the_fresh_samples_do_not_depend_on_the_fill() -> None:
+    """The choice of stored samples and the noise come from different keys."""
     key = jax.random.key(1)
-    short, full = SampleBuffer(reinit_prob=0.0), SampleBuffer(reinit_prob=1.0)
+    short, full = (SampleBuffer((3,), capacity=8, reinit_prob=1.0) for _ in range(2))
     short.update_buffer(jnp.zeros((1, 3)))
     full.update_buffer(jnp.zeros((8, 3)))
 
-    padding = short.sample_initial(4, key=key)[1:]
-    fresh = full.sample_initial(4, key=key)
-
-    assert not np.array_equal(padding, fresh[:3])
+    np.testing.assert_array_equal(short.sample_initial(4, key=key), full.sample_initial(4, key=key))

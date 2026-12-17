@@ -310,7 +310,7 @@ from artifex.generative_models.core.configuration.energy_config import (
     SampleBufferConfig,
 )
 from artifex.generative_models.core.sampling.inference import inference_view
-from artifex.generative_models.models.energy import EBM, langevin_dynamics
+from artifex.generative_models.models.energy import EBM, persistent_contrastive_divergence
 
 
 def two_clusters(key, n):
@@ -322,12 +322,13 @@ def two_clusters(key, n):
 
 
 @nnx.jit
-def update(model, optimizer, real, start, key):
-    """Run the chains from start, then take one optimizer step."""
-    fake = langevin_dynamics(
+def update(model, optimizer, real, key):
+    """Continue the chains of the buffer, then take one optimizer step."""
+    _, fake = persistent_contrastive_divergence(
         inference_view(model).energy,
-        start,
-        n_steps=model.mcmc.n_steps,
+        real,
+        model.sample_buffer,
+        n_mcmc_steps=model.mcmc.n_steps,
         step_size=model.mcmc.step_size,
         noise_scale=model.mcmc.noise_scale,
         grad_clip=model.mcmc.clip_value,
@@ -340,17 +341,14 @@ def update(model, optimizer, real, start, key):
 
     (_, losses), gradients = nnx.value_and_grad(loss_fn, has_aux=True)(model)
     optimizer.update(model, gradients)
-    return losses, fake
+    return losses
 
 
 def train(model, optimizer, batches, key):
     """Update the model on every batch and return the energy gap of each update."""
     gaps = []
-    for real in batches:
-        key, start_key, chain_key = jax.random.split(key, 3)
-        start = model.sample_buffer.sample_initial(real.shape[0], real.shape[1:], key=start_key)
-        losses, fake = update(model, optimizer, real, start, chain_key)
-        model.sample_buffer.update_buffer(fake)
+    for step, real in enumerate(batches):
+        losses = update(model, optimizer, real, jax.random.fold_in(key, step))
         gaps.append(losses["fake_energy_mean"] - losses["real_energy_mean"])
     return jnp.stack(gaps)
 
@@ -365,7 +363,7 @@ model = EBM(
         mcmc=MCMCConfig(
             name="mcmc", n_steps=60, step_size=0.005, noise_scale=0.1, clip_value=100.0
         ),
-        sample_buffer=SampleBufferConfig(name="buffer", capacity=2048),
+        sample_buffer=SampleBufferConfig(name="buffer", capacity=8192),
     ),
     rngs=nnx.Rngs(params=0, noise=1, sample=2),
 )
@@ -375,7 +373,7 @@ data_keys = jax.random.split(jax.random.key(1), 1000)
 gaps = train(model, optimizer, (two_clusters(key, 128) for key in data_keys), jax.random.key(2))
 ```
 
-The chains run inside the compiled update. The buffer is a Python object, so it is read and written outside. `contrastive_divergence_loss` returns $\mathbb{E}[E(x_\text{data})] - \mathbb{E}[E(x_\text{gen})]$ plus `alpha` times the mean squared energies.
+The chains and the buffer are part of the compiled update. `contrastive_divergence_loss` returns $\mathbb{E}[E(x_\text{data})] - \mathbb{E}[E(x_\text{gen})]$ plus `alpha` times the mean squared energies.
 
 `model.train_step(batch)` computes the same losses and fills the buffer, but it does not change the parameters. Use it to look at a batch, not to train.
 
@@ -397,7 +395,7 @@ print(f"KL divergence from the data to the model: {divergence:.2f}")
 print(f"Mean energy gap over the last 100 updates: {float(gaps[-100:].mean()):.2f}")
 ```
 
-A uniform density has a divergence of 1.68 here. The trained model reaches about 0.05.
+A uniform density has a divergence of 1.68 here. The trained model reaches 0.05 to 0.12, depending on the random keys.
 
 ### Monitoring the Energy Gap
 
@@ -546,6 +544,9 @@ Check the chains first. Most problems of contrastive training come from samples 
 ### Checking a Model
 
 ```python
+from artifex.generative_models.models.energy import langevin_dynamics
+
+
 def diagnose(model, real, *, n_steps, key):
     """Return the energies of the data, of noise, and of chains started from that noise."""
     start_key, chain_key = jax.random.split(key)

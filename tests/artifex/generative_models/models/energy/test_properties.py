@@ -408,7 +408,7 @@ class TestSampleBufferProperties:
     def test_buffer_capacity_invariant(self):
         """Test that buffer never exceeds its capacity."""
         capacity = 10
-        buffer = SampleBuffer(capacity=capacity, reinit_prob=0.1)
+        buffer = SampleBuffer((8,), capacity=capacity, reinit_prob=0.1)
 
         # Add many batches
         key = jax.random.key(42)
@@ -423,7 +423,7 @@ class TestSampleBufferProperties:
     @jax_required
     def test_buffer_deterministic_sampling(self, energy_rng_key):
         """Test that buffer sampling is deterministic with fixed RNG."""
-        buffer = SampleBuffer(capacity=20, reinit_prob=0.5)
+        buffer = SampleBuffer((6,), capacity=20, reinit_prob=0.5)
 
         # Add samples to buffer
         key = jax.random.key(42)
@@ -434,13 +434,11 @@ class TestSampleBufferProperties:
         samples1 = buffer.sample_initial(
             batch_size=8,
             key=energy_rng_key,
-            sample_shape=(6,),
         )
 
         samples2 = buffer.sample_initial(
             batch_size=8,
             key=energy_rng_key,
-            sample_shape=(6,),
         )
 
         # Should be identical with same RNG
@@ -449,7 +447,7 @@ class TestSampleBufferProperties:
     @jax_required
     def test_buffer_shape_consistency(self, energy_rng_key):
         """Test that buffer maintains shape consistency."""
-        buffer = SampleBuffer(capacity=15, reinit_prob=0.3)
+        buffer = SampleBuffer((10,), capacity=15, reinit_prob=0.3)
 
         # Add samples of specific shape
         key = jax.random.key(42)
@@ -461,7 +459,6 @@ class TestSampleBufferProperties:
         sampled = buffer.sample_initial(
             batch_size=4,
             key=energy_rng_key,
-            sample_shape=(10,),
         )
 
         # Shape should be consistent
@@ -471,9 +468,9 @@ class TestSampleBufferProperties:
     def test_buffer_reinit_probability_effect(self, energy_rng_key):
         """Test that reinit probability affects sampling behavior."""
         # Buffer with no reinitialization
-        buffer_no_reinit = SampleBuffer(capacity=20, reinit_prob=0.0)
+        buffer_no_reinit = SampleBuffer((6,), capacity=20, reinit_prob=0.0)
         # Buffer with always reinitialization
-        buffer_always_reinit = SampleBuffer(capacity=20, reinit_prob=1.0)
+        buffer_always_reinit = SampleBuffer((6,), capacity=20, reinit_prob=1.0)
 
         # Add specific samples to both buffers
         specific_samples = jnp.ones((8, 6))  # All ones
@@ -485,13 +482,11 @@ class TestSampleBufferProperties:
         samples_no_reinit = buffer_no_reinit.sample_initial(
             batch_size=4,
             key=energy_rng_key,
-            sample_shape=(6,),
         )
 
         samples_always_reinit = buffer_always_reinit.sample_initial(
             batch_size=4,
             key=energy_rng_key,
-            sample_shape=(6,),
         )
 
         # No-reinit should return stored samples (close to ones)

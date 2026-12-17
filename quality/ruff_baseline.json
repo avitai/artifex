@@ -720,7 +720,6 @@
       "RET504": 1
     },
     "src/artifex/generative_models/models/energy/mcmc.py": {
-      "ANN204": 1,
       "PLR0913": 4
     },
     "src/artifex/generative_models/models/flow/base.py": {

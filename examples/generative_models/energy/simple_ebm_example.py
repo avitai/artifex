@@ -379,6 +379,7 @@ echo("\n🔄 Using persistent contrastive divergence...")
 
 # Initialize sample buffer for efficient training
 buffer = SampleBuffer(
+    (28, 28, 1),  # Shape of one sample
     capacity=256,  # Maximum number of samples to store
     reinit_prob=0.05,  # 5% chance to reinitialize a sample
 )
@@ -528,6 +529,7 @@ Now that you understand the basics, try these modifications:
 4. **Experiment with sample buffer:**
    ```python
    buffer = SampleBuffer(
+       (28, 28, 1),
        capacity=512,  # Larger buffer
        reinit_prob=0.1,  # More reinitialization
    )
