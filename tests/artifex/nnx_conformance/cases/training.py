@@ -15,11 +15,11 @@ from flax import nnx
 from substrax.testing.nnx_conformance import Case
 from substrax.typing import PyTree
 
-from tests.artifex.nnx_conformance.cases.inputs import normal
+from tests.artifex.nnx_conformance.cases.inputs import integers, normal
 
 
 _TRAINING = "artifex.generative_models.training"
-_FEATURES = 4
+_FEATURES, _LENGTH, _VOCAB = 4, 6, 5
 
 
 class _Autoencoder(nnx.Module):
@@ -34,6 +34,23 @@ class _Autoencoder(nnx.Module):
         return {"reconstructed": self.decoder(mean), "mean": mean, "log_var": log_var}
 
 
+class _TokenModel(nnx.Module):
+    """A per-token model that returns the family's output dictionary."""
+
+    def __init__(self, *, rngs: nnx.Rngs) -> None:
+        self.output = nnx.Linear(_VOCAB, _VOCAB, rngs=rngs)
+
+    def __call__(
+        self,
+        x: jax.Array,
+        *,
+        mask: jax.Array | None = None,
+        rngs: nnx.Rngs | None = None,
+    ) -> dict[str, jax.Array]:
+        del mask, rngs
+        return {"logits": self.output(jax.nn.one_hot(x, _VOCAB))}
+
+
 def _vae_loss(trainer: nnx.Module, x: jax.Array) -> PyTree:
     return trainer.compute_loss(_Autoencoder(rngs=nnx.Rngs(0)), {"data": x}, 1)
 
@@ -42,12 +59,21 @@ def _vae_objective(objective: nnx.Module, x: jax.Array) -> PyTree:
     return objective(_Autoencoder(rngs=nnx.Rngs(0)), {"data": x}, None, 1)
 
 
+def _token_loss(trainer: nnx.Module, tokens: jax.Array) -> PyTree:
+    return trainer.compute_loss(_TokenModel(rngs=nnx.Rngs(0)), {"input_ids": tokens}, 1)
+
+
+def _token_objective(objective: nnx.Module, tokens: jax.Array) -> PyTree:
+    return objective(_TokenModel(rngs=nnx.Rngs(0)), {"input_ids": tokens}, None, 1)
+
+
 def cases() -> dict[str, Case]:
     """Return the training cases, by the qualified name of the class each builds."""
 
     from artifex.generative_models.core.configuration import ExtensionConfig  # noqa: PLC0415
     from artifex.generative_models.extensions.base import LossExtension  # noqa: PLC0415
     from artifex.generative_models.training.trainers import (  # noqa: PLC0415
+        AutoregressiveTrainer,
         VAETrainer,
     )
 
@@ -60,14 +86,17 @@ def cases() -> dict[str, Case]:
 
         def loss_fn(self, batch: dict[str, Any], model_outputs: dict[str, jax.Array]) -> jax.Array:
             del batch
-            values = model_outputs["reconstructed"]
+            values = model_outputs["logits" if "logits" in model_outputs else "reconstructed"]
             log_variance = self.log_variance[...]
             return jnp.exp(-log_variance) * jnp.mean(jnp.square(values)) + log_variance
 
     def vae() -> VAETrainer:
         return VAETrainer(extensions={"learned": LearnedWeight()})
 
-    features = normal(_FEATURES)
+    def autoregressive() -> AutoregressiveTrainer:
+        return AutoregressiveTrainer(extensions={"learned": LearnedWeight()})
+
+    features, tokens = normal(_FEATURES), integers(0, _VOCAB, _LENGTH)
     return {
         f"{_TRAINING}.trainers.vae_trainer.VAETrainer": Case(
             build=lambda r: vae(), inputs=features, call=_vae_loss, is_rowwise=False
@@ -76,6 +105,15 @@ def cases() -> dict[str, Case]:
             build=lambda r: vae().create_loss_fn(),
             inputs=features,
             call=_vae_objective,
+            is_rowwise=False,
+        ),
+        f"{_TRAINING}.trainers.autoregressive_trainer.AutoregressiveTrainer": Case(
+            build=lambda r: autoregressive(), inputs=tokens, call=_token_loss, is_rowwise=False
+        ),
+        f"{_TRAINING}.trainers.autoregressive_trainer.AutoregressiveObjective": Case(
+            build=lambda r: autoregressive().create_loss_fn(),
+            inputs=tokens,
+            call=_token_objective,
             is_rowwise=False,
         ),
     }

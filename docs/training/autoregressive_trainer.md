@@ -44,9 +44,12 @@ trainer = AutoregressiveTrainer(
 )
 batch = {"input_ids": jax.random.randint(jax.random.key(1), (4, 16), 1, 64)}
 
-train_step = nnx.jit(trainer.train_step)
-loss, metrics = train_step(model, optimizer, batch, step=10, key=jax.random.key(0))
+train_step = nnx.jit(AutoregressiveTrainer.train_step)
+loss, metrics = train_step(trainer, model, optimizer, batch, step=10, key=jax.random.key(0))
 ```
+
+The compiled step takes the trainer as its first argument. State held by an extension of the
+trainer is then updated with the model's.
 
 ## The model it expects
 
@@ -70,7 +73,7 @@ sampled = AutoregressiveTrainer(
         min_teacher_forcing_prob=0.5,
     )
 )
-loss, metrics = sampled.train_step(model, optimizer, batch, step=600, key=jax.random.key(1))
+loss, metrics = train_step(sampled, model, optimizer, batch, step=600, key=jax.random.key(1))
 ```
 
 `"exponential"` and `"inverse_sigmoid"` take their rate from `sampling_decay_rate`, which has no
@@ -78,6 +81,11 @@ default. Scheduled sampling needs a `key` and adds one forward pass to each step
 token for every position from the true previous tokens
 ([Duckworth et al., 2019](https://arxiv.org/abs/1906.04331)). With `use_teacher_forcing=False`,
 every input token after the first is such a drawn token.
+
+## Extensions
+
+`AutoregressiveTrainer(config, extensions=...)` adds the weighted loss of each extension, reported
+under its name. See the [extensions guide](../guides/extensions.md).
 
 ## Padding mask
 

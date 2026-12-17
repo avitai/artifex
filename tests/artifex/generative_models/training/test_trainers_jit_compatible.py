@@ -665,8 +665,8 @@ class TestAutoregressiveTrainerJITCompatible:
         trainer = AutoregressiveTrainer(config)
         optimizer = nnx.Optimizer(autoregressive_model, optax.adam(1e-3), wrt=nnx.Param)
 
-        jit_step = nnx.jit(trainer.train_step)
-        loss, metrics = jit_step(autoregressive_model, optimizer, token_batch, step=0)
+        jit_step = nnx.jit(AutoregressiveTrainer.train_step)
+        loss, metrics = jit_step(trainer, autoregressive_model, optimizer, token_batch, step=0)
 
         assert loss.shape == ()
         assert jnp.isfinite(loss)
