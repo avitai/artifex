@@ -440,7 +440,7 @@ class TestDCGAN:
 
             # Test generation
             batch_size = 2
-            samples = model.generate(batch_size)
+            samples = model.generate(batch_size, rngs=nnx.Rngs(sample=0))
 
             assert samples.shape == (batch_size, 3, image_size, image_size)
 

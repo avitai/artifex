@@ -185,7 +185,7 @@ rngs = nnx.Rngs(params=0, sample=1)
 gan = GAN(config=gan_config, rngs=rngs)
 
 # Generate samples
-samples = gan.generate(n_samples=16)
+samples = gan.generate(n_samples=16, rngs=nnx.Rngs(sample=2))
 ```
 
 **When to use:**
@@ -252,7 +252,7 @@ dcgan = DCGAN(config=dcgan_config, rngs=rngs)
 
 # Generate high-quality images
 dcgan.eval()  # Set to evaluation mode
-samples = dcgan.generate(n_samples=64)
+samples = dcgan.generate(n_samples=64, rngs=nnx.Rngs(sample=2))
 ```
 
 **DCGAN Architecture Guidelines:**

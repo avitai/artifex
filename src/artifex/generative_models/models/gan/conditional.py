@@ -457,34 +457,26 @@ class ConditionalGAN(nnx.Module):
         n_samples: int = 1,
         labels: jax.Array | None = None,
         *,
-        rngs: nnx.Rngs | None = None,
-        batch_size: int | None = None,
+        rngs: nnx.Rngs,
     ) -> jax.Array:
         """Generate conditional samples from the generator.
 
         Args:
             n_samples: Number of samples to generate
             labels: One-hot encoded labels of shape (n_samples, num_classes)
-            rngs: Streams for this call. The model draws from its own when none are given.
-            batch_size: Alternative way to specify number of samples (for compatibility)
+            rngs: Streams for this call. Latents, then labels when none are given, come
+                from ``rngs.sample``.
 
         Returns:
             Generated samples
         """
-        # Use batch_size if provided, otherwise use n_samples
-        num_samples = batch_size if batch_size is not None else n_samples
-
-        streams = self.rngs if rngs is None else rngs
-
         # Sample latent vectors
-        z = jax.random.normal(streams.sample(), (num_samples, self.latent_dim))
+        z = jax.random.normal(rngs.sample(), (n_samples, self.latent_dim))
 
         # Handle labels
         if labels is None:
             # Generate random labels if none provided
-            label_indices = jax.random.randint(
-                streams.sample(), (num_samples,), 0, self.num_classes
-            )
+            label_indices = jax.random.randint(rngs.sample(), (n_samples,), 0, self.num_classes)
             labels = jax.nn.one_hot(label_indices, self.num_classes)
         elif labels.ndim == 1:
             # Convert label indices to one-hot

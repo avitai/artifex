@@ -419,7 +419,6 @@ class CycleGAN(GenerativeModel):
         n_samples: int = 1,
         *,
         rngs: nnx.Rngs | None = None,
-        batch_size: int | None = None,
         domain: str = "a_to_b",
         input_images: jax.Array | None = None,
     ) -> jax.Array:
@@ -427,27 +426,30 @@ class CycleGAN(GenerativeModel):
 
         Args:
             n_samples: Number of samples to generate (ignored if input_images provided).
-            rngs: Streams for this call. The model draws from its own when none are given.
-            batch_size: Alternative way to specify number of samples (for compatibility).
+            rngs: Streams to draw the input images from; needed only without ``input_images``.
             domain: Translation direction ("a_to_b" or "b_to_a").
             input_images: Input images to translate. If None, generates random input.
 
         Returns:
             Translated images.
-        """
-        # Use batch_size if provided, otherwise use n_samples
-        num_samples = batch_size if batch_size is not None else n_samples
 
+        Raises:
+            ValueError: If the call must draw its input images and has no ``rngs``, or the
+                domain is unknown.
+        """
         if input_images is None:
+            if rngs is None:
+                raise ValueError(
+                    "generate draws the images it translates when input_images is not given, "
+                    "and needs rngs for that"
+                )
             # Generate random input images
             if domain == "a_to_b":
-                shape = (num_samples, *self.input_shape_a)
+                shape = (n_samples, *self.input_shape_a)
             else:
-                shape = (num_samples, *self.input_shape_b)
+                shape = (n_samples, *self.input_shape_b)
 
-            sample_rng = (self.rngs if rngs is None else rngs).sample()
-
-            input_images = jax.random.normal(sample_rng, shape)
+            input_images = jax.random.normal(rngs.sample(), shape)
 
         # Translate images
         if domain == "a_to_b":
