@@ -286,35 +286,31 @@ class MultiBetaVAEBenchmark(Benchmark):
         # 1. Disentanglement metrics
         if latent_codes is not None and attributes is not None:
             # MIG Score
-            mig_result = self.mig_metric.compute(real_data=attributes, generated_data=latent_codes)
+            mig_result = self.mig_metric(real_data=attributes, generated_data=latent_codes)
             batch_metrics.update(mig_result)
 
             # SAP Score
-            sap_result = self.sap_metric.compute(real_data=attributes, generated_data=latent_codes)
+            sap_result = self.sap_metric(real_data=attributes, generated_data=latent_codes)
             batch_metrics.update(sap_result)
 
             # DCI Score
-            dci_result = self.dci_metric.compute(real_data=attributes, generated_data=latent_codes)
+            dci_result = self.dci_metric(real_data=attributes, generated_data=latent_codes)
             batch_metrics.update(dci_result)
 
         # 2. Image quality metrics
         if reconstructed_images is not None:
             # LPIPS Distance
-            lpips_result = self.lpips_metric.compute(
-                real_data=images, generated_data=reconstructed_images
-            )
+            lpips_result = self.lpips_metric(real_data=images, generated_data=reconstructed_images)
             batch_metrics.update(lpips_result)
 
             # SSIM Score
-            ssim_result = self.ssim_metric.compute(
-                real_data=images, generated_data=reconstructed_images
-            )
+            ssim_result = self.ssim_metric(real_data=images, generated_data=reconstructed_images)
             batch_metrics.update(ssim_result)
 
         # 3. Generation quality metrics
         if generated_images is not None:
             # FID Score
-            fid_result = self.fid_metric.compute(real_data=images, generated_data=generated_images)
+            fid_result = self.fid_metric(real_data=images, generated_data=generated_images)
             batch_metrics.update(fid_result)
 
         # 4. Training efficiency (if available)

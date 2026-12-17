@@ -1040,7 +1040,7 @@ from artifex.benchmarks.metrics.image import create_is_metric
 is_metric = create_is_metric(nnx.Rngs(0), classifier=inception_classifier_fn, splits=10)
 
 # Compute IS (the score reads generated images only)
-results = is_metric.compute(real_images, generated_samples)
+results = is_metric(real_images, generated_samples)
 print(
     f"Inception Score: {results['inception_score']:.2f} "
     f"± {results['inception_score_std']:.2f}"
@@ -1062,7 +1062,7 @@ from artifex.benchmarks.metrics.image import create_fid_metric
 fid_metric = create_fid_metric(nnx.Rngs(0), feature_extractor=feature_extractor_fn)
 
 # Compute FID between real and generated images
-results = fid_metric.compute(real_images, generated_samples)
+results = fid_metric(real_images, generated_samples)
 print(f"FID Score: {results['fid_score']:.2f}")
 ```
 

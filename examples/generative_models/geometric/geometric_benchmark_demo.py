@@ -744,7 +744,7 @@ class GeometricDemoTrainer:
 
         # Compute complete metrics
         print("   🔢 Computing metrics...")
-        evaluation_metrics = point_cloud_metrics.compute(
+        evaluation_metrics = point_cloud_metrics(
             real_data=real_samples, generated_data=generated_samples
         )
 
