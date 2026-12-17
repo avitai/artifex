@@ -12,19 +12,20 @@ flag, and can be registered so that a configuration asks for it by name.
 
 | The job | Subclass | Where it goes |
 | --- | --- | --- |
-| Add a loss term | `LossExtension` | the family trainer, `VAETrainer(config, extensions=...)` |
-| Keep an output inside limits | `BoxConstraintExtension`, `FlatBottomConstraintExtension` | the family trainer |
+| Add a loss term | `LossExtension` | the model, `model.extensions`, read by the family trainer |
+| Keep an output inside limits | `BoxConstraintExtension`, `FlatBottomConstraintExtension` | the model, `model.extensions` |
 | Add an output to the forward pass | `ModelExtension` | a geometric model, `PointCloudModel(config, extensions=...)` |
 | React to epochs, batches or validation | `CallbackExtension` | `Trainer(callbacks=CallbackList([...]))` |
 | Keep state that a checkpoint saves | `Extension` | `Trainer(extensions=...)` |
 
-`VAETrainer` and `AutoregressiveTrainer` take `extensions`. The diffusion, flow, energy and GAN
-trainers do not. `EvaluationExtension`, `ModalityExtension` and `AugmentationExtension` are
+`VAETrainer` and `AutoregressiveTrainer` add the loss of each extension in `model.extensions`. The
+diffusion, flow, energy and GAN trainers do not. `EvaluationExtension`, `ModalityExtension` and `AugmentationExtension` are
 interfaces that your own code calls, and no trainer calls them.
 
 ## Add a loss term
 
-Build the model and its extensions together, then give the extensions to the family trainer:
+Build the model and its extensions together. The factory assigns them to `model.extensions`, and
+the family trainer reads their losses there:
 
 ```python
 import jax
@@ -54,10 +55,10 @@ bounds = BoxConstraintConfig(
     name="bounds", lower=0.1, upper=0.9, value_key="reconstructed", weight=10.0
 )
 
-model, extensions = create_model_with_extensions(
+model, _ = create_model_with_extensions(
     config, extensions_config={"box_constraint": bounds}, rngs=nnx.Rngs(0, sample=1)
 )
-trainer = VAETrainer(VAETrainingConfig(), extensions=extensions)
+trainer = VAETrainer(VAETrainingConfig())
 optimizer = nnx.Optimizer(model, optax.adam(1e-3), wrt=nnx.Param)
 train_step = nnx.jit(VAETrainer.train_step)
 
@@ -67,8 +68,8 @@ metrics["box_constraint"]  # the weighted term, also part of the loss
 ```
 
 The keys of `extensions_config` are registered names. Each term appears in the metrics under its
-key. The compiled step takes the trainer as an argument, so state that an extension changes during
-the step is kept.
+key. The compiled step takes the model as an argument, so state that an extension changes during
+the step is kept with the model.
 
 The general `Trainer` takes the same objective and adds checkpoints, validation and callbacks:
 
@@ -105,7 +106,7 @@ schedule cannot be written to YAML.
 ## Terms with trained parameters
 
 An optimizer trains the parameters of the model. A term with parameters of its own, such as a
-learned weight, therefore has to be part of the model as well as of the objective.
+learned weight, is therefore held by the model, and the objective reads it there.
 `create_model_with_extensions` assigns every loss and model extension to `model.extensions`. For a
 term built by hand, do the same before creating the optimizer:
 
@@ -126,13 +127,14 @@ class LearnedScale(LossExtension):
 
 term = LearnedScale(ExtensionConfig(name="scale"))
 model.extensions = nnx.Dict({**model.extensions, "scale": term})
-trainer = VAETrainer(VAETrainingConfig(), extensions={"scale": term})
 optimizer = nnx.Optimizer(model, optax.adam(1e-3), wrt=nnx.Param)
 loss, metrics = train_step(trainer, model, optimizer, batch, 0)
 ```
 
-The model and the objective hold one object, so the parameter is updated once and saved once. If
-the assignment is missing, the step raises an error that names the parameter.
+Only the model holds the term, so the parameter is updated once and saved once, with the model. An
+objective that holds a term with a parameter, or any Variable of the model, is refused with an
+error that names it: a Variable two arguments of one transform both hold is one that Flax refuses
+too.
 
 ## Terms with a fixed network
 
@@ -146,7 +148,7 @@ training and guarantees nothing. `project()` clips an output to the limits. `val
 how far an output breaks them:
 
 ```python
-constraint = extensions["box_constraint"]
+constraint = model.extensions["box_constraint"]
 outputs = model(batch["data"])
 constraint.validate(outputs)["violation_rate"]
 inside = constraint.project(outputs)["reconstructed"]
@@ -187,8 +189,9 @@ Reading a metric with `float()` waits for the device. `frequency` keeps that rar
 ## What a checkpoint holds
 
 `Trainer` saves the state of the model, the optimizer and the random key, and, under `extensions`,
-the state of everything passed to `Trainer(extensions=...)`. State that only the objective holds is
-saved there too, in the entry `objective`. A restored run continues with it.
+the state of everything passed to `Trainer(extensions=...)`. The extensions in `model.extensions` are
+saved with the model. State that only the objective holds, such as a running average, is saved
+under `extensions` too, in the entry `objective`. A restored run continues with it.
 
 ## Examples
 

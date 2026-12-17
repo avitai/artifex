@@ -160,8 +160,8 @@ def make_curves(key: jax.Array, count: int) -> jax.Array:
 """
 ### Step 4: Train with the term
 
-`create_model_with_extensions` returns the model and the extensions. The trainer takes the
-extensions, and the compiled step takes the trainer.
+`create_model_with_extensions` assigns the extensions to `model.extensions`. The trainer reads
+their losses there, and the compiled step takes the trainer.
 """
 
 
@@ -176,10 +176,10 @@ def train(curves: jax.Array, extensions_config: dict[str, ExtensionConfig]) -> d
     Returns:
         The metrics of the last step and the roughness of the reconstructions.
     """
-    model, extensions = create_model_with_extensions(
+    model, _ = create_model_with_extensions(
         vae_config, extensions_config=extensions_config, rngs=nnx.Rngs(0, sample=1)
     )
-    trainer = VAETrainer(VAETrainingConfig(kl_annealing="none", beta=1e-3), extensions=extensions)
+    trainer = VAETrainer(VAETrainingConfig(kl_annealing="none", beta=1e-3))
     optimizer = nnx.Optimizer(model, optax.adam(3e-3), wrt=nnx.Param)
     train_step = nnx.jit(VAETrainer.train_step)
 
@@ -242,11 +242,13 @@ if __name__ == "__main__":
 Symptom: the factory refuses the configuration. Cause: the module that registers the extension was
 not imported. Solution: import it before building the model.
 
-### `ValueError` saying the model does not hold a parameter
+### `ValueError` saying the parameter would not be trained
 
-Symptom: the step refuses an extension that has an `nnx.Param`. Cause: the extension was built by
-hand and only the trainer has it, so no optimizer would train the parameter. Solution: assign it
-to the model first, `model.extensions = nnx.Dict({"name": extension})`. The factory does this.
+Symptom: the step refuses an objective that holds an extension with an `nnx.Param`. Cause: the
+extension was built by hand and given to the objective, so no optimizer of the model would train
+the parameter. Solution: assign it to the model before building the optimizer,
+`model.extensions = nnx.Dict({"name": extension})`, and let the objective read it there. The
+factory does this.
 
 ## Next Steps
 

@@ -1,6 +1,6 @@
 # Phasing in a Loss Term
 
-> Ran in 4.0 s on 1 cpu (python 3.12.14, jax 0.11.1, substrax 0.1.45, avitai-artifex 0.1.22), from [`examples/generative_models/extensions/scheduled_loss_extension.py`](https://github.com/avitai/artifex/blob/main/examples/generative_models/extensions/scheduled_loss_extension.py) ([notebook](https://github.com/avitai/artifex/blob/main/examples/generative_models/extensions/scheduled_loss_extension.ipynb)). Run it from the repository root:
+> Ran in 3.9 s on 1 cpu (python 3.12.14, jax 0.11.1, substrax 0.1.45, avitai-artifex 0.1.22), from [`examples/generative_models/extensions/scheduled_loss_extension.py`](https://github.com/avitai/artifex/blob/main/examples/generative_models/extensions/scheduled_loss_extension.py) ([notebook](https://github.com/avitai/artifex/blob/main/examples/generative_models/extensions/scheduled_loss_extension.ipynb)). Run it from the repository root:
 
 ```bash
 source ./activate.sh
@@ -102,8 +102,8 @@ optimizer_config = OptimizerConfig(name="adam", optimizer_type="adam", learning_
 
 ### Step 3: Build the objective and the trainer
 
-`create_loss_fn()` turns the VAE trainer and its extensions into the objective that `Trainer`
-compiles.
+`create_loss_fn()` turns the VAE trainer into the objective that `Trainer` compiles. The objective
+reads the extension's loss from `model.extensions`, where the factory put it.
 
 
 ```python
@@ -116,12 +116,12 @@ def build_trainer(checkpoint_dir: Path) -> Trainer:
     Returns:
         The trainer.
     """
-    model, extensions = create_model_with_extensions(
+    model, _ = create_model_with_extensions(
         vae_config,
         extensions_config={"box_constraint": latent_bound},
         rngs=nnx.Rngs(0, sample=1),
     )
-    vae = VAETrainer(VAETrainingConfig(kl_annealing="none", beta=1e-5), extensions=extensions)
+    vae = VAETrainer(VAETrainingConfig(kl_annealing="none", beta=1e-5))
     training_config = TrainingConfig(
         name="phase_in", optimizer=optimizer_config, checkpoint_dir=checkpoint_dir
     )
@@ -201,4 +201,4 @@ called without a step. Solution: pass `step=step`, the argument every objective 
 - Use `optax.join_schedules` to hold the weight at zero for a number of steps first.
 - Let the weight decay to zero, so that the term only shapes the start of training.
 
-<!-- substrax-notebooks: {"page": {"body": "2bae424c8c416d9aa73db67651c14354d4841b275aec5316099bf404ecd0c062", "figures": {}, "record": "e49152aeb498b0d096493be169693f89c4d60d08f4d27efb36d4ba2366e702a1"}, "provenance": {"device": "1 cpu", "outputs": [[], [], [], [], ["text"]], "seconds": 4.0, "sha256": "46ba521d65d7da0ce254e6c907bee2aaef41bdac71f39e0b620f5a23ec970c63", "source": "examples/generative_models/extensions/scheduled_loss_extension.py", "versions": {"avitai-artifex": "0.1.22", "jax": "0.11.1", "python": "3.12.14", "substrax": "0.1.45"}}} -->
+<!-- substrax-notebooks: {"page": {"body": "250fbc2029ffcc6958b001f97eeb78c33517c36fba986689f5753fa76430f122", "figures": {}, "record": "518e5c7e3086db5644c1b232fbc1728ecdd9c7daadaf7c950d3b9b99545c8203"}, "provenance": {"device": "1 cpu", "outputs": [[], [], [], [], ["text"]], "seconds": 3.9, "sha256": "5a035c202494530767137c992d449783e68fa13fcf8e9a8000fbe5f2eb0de4cb", "source": "examples/generative_models/extensions/scheduled_loss_extension.py", "versions": {"avitai-artifex": "0.1.22", "jax": "0.11.1", "python": "3.12.14", "substrax": "0.1.45"}}} -->

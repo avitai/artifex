@@ -127,10 +127,10 @@ def train(measurements: jax.Array, extensions_config: dict[str, BoxConstraintCon
     Returns:
         The reconstructions, shaped like the measurements.
     """
-    model, extensions = create_model_with_extensions(
+    model, _ = create_model_with_extensions(
         vae_config, extensions_config=extensions_config, rngs=nnx.Rngs(0, sample=1)
     )
-    trainer = VAETrainer(VAETrainingConfig(kl_annealing="none", beta=1e-3), extensions=extensions)
+    trainer = VAETrainer(VAETrainingConfig(kl_annealing="none", beta=1e-3))
     optimizer = nnx.Optimizer(model, optax.adam(3e-3), wrt=nnx.Param)
     train_step = nnx.jit(VAETrainer.train_step)
     for step in range(STEPS):

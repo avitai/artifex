@@ -86,14 +86,14 @@ model, extensions = create_model_with_extensions(
     rngs=nnx.Rngs(0),
 )
 
-# The objective adds the extensions' losses.
-trainer = VAETrainer(VAETrainingConfig(), extensions=extensions)
-loss_fn = trainer.create_loss_fn()
+# The objective adds the losses of the extensions in model.extensions.
+loss_fn = VAETrainer(VAETrainingConfig()).create_loss_fn()
 ```
 
 The names are those of the extensions registry, and each config is a typed
 extension config. The loss and model extensions are assigned to
-`model.extensions`, so an optimizer built afterwards trains their parameters.
+`model.extensions`, so an optimizer built afterwards trains their parameters and
+the objective reads their losses there.
 
 ## Builder Architecture
 

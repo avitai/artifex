@@ -84,8 +84,8 @@ every input token after the first is such a drawn token.
 
 ## Extensions
 
-`AutoregressiveTrainer(config, extensions=...)` adds the weighted loss of each extension, reported
-under its name. See the [extensions guide](../guides/extensions.md).
+The trainer adds the weighted loss of each extension in `model.extensions`, reported under its
+name. See the [extensions guide](../guides/extensions.md).
 
 ## Padding mask
 
