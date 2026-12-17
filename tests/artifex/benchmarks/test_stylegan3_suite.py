@@ -209,7 +209,7 @@ class TestStyleGAN3Architecture:
         assert images.shape == (batch_size, 64, 64, 3)
 
         # Test sampling method
-        samples = generator.sample(num_samples=3, rngs=rngs)
+        samples = generator.sample(n_samples=3, rngs=rngs)
         assert samples.shape == (3, 64, 64, 3)
 
     def test_stylegan3_discriminator(self, rngs):
@@ -433,7 +433,7 @@ class TestStyleGANMetrics:
         # Generate test data
         batch_size = 16
         real_images = jax.random.normal(rngs.sample(), (batch_size, 64, 64, 3))
-        generated_images = generator.sample(num_samples=batch_size, rngs=rngs)
+        generated_images = generator.sample(n_samples=batch_size, rngs=rngs)
 
         # Compute all metrics
         all_metrics = metrics.compute_all_metrics(
@@ -663,7 +663,7 @@ class TestStyleGANIntegration:
 
         # Generate images
         batch_size = 4
-        images = generator.sample(num_samples=batch_size, rngs=rngs)
+        images = generator.sample(n_samples=batch_size, rngs=rngs)
 
         # Evaluate with discriminator
         scores = discriminator(images)

@@ -317,6 +317,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `nnx.EMA(model, decay, only=nnx.Param)`, and update it in the compiled training step.
 - `VQVAE.sample` and `VQVAE.generate` take the number of samples and nothing else. The temperature
   had no effect.
+- `LDMModel.sample`, `ScoreDiffusionModel.sample` and `StyleGAN3Generator.sample` name the count
+  `n_samples`, as the other models do. `StyleGAN3Generator.sample` takes `truncation_psi` and
+  `truncation_cutoff` and refuses any other option. It passed every other option on to the
+  generator's forward pass, so `sample(n_samples=3)` raised `TypeError` there.
 - `VQVAEConfig` requires `embedding_dim` and refuses one that does not divide the latent dimension.
   Such a model failed at most batch sizes, and at the others a code could span two inputs. The
   default of 64 was valid only for some encoders.

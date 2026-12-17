@@ -153,7 +153,7 @@ class ScoreDiffusionModel(DiffusionModel):
 
     def sample(
         self,
-        num_samples: int,
+        n_samples: int,
         *,
         rngs: nnx.Rngs | None = None,
         num_steps: int = 1000,
@@ -162,7 +162,7 @@ class ScoreDiffusionModel(DiffusionModel):
         """Generate samples using the reverse SDE.
 
         Args:
-            num_samples: Number of samples to generate
+            n_samples: Number of samples to generate
             rngs: Random number generators
             num_steps: Number of integration steps
             return_trajectory: If True, return full trajectory
@@ -174,7 +174,7 @@ class ScoreDiffusionModel(DiffusionModel):
             rngs = self.rngs
 
         # Initialize from noise
-        x = jax.random.normal(rngs.sample(), (num_samples, *self.input_dim))
+        x = jax.random.normal(rngs.sample(), (n_samples, *self.input_dim))
         x = x * self.sigma_max
 
         trajectory = []
@@ -182,7 +182,7 @@ class ScoreDiffusionModel(DiffusionModel):
 
         # Reverse SDE integration
         for i in range(num_steps):
-            t = jnp.full((num_samples,), 1.0 - i * dt)
+            t = jnp.full((n_samples,), 1.0 - i * dt)
 
             # Get score
             score_val = self.score(x, t)
