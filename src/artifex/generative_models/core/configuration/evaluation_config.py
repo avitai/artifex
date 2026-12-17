@@ -5,6 +5,7 @@ metrics.
 """
 
 import dataclasses
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,7 @@ class EvaluationConfig(BaseConfig):
 
     Attributes:
         metrics: Tuple of metrics to compute (e.g., "fid", "inception_score")
-        metric_params: Per-metric parameters as dict of dicts
+        metric_params: The settings of each metric, keyed by the metric's name
         eval_batch_size: Batch size for evaluation
         num_eval_samples: Number of samples to evaluate (None = all)
         save_predictions: Whether to save model predictions
@@ -49,12 +50,20 @@ class EvaluationConfig(BaseConfig):
 
         Raises:
             ValueError: If any validation fails
+            TypeError: If a setting is given outside its metric
         """
         super(EvaluationConfig, self).__post_init__()
 
         # Validate metrics (required field with dummy default)
         if not self.metrics:
             raise ValueError("metrics cannot be empty")
+
+        # A setting outside its metric would be ignored
+        for metric, params in self.metric_params.items():
+            if not isinstance(params, Mapping):
+                raise TypeError(
+                    f"metric_params maps each metric to its settings, got {metric!r}: {params!r}"
+                )
 
         # Validate eval_batch_size
         validate_positive_int(self.eval_batch_size, "eval_batch_size")

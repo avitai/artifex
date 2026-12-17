@@ -90,6 +90,12 @@ class TestEvaluationConfigValidation:
         with pytest.raises(ValueError, match="metrics cannot be empty"):
             EvaluationConfig(name="test", metrics=())
 
+    @pytest.mark.parametrize("setting", [{"demo_mode": True}, {"higher_is_better": False}])
+    def test_metric_params_are_grouped_by_metric(self, setting):
+        """A setting given outside its metric is refused, not ignored."""
+        with pytest.raises(TypeError, match=f"metric_params.*{next(iter(setting))}"):
+            EvaluationConfig(name="test", metrics=("fid",), metric_params={"fid": {}, **setting})
+
     def test_eval_batch_size_zero(self):
         """Test that zero eval_batch_size is invalid."""
         with pytest.raises(ValueError, match="eval_batch_size must be positive"):

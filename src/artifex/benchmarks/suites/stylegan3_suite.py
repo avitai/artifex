@@ -205,7 +205,6 @@ class StyleGAN3Benchmark(BenchmarkBase):
             metric_params={
                 "fid": {"mock_inception": True, "demo_mode": True},
                 "lpips": {"mock_implementation": True, "demo_mode": True},
-                "demo_mode": True,
             },
             eval_batch_size=config.batch_size,
             metadata={"demo_mode": True},
