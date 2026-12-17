@@ -1,7 +1,5 @@
 """Wasserstein GAN with Gradient Penalty (WGAN-GP) implementation."""
 
-from typing import Any
-
 import flax.nnx as nnx
 import jax
 import jax.numpy as jnp
@@ -408,15 +406,13 @@ class WGAN(nnx.Module):
         *,
         rngs: nnx.Rngs | None = None,
         batch_size: int | None = None,
-        **kwargs: Any,
     ) -> jax.Array:
         """Generate samples from the generator.
 
         Args:
             n_samples: Number of samples to generate
-            rngs: Random number generator
+            rngs: Streams for this call. The model draws from its own when none are given.
             batch_size: Alternative way to specify number of samples (for compatibility)
-            **kwargs: Additional keyword arguments
 
         Returns:
             Generated samples
@@ -424,7 +420,7 @@ class WGAN(nnx.Module):
         # Use batch_size if provided, otherwise use n_samples
         num_samples = batch_size if batch_size is not None else n_samples
 
-        sample_rng = (rngs or self.rngs).sample()
+        sample_rng = (self.rngs if rngs is None else rngs).sample()
 
         # Sample latent vectors
         z = jax.random.normal(sample_rng, (num_samples, self.latent_dim))

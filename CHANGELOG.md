@@ -316,6 +316,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `VQVAEConfig` requires `embedding_dim` and refuses one that does not divide the latent dimension.
   Such a model failed at most batch sizes, and at the others a code could span two inputs. The
   default of 64 was valid only for some encoders.
+- `generate` of the GAN models refuses an option it does not have. It took any option and ignored
+  it.
 
 ### Changed
 
@@ -549,6 +551,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `generate` of the GAN models, and `sample` and `generate` of `VoxelModel`, run the networks in
   inference mode. With batch normalisation each call changed the running statistics, and a sample
   depended on the others in its batch. In training mode a generator with dropout raised an error.
+- `GAN.generate` and `DCGAN.generate` draw from the `rngs` they are given. They ignored them and
+  drew from the model's own stream.
+- `ConditionalGAN.generate` draws the random labels with a key of their own. Labels and latents
+  shared one key.
 
 ### Removed
 

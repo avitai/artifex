@@ -177,3 +177,35 @@ def test_generation_needs_no_dropout_stream() -> None:
     model = _dense_gan(nnx.Rngs(params=0, sample=2), dropout_rate=0.5)
 
     assert model.generate(3).shape == (3, 6)
+
+
+@pytest.mark.parametrize("family", ["dense", "dcgan", "wgan", "conditional"])
+def test_the_callers_stream_decides_the_samples(family: str) -> None:
+    """Equal streams give equal samples, whatever the model has drawn before."""
+    model = _trained(family)
+    labels = {"labels": _LABELS} if family == "conditional" else {}
+
+    first = model.generate(3, rngs=nnx.Rngs(sample=5), **labels)
+    model.generate(3, **labels)
+
+    assert jnp.array_equal(first, model.generate(3, rngs=nnx.Rngs(sample=5), **labels))
+    assert not jnp.array_equal(first, model.generate(3, rngs=nnx.Rngs(sample=6), **labels))
+
+
+def test_random_labels_have_a_key_of_their_own() -> None:
+    """The labels come from the draw after the one of the latents."""
+    model = _trained("conditional")
+    stream = nnx.Rngs(sample=5)
+    stream.sample()
+    labels = jax.random.randint(stream.sample(), (8,), 0, _CLASSES)
+
+    samples = model.generate(8, rngs=nnx.Rngs(sample=5))
+
+    assert jnp.array_equal(samples, model.generate(8, labels=labels, rngs=nnx.Rngs(sample=5)))
+
+
+@pytest.mark.parametrize("family", _BUILDERS)
+def test_an_unknown_option_is_refused(family: str) -> None:
+    """A misspelled option raises and is not ignored."""
+    with pytest.raises(TypeError, match="truncation"):
+        _BUILDERS[family](nnx.Rngs(params=0, sample=2)).generate(3, truncation=0.7)
