@@ -2988,8 +2988,6 @@
   "tests/artifex/generative_models/models/diffusion/test_ddpm.py::TestDDPMDDIMSampling::test_sample_ddim_with_eta_nonzero": 0.269,
   "tests/artifex/generative_models/models/diffusion/test_ddpm.py::TestDDPMDDIMSampling::test_sample_ddim_with_eta_zero": 1.331,
   "tests/artifex/generative_models/models/diffusion/test_ddpm.py::TestDDPMDenoiseStep::test_denoise_step_output_shape": 0.578,
-  "tests/artifex/generative_models/models/diffusion/test_ddpm.py::TestDDPMDenoiseStep::test_denoise_step_with_clipping": 0.621,
-  "tests/artifex/generative_models/models/diffusion/test_ddpm.py::TestDDPMDenoiseStep::test_denoise_step_without_clipping": 0.567,
   "tests/artifex/generative_models/models/diffusion/test_ddpm.py::TestDDPMForwardDiffusion::test_forward_diffusion_noise_is_gaussian": 0.657,
   "tests/artifex/generative_models/models/diffusion/test_ddpm.py::TestDDPMForwardDiffusion::test_forward_diffusion_noisier_at_higher_timesteps": 0.401,
   "tests/artifex/generative_models/models/diffusion/test_ddpm.py::TestDDPMForwardDiffusion::test_forward_diffusion_returns_noisy_and_noise": 0.099,

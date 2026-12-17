@@ -169,17 +169,12 @@ class AudioDiffusionModel(DiffusionModel):
         self,
         n_samples: int = 1,
         duration: float | None = None,
-        *,
-        clip_denoised: bool = True,
-        **kwargs: Any,
     ) -> jnp.ndarray:
         """Generate audio samples.
 
         Args:
             n_samples: Number of samples to generate
             duration: Duration in seconds (uses modality config default if None)
-            clip_denoised: Whether to clip the denoised signal to [-1, 1]
-            **kwargs: Additional arguments
 
         Returns:
             Generated audio waveforms of shape (n_samples, sequence_length)
@@ -188,7 +183,7 @@ class AudioDiffusionModel(DiffusionModel):
         shape = (self.modality_config.time_steps(duration),)  # 1D audio
 
         # Generate using parent class
-        audio = super().generate(n_samples, shape=shape, clip_denoised=clip_denoised)
+        audio = super().generate(n_samples, shape=shape)
 
         return self.postprocess_audio(audio)
 

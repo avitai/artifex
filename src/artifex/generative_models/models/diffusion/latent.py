@@ -452,12 +452,7 @@ class LDMModel(DDPMModel):
         predicted = self.denoise(z_noisy, t)
 
         # Recover clean latent prediction according to self.prediction_type and decode
-        z_recon, _ = self._predictions_from_model_output(
-            predicted,
-            z_noisy,
-            t,
-            clip_denoised=False,
-        )
+        z_recon, _ = self._predictions_from_model_output(predicted, z_noisy, t)
         x_recon = self.decode(z_recon / self.scale_factor)
 
         outputs = {
@@ -535,7 +530,7 @@ class LDMModel(DDPMModel):
                 noise_pred = self.backbone(z, timesteps)
 
             # Denoise step using parent's logic
-            z = self.denoise_step(z, timesteps, noise_pred, clip_denoised=True)
+            z = self.denoise_step(z, timesteps, noise_pred)
 
             if return_trajectory:
                 # Convert to flat for decoding

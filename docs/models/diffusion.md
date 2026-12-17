@@ -45,7 +45,7 @@ Retained behavior:
 
 - `__call__(x, timesteps, *, conditioning=None, **kwargs)` returns the shared
   diffusion output dictionary with `predicted_noise`
-- `generate(n_samples=1, duration=None, *, clip_denoised=True)` returns audio
+- `generate(n_samples=1, duration=None)` returns audio
   waveforms shaped to the requested duration
 - `preprocess_audio(audio)` normalizes raw audio into the expected input range
 - `postprocess_audio(audio)` clips generated audio to `[-1.0, 1.0]`

@@ -36,6 +36,10 @@ from artifex.generative_models.core.configuration.network_configs import (
     DecoderConfig,
     EncoderConfig,
 )
+from artifex.generative_models.core.configuration.projection_config import (
+    CleanEstimateProjection,
+    load_clean_estimate_projection,
+)
 from artifex.generative_models.core.configuration.validation import (
     validate_non_negative_float,
     validate_positive_float,
@@ -139,6 +143,11 @@ class DiffusionConfig(BaseConfig):
         input_shape: Shape of input data (H, W, C) - JAX convention
         prediction_type: Target parameterization - 'epsilon', 'x0', or 'v'
         snr_gamma: Optional Min-SNR-gamma clamping threshold (Hang et al., ICCV 2023)
+        x0_projection: Projection of the clean-signal estimate at each sampling step, or
+            ``None`` to sample with the estimate as predicted. Pixel models trained on
+            ``[-1, 1]`` set ``StaticThresholdConfig(min_value=-1.0, max_value=1.0)``; latent
+            models leave it ``None``, as latent-diffusion and the diffusers Stable Diffusion
+            conversion do.
 
     Example:
         from artifex.generative_models.core.configuration import (
@@ -173,6 +182,7 @@ class DiffusionConfig(BaseConfig):
     input_shape: tuple[int, ...] = (32, 32, 3)  # (H, W, C) - JAX convention
     prediction_type: DiffusionPredictionType = "epsilon"
     snr_gamma: float | None = None
+    x0_projection: CleanEstimateProjection | None = None
 
     def __post_init__(self) -> None:
         """Validate configuration after initialization.
@@ -220,11 +230,16 @@ class DiffusionConfig(BaseConfig):
 
     @classmethod
     def from_dict(cls, config_dict: dict[str, Any]) -> Self:
-        """Load the config, with the backbone class its ``backbone_type`` names."""
+        """Load the config, with the classes its ``backbone_type`` and ``projection_type`` name."""
         backbone = config_dict.get("backbone")
         if isinstance(backbone, dict):
             loaded = load_by_tag(backbone, "backbone_type", get_args(BackboneConfig))
             config_dict = config_dict | {"backbone": loaded}
+        projection = config_dict.get("x0_projection")
+        if isinstance(projection, dict):
+            config_dict = config_dict | {
+                "x0_projection": load_clean_estimate_projection(projection)
+            }
         return super(DiffusionConfig, cls).from_dict(config_dict)
 
 
@@ -268,7 +283,6 @@ class DDPMConfig(DiffusionConfig):
 
     Attributes:
         loss_type: Loss function type - 'mse', 'l1', or 'huber'
-        clip_denoised: Whether to clip denoised samples to [-1, 1]
         prediction_type: Target parameterization - 'epsilon', 'x0', or 'v'
         snr_gamma: Optional Min-SNR-gamma clamping threshold (Hang et al., ICCV 2023)
 
@@ -278,7 +292,6 @@ class DDPMConfig(DiffusionConfig):
             backbone=backbone_config,
             noise_schedule=schedule_config,
             loss_type="mse",
-            clip_denoised=True,
         )
     """
 
@@ -286,7 +299,6 @@ class DDPMConfig(DiffusionConfig):
 
     # DDPM-specific parameters
     loss_type: str = "mse"
-    clip_denoised: bool = True
 
     def __post_init__(self) -> None:
         """Validate configuration after initialization.
@@ -313,7 +325,6 @@ class DDIMConfig(DDPMConfig):
 
     Inherits from DDPMConfig:
         loss_type: Loss function type - 'mse', 'l1', or 'huber'
-        clip_denoised: Whether to clip denoised samples to [-1, 1]
 
     Attributes:
         eta: Stochasticity parameter (0=deterministic, 1=DDPM)
@@ -326,7 +337,6 @@ class DDIMConfig(DDPMConfig):
             backbone=backbone_config,
             noise_schedule=schedule_config,
             loss_type="mse",
-            clip_denoised=True,
             eta=0.0,  # Deterministic
             num_inference_steps=50,
         )

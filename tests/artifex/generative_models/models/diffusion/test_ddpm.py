@@ -15,6 +15,7 @@ from flax import nnx
 from artifex.generative_models.core.configuration import (
     DDPMConfig,
     NoiseScheduleConfig,
+    StaticThresholdConfig,
     UNetBackboneConfig,
 )
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel
@@ -63,7 +64,7 @@ class TestDDPMModel:
             noise_schedule=noise_schedule,
             input_shape=(28, 28, 1),  # (H, W, C) format - JAX convention
             loss_type="mse",
-            clip_denoised=True,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
 
     @pytest.fixture
@@ -92,7 +93,7 @@ class TestDDPMModel:
             noise_schedule=noise_schedule,
             input_shape=(32, 32, 3),  # (H, W, C) format - JAX convention
             loss_type="mse",
-            clip_denoised=True,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
 
     def test_ddpm_initialization(self, ddpm_config, base_rngs):
@@ -151,7 +152,7 @@ class TestDDPMModel:
             noise_schedule=noise_schedule,
             input_shape=(1, 28, 28),
             loss_type="mse",
-            clip_denoised=True,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
 
         with pytest.raises(ValueError, match="HWC convention"):
@@ -392,7 +393,7 @@ class TestDDPMForwardDiffusion:
             noise_schedule=noise_schedule,
             input_shape=(16, 16, 1),
             loss_type="mse",
-            clip_denoised=True,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
         return DDPMModel(config=config, rngs=base_rngs)
 
@@ -469,7 +470,7 @@ class TestDDPMDenoiseStep:
             noise_schedule=noise_schedule,
             input_shape=(16, 16, 1),
             loss_type="mse",
-            clip_denoised=True,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
         return DDPMModel(config=config, rngs=base_rngs)
 
@@ -482,34 +483,6 @@ class TestDDPMDenoiseStep:
         denoised = ddpm_model.denoise_step(x_t, t, predicted_noise)
 
         assert denoised.shape == x_t.shape
-        assert jnp.all(jnp.isfinite(denoised))
-
-    def test_denoise_step_with_clipping(self, ddpm_model):
-        """Test denoise_step with clip_denoised=True.
-
-        Note: clip_denoised clips the predicted x0, but the returned posterior_mean
-        is a weighted combination of pred_x0 and x_t, so it's not guaranteed to be
-        in [-1, 1]. The test verifies the method executes correctly with clipping enabled.
-        """
-        x_t = jnp.ones((2, 16, 16, 1))
-        t = jnp.array([25, 30])
-        predicted_noise = jax.random.normal(jax.random.key(0), x_t.shape)
-
-        denoised = ddpm_model.denoise_step(x_t, t, predicted_noise, clip_denoised=True)
-
-        # Method should execute and return finite values
-        assert denoised.shape == x_t.shape
-        assert jnp.all(jnp.isfinite(denoised))
-
-    def test_denoise_step_without_clipping(self, ddpm_model):
-        """Test denoise_step with clip_denoised=False."""
-        x_t = jnp.ones((2, 16, 16, 1))
-        t = jnp.array([25, 30])
-        predicted_noise = jax.random.normal(jax.random.key(0), x_t.shape)
-
-        denoised = ddpm_model.denoise_step(x_t, t, predicted_noise, clip_denoised=False)
-
-        # Without clipping, values can be outside [-1, 1]
         assert jnp.all(jnp.isfinite(denoised))
 
 
@@ -541,7 +514,7 @@ class TestDDPMSampling:
             noise_schedule=noise_schedule,
             input_shape=(8, 8, 1),
             loss_type="mse",
-            clip_denoised=True,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
         return DDPMModel(config=config, rngs=base_rngs)
 
@@ -625,7 +598,7 @@ class TestDDPMDDIMSampling:
             noise_schedule=noise_schedule,
             input_shape=(8, 8, 1),
             loss_type="mse",
-            clip_denoised=True,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
         return DDPMModel(config=config, rngs=base_rngs)
 
@@ -714,7 +687,7 @@ class TestDDPMGetSampleShape:
             noise_schedule=noise_schedule,
             input_shape=(16, 16, 3),
             loss_type="mse",
-            clip_denoised=True,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
         model = DDPMModel(config=config, rngs=base_rngs)
 
@@ -746,7 +719,7 @@ class TestDDPMGetSampleShape:
             noise_schedule=noise_schedule,
             input_shape=(8, 8, 1),
             loss_type="mse",
-            clip_denoised=True,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
         model = DDPMModel(config=config, rngs=base_rngs)
 
