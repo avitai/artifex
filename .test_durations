@@ -6887,8 +6887,6 @@
   "tests/artifex/repo_contracts/test_generative_interface_contracts.py::test_shared_interface_docs_do_not_teach_universal_loss_or_sample_alias": 0.004,
   "tests/artifex/repo_contracts/test_generative_interface_contracts.py::test_shared_model_protocol_surface_is_narrow": 0.002,
   "tests/artifex/repo_contracts/test_generative_package_surface_contracts.py::test_core_overview_docs_match_live_core_surface": 1.209,
-  "tests/artifex/repo_contracts/test_generative_package_surface_contracts.py::test_extensions_exports_resolve_lazily": 1.044,
-  "tests/artifex/repo_contracts/test_generative_package_surface_contracts.py::test_extensions_package_import_keeps_children_lazy": 0.083,
   "tests/artifex/repo_contracts/test_generative_package_surface_contracts.py::test_removed_factory_forwarders_are_not_shipped_or_documented": 0.001,
   "tests/artifex/repo_contracts/test_import_side_effect_contracts.py::test_no_module_configures_logging_at_import": 1.829,
   "tests/artifex/repo_contracts/test_import_side_effect_contracts.py::test_no_test_module_writes_the_environment_at_import": 0.38,

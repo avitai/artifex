@@ -12,8 +12,8 @@ broader than protein alone.
 - Composition is typed and validated through config objects.
 - Registries expose discovery and factory hooks without hard-coding modality
   knowledge into every model package.
-- The top-level `artifex.generative_models.extensions` barrel stays curated so
-  import-time costs remain low while shipped family subpackages remain public.
+- `artifex.generative_models.extensions` exports the base classes only, so importing it
+  loads no extension family.
 
 ## Current Extension Scope
 
@@ -26,9 +26,8 @@ extension families and domain-agnostic base constraint/guidance primitives:
 - `audio_processing`: spectral and temporal analysis helpers
 - `nlp`: token embeddings with learned, sinusoidal or rotary positions
 
-The top-level `artifex.generative_models.extensions` barrel stays curated: it
-exports the shared registry/base types plus protein convenience helpers. The
-other shipped families are supported through their own subpackages and through
+`artifex.generative_models.extensions` exports the base classes and the generic
+constraint helpers. Import a family from its own subpackage, or look it up through
 `ExtensionsRegistry`.
 
 ## Protein Extensions
@@ -93,7 +92,7 @@ model = PointCloudModel(model_config, extensions=extensions, rngs=nnx.Rngs(0))
 The registry is the discovery surface for extension classes and capabilities:
 
 ```python
-from artifex.generative_models.extensions import get_extensions_registry
+from artifex.generative_models.extensions.registry import get_extensions_registry
 
 registry = get_extensions_registry()
 registry.list_all_extensions()
@@ -110,8 +109,8 @@ into implementation-specific packages.
 
 ## Recommended Usage Pattern
 
-1. Use the top-level barrel for registry/base types, generic constraints/guidance,
-   and protein convenience helpers.
+1. Import the base classes and generic constraints from
+   `artifex.generative_models.extensions`.
 2. Load or construct a `ProteinExtensionsConfig` when you need the curated
    protein bundle flow.
 3. Use family subpackages such as `extensions.vision`,
