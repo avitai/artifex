@@ -190,6 +190,10 @@ nav:
           - Geometric Losses Demo: tutorials/geometric/geometric-losses-demo.md
           - Simple Point Cloud: tutorials/geometric/simple-point-cloud-example.md
           - Geometric Benchmark Demo: tutorials/geometric/geometric-benchmark-demo.md
+      - Extensions:
+          - Writing a Loss Extension: examples/generative_models/extensions/custom_loss_extension.md
+          - Keeping an Output Inside Bounds: examples/generative_models/extensions/constraint_extension.md
+          - Phasing in a Loss Term: examples/generative_models/extensions/scheduled_loss_extension.md
       - Framework Features:
           - Framework Features Demo: tutorials/framework/framework-features-demo.md
       - Loss Functions:
