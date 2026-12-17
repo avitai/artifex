@@ -338,6 +338,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   They read the padding token and vocabulary size from attributes the config does not have.
 - `TextEvaluationSuite` measures vocabulary coverage against the default vocabulary of 10,000 tokens
   when the config gives none, as the other text modules do. It used 1,000.
+- Configs that the library builds give tuples where the fields are declared as tuples, so a saved
+  and reloaded config equals the original. The metric factories, the benchmark suites and the text
+  and tabular defaults passed lists.
 
 ### Removed
 

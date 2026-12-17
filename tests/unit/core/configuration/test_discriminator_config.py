@@ -41,7 +41,7 @@ class TestDiscriminatorConfigBasics:
             # From BaseConfig
             name="full_disc",
             description="Full discriminator config",
-            tags=["image", "gan"],
+            tags=("image", "gan"),
             metadata={"author": "test"},
             # From BaseNetworkConfig
             hidden_dims=(256, 128, 64),
@@ -55,7 +55,7 @@ class TestDiscriminatorConfigBasics:
         # Verify all fields
         assert config.name == "full_disc"
         assert config.description == "Full discriminator config"
-        assert config.tags == ["image", "gan"]
+        assert config.tags == ("image", "gan")
         assert config.metadata == {"author": "test"}
         assert config.hidden_dims == (256, 128, 64)
         assert config.activation == "leaky_relu"
@@ -121,7 +121,7 @@ class TestDiscriminatorConfigInheritance:
         config = DiscriminatorConfig(
             name="test",
             description="Test config",
-            tags=["test"],
+            tags=("test",),
             metadata={"key": "value"},
             hidden_dims=(128,),
             activation="relu",
@@ -130,7 +130,7 @@ class TestDiscriminatorConfigInheritance:
         # BaseConfig fields
         assert config.name == "test"
         assert config.description == "Test config"
-        assert config.tags == ["test"]
+        assert config.tags == ("test",)
         assert config.metadata == {"key": "value"}
 
     def test_inherits_base_network_config_fields(self) -> None:

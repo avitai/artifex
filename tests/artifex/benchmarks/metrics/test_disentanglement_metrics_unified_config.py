@@ -54,7 +54,7 @@ class TestDisentanglementMetricsUnifiedConfig:
         # Should only accept EvaluationConfig
         config = EvaluationConfig(
             name="mig_metric",
-            metrics=["mig"],
+            metrics=("mig",),
             metric_params={
                 "mig": {
                     "higher_is_better": True,
@@ -77,7 +77,7 @@ class TestDisentanglementMetricsUnifiedConfig:
         from artifex.benchmarks.metrics.disentanglement import MutualInformationGapMetric
 
         config = EvaluationConfig(
-            name="mig_test", metrics=["mig"], metric_params={"mig": {}}, eval_batch_size=16
+            name="mig_test", metrics=("mig",), metric_params={"mig": {}}, eval_batch_size=16
         )
 
         metric = MutualInformationGapMetric(rngs=rngs, config=config)
@@ -107,7 +107,7 @@ class TestDisentanglementMetricsUnifiedConfig:
         }[metric_cls_name]
         config = EvaluationConfig(
             name=f"{metric_name}_test",
-            metrics=[metric_name],
+            metrics=(metric_name,),
             metric_params={metric_name: {}},
             eval_batch_size=16,
         )
@@ -129,7 +129,7 @@ class TestDisentanglementMetricsUnifiedConfig:
 
         config = EvaluationConfig(
             name="sap_metric",
-            metrics=["sap"],
+            metrics=("sap",),
             metric_params={
                 "sap": {
                     "higher_is_better": True,
@@ -152,7 +152,7 @@ class TestDisentanglementMetricsUnifiedConfig:
 
         config = EvaluationConfig(
             name="dci_metric",
-            metrics=["dci"],
+            metrics=("dci",),
             metric_params={
                 "dci": {
                     "weights": {
@@ -207,7 +207,7 @@ class TestDisentanglementMetricsUnifiedConfig:
         from artifex.benchmarks.metrics.disentanglement import MutualInformationGapMetric
 
         config = EvaluationConfig(
-            name="test_inheritance", metrics=["mig"], metric_params={"mig": {}}
+            name="test_inheritance", metrics=("mig",), metric_params={"mig": {}}
         )
 
         mig = MutualInformationGapMetric(rngs=rngs, config=config)
@@ -223,7 +223,7 @@ class TestDisentanglementMetricsUnifiedConfig:
         from artifex.benchmarks.metrics.disentanglement import MutualInformationGapMetric
 
         config = EvaluationConfig(
-            name="validation_test", metrics=["mig"], metric_params={"mig": {}}
+            name="validation_test", metrics=("mig",), metric_params={"mig": {}}
         )
 
         metric = MutualInformationGapMetric(rngs=rngs, config=config)

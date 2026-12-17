@@ -105,12 +105,12 @@ def create_default_text_modality_config() -> ModalityConfig:
     return ModalityConfig(
         name="text_modality",
         modality_name="text",
-        supported_models=["transformer", "vae", "diffusion"],
-        default_metrics=["perplexity", "bleu", "rouge"],
-        preprocessing_steps=[
+        supported_models=("transformer", "vae", "diffusion"),
+        default_metrics=("perplexity", "bleu", "rouge"),
+        preprocessing_steps=(
             {"type": "tokenize", "strategy": "simple"},
             {"type": "pad", "max_length": 512},
-        ],
+        ),
         metadata={
             "text_params": create_default_text_params(),
         },

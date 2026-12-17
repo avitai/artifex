@@ -28,9 +28,9 @@ def valid_modality_config():
     return ModalityConfig(
         name="test_modality",
         modality_name="test",
-        supported_models=["vae", "gan"],
-        default_metrics=["accuracy", "fid"],
-        preprocessing_steps=[{"type": "normalize", "mean": 0.5, "std": 0.5}],
+        supported_models=("vae", "gan"),
+        default_metrics=("accuracy", "fid"),
+        preprocessing_steps=({"type": "normalize", "mean": 0.5, "std": 0.5},),
     )
 
 

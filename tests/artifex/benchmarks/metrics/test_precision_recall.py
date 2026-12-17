@@ -161,7 +161,7 @@ class TestPrecisionRecallMetric:
 
         config = EvaluationConfig(
             name="pr",
-            metrics=["precision_recall"],
+            metrics=("precision_recall",),
             metric_params={
                 "precision_recall": {
                     "feature_extractor": extractor,

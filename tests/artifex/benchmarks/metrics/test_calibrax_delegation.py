@@ -169,7 +169,7 @@ class TestInceptionScore:
     def test_demo_mock_classifier_yields_probabilities(self, rngs: nnx.Rngs) -> None:
         config = EvaluationConfig(
             name="is_demo",
-            metrics=["inception_score"],
+            metrics=("inception_score",),
             metric_params={
                 "inception_score": {"mock_inception": True, "demo_mode": True, "splits": 2}
             },
@@ -218,7 +218,7 @@ class TestPerplexity:
     def test_model_must_be_callable(self, rngs: nnx.Rngs) -> None:
         config = EvaluationConfig(
             name="ppl",
-            metrics=["perplexity"],
+            metrics=("perplexity",),
             metric_params={"perplexity": {"model": "gpt2"}},
         )
         with pytest.raises(TypeError, match="callable"):

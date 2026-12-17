@@ -39,7 +39,7 @@ class TestTextMetricsUnifiedConfig:
         # Should only accept EvaluationConfig
         config = EvaluationConfig(
             name="bleu_metric",
-            metrics=["bleu"],
+            metrics=("bleu",),
             metric_params={
                 "bleu": {
                     "max_n": 4,
@@ -66,7 +66,7 @@ class TestTextMetricsUnifiedConfig:
 
         config = EvaluationConfig(
             name="bleu_test",
-            metrics=["bleu"],
+            metrics=("bleu",),
             metric_params={
                 "bleu": {
                     "max_n": 4,
@@ -91,7 +91,7 @@ class TestTextMetricsUnifiedConfig:
 
         config = EvaluationConfig(
             name="rouge_metric",
-            metrics=["rouge"],
+            metrics=("rouge",),
             metric_params={
                 "rouge": {
                     "rouge_types": ["rouge1", "rouge2", "rougeL"],
@@ -116,7 +116,7 @@ class TestTextMetricsUnifiedConfig:
 
         config = EvaluationConfig(
             name="perplexity_metric",
-            metrics=["perplexity"],
+            metrics=("perplexity",),
             metric_params={"perplexity": {"use_mock": True}},
             eval_batch_size=8,
         )
@@ -131,7 +131,7 @@ class TestTextMetricsUnifiedConfig:
 
         config = EvaluationConfig(
             name="diversity_metric",
-            metrics=["diversity"],
+            metrics=("diversity",),
             metric_params={
                 "diversity": {
                     "n_gram_sizes": [1, 2, 3],
@@ -185,7 +185,7 @@ class TestTextMetricsUnifiedConfig:
         from artifex.benchmarks.metrics.text import BLEUMetric
 
         config = EvaluationConfig(
-            name="test_inheritance", metrics=["bleu"], metric_params={"bleu": {}}
+            name="test_inheritance", metrics=("bleu",), metric_params={"bleu": {}}
         )
 
         bleu = BLEUMetric(rngs=rngs, config=config)
@@ -212,7 +212,7 @@ class TestTextMetricsUnifiedConfig:
         from artifex.benchmarks.metrics.text import BLEUMetric
 
         config = EvaluationConfig(
-            name="validation_test", metrics=["bleu"], metric_params={"bleu": {}}
+            name="validation_test", metrics=("bleu",), metric_params={"bleu": {}}
         )
 
         metric = BLEUMetric(rngs=rngs, config=config)
