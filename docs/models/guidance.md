@@ -30,4 +30,5 @@ details rather than supported module-level API.
 
 - [Model Implementations](index.md)
 - [Diffusion API Reference](../api/models/diffusion.md)
+- [Diffusion with Labels](../user-guide/models/diffusion-labels.md)
 - [Diffusion Guide](../user-guide/models/diffusion-guide.md)
