@@ -401,8 +401,8 @@ class TestEBMConfigBasics:
         assert isinstance(config, BaseConfig)
 
     def test_missing_energy_network_raises_error(self, mcmc_config, sample_buffer):
-        """Test that missing energy_network raises ValueError."""
-        with pytest.raises(ValueError, match="energy_network.*required"):
+        """Test that missing energy_network raises TypeError."""
+        with pytest.raises(TypeError, match="required keyword-only argument: 'energy_network'"):
             EBMConfig(
                 name="test_ebm",
                 input_dim=784,
@@ -411,8 +411,8 @@ class TestEBMConfigBasics:
             )
 
     def test_missing_mcmc_raises_error(self, energy_network, sample_buffer):
-        """Test that missing mcmc raises ValueError."""
-        with pytest.raises(ValueError, match="mcmc.*required"):
+        """Test that missing mcmc raises TypeError."""
+        with pytest.raises(TypeError, match="required keyword-only argument: 'mcmc'"):
             EBMConfig(
                 name="test_ebm",
                 input_dim=784,
@@ -421,8 +421,8 @@ class TestEBMConfigBasics:
             )
 
     def test_missing_sample_buffer_raises_error(self, energy_network, mcmc_config):
-        """Test that missing sample_buffer raises ValueError."""
-        with pytest.raises(ValueError, match="sample_buffer.*required"):
+        """Test that missing sample_buffer raises TypeError."""
+        with pytest.raises(TypeError, match="required keyword-only argument: 'sample_buffer'"):
             EBMConfig(
                 name="test_ebm",
                 input_dim=784,
@@ -728,8 +728,8 @@ class TestDeepEBMConfigValidation:
         return SampleBufferConfig(name="test_buffer")
 
     def test_missing_input_shape_raises_error(self, energy_network, mcmc_config, sample_buffer):
-        """Test that missing input_shape raises ValueError."""
-        with pytest.raises(ValueError, match="input_shape.*required"):
+        """Test that missing input_shape raises TypeError."""
+        with pytest.raises(TypeError, match="required keyword-only argument: 'input_shape'"):
             DeepEBMConfig(
                 name="test_deep_ebm",
                 energy_network=energy_network,

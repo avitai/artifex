@@ -196,6 +196,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   network configs that `CycleGAN` then refused. Leaving a network out raises a `TypeError`.
 - Loading a config from a dictionary with an unknown field or a value of the wrong type raises a
   dacite error for every config class. Some classes raised a `TypeError` or accepted the value.
+- A config field without which a config cannot be built has no default. Leaving it out raises
+  `TypeError` naming the field, where a placeholder such as `0`, `""` or `None` used to reach the
+  validation and raise `ValueError`. `DiffusionConfig` and its subclasses ask for `backbone`:
+  pass `backbone=None` when the model is given its backbone as a module.
+- `DeepEBMConfig` does not take `input_dim`, which it computes from `input_shape`.
+- `StableDiffusionConfig.text_embedding_dim` is 768 by default, the width that the default
+  `UNet2DConditionBackboneConfig` expects. At 512 the two defaults did not fit together.
+- `GlowConfig.image_shape` has to hold three positive sizes, and `ExperimentConfig` and
+  `TrainingConfig` refuse nested configs of another type.
+- Removed `validate_positive_int_tuple`, a second name for `validate_positive_tuple`.
 
 ### Changed
 

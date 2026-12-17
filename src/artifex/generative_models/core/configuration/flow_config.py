@@ -102,11 +102,10 @@ class FlowConfig(BaseConfig):
 
     model_type: Literal["flow"] = dataclasses.field(default="flow", init=False)
 
-    # Required field - coupling network configuration
-    coupling_network: CouplingNetworkConfig | None = None
+    coupling_network: CouplingNetworkConfig
 
     # Flow-specific fields
-    input_dim: int = 0
+    input_dim: int
     latent_dim: int = 0  # Defaults to input_dim in __post_init__
     base_distribution: str = "normal"
     base_distribution_params: dict[str, Any] = dataclasses.field(
@@ -116,10 +115,6 @@ class FlowConfig(BaseConfig):
     def __post_init__(self) -> None:
         """Validate flow configuration."""
         super(FlowConfig, self).__post_init__()
-
-        # Validate coupling_network is provided
-        if self.coupling_network is None:
-            raise ValueError("coupling_network is required and cannot be None")
 
         # Validate coupling_network type
         if not isinstance(self.coupling_network, CouplingNetworkConfig):
@@ -154,7 +149,7 @@ class ConditionalFlowConfig(FlowConfig):
         default="conditional_flow", init=False
     )
 
-    condition_dim: int = 0
+    condition_dim: int
     num_coupling_layers: int = 8
     mask_type: str = "checkerboard"
 
@@ -217,16 +212,16 @@ class GlowConfig(FlowConfig):
 
     model_type: Literal["glow"] = dataclasses.field(default="glow", init=False)
 
-    image_shape: tuple[int, ...] | None = None
+    image_shape: tuple[int, int, int]
     blocks_per_scale: int = 6
 
     def __post_init__(self) -> None:
         """Validate Glow configuration."""
         super(GlowConfig, self).__post_init__()
 
-        # Validate image_shape is provided
-        if self.image_shape is None:
-            raise ValueError("image_shape is required for GlowConfig")
+        if len(self.image_shape) != 3:
+            raise ValueError(f"image_shape must be (H, W, C), got {self.image_shape}")
+        validate_positive_tuple(self.image_shape, "image_shape")
 
         # Validate blocks_per_scale
         if self.blocks_per_scale <= 0:
@@ -335,7 +330,7 @@ class FlowMatchingConfig(BaseConfig):
         time_eps: Endpoint denominator floor for x_start and noise velocity conversion.
     """
 
-    input_shape: tuple[int, ...] = ()
+    input_shape: tuple[int, ...]
     solver: Literal["euler", "midpoint", "rk4"] = "midpoint"
     num_steps: int = 32
     prediction_type: Literal["velocity", "x_start", "noise"] = "velocity"
@@ -351,8 +346,6 @@ class FlowMatchingConfig(BaseConfig):
         """
         super(FlowMatchingConfig, self).__post_init__()
 
-        if isinstance(self.input_shape, list):
-            object.__setattr__(self, "input_shape", tuple(self.input_shape))
         if len(self.input_shape) == 0:
             raise ValueError("input_shape cannot be empty")
         validate_positive_tuple(self.input_shape, "input_shape")

@@ -36,9 +36,8 @@ class BaseNetworkConfig(BaseConfig):
         dropout_rate: Dropout rate (0.0 = no dropout, 1.0 = full dropout)
     """
 
-    # Required fields (dummy defaults for dataclass field ordering)
-    hidden_dims: tuple[int, ...] = ()
-    activation: str = ""
+    hidden_dims: tuple[int, ...]
+    activation: str
 
     # Optional fields with defaults
     batch_norm: bool = False
@@ -56,7 +55,6 @@ class BaseNetworkConfig(BaseConfig):
         # Call parent validation first (validates name field)
         super(BaseNetworkConfig, self).__post_init__()
 
-        # Validate required fields (check for dummy defaults)
         if not self.hidden_dims:
             raise ValueError("hidden_dims is required and cannot be empty")
         if not self.activation:

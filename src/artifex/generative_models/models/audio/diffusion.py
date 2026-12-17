@@ -21,7 +21,7 @@ from artifex.generative_models.core.configuration.backbone_config import (
 from artifex.generative_models.models.diffusion.base import DiffusionModel
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class AudioDiffusionConfig(DiffusionConfig):
     """Configuration for audio diffusion model.
 
@@ -37,14 +37,12 @@ class AudioDiffusionConfig(DiffusionConfig):
     """
 
     # Audio-specific nested config
-    modality_config: AudioModalityConfig = dataclasses.field(default=None)  # type: ignore
+    modality_config: AudioModalityConfig
 
     def __post_init__(self) -> None:
         """Validate configuration after initialization."""
-        super().__post_init__()
+        super(AudioDiffusionConfig, self).__post_init__()
 
-        if self.modality_config is None:
-            raise ValueError("modality_config is required")
         if not isinstance(self.modality_config, AudioModalityConfig):
             raise TypeError(
                 f"modality_config must be AudioModalityConfig, "

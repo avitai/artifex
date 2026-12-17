@@ -31,7 +31,6 @@ class VoxelModel(GeometricModel):
             TypeError: If config is not a VoxelConfig
         """
         super().__init__(config, rngs=rngs)
-        assert config.network is not None
 
         # Model parameters from dataclass config
         self.resolution = config.voxel_size

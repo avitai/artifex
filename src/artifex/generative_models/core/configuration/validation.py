@@ -85,22 +85,6 @@ def validate_positive_tuple(values: tuple[int, ...], field_name: str) -> None:
         raise ValueError(f"All {field_name} must be positive, got {values}")
 
 
-def validate_positive_int_tuple(values: tuple[int, ...], field_name: str) -> None:
-    """Validate that a tuple of integers contains only positive values.
-
-    Alias for validate_positive_tuple with a more explicit name.
-
-    Args:
-        values: Tuple of integers to validate
-        field_name: Name of the field (for error messages)
-
-    Raises:
-        ValueError: If any value is not positive
-    """
-    if not all(v > 0 for v in values):
-        raise ValueError(f"All values in {field_name} must be positive, got {values}")
-
-
 def validate_dropout_rate(rate: float) -> None:
     """Validate that dropout rate is in valid range [0.0, 1.0].
 

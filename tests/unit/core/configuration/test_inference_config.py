@@ -69,8 +69,8 @@ class TestInferenceConfigValidation:
     """Test validation of InferenceConfig."""
 
     def test_missing_checkpoint_path(self):
-        """Test that missing checkpoint_path raises ValueError."""
-        with pytest.raises(ValueError, match="checkpoint_path.*required"):
+        """Test that missing checkpoint_path raises TypeError."""
+        with pytest.raises(TypeError, match="required keyword-only argument: 'checkpoint_path'"):
             InferenceConfig(name="infer")
 
     def test_invalid_batch_size_zero(self):
@@ -303,7 +303,7 @@ class TestDiffusionInferenceConfigValidation:
 
     def test_inherits_parent_validation(self):
         """Test that parent validation still applies."""
-        with pytest.raises(ValueError, match="checkpoint_path"):
+        with pytest.raises(TypeError, match="required keyword-only argument: 'checkpoint_path'"):
             DiffusionInferenceConfig(name="diff_infer")
 
 
@@ -416,7 +416,7 @@ class TestProteinDiffusionInferenceConfigValidation:
 
     def test_inherits_all_parent_validation(self):
         """Test that all parent validation is inherited."""
-        with pytest.raises(ValueError, match="checkpoint_path"):
+        with pytest.raises(TypeError, match="required keyword-only argument: 'checkpoint_path'"):
             ProteinDiffusionInferenceConfig(name="protein_infer")
 
 

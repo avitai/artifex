@@ -24,7 +24,7 @@ class DataConfig(BaseConfig):
     handling in generative models.
 
     Attributes:
-        dataset_name: Name of the dataset (required, validated in __post_init__)
+        dataset_name: Name of the dataset (required)
         data_dir: Directory containing the data
         split: Data split to use (train/val/test)
         num_workers: Number of data loading workers
@@ -36,9 +36,7 @@ class DataConfig(BaseConfig):
         test_split: Fraction of data to use for testing
     """
 
-    # Required field with dummy default (validated in __post_init__)
-    # Python dataclass limitation: can't have required fields after optional parent fields
-    dataset_name: str = ""
+    dataset_name: str
 
     # Dataset paths and splits
     data_dir: Path = Path("./data")
@@ -69,7 +67,6 @@ class DataConfig(BaseConfig):
         """
         super(DataConfig, self).__post_init__()
 
-        # Validate dataset_name (required field with dummy default)
         if not self.dataset_name or not self.dataset_name.strip():
             raise ValueError("dataset_name cannot be empty")
 

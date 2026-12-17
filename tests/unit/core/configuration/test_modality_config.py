@@ -75,8 +75,8 @@ class TestModalityConfigValidation:
     """Test ModalityConfig validation."""
 
     def test_modality_name_required(self):
-        """Test that modality_name is required (validated in __post_init__)."""
-        with pytest.raises(ValueError, match="modality_name cannot be empty"):
+        """Test that modality_name is required."""
+        with pytest.raises(TypeError, match="required keyword-only argument: 'modality_name'"):
             ModalityConfig(name="test")
 
     def test_modality_name_empty_string(self):

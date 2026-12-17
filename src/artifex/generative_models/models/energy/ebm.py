@@ -78,8 +78,6 @@ class EBM(EnergyBasedModel):
                 "Use EBMConfig(...) to create the configuration."
             )
 
-        assert config.energy_network is not None
-
         # Create energy function from config using factory
         energy_fn = create_energy_function(
             config.energy_network,
@@ -98,9 +96,6 @@ class EBM(EnergyBasedModel):
         precision: jax.lax.Precision | None,
     ) -> None:
         """Set up the model around its energy function, from the rest of its configuration."""
-        assert config.mcmc is not None
-        assert config.sample_buffer is not None
-
         EnergyBasedModel.__init__(self, energy_fn, mcmc=config.mcmc, rngs=rngs, precision=precision)
         self.config = config
         self.sample_buffer = SampleBuffer(
@@ -221,9 +216,6 @@ class DeepEBM(EBM):
                 f"config must be DeepEBMConfig, got {type(config).__name__}. "
                 "Use DeepEBMConfig(...) to create the configuration."
             )
-
-        assert config.input_shape is not None
-        assert config.energy_network is not None
 
         network = config.energy_network
         if network.network_type == "cnn":

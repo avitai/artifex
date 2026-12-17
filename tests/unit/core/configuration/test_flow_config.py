@@ -272,8 +272,8 @@ class TestFlowConfigBasics:
             config.name = "new_name"  # type: ignore
 
     def test_missing_coupling_network_raises_error(self):
-        """Test that missing coupling_network raises ValueError."""
-        with pytest.raises(ValueError, match="coupling_network.*required"):
+        """Test that missing coupling_network raises TypeError."""
+        with pytest.raises(TypeError, match="required keyword-only argument: 'coupling_network'"):
             FlowConfig(
                 name="test_flow",
                 input_dim=16,
@@ -650,8 +650,8 @@ class TestGlowConfigValidation:
         )
 
     def test_missing_image_shape(self, coupling_network):
-        """Test that missing image_shape raises ValueError."""
-        with pytest.raises(ValueError, match="image_shape"):
+        """Test that missing image_shape raises TypeError."""
+        with pytest.raises(TypeError, match="required keyword-only argument: 'image_shape'"):
             GlowConfig(
                 name="test_glow",
                 coupling_network=coupling_network,

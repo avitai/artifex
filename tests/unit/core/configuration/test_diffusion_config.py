@@ -255,10 +255,16 @@ class TestDiffusionConfigValidation:
         """Create a NoiseScheduleConfig for testing."""
         return NoiseScheduleConfig(name="test_schedule")
 
+    def test_missing_backbone(self, schedule_config):
+        """A config says that its model gets a backbone module; leaving it out is an error."""
+        with pytest.raises(TypeError, match="required keyword-only argument: 'backbone'"):
+            DiffusionConfig(name="diffusion", noise_schedule=schedule_config)
+
     def test_optional_backbone_for_injected_modules(self, schedule_config):
         """DiffusionConfig allows backbone=None for injected nnx.Module backbones and roundtrips."""
         cfg = DiffusionConfig(
             name="diffusion_injected",
+            backbone=None,
             noise_schedule=schedule_config,
         )
         assert cfg.backbone is None
@@ -266,8 +272,8 @@ class TestDiffusionConfigValidation:
         assert restored.backbone is None
 
     def test_missing_noise_schedule(self, backbone_config):
-        """Test that missing noise_schedule raises ValueError."""
-        with pytest.raises(ValueError, match="noise_schedule config is required"):
+        """Test that missing noise_schedule raises TypeError."""
+        with pytest.raises(TypeError, match="required keyword-only argument: 'noise_schedule'"):
             DiffusionConfig(
                 name="diffusion",
                 backbone=backbone_config,
@@ -939,8 +945,8 @@ class TestLatentDiffusionConfigValidation:
         )
 
     def test_missing_encoder(self, backbone_config, schedule_config, decoder_config):
-        """Test that missing encoder raises ValueError."""
-        with pytest.raises(ValueError, match="encoder config is required"):
+        """Test that missing encoder raises TypeError."""
+        with pytest.raises(TypeError, match="required keyword-only argument: 'encoder'"):
             LatentDiffusionConfig(
                 name="ldm",
                 backbone=backbone_config,
@@ -949,8 +955,8 @@ class TestLatentDiffusionConfigValidation:
             )
 
     def test_missing_decoder(self, backbone_config, schedule_config, encoder_config):
-        """Test that missing decoder raises ValueError."""
-        with pytest.raises(ValueError, match="decoder config is required"):
+        """Test that missing decoder raises TypeError."""
+        with pytest.raises(TypeError, match="required keyword-only argument: 'decoder'"):
             LatentDiffusionConfig(
                 name="ldm",
                 backbone=backbone_config,

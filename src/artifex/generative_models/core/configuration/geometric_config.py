@@ -94,8 +94,7 @@ class PointCloudConfig(GeometricConfig):
 
     model_type: Literal["point_cloud"] = dataclasses.field(default="point_cloud", init=False)
 
-    # Nested network configuration (required)
-    network: PointCloudNetworkConfig | None = None
+    network: PointCloudNetworkConfig
 
     # Point cloud-specific fields
     num_points: int = 1024
@@ -106,10 +105,6 @@ class PointCloudConfig(GeometricConfig):
     def __post_init__(self) -> None:
         """Validate PointCloud configuration."""
         super(PointCloudConfig, self).__post_init__()
-
-        # Validate network is provided
-        if self.network is None:
-            raise ValueError("network is required and cannot be None")
 
         # Validate network type
         if not isinstance(self.network, PointCloudNetworkConfig):
@@ -162,7 +157,7 @@ class MeshConfig(GeometricConfig):
 
     model_type: Literal["mesh"] = dataclasses.field(default="mesh", init=False)
 
-    network: MeshNetworkConfig | None = None
+    network: MeshNetworkConfig
 
     num_vertices: int = 2048
     vertex_dim: int = 3
@@ -170,9 +165,6 @@ class MeshConfig(GeometricConfig):
     def __post_init__(self) -> None:
         """Validate Mesh configuration."""
         super(MeshConfig, self).__post_init__()
-
-        if self.network is None:
-            raise ValueError("network is required and cannot be None")
 
         if not isinstance(self.network, MeshNetworkConfig):
             raise TypeError(f"network must be MeshNetworkConfig, got {type(self.network).__name__}")
@@ -227,7 +219,7 @@ class VoxelConfig(GeometricConfig):
 
     model_type: Literal["voxel"] = dataclasses.field(default="voxel", init=False)
 
-    network: VoxelNetworkConfig | None = None
+    network: VoxelNetworkConfig
 
     voxel_size: int = 32
     voxel_dim: int = 1
@@ -238,9 +230,6 @@ class VoxelConfig(GeometricConfig):
     def __post_init__(self) -> None:
         """Validate Voxel configuration."""
         super(VoxelConfig, self).__post_init__()
-
-        if self.network is None:
-            raise ValueError("network is required and cannot be None")
 
         if not isinstance(self.network, VoxelNetworkConfig):
             raise TypeError(
@@ -312,7 +301,7 @@ class GraphConfig(GeometricConfig):
 
     model_type: Literal["graph"] = dataclasses.field(default="graph", init=False)
 
-    network: GraphNetworkConfig | None = None
+    network: GraphNetworkConfig
 
     max_nodes: int = 1024
     max_edges: int = 4096
@@ -321,9 +310,6 @@ class GraphConfig(GeometricConfig):
     def __post_init__(self) -> None:
         """Validate Graph configuration."""
         super(GraphConfig, self).__post_init__()
-
-        if self.network is None:
-            raise ValueError("network is required and cannot be None")
 
         if not isinstance(self.network, GraphNetworkConfig):
             raise TypeError(

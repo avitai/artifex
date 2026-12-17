@@ -402,8 +402,8 @@ class TestTransformerConfigBasics:
         assert isinstance(config, AutoregressiveConfig)
 
     def test_missing_network_raises_error(self):
-        """Test that missing network raises ValueError."""
-        with pytest.raises(ValueError, match="network.*required"):
+        """Test that missing network raises TypeError."""
+        with pytest.raises(TypeError, match="required keyword-only argument: 'network'"):
             TransformerConfig(
                 name="test_transformer",
                 vocab_size=50000,
@@ -574,8 +574,8 @@ class TestPixelCNNConfigBasics:
         assert isinstance(config, BaseConfig)
 
     def test_missing_image_shape_raises_error(self):
-        """Test that missing image_shape raises ValueError."""
-        with pytest.raises(ValueError, match="image_shape.*required"):
+        """Test that missing image_shape raises TypeError."""
+        with pytest.raises(TypeError, match="required keyword-only argument: 'image_shape'"):
             PixelCNNConfig(name="test_pixelcnn")
 
 

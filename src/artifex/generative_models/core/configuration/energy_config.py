@@ -139,13 +139,11 @@ class EBMConfig(BaseConfig):
 
     model_type: Literal["ebm"] = dataclasses.field(default="ebm", init=False)
 
-    # Required fields
-    input_dim: int = 0
+    input_dim: int
 
-    # Nested configurations (required)
-    energy_network: EnergyNetworkConfig | None = None
-    mcmc: MCMCConfig | None = None
-    sample_buffer: SampleBufferConfig | None = None
+    energy_network: EnergyNetworkConfig
+    mcmc: MCMCConfig
+    sample_buffer: SampleBufferConfig
 
     # Regularization
     alpha: float = 0.01
@@ -156,16 +154,6 @@ class EBMConfig(BaseConfig):
 
         # Validate input_dim
         validate_positive_int(self.input_dim, "input_dim")
-
-        # Validate required nested configs
-        if self.energy_network is None:
-            raise ValueError("energy_network is required and cannot be None")
-
-        if self.mcmc is None:
-            raise ValueError("mcmc is required and cannot be None")
-
-        if self.sample_buffer is None:
-            raise ValueError("sample_buffer is required and cannot be None")
 
         # Validate nested config types
         if not isinstance(self.energy_network, EnergyNetworkConfig):
@@ -202,20 +190,17 @@ class DeepEBMConfig(EBMConfig):
     model_type: Literal["deep_ebm"] = dataclasses.field(default="deep_ebm", init=False)
 
     # Image-specific fields
-    input_shape: tuple[int, int, int] | None = None
+    input_shape: tuple[int, int, int]
 
     # Override alpha default for deep models (lower regularization)
     alpha: float = 0.001
 
-    # Placeholder — derived from input_shape in __post_init__
-    input_dim: int = 0
+    # Derived from input_shape
+    input_dim: int = dataclasses.field(init=False)
 
     def __post_init__(self) -> None:
         """Validate DeepEBM configuration."""
         # Validate input_shape before calling parent
-        if self.input_shape is None:
-            raise ValueError("input_shape is required and cannot be None")
-
         if len(self.input_shape) != 3:
             raise ValueError(
                 f"input_shape must have 3 dimensions (H, W, C), "
@@ -239,7 +224,5 @@ class DeepEBMConfig(EBMConfig):
     @property
     def derived_input_dim(self) -> int:
         """Get flattened input dimension from input_shape."""
-        if self.input_shape is None:
-            return 0
         h, w, c = self.input_shape
         return h * w * c

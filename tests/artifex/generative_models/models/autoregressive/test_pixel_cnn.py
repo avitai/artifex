@@ -812,9 +812,9 @@ class TestPixelCNNConfig:
         assert config.num_layers == 5
 
     def test_config_missing_image_shape_raises_error(self):
-        """Test that missing image_shape raises ValueError."""
-        with pytest.raises(ValueError, match="image_shape is required"):
-            PixelCNNConfig(name="test", image_shape=None)
+        """Test that a config without image_shape raises TypeError."""
+        with pytest.raises(TypeError, match="image_shape"):
+            PixelCNNConfig(name="test")
 
     def test_config_invalid_image_shape_dimensions_raises_error(self):
         """Test that invalid image_shape dimensions raises ValueError."""
