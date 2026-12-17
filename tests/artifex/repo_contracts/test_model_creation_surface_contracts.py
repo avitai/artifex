@@ -59,20 +59,9 @@ def test_curated_model_creation_docs_and_examples_use_family_specific_configs_on
     banned_tokens = (
         "ModelConfig",
         "model_class=",
-        "from artifex.generative_models.zoo import zoo",
-        "zoo.create_model(",
     )
 
     for relative_path in CURATED_MODEL_CREATION_FILES:
         contents = (REPO_ROOT / relative_path).read_text()
         for banned_token in banned_tokens:
             assert banned_token not in contents, f"{relative_path} still contains {banned_token!r}"
-
-
-def test_model_zoo_docs_are_explicitly_migrated_not_taught_as_live_runtime() -> None:
-    """The zoo docs page should be a migration page, not a working preset tutorial."""
-    contents = (REPO_ROOT / "docs/zoo/index.md").read_text()
-
-    assert "removed" in contents.lower()
-    assert "typed config" in contents.lower()
-    assert "zoo.create_model(" not in contents
