@@ -16,7 +16,7 @@ The main module containing all generative model implementations, core infrastruc
 
     ---
 
-    Configuration, losses, distributions, sampling, and metrics
+    Configuration, layers, losses, distributions, and sampling
 
 - :material-view-grid:{ .lg .middle } **Modalities**
 
@@ -220,7 +220,6 @@ generative_models/
 │   ├── losses/           # Loss functions
 │   ├── distributions/    # Probability distributions
 │   ├── sampling/         # Sampling methods
-│   ├── metrics/          # Evaluation metrics
 │   └── layers/           # Neural network layers
 ├── models/               # Model implementations
 │   ├── vae/              # VAE variants

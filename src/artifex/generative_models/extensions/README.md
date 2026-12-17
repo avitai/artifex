@@ -24,11 +24,11 @@ extensions/
 ├── audio_processing/
 │   ├── __init__.py
 │   ├── spectral.py
-│   └── temporal.py
+│   ├── temporal.py
+│   └── waveform.py
 ├── nlp/
 │   ├── __init__.py
-│   ├── embeddings.py
-│   └── tokenization.py
+│   └── embeddings.py
 └── registry.py
 ```
 

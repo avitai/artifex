@@ -18,14 +18,13 @@ The canonical public entry points are:
 
 ```text
 generative_models/
-├── core/          # shared protocols, configuration, sampling, evaluation
+├── core/          # shared configuration, layers, losses, distributions, sampling
 ├── factory/       # typed model creation
 ├── models/        # model family implementations
 ├── modalities/    # modality adaptation
 ├── extensions/    # domain-specific runtime extensions
 ├── training/      # trainers and optimizer/scheduler factories
-├── inference/     # inference helpers
-└── scaling/       # sharding and scaling utilities
+└── inference/     # inference helpers
 ```
 
 ## Creating A Model
