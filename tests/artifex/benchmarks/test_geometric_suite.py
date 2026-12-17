@@ -58,7 +58,7 @@ def sample_config(tmp_path):
 
     eval_config = EvaluationConfig(
         name="test_geometric_eval",
-        metrics=["1nn_accuracy", "coverage", "chamfer_distance"],
+        metrics=("1nn_accuracy", "coverage", "chamfer_distance"),
         metric_params={
             "1nn_accuracy": {"k": 1},
             "coverage": {"threshold": 0.01},
@@ -185,7 +185,7 @@ class TestPointCloudMetrics:
         # Create evaluation configuration
         eval_config = EvaluationConfig(
             name="test_point_cloud_metrics",
-            metrics=["1nn_accuracy", "coverage", "chamfer_distance"],
+            metrics=("1nn_accuracy", "coverage", "chamfer_distance"),
             metric_params={
                 "point_cloud": {
                     "higher_is_better": True,
@@ -210,7 +210,7 @@ class TestPointCloudMetrics:
         """Test 1-NN accuracy computation."""
         eval_config = EvaluationConfig(
             name="test_1nn_accuracy",
-            metrics=["1nn_accuracy"],
+            metrics=("1nn_accuracy",),
             metric_params={"point_cloud": {"higher_is_better": True}},
             eval_batch_size=32,
         )
@@ -230,7 +230,7 @@ class TestPointCloudMetrics:
         """Test Chamfer distance computation."""
         eval_config = EvaluationConfig(
             name="test_chamfer_distance",
-            metrics=["chamfer_distance"],
+            metrics=("chamfer_distance",),
             metric_params={"point_cloud": {"higher_is_better": False}},
             eval_batch_size=32,
         )
@@ -250,7 +250,7 @@ class TestPointCloudMetrics:
         """Test coverage metric computation."""
         eval_config = EvaluationConfig(
             name="test_coverage",
-            metrics=["coverage"],
+            metrics=("coverage",),
             metric_params={"point_cloud": {"higher_is_better": True, "coverage_threshold": 0.5}},
             eval_batch_size=32,
         )
@@ -268,7 +268,7 @@ class TestPointCloudMetrics:
         """Test geometric fidelity computation."""
         eval_config = EvaluationConfig(
             name="test_geometric_fidelity",
-            metrics=["geometric_fidelity"],
+            metrics=("geometric_fidelity",),
             metric_params={"point_cloud": {"higher_is_better": True}},
             eval_batch_size=32,
         )
@@ -286,13 +286,13 @@ class TestPointCloudMetrics:
         """Test complete metrics computation."""
         eval_config = EvaluationConfig(
             name="test_complete_metrics",
-            metrics=[
+            metrics=(
                 "1nn_accuracy",
                 "coverage",
                 "chamfer_distance",
                 "geometric_fidelity",
                 "earth_movers_distance",
-            ],
+            ),
             metric_params={"point_cloud": {"higher_is_better": True}},
             eval_batch_size=32,
         )
@@ -319,7 +319,7 @@ class TestPointCloudMetrics:
         """Test combined metric score computation."""
         eval_config = EvaluationConfig(
             name="test_combined_metric",
-            metrics=["1nn_accuracy", "coverage", "chamfer_distance"],
+            metrics=("1nn_accuracy", "coverage", "chamfer_distance"),
             metric_params={"point_cloud": {"higher_is_better": True}},
             eval_batch_size=32,
         )
@@ -400,7 +400,7 @@ class TestPointCloudGenerationBenchmark:
         )
         eval_config = EvaluationConfig(
             name="test_geometric_eval",
-            metrics=["1nn_accuracy", "coverage", "chamfer_distance"],
+            metrics=("1nn_accuracy", "coverage", "chamfer_distance"),
             metric_params={
                 "1nn_accuracy": {"k": 1},
                 "coverage": {"threshold": 0.01},
@@ -532,7 +532,7 @@ class TestGeometricBenchmarkSuite:
 
         eval_config = EvaluationConfig(
             name="test_geometric_eval",
-            metrics=["1nn_accuracy", "coverage", "chamfer_distance"],
+            metrics=("1nn_accuracy", "coverage", "chamfer_distance"),
             metric_params={
                 "1nn_accuracy": {"k": 1},
                 "coverage": {"threshold": 0.01},
@@ -604,7 +604,7 @@ class TestGeometricBenchmarkSuite:
 
         eval_config = EvaluationConfig(
             name="test_geometric_eval",
-            metrics=["1nn_accuracy", "coverage", "chamfer_distance"],
+            metrics=("1nn_accuracy", "coverage", "chamfer_distance"),
             metric_params={
                 "1nn_accuracy": {"k": 1},
                 "coverage": {"threshold": 0.01},
@@ -677,7 +677,7 @@ class TestGeometricBenchmarkSuite:
         # Create proper evaluation configuration
         eval_config = EvaluationConfig(
             name="test_point_cloud_metrics",
-            metrics=["1nn_accuracy", "coverage", "chamfer_distance"],
+            metrics=("1nn_accuracy", "coverage", "chamfer_distance"),
             metric_params={
                 "1nn_accuracy": {"k": 1},
                 "coverage": {"threshold": 0.01},

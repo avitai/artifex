@@ -30,12 +30,12 @@ def simple_modality_config():
     """Simple tabular modality config for testing."""
     return TabularModalityConfig(
         num_features=5,
-        numerical_features=["age", "income"],
-        categorical_features=["category"],
-        ordinal_features=["education"],
-        binary_features=["is_member"],
+        numerical_features=("age", "income"),
+        categorical_features=("category",),
+        ordinal_features=("education",),
+        binary_features=("is_member",),
         categorical_vocab_sizes={"category": 4},
-        ordinal_orders={"education": ["high_school", "bachelor", "master", "phd"]},
+        ordinal_orders={"education": ("high_school", "bachelor", "master", "phd")},
         normalization_type="standard",
         handle_missing="impute",
         max_categorical_cardinality=10,

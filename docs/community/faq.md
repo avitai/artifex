@@ -113,9 +113,13 @@ See [Distributed Training](../user-guide/advanced/distributed.md).
 **A**: Checkpoints are saved automatically by the Trainer. Configure frequency:
 
 ```python
+from artifex.generative_models.core.configuration import OptimizerConfig, TrainingConfig
+
 training_config = TrainingConfig(
+    name="training",
+    optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-3),
     num_epochs=100,
-    checkpoint_every=1000,  # Save every 1000 steps
+    save_frequency=1000,  # Save every 1000 steps
 )
 ```
 

@@ -169,10 +169,11 @@ class TestNetworkTypeDispatch:
     def test_invalid_network_type_raises_error(self, rngs):
         """Test that invalid network_type raises error."""
         # The validation should happen at config creation time
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="network_type"):
             EnergyNetworkConfig(
                 name="test",
                 hidden_dims=(32,),
+                activation="gelu",
                 network_type="invalid",
             )
 

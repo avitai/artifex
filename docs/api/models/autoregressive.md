@@ -28,14 +28,23 @@ model = AutoregressiveModel(
 ### Configuration
 
 ```python
-from artifex.generative_models.core.configuration import AutoregressiveConfig
+from artifex.generative_models.core.configuration import (
+    TransformerConfig,
+    TransformerNetworkConfig,
+)
 
-config = AutoregressiveConfig(
+config = TransformerConfig(
     name="autoregressive_model",
     sequence_length=256,
     vocab_size=10000,
-    hidden_dim=512,
     num_layers=6,
+    network=TransformerNetworkConfig(
+        name="transformer_network",
+        hidden_dims=(512,),
+        activation="gelu",
+        embed_dim=512,
+        num_heads=8,
+    ),
 )
 ```
 

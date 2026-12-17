@@ -32,8 +32,7 @@ class InferenceConfig(BaseConfig):
         device: Device to run inference on (cpu, cuda, or tpu)
     """
 
-    # Required field — uses None sentinel (dataclass ordering constraint)
-    checkpoint_path: str = None  # type: ignore[assignment]  # validated in __post_init__
+    checkpoint_path: str
 
     # Optional fields with defaults
     output_dir: str = "./outputs"
@@ -45,8 +44,8 @@ class InferenceConfig(BaseConfig):
         """Validate all fields."""
         super(InferenceConfig, self).__post_init__()
 
-        if self.checkpoint_path is None:
-            raise ValueError("checkpoint_path is required and cannot be None")
+        if not self.checkpoint_path:
+            raise ValueError("checkpoint_path cannot be empty")
 
         validate_positive_int(self.batch_size, "batch_size")
         validate_positive_int(self.num_samples, "num_samples")

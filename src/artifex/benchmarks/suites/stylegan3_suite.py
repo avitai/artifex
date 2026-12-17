@@ -154,7 +154,7 @@ class StyleGAN3Benchmark(BenchmarkBase):
         # Convert to EvaluationConfig for metrics and parent class
         self.eval_config = EvaluationConfig(
             name="stylegan3_benchmark",
-            metrics=["fid", "style_mixing", "equivariance"],
+            metrics=("fid", "style_mixing", "equivariance"),
             metric_params={
                 "fid": {
                     "target": config.fid_target,
@@ -201,11 +201,10 @@ class StyleGAN3Benchmark(BenchmarkBase):
         # Initialize metrics
         metrics_config = EvaluationConfig(
             name="stylegan3_metrics",
-            metrics=["fid", "lpips", "is_score"],
+            metrics=("fid", "lpips", "is_score"),
             metric_params={
                 "fid": {"mock_inception": True, "demo_mode": True},
                 "lpips": {"mock_implementation": True, "demo_mode": True},
-                "demo_mode": True,
             },
             eval_batch_size=config.batch_size,
             metadata={"demo_mode": True},

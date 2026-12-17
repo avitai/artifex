@@ -433,7 +433,6 @@ Artifex's `VAE` class combines encoder + decoder with:
         decoder=decoder_config,
         encoder_type="dense",  # MLP encoder
         kl_weight=1.0,  # Standard VAE (β=1), increase for β-VAE
-        reconstruction_loss_type="mse",
     )
 
     model = VAE(config=vae_config, rngs=rngs)
@@ -651,7 +650,6 @@ vae_config = VAEConfig(
     decoder=decoder_config,
     encoder_type="dense",
     kl_weight=1.0,
-    reconstruction_loss_type="mse",
 )
 
 # Create model with config

@@ -4,7 +4,7 @@ Based on the paper "Conditional Generative Adversarial Nets" by Mirza & Osindero
 and the reference implementation from https://github.com/Lornatang/conditional_gan
 """
 
-from typing import Any, cast
+from typing import Any
 
 import flax.nnx as nnx
 import jax
@@ -436,22 +436,18 @@ class ConditionalGAN(nnx.Module):
         if not isinstance(config, ConditionalGANConfig):
             raise TypeError(f"config must be ConditionalGANConfig, got {type(config).__name__}")
 
-        # Extract nested configs (already validated by ConditionalGANConfig)
-        gen_config = cast(ConditionalGeneratorConfig, config.generator)
-        disc_config = cast(ConditionalDiscriminatorConfig, config.discriminator)
-
         # Create conditional generator with config object
-        self.generator = ConditionalGenerator(config=gen_config, rngs=rngs)
+        self.generator = ConditionalGenerator(config=config.generator, rngs=rngs)
 
         # Create conditional discriminator with config object
-        self.discriminator = ConditionalDiscriminator(config=disc_config, rngs=rngs)
+        self.discriminator = ConditionalDiscriminator(config=config.discriminator, rngs=rngs)
 
         # Store RNGs for sampling
         self.rngs = rngs
 
         # Store configuration (extract from nested configs via composition)
-        self.num_classes = gen_config.conditional.num_classes
-        self.latent_dim = gen_config.latent_dim
+        self.num_classes = config.generator.conditional.num_classes
+        self.latent_dim = config.generator.latent_dim
         self.config = config
 
     def generate(

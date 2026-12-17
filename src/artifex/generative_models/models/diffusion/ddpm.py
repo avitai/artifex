@@ -58,7 +58,7 @@ class DDPMModel(DiffusionModel):
             self.in_channels = 1
 
         if (
-            backbone is None
+            config.backbone is not None
             and len(config.input_shape) == 3
             and hasattr(config.backbone, "in_channels")
         ):

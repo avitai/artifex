@@ -194,10 +194,10 @@ def create_synthetic_tabular_dataset(
     num_ordinal = int(num_features * ordinal_ratio)
     num_binary = num_features - num_numerical - num_categorical - num_ordinal
 
-    numerical_features = [f"num_{i}" for i in range(num_numerical)]
-    categorical_features = [f"cat_{i}" for i in range(num_categorical)]
-    ordinal_features = [f"ord_{i}" for i in range(num_ordinal)]
-    binary_features = [f"bin_{i}" for i in range(num_binary)]
+    numerical_features = tuple(f"num_{i}" for i in range(num_numerical))
+    categorical_features = tuple(f"cat_{i}" for i in range(num_categorical))
+    ordinal_features = tuple(f"ord_{i}" for i in range(num_ordinal))
+    binary_features = tuple(f"bin_{i}" for i in range(num_binary))
 
     categorical_vocab_sizes: dict[str, int] = {}
     if "config" in rngs:
@@ -210,19 +210,14 @@ def create_synthetic_tabular_dataset(
         vocab_size = jax.random.randint(feature_key, (), 2, max_categorical_cardinality + 1)
         categorical_vocab_sizes[feature] = int(vocab_size)
 
-    ordinal_orders: dict[str, list[str]] = {}
+    ordinal_orders: dict[str, tuple[str, ...]] = {}
     for i, feature in enumerate(ordinal_features):
         if i % 3 == 0:
-            ordinal_orders[feature] = ["poor", "fair", "good", "excellent"]
+            ordinal_orders[feature] = ("poor", "fair", "good", "excellent")
         elif i % 3 == 1:
-            ordinal_orders[feature] = ["small", "medium", "large"]
+            ordinal_orders[feature] = ("small", "medium", "large")
         else:
-            ordinal_orders[feature] = [
-                "high_school",
-                "bachelor",
-                "master",
-                "phd",
-            ]
+            ordinal_orders[feature] = ("high_school", "bachelor", "master", "phd")
 
     modality_config = TabularModalityConfig(
         num_features=num_features,
@@ -267,12 +262,12 @@ def create_simple_tabular_dataset(
     """
     modality_config = TabularModalityConfig(
         num_features=5,
-        numerical_features=["age", "income"],
-        categorical_features=["category"],
-        ordinal_features=["education"],
-        binary_features=["is_member"],
+        numerical_features=("age", "income"),
+        categorical_features=("category",),
+        ordinal_features=("education",),
+        binary_features=("is_member",),
         categorical_vocab_sizes={"category": 4},
-        ordinal_orders={"education": ["high_school", "bachelor", "master", "phd"]},
+        ordinal_orders={"education": ("high_school", "bachelor", "master", "phd")},
         normalization_type="standard",
         handle_missing="impute",
         max_categorical_cardinality=10,

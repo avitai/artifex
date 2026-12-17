@@ -355,21 +355,17 @@ class LSGAN(nnx.Module):
         # Store loss type for later use
         self.loss_type = "least_squares"
 
-        # Extract nested configs (already validated by LSGANConfig.__post_init__)
-        gen_config: ConvGeneratorConfig = config.generator  # type: ignore
-        disc_config: ConvDiscriminatorConfig = config.discriminator  # type: ignore
-
         # Create generator with config
-        self.generator = LSGANGenerator(config=gen_config, rngs=rngs)
+        self.generator = LSGANGenerator(config=config.generator, rngs=rngs)
 
         # Create discriminator with config
-        self.discriminator = LSGANDiscriminator(config=disc_config, rngs=rngs)
+        self.discriminator = LSGANDiscriminator(config=config.discriminator, rngs=rngs)
 
         # Store LSGAN-specific parameters from config
         self.a = config.a
         self.b = config.b
         self.c = config.c
-        self.latent_dim = gen_config.latent_dim
+        self.latent_dim = config.generator.latent_dim
         self.config = config
 
     def generator_loss(

@@ -22,7 +22,7 @@ Backbone System (Principle #4 compliant):
 from __future__ import annotations
 
 import dataclasses
-from typing import cast, Final, Literal
+from typing import Any, Final, get_args, Literal, Self
 
 from artifex.generative_models.core.configuration.backbone_config import (
     BackboneConfig,
@@ -31,7 +31,7 @@ from artifex.generative_models.core.configuration.backbone_config import (
     UNet2DConditionBackboneConfig,
     UNetBackboneConfig,
 )
-from artifex.generative_models.core.configuration.base_dataclass import BaseConfig
+from artifex.generative_models.core.configuration.base_dataclass import BaseConfig, load_by_tag
 from artifex.generative_models.core.configuration.network_configs import (
     DecoderConfig,
     EncoderConfig,
@@ -163,9 +163,11 @@ class DiffusionConfig(BaseConfig):
         )
     """
 
-    # Nested configurations (backbone may be None when an external nnx.Module is injected)
-    backbone: BackboneConfig | None = None
-    noise_schedule: NoiseScheduleConfig = dataclasses.field(default=None)  # type: ignore
+    model_type: Literal["diffusion"] = dataclasses.field(default="diffusion", init=False)
+
+    # None when the model is given its backbone as a module
+    backbone: BackboneConfig | None
+    noise_schedule: NoiseScheduleConfig
 
     # Diffusion-specific parameters
     input_shape: tuple[int, ...] = (32, 32, 3)  # (H, W, C) - JAX convention
@@ -180,9 +182,6 @@ class DiffusionConfig(BaseConfig):
             TypeError: If nested configs have wrong type
         """
         super(DiffusionConfig, self).__post_init__()
-
-        if self.noise_schedule is None:
-            raise ValueError("noise_schedule config is required")
 
         # Validate backbone type when provided - must be a BackboneConfig with backbone_type
         valid_backbone_types = (
@@ -220,53 +219,13 @@ class DiffusionConfig(BaseConfig):
             validate_positive_float(self.snr_gamma, "snr_gamma")
 
     @classmethod
-    def from_dict(cls, data: dict) -> "DiffusionConfig":
-        """Create DiffusionConfig from dictionary with proper nested config handling.
-
-        Uses backbone_type discriminator to determine which backbone config to create.
-
-        Args:
-            data: Dictionary representation of the config
-
-        Returns:
-            DiffusionConfig instance
-
-        Raises:
-            ValueError: If backbone_type is missing or invalid
-        """
-        data = dict(data)
-
-        # Convert backbone field if it's a dict
-        if "backbone" in data and isinstance(data["backbone"], dict):
-            backbone_data = data["backbone"]
-            backbone_type = backbone_data.get("backbone_type")
-
-            if backbone_type is None:
-                raise ValueError(
-                    "backbone dict must have 'backbone_type' field "
-                    "(one of: 'unet', 'dit', 'unet2d_condition', 'unet_1d')"
-                )
-
-            # Dispatch based on backbone_type discriminator
-            if backbone_type == "unet":
-                data["backbone"] = UNetBackboneConfig.from_dict(backbone_data)
-            elif backbone_type == "dit":
-                data["backbone"] = DiTBackboneConfig.from_dict(backbone_data)
-            elif backbone_type == "unet2d_condition":
-                data["backbone"] = UNet2DConditionBackboneConfig.from_dict(backbone_data)
-            elif backbone_type == "unet_1d":
-                data["backbone"] = UNet1DBackboneConfig.from_dict(backbone_data)
-            else:
-                raise ValueError(
-                    f"Unknown backbone_type: '{backbone_type}'. "
-                    f"Must be one of: 'unet', 'dit', 'unet2d_condition', 'unet_1d'"
-                )
-
-        # Convert noise_schedule field if it's a dict
-        if "noise_schedule" in data and isinstance(data["noise_schedule"], dict):
-            data["noise_schedule"] = NoiseScheduleConfig.from_dict(data["noise_schedule"])
-
-        return super(DiffusionConfig, cls).from_dict(data)
+    def from_dict(cls, config_dict: dict[str, Any]) -> Self:
+        """Load the config, with the backbone class its ``backbone_type`` names."""
+        backbone = config_dict.get("backbone")
+        if isinstance(backbone, dict):
+            loaded = load_by_tag(backbone, "backbone_type", get_args(BackboneConfig))
+            config_dict = config_dict | {"backbone": loaded}
+        return super(DiffusionConfig, cls).from_dict(config_dict)
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -291,7 +250,7 @@ class ConditionalDiffusionConfig(DiffusionConfig):
     """
 
     # Conditioning-specific parameters
-    conditioning_dim: int = 0  # Dummy default for field ordering
+    conditioning_dim: int
 
     def __post_init__(self) -> None:
         """Validate configuration after initialization."""
@@ -322,6 +281,8 @@ class DDPMConfig(DiffusionConfig):
             clip_denoised=True,
         )
     """
+
+    model_type: Literal["ddpm"] = dataclasses.field(default="ddpm", init=False)
 
     # DDPM-specific parameters
     loss_type: str = "mse"
@@ -371,6 +332,8 @@ class DDIMConfig(DDPMConfig):
         )
     """
 
+    model_type: Literal["ddim"] = dataclasses.field(default="ddim", init=False)
+
     # DDIM-specific parameters
     eta: float = 0.0
     num_inference_steps: int = 50
@@ -417,6 +380,10 @@ class ScoreDiffusionConfig(DiffusionConfig):
             sigma_max=50.0,
         )
     """
+
+    model_type: Literal["score_diffusion"] = dataclasses.field(
+        default="score_diffusion", init=False
+    )
 
     # Score-based diffusion parameters
     sigma_min: float = 0.01
@@ -479,9 +446,13 @@ class LatentDiffusionConfig(DDPMConfig):
         )
     """
 
-    # Latent diffusion specific nested configs
-    encoder: EncoderConfig = dataclasses.field(default=None)  # type: ignore
-    decoder: DecoderConfig = dataclasses.field(default=None)  # type: ignore
+    model_type: Literal["latent_diffusion"] = dataclasses.field(
+        default="latent_diffusion", init=False
+    )
+
+    backbone: BackboneConfig
+    encoder: EncoderConfig
+    decoder: DecoderConfig
 
     # Latent diffusion parameters
     latent_scale_factor: float = 0.18215
@@ -491,19 +462,15 @@ class LatentDiffusionConfig(DDPMConfig):
 
         Raises:
             ValueError: If any validation fails
-            TypeError: If encoder or decoder have wrong type
+            TypeError: If the backbone, encoder or decoder have the wrong type
         """
         super(LatentDiffusionConfig, self).__post_init__()
 
-        # Validate required nested configs
-        if self.backbone is None:
-            raise ValueError("backbone config is required")
-        if self.encoder is None:
-            raise ValueError("encoder config is required")
-        if self.decoder is None:
-            raise ValueError("decoder config is required")
-
-        # Validate types
+        # The base config accepts a missing backbone, for a module given to the model
+        if not isinstance(self.backbone, get_args(BackboneConfig)):
+            raise TypeError(
+                f"backbone must be a BackboneConfig, got {type(self.backbone).__name__}"
+            )
         if not isinstance(self.encoder, EncoderConfig):
             raise TypeError(f"encoder must be EncoderConfig, got {type(self.encoder).__name__}")
         if not isinstance(self.decoder, DecoderConfig):
@@ -518,29 +485,6 @@ class LatentDiffusionConfig(DDPMConfig):
 
         # Validate latent_scale_factor
         validate_positive_float(self.latent_scale_factor, "latent_scale_factor")
-
-    @classmethod
-    def from_dict(cls, data: dict) -> "LatentDiffusionConfig":
-        """Create LatentDiffusionConfig from dictionary.
-
-        Args:
-            data: Dictionary representation of the config
-
-        Returns:
-            LatentDiffusionConfig instance
-        """
-        data = dict(data)
-
-        # Convert encoder field if it's a dict
-        if "encoder" in data and isinstance(data["encoder"], dict):
-            data["encoder"] = EncoderConfig.from_dict(data["encoder"])
-
-        # Convert decoder field if it's a dict
-        if "decoder" in data and isinstance(data["decoder"], dict):
-            data["decoder"] = DecoderConfig.from_dict(data["decoder"])
-
-        # Let parent handle backbone and noise_schedule
-        return cast("LatentDiffusionConfig", super(LatentDiffusionConfig, cls).from_dict(data))
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -575,8 +519,7 @@ class DiTConfig(BaseConfig):
         )
     """
 
-    # Required nested config
-    noise_schedule: NoiseScheduleConfig = dataclasses.field(default=None)  # type: ignore
+    noise_schedule: NoiseScheduleConfig
 
     # DiT architecture parameters
     patch_size: int = 2
@@ -603,8 +546,6 @@ class DiTConfig(BaseConfig):
         super(DiTConfig, self).__post_init__()
 
         # Validate noise_schedule
-        if self.noise_schedule is None:
-            raise ValueError("noise_schedule config is required")
         if not isinstance(self.noise_schedule, NoiseScheduleConfig):
             raise TypeError(
                 f"noise_schedule must be NoiseScheduleConfig, "
@@ -637,24 +578,6 @@ class DiTConfig(BaseConfig):
             raise ValueError("input_shape cannot be empty")
         validate_positive_tuple(self.input_shape, "input_shape")
 
-    @classmethod
-    def from_dict(cls, data: dict) -> "DiTConfig":
-        """Create DiTConfig from dictionary.
-
-        Args:
-            data: Dictionary representation of the config
-
-        Returns:
-            DiTConfig instance
-        """
-        data = dict(data)
-
-        # Convert noise_schedule field if it's a dict
-        if "noise_schedule" in data and isinstance(data["noise_schedule"], dict):
-            data["noise_schedule"] = NoiseScheduleConfig.from_dict(data["noise_schedule"])
-
-        return super(DiTConfig, cls).from_dict(data)
-
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class StableDiffusionConfig(LatentDiffusionConfig):
@@ -684,10 +607,14 @@ class StableDiffusionConfig(LatentDiffusionConfig):
         )
     """
 
-    backbone: UNet2DConditionBackboneConfig = dataclasses.field(default=None)  # type: ignore
+    model_type: Literal["stable_diffusion"] = dataclasses.field(
+        default="stable_diffusion", init=False
+    )
+
+    backbone: UNet2DConditionBackboneConfig
 
     # Text conditioning parameters
-    text_embedding_dim: int = 512
+    text_embedding_dim: int = 768
     text_max_length: int = 77
     vocab_size: int = 10000
 

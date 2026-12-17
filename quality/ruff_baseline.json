@@ -165,25 +165,16 @@
       "ANN001": 8,
       "ANN201": 1,
       "C901": 1,
-      "PLR0911": 2,
+      "PLR0911": 1,
       "PLR0912": 1,
       "PTH123": 1,
       "T201": 34
-    },
-    "src/artifex/generative_models/core/configuration/base_dataclass.py": {
-      "PTH123": 2,
-      "RET505": 1
     },
     "src/artifex/generative_models/core/configuration/distributed_config.py": {
       "C901": 1
     },
     "src/artifex/generative_models/core/configuration/energy_config.py": {
-      "B007": 1,
-      "RET504": 1
-    },
-    "src/artifex/generative_models/core/configuration/gan_config.py": {
-      "C901": 1,
-      "PLR0912": 1
+      "B007": 1
     },
     "src/artifex/generative_models/core/configuration/management/templates.py": {
       "ANN204": 1,
@@ -440,7 +431,7 @@
       "ANN003": 4,
       "ANN204": 1,
       "ARG002": 2,
-      "RET505": 2
+      "RET505": 1
     },
     "src/artifex/generative_models/modalities/audio/datasets.py": {
       "RET505": 1
@@ -614,7 +605,7 @@
       "ANN204": 1,
       "ARG002": 2,
       "RET504": 1,
-      "RET505": 2
+      "RET505": 1
     },
     "src/artifex/generative_models/models/audio/diffusion.py": {
       "ANN204": 1,

@@ -49,7 +49,6 @@ class PointCloudModel(GeometricModel):
         super().__init__(config, extensions=extensions, rngs=rngs)
 
         network = config.network
-        assert network is not None
 
         # Extract configuration parameters from dataclass config
         self.embed_dim = network.embed_dim

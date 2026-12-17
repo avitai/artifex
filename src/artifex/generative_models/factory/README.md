@@ -31,12 +31,14 @@ encoder = EncoderConfig(
     input_shape=(28, 28, 1),
     latent_dim=32,
     hidden_dims=(256, 128),
+    activation="relu",
 )
 decoder = DecoderConfig(
     name="vae_decoder",
     output_shape=(28, 28, 1),
     latent_dim=32,
     hidden_dims=(128, 256),
+    activation="relu",
 )
 config = VAEConfig(
     name="mnist_vae",

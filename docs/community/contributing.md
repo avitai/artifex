@@ -186,12 +186,14 @@ def test_vae_creation():
         input_shape=(28, 28, 1),
         latent_dim=10,
         hidden_dims=(64, 32),
+        activation="relu",
     )
     decoder = DecoderConfig(
         name="decoder",
         latent_dim=10,
         output_shape=(28, 28, 1),
         hidden_dims=(32, 64),
+        activation="relu",
     )
     config = VAEConfig(name="vae", encoder=encoder, decoder=decoder)
 

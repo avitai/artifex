@@ -1,7 +1,6 @@
 """Reusable CLI functions for configuration management."""
 
 import dataclasses
-import enum
 import json
 import sys
 from pathlib import Path
@@ -31,7 +30,10 @@ from artifex.configs.utils.error_handling import (
     ConfigError,
     ConfigValidationError,
 )
-from artifex.generative_models.core.configuration.base_dataclass import ConfigDocument
+from artifex.generative_models.core.configuration.base_dataclass import (
+    ConfigDocument,
+    to_plain_data,
+)
 from artifex.generative_models.core.configuration.management.versioning import (
     ConfigVersion,
     ConfigVersionRegistry,
@@ -112,31 +114,12 @@ def _parse_template_params(params: list[str]) -> dict[str, Any]:
     return parsed_params
 
 
-def _normalize_for_output(value: Any) -> Any:
-    """Normalize config values for YAML/JSON output."""
-    if isinstance(value, ConfigDocument):
-        return _normalize_for_output(value.to_dict())
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return _normalize_for_output(dataclasses.asdict(value))
-    if isinstance(value, dict):
-        return {key: _normalize_for_output(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_normalize_for_output(item) for item in value]
-    if isinstance(value, tuple):
-        return [_normalize_for_output(item) for item in value]
-    if isinstance(value, Path):
-        return str(value)
-    if isinstance(value, enum.Enum):
-        return value.value
-    return value
-
-
 def _serialize_config_data(config_data: Any, output_format: str) -> str:
     """Serialize typed config data to YAML or JSON."""
     if output_format not in _OUTPUT_FORMATS:
         raise ValueError(f"Unsupported output format: {output_format}")
 
-    normalized = _normalize_for_output(config_data)
+    normalized = to_plain_data(config_data)
     if output_format == "yaml":
         return yaml.safe_dump(normalized, default_flow_style=False, sort_keys=False)
     return json.dumps(normalized, indent=2)

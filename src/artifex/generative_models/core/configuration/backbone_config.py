@@ -29,10 +29,10 @@ BackboneTypeLiteral = Literal["unet", "dit", "unet2d_condition", "unet_1d"]
 class UNetBackboneConfig(BaseNetworkConfig):
     """Configuration for the retained convolutional U-Net diffusion backbone."""
 
-    backbone_type: Literal["unet"] = "unet"
+    backbone_type: Literal["unet"] = dataclasses.field(default="unet", init=False)
 
-    in_channels: int = 0
-    out_channels: int = 0
+    in_channels: int
+    out_channels: int
 
     time_embedding_dim: int = 128
     num_res_blocks: int = 2
@@ -67,7 +67,7 @@ class DiTBackboneConfig(BaseConfig):
     and explicit image-channel ownership.
     """
 
-    backbone_type: Literal["dit"] = "dit"
+    backbone_type: Literal["dit"] = dataclasses.field(default="dit", init=False)
 
     img_size: int = 32
     patch_size: int = 2
@@ -113,9 +113,11 @@ class DiTBackboneConfig(BaseConfig):
 class UNet2DConditionBackboneConfig(BaseConfig):
     """Configuration for the retained text-conditioned UNet backbone."""
 
-    backbone_type: Literal["unet2d_condition"] = "unet2d_condition"
+    backbone_type: Literal["unet2d_condition"] = dataclasses.field(
+        default="unet2d_condition", init=False
+    )
 
-    hidden_dims: tuple[int, ...] = ()
+    hidden_dims: tuple[int, ...]
     in_channels: int = 4
     out_channels: int = 4
     cross_attention_dim: int = 768
@@ -152,7 +154,7 @@ class UNet2DConditionBackboneConfig(BaseConfig):
 class UNet1DBackboneConfig(BaseNetworkConfig):
     """Configuration for the retained 1D UNet diffusion backbone."""
 
-    backbone_type: Literal["unet_1d"] = "unet_1d"
+    backbone_type: Literal["unet_1d"] = dataclasses.field(default="unet_1d", init=False)
 
     in_channels: int = 1
     time_embedding_dim: int = 128

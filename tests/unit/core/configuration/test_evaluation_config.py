@@ -81,14 +81,20 @@ class TestEvaluationConfigValidation:
     """Test EvaluationConfig validation."""
 
     def test_metrics_required(self):
-        """Test that metrics is required (validated in __post_init__)."""
-        with pytest.raises(ValueError, match="metrics cannot be empty"):
+        """Test that metrics is required."""
+        with pytest.raises(TypeError, match="required keyword-only argument: 'metrics'"):
             EvaluationConfig(name="test")
 
     def test_metrics_empty_tuple(self):
         """Test that empty metrics tuple is caught."""
         with pytest.raises(ValueError, match="metrics cannot be empty"):
             EvaluationConfig(name="test", metrics=())
+
+    @pytest.mark.parametrize("setting", [{"demo_mode": True}, {"higher_is_better": False}])
+    def test_metric_params_are_grouped_by_metric(self, setting):
+        """A setting given outside its metric is refused, not ignored."""
+        with pytest.raises(TypeError, match=f"metric_params.*{next(iter(setting))}"):
+            EvaluationConfig(name="test", metrics=("fid",), metric_params={"fid": {}, **setting})
 
     def test_eval_batch_size_zero(self):
         """Test that zero eval_batch_size is invalid."""

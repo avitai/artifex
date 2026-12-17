@@ -111,17 +111,7 @@ class StyleMixingMetric(MetricBase):
             modality="image",
             higher_is_better=True,
         )
-        demo_mode = bool(getattr(config, "metadata", {}).get("demo_mode", False)) or (
-            demo_mode_from_mapping(config.metric_params)
-        )
-        require_demo_mode(
-            enabled=demo_mode,
-            component="StyleMixingMetric",
-            detail=(
-                "This retained StyleGAN benchmark metric stack is demo-only and uses lightweight "
-                "local evaluation backends rather than a benchmark-grade runtime."
-            ),
-        )
+        _require_style_demo_mode(config, "StyleMixingMetric")
         self._lpips = _create_lpips(rngs)
 
     def compute(self, real_data, generated_data, **kwargs) -> dict[str, float]:
@@ -226,17 +216,7 @@ class FewShotAdaptationMetric(MetricBase):
             modality="image",
             higher_is_better=True,
         )
-        demo_mode = bool(getattr(config, "metadata", {}).get("demo_mode", False)) or (
-            demo_mode_from_mapping(config.metric_params)
-        )
-        require_demo_mode(
-            enabled=demo_mode,
-            component="FewShotAdaptationMetric",
-            detail=(
-                "This retained StyleGAN benchmark metric stack is demo-only and uses lightweight "
-                "local evaluation backends rather than a benchmark-grade runtime."
-            ),
-        )
+        _require_style_demo_mode(config, "FewShotAdaptationMetric")
         self._fid_feature = InceptionV3Feature(rngs=rngs)
         self._lpips = _create_lpips(rngs)
 
@@ -389,17 +369,7 @@ class EquivarianceMetric(MetricBase):
             modality="image",
             higher_is_better=True,
         )
-        demo_mode = bool(getattr(config, "metadata", {}).get("demo_mode", False)) or (
-            demo_mode_from_mapping(config.metric_params)
-        )
-        require_demo_mode(
-            enabled=demo_mode,
-            component="EquivarianceMetric",
-            detail=(
-                "This retained StyleGAN benchmark metric stack is demo-only and uses lightweight "
-                "local evaluation backends rather than a benchmark-grade runtime."
-            ),
-        )
+        _require_style_demo_mode(config, "EquivarianceMetric")
         self._lpips = _create_lpips(rngs)
 
     def compute(self, real_data, generated_data, **kwargs) -> dict[str, float]:
@@ -515,17 +485,7 @@ class StyleGANMetrics(MetricBase):
             modality="image",
             higher_is_better=True,
         )
-        demo_mode = bool(getattr(config, "metadata", {}).get("demo_mode", False)) or (
-            demo_mode_from_mapping(config.metric_params)
-        )
-        require_demo_mode(
-            enabled=demo_mode,
-            component="StyleGANMetrics",
-            detail=(
-                "This retained StyleGAN benchmark metric stack is demo-only and uses lightweight "
-                "local evaluation backends rather than a benchmark-grade runtime."
-            ),
-        )
+        _require_style_demo_mode(config, "StyleGANMetrics")
         self.fid_feature = InceptionV3Feature(rngs=rngs)
         fid_config = _make_style_config("fid", higher_is_better=False)
         self.fid_metric = FIDMetric(rngs=rngs, config=fid_config)
@@ -674,29 +634,29 @@ def _create_lpips(rngs: nnx.Rngs) -> _StyleLPIPS:
     return _StyleLPIPS(rngs=rngs)
 
 
+def _require_style_demo_mode(config: EvaluationConfig, component: str) -> None:
+    """Refuse a style metric unless ``config.metadata`` opts into the demo backends."""
+    require_demo_mode(
+        enabled=demo_mode_from_mapping(config.metadata),
+        component=component,
+        detail=(
+            "This retained StyleGAN benchmark metric stack is demo-only and uses lightweight "
+            "local evaluation backends rather than a benchmark-grade runtime."
+        ),
+    )
+
+
 def _make_style_config(name: str, *, higher_is_better: bool = True) -> EvaluationConfig:
     """Create a minimal EvaluationConfig for a style metric."""
-    metric_params: dict[str, object] = {"higher_is_better": higher_is_better, "demo_mode": True}
+    params: dict[str, object] = {"higher_is_better": higher_is_better, "demo_mode": True}
     if name == "fid":
-        metric_params = {
-            "fid": {
-                "higher_is_better": higher_is_better,
-                "mock_inception": True,
-                "demo_mode": True,
-            }
-        }
+        params["mock_inception"] = True
     elif name == "lpips":
-        metric_params = {
-            "lpips": {
-                "higher_is_better": higher_is_better,
-                "mock_implementation": True,
-                "demo_mode": True,
-            }
-        }
+        params["mock_implementation"] = True
     return EvaluationConfig(
         name=name,
-        metrics=[name],
-        metric_params=metric_params,
+        metrics=(name,),
+        metric_params={name: params},
         eval_batch_size=4,
         metadata={"demo_mode": True},
     )

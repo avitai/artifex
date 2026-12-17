@@ -224,25 +224,24 @@ from artifex.generative_models.modalities import AudioModality
 config = AudioModalityConfig(
     sample_rate=16000,
     duration=1.0,
-    n_mels=80,
-    hop_length=512,
-    normalize=True
 )
 
 # Create modality
 modality = AudioModality(config=config, rngs=rngs)
+print(modality.output_shape)  # (16000,): one second at 16 kHz
 
-# Process audio
-audio_data = jnp.array([...])  # Raw waveform
-processed = modality.process(audio_data)
+# Generate synthetic clips
+audio = modality.generate(n_samples=4, rngs=rngs)
+print(audio.shape)  # (4, 16000)
 ```
 
 **Key features:**
 
-- Waveform processing
-- Spectrogram computation
-- Sample rate conversion
-- Duration management
+- Waveform, mel spectrogram and STFT representations
+- Clip shapes computed from the sample rate and the duration
+- Synthetic clips for tests
+
+Spectrograms of a waveform come from [`SpectralAnalysis`](../modalities/audio.md).
 
 #### Multi-modal
 
@@ -657,16 +656,15 @@ config = ModalityConfig(
 ### Audio Configuration
 
 ```python
-from artifex.generative_models.core.configuration import AudioModalityConfig
+from artifex.generative_models.core.configuration import AudioModalityConfig, AudioRepresentation
 
 config = AudioModalityConfig(
     sample_rate=16000,
     duration=2.0,
-    n_mels=80,
+    n_mel_channels=80,
     n_fft=1024,
     hop_length=256,
-    normalize=True,
-    spectrogram_type="mel"  # or "stft"
+    representation=AudioRepresentation.MEL_SPECTROGRAM,  # or RAW_WAVEFORM, STFT
 )
 ```
 

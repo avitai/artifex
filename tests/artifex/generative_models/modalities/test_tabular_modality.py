@@ -39,12 +39,12 @@ def simple_config():
     """Create a simple tabular configuration for testing."""
     return TabularModalityConfig(
         num_features=5,
-        numerical_features=["age", "income"],
-        categorical_features=["category"],
-        ordinal_features=["education"],
-        binary_features=["is_member"],
+        numerical_features=("age", "income"),
+        categorical_features=("category",),
+        ordinal_features=("education",),
+        binary_features=("is_member",),
         categorical_vocab_sizes={"category": 4},
-        ordinal_orders={"education": ["high_school", "bachelor", "master", "phd"]},
+        ordinal_orders={"education": ("high_school", "bachelor", "master", "phd")},
         normalization_type="standard",
         handle_missing="impute",
         max_categorical_cardinality=10,
@@ -96,9 +96,9 @@ class TestTabularModalityConfig:
         # Valid configuration should pass
         config = TabularModalityConfig(
             num_features=3,
-            numerical_features=["num1"],
-            categorical_features=["cat1"],
-            binary_features=["bin1"],
+            numerical_features=("num1",),
+            categorical_features=("cat1",),
+            binary_features=("bin1",),
             categorical_vocab_sizes={"cat1": 5},
         )
         validated = config.validate_feature_consistency()
@@ -109,8 +109,8 @@ class TestTabularModalityConfig:
         with pytest.raises(ValueError, match="Feature names must be unique"):
             config = TabularModalityConfig(
                 num_features=2,
-                numerical_features=["feature1"],
-                categorical_features=["feature1"],  # Duplicate name
+                numerical_features=("feature1",),
+                categorical_features=("feature1",),  # Duplicate name
                 categorical_vocab_sizes={"feature1": 5},
             )
             config.validate_feature_consistency()
@@ -120,8 +120,8 @@ class TestTabularModalityConfig:
         with pytest.raises(ValueError, match="doesn't match num_features"):
             config = TabularModalityConfig(
                 num_features=5,  # Claims 5 features
-                numerical_features=["num1"],
-                categorical_features=["cat1"],  # Only 2 features total
+                numerical_features=("num1",),
+                categorical_features=("cat1",),  # Only 2 features total
                 categorical_vocab_sizes={"cat1": 5},
             )
             config.validate_feature_consistency()
@@ -131,7 +131,7 @@ class TestTabularModalityConfig:
         with pytest.raises(ValueError, match="Missing vocab size"):
             config = TabularModalityConfig(
                 num_features=1,
-                categorical_features=["cat1"],
+                categorical_features=("cat1",),
                 categorical_vocab_sizes={},  # Missing vocab size
             )
             config.validate_feature_consistency()
@@ -141,7 +141,7 @@ class TestTabularModalityConfig:
         with pytest.raises(ValueError, match="Missing order information"):
             config = TabularModalityConfig(
                 num_features=1,
-                ordinal_features=["ord1"],
+                ordinal_features=("ord1",),
                 ordinal_orders={},  # Missing order
             )
             config.validate_feature_consistency()

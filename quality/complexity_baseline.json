@@ -119,20 +119,11 @@
     },
     "src/artifex/generative_models/core/cli/config_commands.py:function:_load_supported_typed_document": {
       "complexity": 16,
-      "endline": 257,
+      "endline": 240,
       "kind": "function",
-      "lineno": 190,
+      "lineno": 173,
       "path": "src/artifex/generative_models/core/cli/config_commands.py",
       "qualname": "_load_supported_typed_document",
-      "rank": "C"
-    },
-    "src/artifex/generative_models/core/cli/config_commands.py:function:_normalize_for_output": {
-      "complexity": 12,
-      "endline": 131,
-      "kind": "function",
-      "lineno": 115,
-      "path": "src/artifex/generative_models/core/cli/config_commands.py",
-      "qualname": "_normalize_for_output",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/distributed_config.py:method:DistributedConfig.__post_init__": {
@@ -146,47 +137,20 @@
     },
     "src/artifex/generative_models/core/configuration/gan_config.py:class:CycleGANConfig": {
       "complexity": 12,
-      "endline": 651,
+      "endline": 516,
       "kind": "class",
-      "lineno": 519,
+      "lineno": 376,
       "path": "src/artifex/generative_models/core/configuration/gan_config.py",
       "qualname": "CycleGANConfig",
       "rank": "C"
     },
-    "src/artifex/generative_models/core/configuration/gan_config.py:class:GANConfig": {
-      "complexity": 18,
-      "endline": 214,
-      "kind": "class",
-      "lineno": 25,
-      "path": "src/artifex/generative_models/core/configuration/gan_config.py",
-      "qualname": "GANConfig",
-      "rank": "C"
-    },
     "src/artifex/generative_models/core/configuration/gan_config.py:method:CycleGANConfig.__post_init__": {
       "complexity": 11,
-      "endline": 651,
+      "endline": 516,
       "kind": "method",
-      "lineno": 595,
+      "lineno": 457,
       "path": "src/artifex/generative_models/core/configuration/gan_config.py",
       "qualname": "CycleGANConfig.__post_init__",
-      "rank": "C"
-    },
-    "src/artifex/generative_models/core/configuration/gan_config.py:method:GANConfig.__post_init__": {
-      "complexity": 16,
-      "endline": 150,
-      "kind": "method",
-      "lineno": 88,
-      "path": "src/artifex/generative_models/core/configuration/gan_config.py",
-      "qualname": "GANConfig.__post_init__",
-      "rank": "C"
-    },
-    "src/artifex/generative_models/core/configuration/gan_config.py:method:GANConfig.from_dict": {
-      "complexity": 17,
-      "endline": 214,
-      "kind": "method",
-      "lineno": 153,
-      "path": "src/artifex/generative_models/core/configuration/gan_config.py",
-      "qualname": "GANConfig.from_dict",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/management/templates.py:class:TrainingConfigTemplate": {
@@ -461,27 +425,27 @@
     },
     "src/artifex/generative_models/modalities/multi_modal/evaluation.py:function:compute_multi_modal_metrics": {
       "complexity": 12,
-      "endline": 500,
+      "endline": 477,
       "kind": "function",
-      "lineno": 445,
+      "lineno": 422,
       "path": "src/artifex/generative_models/modalities/multi_modal/evaluation.py",
       "qualname": "compute_multi_modal_metrics",
       "rank": "C"
     },
     "src/artifex/generative_models/modalities/multi_modal/evaluation.py:method:MultiModalEvaluationSuite._compute_pairwise_alignment": {
       "complexity": 16,
-      "endline": 387,
+      "endline": 364,
       "kind": "method",
-      "lineno": 310,
+      "lineno": 287,
       "path": "src/artifex/generative_models/modalities/multi_modal/evaluation.py",
       "qualname": "MultiModalEvaluationSuite._compute_pairwise_alignment",
       "rank": "C"
     },
     "src/artifex/generative_models/modalities/multi_modal/evaluation.py:method:MultiModalEvaluationSuite._compute_quality_metrics": {
       "complexity": 14,
-      "endline": 247,
+      "endline": 224,
       "kind": "method",
-      "lineno": 198,
+      "lineno": 175,
       "path": "src/artifex/generative_models/modalities/multi_modal/evaluation.py",
       "qualname": "MultiModalEvaluationSuite._compute_quality_metrics",
       "rank": "C"
@@ -497,7 +461,7 @@
     },
     "src/artifex/generative_models/modalities/tabular/datasets.py:function:create_synthetic_tabular_dataset": {
       "complexity": 12,
-      "endline": 249,
+      "endline": 244,
       "kind": "function",
       "lineno": 159,
       "path": "src/artifex/generative_models/modalities/tabular/datasets.py",

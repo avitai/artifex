@@ -51,7 +51,6 @@ class MeshModel(GeometricModel):
             TypeError: If config is not a MeshConfig
         """
         super().__init__(config, rngs=rngs)
-        assert config.network is not None
 
         # Model parameters from dataclass config
         network = config.network

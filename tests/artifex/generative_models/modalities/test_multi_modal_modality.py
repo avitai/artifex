@@ -10,7 +10,9 @@ import jax.numpy as jnp
 import pytest
 from flax import nnx
 
+from artifex.generative_models.core.configuration import AudioModalityConfig, ModalityConfig
 from artifex.generative_models.modalities import get_modality, list_modalities
+from artifex.generative_models.modalities.image.base import ImageModalityConfig
 from artifex.generative_models.modalities.multi_modal.adapters import (
     create_multi_modal_adapter,
     MultiModalAdapter,
@@ -25,6 +27,7 @@ from artifex.generative_models.modalities.multi_modal.datasets import (
 )
 from artifex.generative_models.modalities.multi_modal.evaluation import (
     compute_multi_modal_metrics,
+    multi_modal_consistency_loss,
     MultiModalEvaluationSuite,
 )
 from artifex.generative_models.modalities.multi_modal.representations import (
@@ -46,7 +49,7 @@ class TestMultiModalModality:
     def config(self):
         """Create test multi-modal configuration."""
         return MultiModalModalityConfig(
-            modalities=["image", "text"],
+            modalities=("image", "text"),
             fusion_strategy="concatenate",
             alignment_method="attention",
             shared_embedding_dim=256,
@@ -56,7 +59,7 @@ class TestMultiModalModality:
         """Test multi-modal configuration validation."""
         # Valid config
         config = MultiModalModalityConfig(
-            modalities=["image", "text", "audio"],
+            modalities=("image", "text", "audio"),
             fusion_strategy="attention",
             alignment_method="contrastive",
             shared_embedding_dim=512,
@@ -67,14 +70,14 @@ class TestMultiModalModality:
         # Test invalid modality
         with pytest.raises(ValueError, match="Unsupported multi-modal helper modality"):
             MultiModalModalityConfig(
-                modalities=["image", "unknown_modality"],
+                modalities=("image", "unknown_modality"),
                 fusion_strategy="concatenate",
             )
 
         # Test invalid fusion strategy
         with pytest.raises(ValueError, match="Unknown fusion strategy"):
             MultiModalModalityConfig(
-                modalities=["image", "text"],
+                modalities=("image", "text"),
                 fusion_strategy="invalid_fusion",
             )
 
@@ -86,7 +89,7 @@ class TestMultiModalModality:
         """The helper package should only accept its retained image/text/audio set."""
         with pytest.raises(ValueError, match="Unsupported multi-modal helper modality"):
             MultiModalModalityConfig(
-                modalities=["image", unsupported_modality],
+                modalities=("image", unsupported_modality),
                 fusion_strategy="concatenate",
             )
 
@@ -302,6 +305,17 @@ class TestMultiModalModality:
 
         assert metrics["overall_score"] >= 0.0
 
+    def test_each_evaluator_gets_the_config_it_declares(self, rngs):
+        """The evaluation suite builds every evaluator with its own config type."""
+        suite = MultiModalEvaluationSuite(modalities=["image", "text", "audio"], rngs=rngs)
+
+        config_types = {name: type(e.config) for name, e in suite.modality_evaluators.items()}
+        assert config_types == {
+            "image": ImageModalityConfig,
+            "text": ModalityConfig,
+            "audio": AudioModalityConfig,
+        }
+
     def test_multi_modal_evaluation_rejects_unsupported_modalities(self, rngs):
         """Evaluation should fail explicitly on unsupported helper modalities."""
         with pytest.raises(ValueError, match="Unsupported multi-modal helper modality"):
@@ -455,10 +469,6 @@ class TestMultiModalModality:
 
     def test_multi_modal_consistency_loss(self):
         """Test multi-modal consistency loss computation."""
-        from artifex.generative_models.modalities.multi_modal.evaluation import (
-            multi_modal_consistency_loss,
-        )
-
         representations = {
             "image": jnp.ones((32, 256)),
             "text": jnp.ones((32, 256)) * 0.9,

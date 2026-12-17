@@ -50,31 +50,15 @@ from artifex.generative_models.models.gan.stylegan3 import (
 
 def _metric_config(name: str, *, higher_is_better: bool = True) -> EvaluationConfig:
     """Create a minimal EvaluationConfig for a style metric test."""
-    metric_params: dict[str, object] = {"higher_is_better": higher_is_better, "demo_mode": True}
-    if name == "fid":
-        metric_params = {
-            "fid": {"higher_is_better": higher_is_better, "mock_inception": True, "demo_mode": True}
-        }
+    params: dict[str, object] = {"higher_is_better": higher_is_better, "demo_mode": True}
+    if name in ("fid", "inception_score"):
+        params["mock_inception"] = True
     elif name == "lpips":
-        metric_params = {
-            "lpips": {
-                "higher_is_better": higher_is_better,
-                "mock_implementation": True,
-                "demo_mode": True,
-            }
-        }
-    elif name == "inception_score":
-        metric_params = {
-            "inception_score": {
-                "higher_is_better": higher_is_better,
-                "mock_inception": True,
-                "demo_mode": True,
-            }
-        }
+        params["mock_implementation"] = True
     return EvaluationConfig(
         name=name,
-        metrics=[name],
-        metric_params=metric_params,
+        metrics=(name,),
+        metric_params={name: params},
         eval_batch_size=4,
         metadata={"demo_mode": True},
     )
@@ -440,9 +424,9 @@ class TestStyleGANMetrics:
 
         _cfg = EvaluationConfig(
             name="stylegan3_test",
-            metrics=["fid"],
-            metric_params={"demo_mode": True, "higher_is_better": False},
+            metrics=("fid",),
             eval_batch_size=4,
+            metadata={"demo_mode": True},
         )
         metrics = StyleGANMetrics(rngs=rngs, config=_cfg)
 

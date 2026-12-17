@@ -84,20 +84,6 @@ class CouplingNetworkConfig(BaseNetworkConfig):
                 f"num_attention_heads must be positive, got {self.num_attention_heads}"
             )
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "CouplingNetworkConfig":
-        """Create config from dictionary.
-
-        Handles conversion of lists to tuples for hidden_dims.
-        """
-        data = data.copy()
-
-        # Convert lists to tuples for immutability
-        if "hidden_dims" in data and isinstance(data["hidden_dims"], list):
-            data["hidden_dims"] = tuple(data["hidden_dims"])
-
-        return cls(**data)
-
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class FlowConfig(BaseConfig):
@@ -114,11 +100,12 @@ class FlowConfig(BaseConfig):
         base_distribution_params: Parameters for the base distribution
     """
 
-    # Required field - coupling network configuration
-    coupling_network: CouplingNetworkConfig | None = None
+    model_type: Literal["flow"] = dataclasses.field(default="flow", init=False)
+
+    coupling_network: CouplingNetworkConfig
 
     # Flow-specific fields
-    input_dim: int = 0
+    input_dim: int
     latent_dim: int = 0  # Defaults to input_dim in __post_init__
     base_distribution: str = "normal"
     base_distribution_params: dict[str, Any] = dataclasses.field(
@@ -128,10 +115,6 @@ class FlowConfig(BaseConfig):
     def __post_init__(self) -> None:
         """Validate flow configuration."""
         super(FlowConfig, self).__post_init__()
-
-        # Validate coupling_network is provided
-        if self.coupling_network is None:
-            raise ValueError("coupling_network is required and cannot be None")
 
         # Validate coupling_network type
         if not isinstance(self.coupling_network, CouplingNetworkConfig):
@@ -157,37 +140,16 @@ class FlowConfig(BaseConfig):
                 f"got '{self.base_distribution}'"
             )
 
-    def to_dict(self) -> dict[str, Any]:
-        """Convert to dictionary with nested config handling."""
-        data = BaseConfig.to_dict(self)
-
-        # Convert nested config to dict
-        if self.coupling_network is not None:
-            data["coupling_network"] = self.coupling_network.to_dict()
-
-        return data
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "FlowConfig":
-        """Create config from dictionary with nested config handling."""
-        data = data.copy()
-
-        # Convert nested dict to CouplingNetworkConfig
-        if "coupling_network" in data and isinstance(data["coupling_network"], dict):
-            data["coupling_network"] = CouplingNetworkConfig.from_dict(data["coupling_network"])
-
-        # Handle base_distribution_params
-        if "base_distribution_params" not in data:
-            data["base_distribution_params"] = {"loc": 0.0, "scale": 1.0}
-
-        return cls(**data)
-
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class ConditionalFlowConfig(FlowConfig):
     """Configuration for conditional normalizing flow models."""
 
-    condition_dim: int = 0
+    model_type: Literal["conditional_flow"] = dataclasses.field(
+        default="conditional_flow", init=False
+    )
+
+    condition_dim: int
     num_coupling_layers: int = 8
     mask_type: str = "checkerboard"
 
@@ -204,19 +166,6 @@ class ConditionalFlowConfig(FlowConfig):
         if self.mask_type not in VALID_MASK_TYPES:
             raise ValueError(f"mask_type must be one of {VALID_MASK_TYPES}, got '{self.mask_type}'")
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "ConditionalFlowConfig":
-        """Create config from dictionary with nested config handling."""
-        data = data.copy()
-
-        if "coupling_network" in data and isinstance(data["coupling_network"], dict):
-            data["coupling_network"] = CouplingNetworkConfig.from_dict(data["coupling_network"])
-
-        if "base_distribution_params" not in data:
-            data["base_distribution_params"] = {"loc": 0.0, "scale": 1.0}
-
-        return cls(**data)
-
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class RealNVPConfig(FlowConfig):
@@ -228,6 +177,8 @@ class RealNVPConfig(FlowConfig):
         num_coupling_layers: Number of coupling layers in the flow
         mask_type: Type of mask pattern ("checkerboard", "channel-wise")
     """
+
+    model_type: Literal["real_nvp"] = dataclasses.field(default="real_nvp", init=False)
 
     num_coupling_layers: int = 8
     mask_type: str = "checkerboard"
@@ -246,21 +197,6 @@ class RealNVPConfig(FlowConfig):
         if self.mask_type not in VALID_MASK_TYPES:
             raise ValueError(f"mask_type must be one of {VALID_MASK_TYPES}, got '{self.mask_type}'")
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "RealNVPConfig":
-        """Create config from dictionary."""
-        data = data.copy()
-
-        # Convert nested dict to CouplingNetworkConfig
-        if "coupling_network" in data and isinstance(data["coupling_network"], dict):
-            data["coupling_network"] = CouplingNetworkConfig.from_dict(data["coupling_network"])
-
-        # Handle base_distribution_params
-        if "base_distribution_params" not in data:
-            data["base_distribution_params"] = {"loc": 0.0, "scale": 1.0}
-
-        return cls(**data)
-
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class GlowConfig(FlowConfig):
@@ -274,39 +210,22 @@ class GlowConfig(FlowConfig):
         blocks_per_scale: Number of Glow blocks in the retained stack
     """
 
-    image_shape: tuple[int, ...] | None = None
+    model_type: Literal["glow"] = dataclasses.field(default="glow", init=False)
+
+    image_shape: tuple[int, int, int]
     blocks_per_scale: int = 6
 
     def __post_init__(self) -> None:
         """Validate Glow configuration."""
         super(GlowConfig, self).__post_init__()
 
-        # Validate image_shape is provided
-        if self.image_shape is None:
-            raise ValueError("image_shape is required for GlowConfig")
+        if len(self.image_shape) != 3:
+            raise ValueError(f"image_shape must be (H, W, C), got {self.image_shape}")
+        validate_positive_tuple(self.image_shape, "image_shape")
 
         # Validate blocks_per_scale
         if self.blocks_per_scale <= 0:
             raise ValueError(f"blocks_per_scale must be positive, got {self.blocks_per_scale}")
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "GlowConfig":
-        """Create config from dictionary."""
-        data = data.copy()
-
-        # Convert nested dict to CouplingNetworkConfig
-        if "coupling_network" in data and isinstance(data["coupling_network"], dict):
-            data["coupling_network"] = CouplingNetworkConfig.from_dict(data["coupling_network"])
-
-        # Convert image_shape list to tuple
-        if "image_shape" in data and isinstance(data["image_shape"], list):
-            data["image_shape"] = tuple(data["image_shape"])
-
-        # Handle base_distribution_params
-        if "base_distribution_params" not in data:
-            data["base_distribution_params"] = {"loc": 0.0, "scale": 1.0}
-
-        return cls(**data)
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -321,6 +240,8 @@ class MAFConfig(FlowConfig):
         reverse_ordering: Whether to alternate variable ordering between layers
     """
 
+    model_type: Literal["maf"] = dataclasses.field(default="maf", init=False)
+
     num_layers: int = 5
     reverse_ordering: bool = True
 
@@ -331,21 +252,6 @@ class MAFConfig(FlowConfig):
         # Validate num_layers
         if self.num_layers <= 0:
             raise ValueError(f"num_layers must be positive, got {self.num_layers}")
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "MAFConfig":
-        """Create config from dictionary."""
-        data = data.copy()
-
-        # Convert nested dict to CouplingNetworkConfig
-        if "coupling_network" in data and isinstance(data["coupling_network"], dict):
-            data["coupling_network"] = CouplingNetworkConfig.from_dict(data["coupling_network"])
-
-        # Handle base_distribution_params
-        if "base_distribution_params" not in data:
-            data["base_distribution_params"] = {"loc": 0.0, "scale": 1.0}
-
-        return cls(**data)
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -360,6 +266,8 @@ class IAFConfig(FlowConfig):
         reverse_ordering: Whether to alternate variable ordering between layers
     """
 
+    model_type: Literal["iaf"] = dataclasses.field(default="iaf", init=False)
+
     num_layers: int = 5
     reverse_ordering: bool = True
 
@@ -370,21 +278,6 @@ class IAFConfig(FlowConfig):
         # Validate num_layers
         if self.num_layers <= 0:
             raise ValueError(f"num_layers must be positive, got {self.num_layers}")
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "IAFConfig":
-        """Create config from dictionary."""
-        data = data.copy()
-
-        # Convert nested dict to CouplingNetworkConfig
-        if "coupling_network" in data and isinstance(data["coupling_network"], dict):
-            data["coupling_network"] = CouplingNetworkConfig.from_dict(data["coupling_network"])
-
-        # Handle base_distribution_params
-        if "base_distribution_params" not in data:
-            data["base_distribution_params"] = {"loc": 0.0, "scale": 1.0}
-
-        return cls(**data)
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -399,6 +292,8 @@ class NeuralSplineConfig(FlowConfig):
         num_bins: Number of spline bins/segments
         tail_bound: Spline domain bounds [-tail_bound, tail_bound]
     """
+
+    model_type: Literal["neural_spline"] = dataclasses.field(default="neural_spline", init=False)
 
     num_layers: int = 8
     num_bins: int = 8
@@ -420,21 +315,6 @@ class NeuralSplineConfig(FlowConfig):
         if self.tail_bound <= 0:
             raise ValueError(f"tail_bound must be positive, got {self.tail_bound}")
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "NeuralSplineConfig":
-        """Create config from dictionary."""
-        data = data.copy()
-
-        # Convert nested dict to CouplingNetworkConfig
-        if "coupling_network" in data and isinstance(data["coupling_network"], dict):
-            data["coupling_network"] = CouplingNetworkConfig.from_dict(data["coupling_network"])
-
-        # Handle base_distribution_params
-        if "base_distribution_params" not in data:
-            data["base_distribution_params"] = {"loc": 0.0, "scale": 1.0}
-
-        return cls(**data)
-
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class FlowMatchingConfig(BaseConfig):
@@ -450,7 +330,7 @@ class FlowMatchingConfig(BaseConfig):
         time_eps: Endpoint denominator floor for x_start and noise velocity conversion.
     """
 
-    input_shape: tuple[int, ...] = ()
+    input_shape: tuple[int, ...]
     solver: Literal["euler", "midpoint", "rk4"] = "midpoint"
     num_steps: int = 32
     prediction_type: Literal["velocity", "x_start", "noise"] = "velocity"
@@ -466,8 +346,6 @@ class FlowMatchingConfig(BaseConfig):
         """
         super(FlowMatchingConfig, self).__post_init__()
 
-        if isinstance(self.input_shape, list):
-            object.__setattr__(self, "input_shape", tuple(self.input_shape))
         if len(self.input_shape) == 0:
             raise ValueError("input_shape cannot be empty")
         validate_positive_tuple(self.input_shape, "input_shape")

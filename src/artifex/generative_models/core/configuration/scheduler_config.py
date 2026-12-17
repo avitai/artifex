@@ -37,8 +37,7 @@ class SchedulerConfig(BaseConfig):
         milestones: Milestones for multistep scheduler (tuple of positive ints)
     """
 
-    # Required fields (have dummy defaults for dataclass field ordering)
-    scheduler_type: str = ""  # Will validate in __post_init__
+    scheduler_type: str
 
     # Common parameters - Optional with defaults
     warmup_steps: int = 0
@@ -70,7 +69,6 @@ class SchedulerConfig(BaseConfig):
         # Call parent validation first
         super(SchedulerConfig, self).__post_init__()
 
-        # Validate required fields (they have dummy defaults for dataclass compatibility)
         if not self.scheduler_type:
             raise ValueError("scheduler_type is required and cannot be empty")
 

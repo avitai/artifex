@@ -46,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   normalisation on its running statistics. The model keeps its own mode.
 - `AudioModalityConfig.time_steps` and `AudioModalityConfig.sample_shape` give the length and the
   shape of a clip of a given duration.
+- `modalities.text.base.resolve_text_params(config)` returns every text setting of a
+  `ModalityConfig`, with the default for each one left out, as a typed `TextParams`.
 
 ### Breaking
 
@@ -179,6 +181,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keys. It returned the dictionary's first value, whatever that was.
 - `AudioModalityConfig` and `AudioRepresentation` are in `core.configuration`.
   `modalities.audio` no longer exports them.
+- `EvaluationConfig.metric_params` holds only the settings of each metric, keyed by its name. A
+  setting given outside its metric raises a `TypeError`; only a few names were read there before,
+  and any other was ignored. The StyleGAN metrics read `demo_mode` from `metadata`.
+- A saved model config needs a `model_type` where its class has to be chosen, as in the `model_cfg`
+  of an `ExperimentConfig`. Every model config sets and saves it, for example `model_type: dcgan`.
+  A search distribution without a `type` is refused as well. The `model_type`, `backbone_type` and
+  `type` fields name the class and are not constructor arguments.
+- `WGANConfig`, `LSGANConfig`, `DCGANConfig`, `ConditionalGANConfig` and `CycleGANConfig` accept
+  only the generator and discriminator configs their models build. `CycleGANConfig` took plain
+  network configs that `CycleGAN` then refused. Leaving a network out raises a `TypeError`.
+- Loading a config from a dictionary with an unknown field or a value of the wrong type raises a
+  dacite error for every config class. Some classes raised a `TypeError` or accepted the value.
+- A config field without which a config cannot be built has no default. Leaving it out raises
+  `TypeError` naming the field, where a placeholder such as `0`, `""` or `None` used to reach the
+  validation and raise `ValueError`. `DiffusionConfig` and its subclasses ask for `backbone`:
+  pass `backbone=None` when the model is given its backbone as a module.
+- `DeepEBMConfig` does not take `input_dim`, which it computes from `input_shape`.
+- `StableDiffusionConfig.text_embedding_dim` is 768 by default, the width that the default
+  `UNet2DConditionBackboneConfig` expects. At 512 the two defaults did not fit together.
+- `GlowConfig.image_shape` has to hold three positive sizes, and `ExperimentConfig` and
+  `TrainingConfig` refuse nested configs of another type.
+- Removed `validate_positive_int_tuple`, a second name for `validate_positive_tuple`.
 
 ### Changed
 
@@ -329,6 +353,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TextProcessor.truncate_sequences` and `pad_sequences` accept `max_length=0`, and
   `EnergyTrainer.run_mcmc_chain` and `generate_samples` accept `num_steps=0`. Zero used to mean the
   configured value; only `None` does now.
+- `compute_semantic_similarity` and `compute_diversity_metrics` work with a text `ModalityConfig`.
+  They read the padding token and vocabulary size from attributes the config does not have.
+- `TextEvaluationSuite` measures vocabulary coverage against the default vocabulary of 10,000 tokens
+  when the config gives none, as the other text modules do. It used 1,000.
+- Configs that the library builds give tuples where the fields are declared as tuples, so a saved
+  and reloaded config equals the original. The metric factories, the benchmark suites and the text
+  and tabular defaults passed lists.
+- `MultiModalEvaluationSuite` builds its image evaluator with an `ImageModalityConfig`. It passed a
+  generic `ModalityConfig` without any image setting.
+- A saved experiment reloads with the model config class it was saved with. The loader took the
+  first class that accepted the fields, so a DCGAN came back as a WGAN and an IAF as a MAF, and
+  conditional GAN and CycleGAN configs could not be loaded.
+- A config that holds an enum can be saved to YAML and loaded again, which failed for
+  `DistributedConfig`, `HyperparamSearchConfig` and `AudioModalityConfig`. `to_yaml` refuses a value
+  that YAML cannot hold and leaves an existing file as it was.
+- `ConfigVersionRegistry` stores configs that hold an enum or a path, such as `DataConfig`.
 
 ### Removed
 

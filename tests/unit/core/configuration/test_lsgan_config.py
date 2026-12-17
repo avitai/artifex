@@ -215,7 +215,7 @@ class TestLSGANConfigValidation:
             padding="SAME",
         )
 
-        with pytest.raises(TypeError, match="LSGANConfig requires ConvGeneratorConfig"):
+        with pytest.raises(TypeError, match="generator must be ConvGeneratorConfig"):
             LSGANConfig(
                 name="test",
                 generator=generator,
@@ -245,7 +245,7 @@ class TestLSGANConfigValidation:
             activation="leaky_relu",
         )
 
-        with pytest.raises(TypeError, match="LSGANConfig requires ConvDiscriminatorConfig"):
+        with pytest.raises(TypeError, match="discriminator must be ConvDiscriminatorConfig"):
             LSGANConfig(
                 name="test",
                 generator=generator,

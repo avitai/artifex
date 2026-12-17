@@ -38,6 +38,7 @@ config = PointCloudConfig(
     network=PointCloudNetworkConfig(
         name="point_cloud_network",
         hidden_dims=(256, 256, 256),
+        activation="gelu",
         embed_dim=256,
         num_heads=8,
         num_layers=6,

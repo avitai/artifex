@@ -10,11 +10,12 @@ Design:
 
 import dataclasses
 import enum
-from typing import Any, Literal
+from typing import Any, get_args, Literal, Self
 
 from artifex.generative_models.core.configuration.base_dataclass import (
     BaseConfig,
     ConfigDocument,
+    load_by_tag,
 )
 from artifex.generative_models.core.configuration.validation import (
     validate_positive_float,
@@ -53,8 +54,8 @@ class CategoricalDistribution(ParameterDistribution):
         categories: Tuple of possible values for this parameter (must be non-empty).
     """
 
-    type: Literal["categorical"] = "categorical"
-    categories: tuple[Any, ...] = ()
+    type: Literal["categorical"] = dataclasses.field(default="categorical", init=False)
+    categories: tuple[Any, ...]
 
     def __post_init__(self) -> None:
         """Validate categorical distribution fields."""
@@ -75,7 +76,7 @@ class LogUniformDistribution(ParameterDistribution):
         high: Upper bound of the distribution (must be > low).
     """
 
-    type: Literal["log_uniform"] = "log_uniform"
+    type: Literal["log_uniform"] = dataclasses.field(default="log_uniform", init=False)
     low: float = 1e-6
     high: float = 1.0
 
@@ -99,7 +100,7 @@ class UniformDistribution(ParameterDistribution):
         log_scale: Whether to sample in log scale.
     """
 
-    type: Literal["uniform"] = "uniform"
+    type: Literal["uniform"] = dataclasses.field(default="uniform", init=False)
     low: float | int = 0.0
     high: float | int = 1.0
     q: float | None = None
@@ -125,8 +126,8 @@ class ChoiceDistribution(ParameterDistribution):
                  must match the length of choices, be non-negative, and sum to > 0.
     """
 
-    type: Literal["choice"] = "choice"
-    choices: tuple[Any, ...] = ()
+    type: Literal["choice"] = dataclasses.field(default="choice", init=False)
+    choices: tuple[Any, ...]
     weights: tuple[float, ...] | None = None
 
     def __post_init__(self) -> None:
@@ -147,7 +148,7 @@ class ChoiceDistribution(ParameterDistribution):
                 raise ValueError("sum of weights must be greater than zero")
 
 
-# Union of all distribution types for the search_space field
+# The distributions a search space may hold, told apart by their ``type``
 Distribution = (
     CategoricalDistribution | UniformDistribution | ChoiceDistribution | LogUniformDistribution
 )
@@ -205,3 +206,16 @@ class HyperparamSearchConfig(BaseConfig):
                 f"max_parallel_trials ({self.max_parallel_trials}) "
                 f"cannot be greater than num_trials ({self.num_trials})"
             )
+
+    @classmethod
+    def from_dict(cls, config_dict: dict[str, Any]) -> Self:
+        """Load the search, with the distribution class each ``type`` names."""
+        search_space = {
+            name: load_by_tag(entry, "type", get_args(Distribution))
+            if isinstance(entry, dict)
+            else entry
+            for name, entry in config_dict.get("search_space", {}).items()
+        }
+        return super(HyperparamSearchConfig, cls).from_dict(
+            config_dict | {"search_space": search_space}
+        )

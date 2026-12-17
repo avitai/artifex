@@ -322,7 +322,6 @@ class TestLoadYamlConfig:
             "\nuse_conditioning:",
             "\nconditioning_dim:",
             "\nchannels:",
-            "\nmodel_type:",
         ):
             assert stale_key not in voxel_yaml
 

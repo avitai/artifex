@@ -26,6 +26,7 @@ def test_experiment_config_from_dict_materializes_family_specific_model_config()
         "name": "vae_experiment",
         "model_cfg": {
             "name": "vae_model",
+            "model_type": "vae",
             "encoder": {
                 "name": "encoder",
                 "input_shape": [28, 28, 1],

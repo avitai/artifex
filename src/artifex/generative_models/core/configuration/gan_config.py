@@ -5,20 +5,61 @@ nested network configurations for true plug-and-play architecture.
 """
 
 import dataclasses
-from typing import cast
+from collections.abc import Mapping
+from typing import Literal
 
 from artifex.generative_models.core.configuration.base_dataclass import BaseConfig
 from artifex.generative_models.core.configuration.network_configs import (
+    ConditionalDiscriminatorConfig,
+    ConditionalGeneratorConfig,
     ConvDiscriminatorConfig,
     ConvGeneratorConfig,
+    CycleGANGeneratorConfig,
     DiscriminatorConfig,
     GeneratorConfig,
+    PatchGANDiscriminatorConfig,
 )
 from artifex.generative_models.core.configuration.validation import (
     validate_non_negative_float,
     validate_positive_float,
     validate_positive_int,
 )
+
+
+def _validate_network(network: object, config_class: type[BaseConfig], field_name: str) -> None:
+    """Refuse a network config of another class than the model builds.
+
+    Args:
+        network: The network config the field holds
+        config_class: The class the model builds the network from
+        field_name: The field, for the message
+
+    Raises:
+        TypeError: If the network config is of another class
+    """
+    if not isinstance(network, config_class):
+        raise TypeError(
+            f"{field_name} must be {config_class.__name__}, got {type(network).__name__}"
+        )
+
+
+def _validate_named_networks(
+    networks: Mapping[str, object], config_class: type[BaseConfig], field_name: str
+) -> None:
+    """Refuse an empty mapping of networks, or one with a config of another class.
+
+    Args:
+        networks: The network configs by name
+        config_class: The class the model builds each network from
+        field_name: The field, for the message
+
+    Raises:
+        ValueError: If the mapping is empty
+    """
+    if not networks:
+        raise ValueError(f"{field_name} dict cannot be empty")
+    for name, network in networks.items():
+        _validate_network(network, config_class, f"{field_name}['{name}']")
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -70,11 +111,11 @@ class GANConfig(BaseConfig):
         )
     """
 
+    model_type: Literal["gan"] = dataclasses.field(default="gan", init=False)
+
     # Required nested network configurations - can be single or dict
-    generator: GeneratorConfig | dict[str, GeneratorConfig] = dataclasses.field(default=None)  # type: ignore
-    discriminator: DiscriminatorConfig | dict[str, DiscriminatorConfig] = dataclasses.field(
-        default=None
-    )  # type: ignore
+    generator: GeneratorConfig | dict[str, GeneratorConfig]
+    discriminator: DiscriminatorConfig | dict[str, DiscriminatorConfig]
 
     # Orchestration parameters with defaults
     generator_lr: float = 0.0002
@@ -90,46 +131,19 @@ class GANConfig(BaseConfig):
 
         Raises:
             ValueError: If any validation fails
-            TypeError: If generator or discriminator are not provided or have wrong type
         """
         # Call parent validation first
         super(GANConfig, self).__post_init__()
 
-        # Validate required nested configs
-        if self.generator is None:
-            raise ValueError("generator config is required")
-        if self.discriminator is None:
-            raise ValueError("discriminator config is required")
-
-        # Validate types - can be single config or dict of configs
+        # One network, or several by name
         if isinstance(self.generator, dict):
-            if not self.generator:
-                raise ValueError("generator dict cannot be empty")
-            for name, gen in self.generator.items():
-                if not isinstance(gen, GeneratorConfig):
-                    raise TypeError(
-                        f"generator['{name}'] must be GeneratorConfig, got {type(gen).__name__}"
-                    )
-        elif not isinstance(self.generator, GeneratorConfig):
-            raise TypeError(
-                f"generator must be GeneratorConfig or dict[str, GeneratorConfig], "
-                f"got {type(self.generator).__name__}"
-            )
-
+            _validate_named_networks(self.generator, GeneratorConfig, "generator")
+        else:
+            _validate_network(self.generator, GeneratorConfig, "generator")
         if isinstance(self.discriminator, dict):
-            if not self.discriminator:
-                raise ValueError("discriminator dict cannot be empty")
-            for name, disc in self.discriminator.items():
-                if not isinstance(disc, DiscriminatorConfig):
-                    raise TypeError(
-                        f"discriminator['{name}'] must be DiscriminatorConfig, "
-                        f"got {type(disc).__name__}"
-                    )
-        elif not isinstance(self.discriminator, DiscriminatorConfig):
-            raise TypeError(
-                f"discriminator must be DiscriminatorConfig or dict[str, DiscriminatorConfig], "
-                f"got {type(self.discriminator).__name__}"
-            )
+            _validate_named_networks(self.discriminator, DiscriminatorConfig, "discriminator")
+        else:
+            _validate_network(self.discriminator, DiscriminatorConfig, "discriminator")
 
         # Validate learning rates
         validate_positive_float(self.generator_lr, "generator_lr")
@@ -148,70 +162,6 @@ class GANConfig(BaseConfig):
         valid_loss_types = {"vanilla", "wasserstein", "least_squares", "hinge"}
         if self.loss_type not in valid_loss_types:
             raise ValueError(f"loss_type must be one of {valid_loss_types}, got '{self.loss_type}'")
-
-    @classmethod
-    def from_dict(cls, data: dict) -> "GANConfig":
-        """Create GANConfig from dictionary with proper nested config handling.
-
-        This method properly handles the Union[GeneratorConfig, dict[str, GeneratorConfig]]
-        type by converting nested dicts to GeneratorConfig/DiscriminatorConfig objects.
-
-        Args:
-            data: Dictionary representation of the config
-
-        Returns:
-            GANConfig instance
-
-        Raises:
-            ValueError: If data is invalid
-        """
-        # Make a copy to avoid modifying the input
-        data = dict(data)
-
-        # Convert generator field
-        if "generator" in data and isinstance(data["generator"], dict):
-            gen_data = data["generator"]
-            # Check if it's a dict of generators (multi-network) or a single generator dict
-            if gen_data and all(isinstance(v, dict) for v in gen_data.values()):
-                # Could be either:
-                # 1. Single generator: {"name": "gen", "latent_dim": 100, ...}
-                # 2. Multi-generator: {"gen_a": {...}, "gen_b": {...}}
-                # Check if it looks like a single config (has "name", "latent_dim", etc.)
-                if "latent_dim" in gen_data or "output_shape" in gen_data:
-                    # Single generator config as dict
-                    data["generator"] = GeneratorConfig.from_dict(gen_data)
-                else:
-                    # Multi-generator: dict of {name: config_dict}
-                    data["generator"] = {
-                        name: GeneratorConfig.from_dict(cfg) for name, cfg in gen_data.items()
-                    }
-            else:
-                # It's a simple dict representing a single generator
-                data["generator"] = GeneratorConfig.from_dict(gen_data)
-
-        # Convert discriminator field
-        if "discriminator" in data and isinstance(data["discriminator"], dict):
-            disc_data = data["discriminator"]
-            # Check if it's a dict of discriminators (multi-network) or a single discriminator dict
-            if disc_data and all(isinstance(v, dict) for v in disc_data.values()):
-                # Could be either:
-                # 1. Single discriminator: {"name": "disc", "input_shape": [64, 64, 3], ...}
-                # 2. Multi-discriminator: {"disc_a": {...}, "disc_b": {...}}
-                # Check if it looks like a single config (has "name", "input_shape", etc.)
-                if "input_shape" in disc_data or "hidden_dims" in disc_data:
-                    # Single discriminator config as dict
-                    data["discriminator"] = DiscriminatorConfig.from_dict(disc_data)
-                else:
-                    # Multi-discriminator: dict of {name: config_dict}
-                    data["discriminator"] = {
-                        name: DiscriminatorConfig.from_dict(cfg) for name, cfg in disc_data.items()
-                    }
-            else:
-                # It's a simple dict representing a single discriminator
-                data["discriminator"] = DiscriminatorConfig.from_dict(disc_data)
-
-        # Use parent from_dict for remaining fields
-        return super(GANConfig, cls).from_dict(data)
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -259,6 +209,11 @@ class WGANConfig(GANConfig):
         )
     """
 
+    model_type: Literal["wgan"] = dataclasses.field(default="wgan", init=False)
+
+    generator: ConvGeneratorConfig
+    discriminator: ConvDiscriminatorConfig
+
     # WGAN-specific training parameters
     critic_iterations: int = 5
     use_gradient_penalty: bool = True
@@ -272,52 +227,15 @@ class WGANConfig(GANConfig):
     beta2: float = 0.9
 
     def __post_init__(self) -> None:
-        """Validate configuration after initialization.
-
-        Raises:
-            ValueError: If any validation fails
-            TypeError: If generator or discriminator have wrong type
-        """
+        """Validate configuration after initialization."""
         # Call parent validation first
         super(WGANConfig, self).__post_init__()
 
-        # WGAN requires ConvGeneratorConfig and ConvDiscriminatorConfig
-        if not isinstance(self.generator, ConvGeneratorConfig):
-            raise TypeError(
-                f"WGANConfig requires ConvGeneratorConfig, got {type(self.generator).__name__}"
-            )
-        if not isinstance(self.discriminator, ConvDiscriminatorConfig):
-            raise TypeError(
-                f"WGANConfig requires ConvDiscriminatorConfig, "
-                f"got {type(self.discriminator).__name__}"
-            )
+        _validate_network(self.generator, ConvGeneratorConfig, "generator")
+        _validate_network(self.discriminator, ConvDiscriminatorConfig, "discriminator")
 
         # Validate WGAN-specific parameters
         validate_positive_int(self.critic_iterations, "critic_iterations")
-
-    @classmethod
-    def from_dict(cls, data: dict) -> "WGANConfig":
-        """Create WGANConfig from dictionary.
-
-        Converts generator/discriminator dicts to ConvGeneratorConfig/ConvDiscriminatorConfig.
-
-        Args:
-            data: Dictionary representation of the config
-
-        Returns:
-            WGANConfig instance
-        """
-        data = dict(data)
-
-        # Convert generator to ConvGeneratorConfig
-        if "generator" in data and isinstance(data["generator"], dict):
-            data["generator"] = ConvGeneratorConfig.from_dict(data["generator"])
-
-        # Convert discriminator to ConvDiscriminatorConfig
-        if "discriminator" in data and isinstance(data["discriminator"], dict):
-            data["discriminator"] = ConvDiscriminatorConfig.from_dict(data["discriminator"])
-
-        return cast(WGANConfig, super(WGANConfig, cls).from_dict(data))
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -371,6 +289,11 @@ class LSGANConfig(GANConfig):
         )
     """
 
+    model_type: Literal["lsgan"] = dataclasses.field(default="lsgan", init=False)
+
+    generator: ConvGeneratorConfig
+    discriminator: ConvDiscriminatorConfig
+
     # LSGAN-specific loss parameters
     a: float = 0.0  # Target for fake samples in discriminator
     b: float = 1.0  # Target for real samples in discriminator
@@ -383,48 +306,12 @@ class LSGANConfig(GANConfig):
     # according to the LSGAN paper
 
     def __post_init__(self) -> None:
-        """Validate configuration after initialization.
-
-        Raises:
-            TypeError: If generator or discriminator have wrong type
-        """
+        """Validate configuration after initialization."""
         # Call parent validation first
         super(LSGANConfig, self).__post_init__()
 
-        # LSGAN requires ConvGeneratorConfig and ConvDiscriminatorConfig
-        if not isinstance(self.generator, ConvGeneratorConfig):
-            raise TypeError(
-                f"LSGANConfig requires ConvGeneratorConfig, got {type(self.generator).__name__}"
-            )
-        if not isinstance(self.discriminator, ConvDiscriminatorConfig):
-            raise TypeError(
-                f"LSGANConfig requires ConvDiscriminatorConfig, "
-                f"got {type(self.discriminator).__name__}"
-            )
-
-    @classmethod
-    def from_dict(cls, data: dict) -> "LSGANConfig":
-        """Create LSGANConfig from dictionary.
-
-        Converts generator/discriminator dicts to ConvGeneratorConfig/ConvDiscriminatorConfig.
-
-        Args:
-            data: Dictionary representation of the config
-
-        Returns:
-            LSGANConfig instance
-        """
-        data = dict(data)
-
-        # Convert generator to ConvGeneratorConfig
-        if "generator" in data and isinstance(data["generator"], dict):
-            data["generator"] = ConvGeneratorConfig.from_dict(data["generator"])
-
-        # Convert discriminator to ConvDiscriminatorConfig
-        if "discriminator" in data and isinstance(data["discriminator"], dict):
-            data["discriminator"] = ConvDiscriminatorConfig.from_dict(data["discriminator"])
-
-        return cast(LSGANConfig, super(LSGANConfig, cls).from_dict(data))
+        _validate_network(self.generator, ConvGeneratorConfig, "generator")
+        _validate_network(self.discriminator, ConvDiscriminatorConfig, "discriminator")
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -441,12 +328,6 @@ class ConditionalGANConfig(GANConfig):
     parameters via composition (config.conditional.num_classes, etc.).
 
     Example:
-        from artifex.generative_models.core.configuration.network_configs import (
-            ConditionalParams,
-            ConditionalGeneratorConfig,
-            ConditionalDiscriminatorConfig,
-        )
-
         # Create conditional params (reusable component)
         cond_params = ConditionalParams(num_classes=10, embedding_dim=50)
 
@@ -475,44 +356,20 @@ class ConditionalGANConfig(GANConfig):
         )
     """
 
-    def __post_init__(self) -> None:
-        """Validate configuration after initialization.
+    model_type: Literal["conditional_gan"] = dataclasses.field(
+        default="conditional_gan", init=False
+    )
 
-        Raises:
-            ValueError: If any validation fails
-            TypeError: If generator or discriminator have wrong type
-        """
+    generator: ConditionalGeneratorConfig
+    discriminator: ConditionalDiscriminatorConfig
+
+    def __post_init__(self) -> None:
+        """Validate configuration after initialization."""
         # Call parent validation first
         super(ConditionalGANConfig, self).__post_init__()
 
-        # Conditional GAN requires single generator and discriminator (not dict)
-        if isinstance(self.generator, dict):
-            raise TypeError(
-                "ConditionalGANConfig requires a single ConditionalGeneratorConfig, "
-                "not dict of generators. Use GANConfig base class for multi-network GANs."
-            )
-        if isinstance(self.discriminator, dict):
-            raise TypeError(
-                "ConditionalGANConfig requires a single ConditionalDiscriminatorConfig, "
-                "not dict of discriminators. Use GANConfig base class for multi-network GANs."
-            )
-
-        # Validate that configs are the conditional types
-        from artifex.generative_models.core.configuration.network_configs import (
-            ConditionalDiscriminatorConfig,
-            ConditionalGeneratorConfig,
-        )
-
-        if not isinstance(self.generator, ConditionalGeneratorConfig):
-            raise TypeError(
-                f"ConditionalGANConfig requires ConditionalGeneratorConfig, "
-                f"got {type(self.generator).__name__}"
-            )
-        if not isinstance(self.discriminator, ConditionalDiscriminatorConfig):
-            raise TypeError(
-                f"ConditionalGANConfig requires ConditionalDiscriminatorConfig, "
-                f"got {type(self.discriminator).__name__}"
-            )
+        _validate_network(self.generator, ConditionalGeneratorConfig, "generator")
+        _validate_network(self.discriminator, ConditionalDiscriminatorConfig, "discriminator")
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -584,9 +441,14 @@ class CycleGANConfig(GANConfig):
         )
     """
 
-    # Domain shapes (dummy defaults, validated in __post_init__)
-    input_shape_a: tuple[int, int, int] = (0, 0, 0)
-    input_shape_b: tuple[int, int, int] = (0, 0, 0)
+    model_type: Literal["cycle_gan"] = dataclasses.field(default="cycle_gan", init=False)
+
+    generator: dict[str, CycleGANGeneratorConfig]
+    discriminator: dict[str, PatchGANDiscriminatorConfig]
+
+    # Domain shapes
+    input_shape_a: tuple[int, int, int]
+    input_shape_b: tuple[int, int, int]
 
     # CycleGAN-specific loss weights
     lambda_cycle: float = 10.0
@@ -626,6 +488,9 @@ class CycleGANConfig(GANConfig):
                 f"CycleGAN requires exactly 2 discriminators (disc_a, disc_b), "
                 f"got {len(self.discriminator)}"
             )
+
+        _validate_named_networks(self.generator, CycleGANGeneratorConfig, "generator")
+        _validate_named_networks(self.discriminator, PatchGANDiscriminatorConfig, "discriminator")
 
         # Validate input shapes
         if len(self.input_shape_a) != 3:
@@ -699,6 +564,11 @@ class DCGANConfig(GANConfig):
         )
     """
 
+    model_type: Literal["dcgan"] = dataclasses.field(default="dcgan", init=False)
+
+    generator: ConvGeneratorConfig
+    discriminator: ConvDiscriminatorConfig
+
     # DCGAN uses vanilla (BCE) loss by default (from the paper)
     loss_type: str = "vanilla"
 
@@ -709,46 +579,9 @@ class DCGANConfig(GANConfig):
     beta2: float = 0.999
 
     def __post_init__(self) -> None:
-        """Validate configuration after initialization.
-
-        Raises:
-            TypeError: If generator or discriminator have wrong type
-        """
+        """Validate configuration after initialization."""
         # Call parent validation first
         super(DCGANConfig, self).__post_init__()
 
-        # DCGAN requires single generator and discriminator (not dict)
-        if isinstance(self.generator, dict):
-            raise TypeError(
-                "DCGANConfig requires a single GeneratorConfig, not dict of generators. "
-                "Use GANConfig base class for multi-network GANs."
-            )
-        if isinstance(self.discriminator, dict):
-            raise TypeError(
-                "DCGANConfig requires a single DiscriminatorConfig, not dict of discriminators. "
-                "Use GANConfig base class for multi-network GANs."
-            )
-
-    @classmethod
-    def from_dict(cls, data: dict) -> "DCGANConfig":
-        """Create DCGANConfig from dictionary.
-
-        Converts generator/discriminator dicts to ConvGeneratorConfig/ConvDiscriminatorConfig.
-
-        Args:
-            data: Dictionary representation of the config
-
-        Returns:
-            DCGANConfig instance
-        """
-        data = dict(data)
-
-        # Convert generator to ConvGeneratorConfig
-        if "generator" in data and isinstance(data["generator"], dict):
-            data["generator"] = ConvGeneratorConfig.from_dict(data["generator"])
-
-        # Convert discriminator to ConvDiscriminatorConfig
-        if "discriminator" in data and isinstance(data["discriminator"], dict):
-            data["discriminator"] = ConvDiscriminatorConfig.from_dict(data["discriminator"])
-
-        return cast(DCGANConfig, super(DCGANConfig, cls).from_dict(data))
+        _validate_network(self.generator, ConvGeneratorConfig, "generator")
+        _validate_network(self.discriminator, ConvDiscriminatorConfig, "discriminator")

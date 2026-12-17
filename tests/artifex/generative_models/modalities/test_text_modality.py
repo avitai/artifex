@@ -49,12 +49,12 @@ def config():
     cfg = ModalityConfig(
         name="test_text_modality",
         modality_name="text",
-        supported_models=["transformer", "vae", "diffusion"],
-        default_metrics=["perplexity", "bleu", "rouge"],
-        preprocessing_steps=[
+        supported_models=("transformer", "vae", "diffusion"),
+        default_metrics=("perplexity", "bleu", "rouge"),
+        preprocessing_steps=(
             {"type": "tokenize", "strategy": "simple"},
             {"type": "pad", "max_length": 128},
-        ],
+        ),
         metadata={
             "text_params": {
                 "vocab_size": 1000,
@@ -81,12 +81,12 @@ def simple_config():
     cfg = ModalityConfig(
         name="simple_text_modality",
         modality_name="text",
-        supported_models=["transformer"],
-        default_metrics=["perplexity"],
-        preprocessing_steps=[
+        supported_models=("transformer",),
+        default_metrics=("perplexity",),
+        preprocessing_steps=(
             {"type": "tokenize", "strategy": "simple"},
             {"type": "pad", "max_length": 32},
-        ],
+        ),
         metadata={
             "text_params": {
                 "vocab_size": 100,
@@ -159,9 +159,9 @@ class TestTextModality:
         custom_config = ModalityConfig(
             name="custom_text_modality",
             modality_name="text",
-            supported_models=["transformer"],
-            default_metrics=["perplexity"],
-            preprocessing_steps=[],
+            supported_models=("transformer",),
+            default_metrics=("perplexity",),
+            preprocessing_steps=(),
             metadata={
                 "text_params": {
                     "vocab_size": 1000,
@@ -227,12 +227,12 @@ class TestTextModality:
         config_insensitive = ModalityConfig(
             name="case_insensitive_text",
             modality_name="text",
-            supported_models=["transformer"],
-            default_metrics=["perplexity"],
-            preprocessing_steps=[
+            supported_models=("transformer",),
+            default_metrics=("perplexity",),
+            preprocessing_steps=(
                 {"type": "tokenize", "strategy": "simple"},
                 {"type": "pad", "max_length": 32},
-            ],
+            ),
             metadata={
                 "text_params": {
                     "case_sensitive": False,
@@ -253,12 +253,12 @@ class TestTextModality:
         config_sensitive = ModalityConfig(
             name="case_sensitive_text",
             modality_name="text",
-            supported_models=["transformer"],
-            default_metrics=["perplexity"],
-            preprocessing_steps=[
+            supported_models=("transformer",),
+            default_metrics=("perplexity",),
+            preprocessing_steps=(
                 {"type": "tokenize", "strategy": "simple"},
                 {"type": "pad", "max_length": 32},
-            ],
+            ),
             metadata={
                 "text_params": {
                     "case_sensitive": True,
@@ -789,12 +789,12 @@ class TestTextModalityIntegration:
         small_config = ModalityConfig(
             name="small_text",
             modality_name="text",
-            supported_models=["transformer"],
-            default_metrics=["perplexity"],
-            preprocessing_steps=[
+            supported_models=("transformer",),
+            default_metrics=("perplexity",),
+            preprocessing_steps=(
                 {"type": "tokenize", "strategy": "simple"},
                 {"type": "pad", "max_length": 16},
-            ],
+            ),
             metadata={
                 "text_params": {
                     "vocab_size": 50,
@@ -808,12 +808,12 @@ class TestTextModalityIntegration:
         large_config = ModalityConfig(
             name="large_text",
             modality_name="text",
-            supported_models=["transformer"],
-            default_metrics=["perplexity"],
-            preprocessing_steps=[
+            supported_models=("transformer",),
+            default_metrics=("perplexity",),
+            preprocessing_steps=(
                 {"type": "tokenize", "strategy": "simple"},
                 {"type": "pad", "max_length": 256},
-            ],
+            ),
             metadata={
                 "text_params": {
                     "vocab_size": 5000,
@@ -831,11 +831,9 @@ class TestTextModalityIntegration:
         char_config = ModalityConfig(
             name="char_text",
             modality_name="text",
-            supported_models=["transformer"],
-            default_metrics=["perplexity"],
-            preprocessing_steps=[
-                {"type": "tokenize", "strategy": "character"},
-            ],
+            supported_models=("transformer",),
+            default_metrics=("perplexity",),
+            preprocessing_steps=({"type": "tokenize", "strategy": "character"},),
             metadata={
                 "text_params": {
                     "representation": "character",

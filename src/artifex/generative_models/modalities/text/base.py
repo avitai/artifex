@@ -7,7 +7,7 @@ through `TextGenerationProtocol`.
 """
 
 from enum import Enum
-from typing import Any, Protocol
+from typing import Any, Protocol, TypedDict
 
 import jax
 import jax.numpy as jnp
@@ -42,6 +42,22 @@ DEFAULT_EOS_TOKEN_ID = 3
 DEFAULT_HANDLE_OOV = "unk"
 
 
+class TextParams(TypedDict):
+    """The text settings a ``ModalityConfig`` keeps under ``metadata["text_params"]``."""
+
+    representation: str
+    vocab_size: int
+    max_length: int
+    min_length: int
+    tokenization_strategy: str
+    pad_token_id: int
+    unk_token_id: int
+    bos_token_id: int
+    eos_token_id: int
+    case_sensitive: bool
+    handle_oov: str
+
+
 def create_default_text_params(
     *,
     vocab_size: int = 10000,
@@ -51,7 +67,7 @@ def create_default_text_params(
     tokenization_strategy: str = TokenizationStrategy.SIMPLE.value,
     case_sensitive: bool = False,
     handle_oov: str = DEFAULT_HANDLE_OOV,
-) -> dict[str, int | str | bool]:
+) -> TextParams:
     """Create the default retained text parameter contract."""
     return {
         "representation": representation,
@@ -68,6 +84,18 @@ def create_default_text_params(
     }
 
 
+def resolve_text_params(config: ModalityConfig) -> TextParams:
+    """Return the text settings of ``config``, with the default for each one left out.
+
+    Args:
+        config: Text modality configuration.
+
+    Returns:
+        Every text setting.
+    """
+    return create_default_text_params() | config.metadata.get("text_params", {})
+
+
 def create_default_text_modality_config() -> ModalityConfig:
     """Create default text modality configuration.
 
@@ -77,12 +105,12 @@ def create_default_text_modality_config() -> ModalityConfig:
     return ModalityConfig(
         name="text_modality",
         modality_name="text",
-        supported_models=["transformer", "vae", "diffusion"],
-        default_metrics=["perplexity", "bleu", "rouge"],
-        preprocessing_steps=[
+        supported_models=("transformer", "vae", "diffusion"),
+        default_metrics=("perplexity", "bleu", "rouge"),
+        preprocessing_steps=(
             {"type": "tokenize", "strategy": "simple"},
             {"type": "pad", "max_length": 512},
-        ],
+        ),
         metadata={
             "text_params": create_default_text_params(),
         },
@@ -167,16 +195,16 @@ class TextModality(nnx.Module):
         self.name = "text"
 
         # Extract text-specific parameters
-        text_params = self.config.metadata.get("text_params", {})
-        self.vocab_size = text_params.get("vocab_size", 10000)
-        self.max_length = text_params.get("max_length", 512)
-        self.min_length = text_params.get("min_length", 1)
-        self.pad_token_id = text_params.get("pad_token_id", DEFAULT_PAD_TOKEN_ID)
-        self.unk_token_id = text_params.get("unk_token_id", DEFAULT_UNK_TOKEN_ID)
-        self.bos_token_id = text_params.get("bos_token_id", DEFAULT_BOS_TOKEN_ID)
-        self.eos_token_id = text_params.get("eos_token_id", DEFAULT_EOS_TOKEN_ID)
-        self.case_sensitive = text_params.get("case_sensitive", False)
-        self.handle_oov = text_params.get("handle_oov", DEFAULT_HANDLE_OOV)
+        text_params = resolve_text_params(self.config)
+        self.vocab_size = text_params["vocab_size"]
+        self.max_length = text_params["max_length"]
+        self.min_length = text_params["min_length"]
+        self.pad_token_id = text_params["pad_token_id"]
+        self.unk_token_id = text_params["unk_token_id"]
+        self.bos_token_id = text_params["bos_token_id"]
+        self.eos_token_id = text_params["eos_token_id"]
+        self.case_sensitive = text_params["case_sensitive"]
+        self.handle_oov = text_params["handle_oov"]
 
     def get_extensions(self, config: BaseConfig) -> dict[str, Any]:
         """Get text-specific extensions.

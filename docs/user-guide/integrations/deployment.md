@@ -56,12 +56,14 @@ latent_dim = 32
 vae_config = VAEConfig(
     name="mnist-vae",
     encoder=EncoderConfig(
+        name="encoder",
         input_shape=(28, 28, 1),
         latent_dim=latent_dim,
         hidden_dims=(256, 128),
         activation="relu",
     ),
     decoder=DecoderConfig(
+        name="decoder",
         latent_dim=latent_dim,
         output_shape=(28, 28, 1),
         hidden_dims=(128, 256),

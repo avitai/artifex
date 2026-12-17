@@ -6,7 +6,7 @@ experiments and retained experiment templates.
 
 import dataclasses
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 from artifex.generative_models.core.configuration.base_dataclass import (
     BaseConfig,
@@ -46,13 +46,13 @@ class ExperimentTemplateConfig(ConfigDocument):
     fields such as ``name``.
     """
 
-    experiment_name: str = ""
+    experiment_name: str
     seed: int = 42
     output_dir: Path = Path("./experiments")
 
-    model_config: str = ""
-    data_config: str = ""
-    training_config: str = ""
+    model_config: str
+    data_config: str
+    training_config: str
     inference_config: str | None = None
     distributed_config: str | None = None
     hyperparam_config: str | None = None
@@ -105,10 +105,9 @@ class ExperimentConfig(BaseConfig):
         track_memory: Whether to track memory usage
     """
 
-    # Required nested configs with dummy defaults (validated in __post_init__)
-    model_cfg: ModelCreationConfig | None = None
-    training_cfg: TrainingConfig | None = None
-    data_cfg: DataConfig | None = None
+    model_cfg: ModelCreationConfig
+    training_cfg: TrainingConfig
+    data_cfg: DataConfig
 
     # Optional nested config
     eval_cfg: EvaluationConfig | None = None
@@ -126,43 +125,28 @@ class ExperimentConfig(BaseConfig):
         """Validate configuration after initialization.
 
         Raises:
-            ValueError: If any validation fails
+            TypeError: If a nested config has the wrong type
         """
         super(ExperimentConfig, self).__post_init__()
 
-        # Validate required nested configs
-        if self.model_cfg is None:
-            raise ValueError("model_cfg is required")
         if not is_model_creation_config(self.model_cfg):
             raise TypeError(model_creation_error_message())
-        if self.training_cfg is None:
-            raise ValueError("training_cfg is required")
-        if self.data_cfg is None:
-            raise ValueError("data_cfg is required")
+        if not isinstance(self.training_cfg, TrainingConfig):
+            raise TypeError(
+                f"training_cfg must be TrainingConfig, got {type(self.training_cfg).__name__}"
+            )
+        if not isinstance(self.data_cfg, DataConfig):
+            raise TypeError(f"data_cfg must be DataConfig, got {type(self.data_cfg).__name__}")
 
         # Convert output_dir to Path if it's a string (for direct instantiation)
         if isinstance(self.output_dir, str):
             object.__setattr__(self, "output_dir", Path(self.output_dir))
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "ExperimentConfig":
-        """Create an ExperimentConfig with explicit nested family-config selection."""
-        payload = dict(data)
-
-        model_cfg = payload.get("model_cfg")
+    def from_dict(cls, config_dict: dict[str, Any]) -> Self:
+        """Load the experiment, with the model config class its ``model_type`` names."""
+        model_cfg = config_dict.get("model_cfg")
         if isinstance(model_cfg, dict):
-            payload["model_cfg"] = materialize_model_creation_config(model_cfg)
-
-        training_cfg = payload.get("training_cfg")
-        if isinstance(training_cfg, dict):
-            payload["training_cfg"] = TrainingConfig.from_dict(training_cfg)
-
-        data_cfg = payload.get("data_cfg")
-        if isinstance(data_cfg, dict):
-            payload["data_cfg"] = DataConfig.from_dict(data_cfg)
-
-        eval_cfg = payload.get("eval_cfg")
-        if isinstance(eval_cfg, dict):
-            payload["eval_cfg"] = EvaluationConfig.from_dict(eval_cfg)
-
-        return cls(**payload)
+            loaded = materialize_model_creation_config(model_cfg)
+            config_dict = config_dict | {"model_cfg": loaded}
+        return super(ExperimentConfig, cls).from_dict(config_dict)
