@@ -35,13 +35,11 @@ training_config = TrainingConfig(
 
 - `batch_size`
 - `num_epochs`
-- `gradient_clip_norm`
 - `checkpoint_dir`
 - `save_frequency`
 - `max_checkpoints`
-- `log_frequency`
-- `use_wandb`
-- `wandb_project`
 
 The nested optimizer and scheduler configs hold the optimizer-specific and
-scheduler-specific parameters.
+scheduler-specific parameters. Gradient clipping is `gradient_clip_norm` of the
+`OptimizerConfig`. Logging is set up with callbacks, see
+[Logging](../user-guide/training/logging.md).

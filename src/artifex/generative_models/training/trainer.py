@@ -108,7 +108,6 @@ class Trainer:
         training_config: TrainingConfig,
         optimizer: optax.GradientTransformation | None = None,
         train_data_loader: Callable | None = None,
-        val_data_loader: Callable | None = None,
         workdir: str | None = None,
         rng: jax.Array | None = None,
         *,
@@ -131,7 +130,6 @@ class Trainer:
             training_config: Configuration for training (must be TrainingConfig).
             optimizer: The optax optimizer to use.
             train_data_loader: Function to load training data.
-            val_data_loader: Function to load validation data.
             workdir: Working directory for outputs; when the configuration names no
                 ``checkpoint_dir``, its ``checkpoints`` subdirectory holds the checkpoints.
             rng: JAX random number generator key.
@@ -170,7 +168,6 @@ class Trainer:
         self.model = model
         self.training_config = training_config
         self.train_data_loader = train_data_loader
-        self.val_data_loader = val_data_loader
         self.workdir = workdir
         self.rng = rng if rng is not None else jax.random.PRNGKey(0)
         if not callable(loss_fn):

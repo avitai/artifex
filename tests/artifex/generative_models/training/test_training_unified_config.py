@@ -140,7 +140,6 @@ class TestTrainingUnifiedConfiguration:
             num_epochs=100,
             optimizer=optimizer_config,
             scheduler=scheduler_config,
-            gradient_clip_norm=1.0,
             save_frequency=1000,
         )
 

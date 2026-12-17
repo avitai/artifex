@@ -36,14 +36,10 @@ class TestTrainingConfigBasics:
         # Check defaults
         assert config.batch_size == 32
         assert config.num_epochs == 100
-        assert config.gradient_clip_norm == 1.0
         assert config.scheduler is None
         assert config.checkpoint_dir is None
         assert config.save_frequency == 1000
         assert config.max_checkpoints == 5
-        assert config.log_frequency == 100
-        assert config.use_wandb is False
-        assert config.wandb_project is None
 
     def test_create_full_config(self):
         """Test creating a fully specified TrainingConfig."""
@@ -67,13 +63,9 @@ class TestTrainingConfigBasics:
             scheduler=scheduler,
             batch_size=64,
             num_epochs=200,
-            gradient_clip_norm=2.0,
             checkpoint_dir=Path("./my_checkpoints"),
             save_frequency=500,
             max_checkpoints=10,
-            log_frequency=50,
-            use_wandb=True,
-            wandb_project="my_project",
             metadata={"experiment": "test_001"},
         )
 
@@ -82,13 +74,9 @@ class TestTrainingConfigBasics:
         assert config.scheduler == scheduler
         assert config.batch_size == 64
         assert config.num_epochs == 200
-        assert config.gradient_clip_norm == 2.0
         assert config.checkpoint_dir == Path("./my_checkpoints")
         assert config.save_frequency == 500
         assert config.max_checkpoints == 10
-        assert config.log_frequency == 50
-        assert config.use_wandb is True
-        assert config.wandb_project == "my_project"
         assert config.metadata == {"experiment": "test_001"}
 
     def test_create_without_scheduler(self):
@@ -223,13 +211,9 @@ class TestTrainingConfigFromDict:
             },
             "batch_size": 64,
             "num_epochs": 200,
-            "gradient_clip_norm": 2.0,
             "checkpoint_dir": "./my_checkpoints",
             "save_frequency": 500,
             "max_checkpoints": 10,
-            "log_frequency": 50,
-            "use_wandb": True,
-            "wandb_project": "my_project",
         }
 
         config = TrainingConfig.from_dict(data)
@@ -237,7 +221,7 @@ class TestTrainingConfigFromDict:
         assert config.batch_size == 64
         assert config.num_epochs == 200
         assert config.checkpoint_dir == Path("./my_checkpoints")
-        assert config.use_wandb is True
+        assert config.max_checkpoints == 10
 
     def test_from_dict_strict_mode(self):
         """Test from_dict rejects unknown fields in strict mode."""
@@ -320,37 +304,6 @@ class TestTrainingConfigValidation:
                 num_epochs=0,
             )
 
-    def test_negative_gradient_clip_norm_raises(self):
-        """Test that negative gradient_clip_norm raises error."""
-        optimizer = OptimizerConfig(
-            name="adam_opt",
-            optimizer_type="adam",
-            learning_rate=0.001,
-        )
-
-        with pytest.raises(ValueError, match="gradient_clip_norm"):
-            TrainingConfig(
-                name="test",
-                optimizer=optimizer,
-                gradient_clip_norm=-1.0,
-            )
-
-    def test_gradient_clip_norm_none_allowed(self):
-        """Test that gradient_clip_norm=None is allowed."""
-        optimizer = OptimizerConfig(
-            name="adam_opt",
-            optimizer_type="adam",
-            learning_rate=0.001,
-        )
-
-        config = TrainingConfig(
-            name="test",
-            optimizer=optimizer,
-            gradient_clip_norm=None,
-        )
-
-        assert config.gradient_clip_norm is None
-
     def test_negative_save_frequency_raises(self):
         """Test that negative or zero save_frequency raises error."""
         optimizer = OptimizerConfig(
@@ -393,28 +346,6 @@ class TestTrainingConfigValidation:
                 name="test",
                 optimizer=optimizer,
                 max_checkpoints=0,
-            )
-
-    def test_negative_log_frequency_raises(self):
-        """Test that negative or zero log_frequency raises error."""
-        optimizer = OptimizerConfig(
-            name="adam_opt",
-            optimizer_type="adam",
-            learning_rate=0.001,
-        )
-
-        with pytest.raises(ValueError, match="log_frequency"):
-            TrainingConfig(
-                name="test",
-                optimizer=optimizer,
-                log_frequency=-10,
-            )
-
-        with pytest.raises(ValueError, match="log_frequency"):
-            TrainingConfig(
-                name="test",
-                optimizer=optimizer,
-                log_frequency=0,
             )
 
 
@@ -500,8 +431,7 @@ class TestTrainingConfigSerialization:
             optimizer=optimizer,
             scheduler=scheduler,
             batch_size=32,
-            use_wandb=True,
-            wandb_project="test_project",
+            max_checkpoints=3,
         )
 
         with TemporaryDirectory() as tmpdir:
@@ -513,7 +443,7 @@ class TestTrainingConfigSerialization:
             assert loaded.optimizer.learning_rate == 0.001
             assert loaded.optimizer.beta1 == 0.9
             assert loaded.scheduler.decay_rate == 0.96
-            assert loaded.wandb_project == "test_project"
+            assert loaded.max_checkpoints == 3
 
 
 class TestTrainingConfigInheritance:
