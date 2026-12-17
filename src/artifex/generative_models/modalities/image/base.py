@@ -17,6 +17,9 @@ from artifex.generative_models.core.configuration.base_dataclass import ConfigDo
 from artifex.generative_models.core.configuration.validation import validate_positive_int
 
 
+RESIZE_METHODS = ("bilinear", "nearest")
+
+
 class ImageRepresentation(Enum):
     """Image representation formats supported by the modality."""
 
@@ -48,13 +51,22 @@ class ImageModalityConfig(ConfigDocument):
     resize_method: str = "bilinear"
 
     def __post_init__(self) -> None:
-        """Check that the sizes are positive and set the ones left out."""
+        """Check the settings and set the sizes left out.
+
+        Raises:
+            ValueError: If a size is not positive or the resize method is unknown.
+        """
         super(ImageModalityConfig, self).__post_init__()
         validate_positive_int(self.height, "height")
         if self.width is not None:
             validate_positive_int(self.width, "width")
         if self.channels is not None:
             validate_positive_int(self.channels, "channels")
+
+        if self.resize_method not in RESIZE_METHODS:
+            raise ValueError(
+                f"resize_method must be one of {RESIZE_METHODS}, got {self.resize_method!r}"
+            )
 
         # Set width to height for square images if not specified
         if self.width is None:
