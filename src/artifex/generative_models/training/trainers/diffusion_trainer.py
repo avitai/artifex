@@ -126,7 +126,7 @@ class DiffusionTrainer:
 
         # Create model and optimizer separately
         model = DDPMModel(model_config, rngs=nnx.Rngs(0))
-        optimizer = nnx.Optimizer(model, optax.adamw(1e-4))
+        optimizer = nnx.Optimizer(model, optax.adamw(1e-4), wrt=nnx.Param)
 
         # Training loop
         for batch in data:
