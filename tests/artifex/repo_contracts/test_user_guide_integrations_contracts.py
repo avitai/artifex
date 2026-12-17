@@ -68,8 +68,9 @@ def test_tensorboard_and_wandb_guides_use_real_callback_and_trainer_entrypoints(
     payload = run_repo_json(
         "from substrax.testing import report; "
         "from artifex.generative_models.training.callbacks import ("
-        "CallbackList, TensorBoardLoggerCallback, TensorBoardLoggerConfig, "
-        "WandbLoggerCallback, WandbLoggerConfig, JAXProfiler, ProfilingConfig); "
+        "CallbackList, WandbLoggerCallback, WandbLoggerConfig, JAXProfiler, ProfilingConfig); "
+        "from artifex.generative_models.training.callbacks.tensorboard import ("
+        "TensorBoardLoggerCallback, TensorBoardLoggerConfig); "
         "from artifex.generative_models.training.trainer import Trainer; "
         "from artifex.generative_models.utils.logging import WandbLogger; "
         "report({"
