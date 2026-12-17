@@ -42,5 +42,5 @@ from artifex.generative_models.models.energy import (
 - the live public package is `artifex.generative_models.models.energy`
 - MCMC helpers such as `langevin_dynamics(...)` are exported from that same
   package alongside the base classes
-- use family-owned energy functions or factory helpers rather than the dead
-  historical `models.ebm.*` path
+- `train_step(batch)` returns the losses of a batch and fills the sample buffer. It does not
+  change the parameters: see the [training loop](../../user-guide/models/ebm-guide.md#basic-training-loop)

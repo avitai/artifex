@@ -133,7 +133,7 @@ Almost every generative model can be written as "*invert a forward corruption*".
 | **VAR** | Down-sample tokens to a coarser scale | Predict the next-finer scale |
 | **GAN** | *None* — there is no forward corruption | Direct distributional matching |
 
-This lens explains a recent surprise: **AR is just diffusion with a degenerate corruption process** (reveal one position, reveal two, reveal three…). Once you accept that framing, [Wang et al., 2026 — *ARMs are Secretly EBMs*](https://arxiv.org/abs/2512.15605) and the LLaDA / Mercury / Dream diffusion-LM line are not surprising — they are the natural continuum between two corruption processes that happen to live at opposite ends of a spectrum (one position at a time vs all positions independently noised).
+This lens explains a recent surprise: **AR is just diffusion with a degenerate corruption process** (reveal one position, reveal two, reveal three…). Once you accept that framing, [Blondel et al., 2025 — *ARMs are Secretly EBMs*](https://arxiv.org/abs/2512.15605) and the LLaDA / Mercury / Dream diffusion-LM line are not surprising — they are the natural continuum between two corruption processes that happen to live at opposite ends of a spectrum (one position at a time vs all positions independently noised).
 
 ### Lens 3 — Where Is the Computational Bottleneck?
 
@@ -257,7 +257,7 @@ graph TD
     diff --> add
 
     fm -. "Energy Matching<br/>Equilibrium Matching" .- ebm
-    ar -. "Wang et al. 2026<br/>bijection" .- ebm
+    ar -. "Blondel et al. 2025<br/>bijection" .- ebm
     ar --> var["VAR — Visual AR<br/>(Tian 2024 NeurIPS Best)"]
     var -.-> diff
 
@@ -316,7 +316,7 @@ Three patterns jump out:
 | **Diffusion (SDE)** | Reverse SDE / Langevin chain from $x_T \sim \mathcal{N}(0, I)$ | 20–1000 | Stochastic |
 | **Diffusion (PF-ODE)** | Probability-flow ODE | 10–50 (or 1–4 distilled) | Deterministic |
 | **EBM (classical)** | Langevin / SGLD from random init | 50–1000 | Stochastic |
-| **EBM (Equilibrium Matching)** | Adam-style gradient descent on the energy | 5–50 | Mostly deterministic |
+| **EBM (Equilibrium Matching)** | Gradient descent on an implicit energy | 250 for the best reported FID | Mostly deterministic |
 | **AR (greedy)** | $\mathrm{argmax}_{x_t} p(x_t\mid x_{<t})$, repeat $N$ times | $N$ tokens | Deterministic |
 | **AR (sampled)** | Top-k / top-p / temperature, repeat $N$ times | $N$ tokens | Stochastic |
 | **AR (MTP / speculative)** | Multi-token / draft-and-verify | $\approx N/3$–$N/6$ | Same outputs, faster |
@@ -349,11 +349,11 @@ ADD / SDXL Turbo ([Sauer et al., 2023](https://arxiv.org/abs/2311.17042)) and DM
 
 ### 5. Energy Matching = Flow Matching + EBM
 
-[Energy Matching (Balcerak et al., NeurIPS 2025)](https://arxiv.org/abs/2504.10612) parameterises a *single scalar potential* whose gradient is an OT vector field far from data and a Boltzmann equilibrium near data — unifying flow matching and EBMs in one objective. **Equilibrium Matching** ([Wang et al., 2025](https://arxiv.org/abs/2510.02300)) takes this further: time-invariant energy gradient, Adam-style sampling, FID 1.90 on ImageNet 256². **→ See [ebm-explained.md](ebm-explained.md#energy-matching-unifying-flows-and-ebms).**
+[Energy Matching (Balcerak et al., NeurIPS 2025)](https://arxiv.org/abs/2504.10612) parameterises a *single scalar potential* whose gradient is an OT vector field far from data and a Boltzmann equilibrium near data — unifying flow matching and EBMs in one objective. **Equilibrium Matching** ([Wang & Du, 2025](https://arxiv.org/abs/2510.02300)) learns a time-invariant field, read as the gradient of an implicit energy, and samples by gradient descent: FID 1.90 on class-conditional ImageNet 256² with 250 steps. **→ See [ebm-explained.md](ebm-explained.md#energy-matching-unifying-flows-and-ebms).**
 
-### 6. Autoregressive ↔ Energy-Based bijection (2026)
+### 6. Autoregressive ↔ Energy-Based bijection (2025)
 
-[Wang et al., 2026 — *ARMs are Secretly EBMs*](https://arxiv.org/abs/2512.15605) establishes an explicit bijection between autoregressive LMs and EBMs in function space, corresponding to a special case of the soft Bellman equation in maximum-entropy reinforcement learning. The practical consequence: RLHF and DPO are best understood as *energy shaping*. **→ See [ebm-explained.md](ebm-explained.md#arms-are-secretly-ebms-2026) and [autoregressive-explained.md](autoregressive-explained.md#autoregressive-energy-based-models).**
+[Blondel et al., 2025 — *ARMs are Secretly EBMs*](https://arxiv.org/abs/2512.15605) establishes an explicit bijection between autoregressive LMs and EBMs in function space, corresponding to a special case of the soft Bellman equation in maximum-entropy reinforcement learning. RLHF and DPO can then be read as *energy shaping*. **→ See [ebm-explained.md](ebm-explained.md#arms-are-secretly-ebms-2025) and [autoregressive-explained.md](autoregressive-explained.md#autoregressive-energy-based-models).**
 
 ### 7. Diffusion = Hierarchical VAE
 
@@ -484,7 +484,7 @@ MoE breaks the dense-scaling curve by letting parameters and compute scale separ
 | **AR** | Chinchilla-optimal $N \times T$ | 28T+ tokens (LFM2.5) | **CoT length, sample-and-verify (o1, R1, o3)** |
 | **Diffusion** | EDM2 / REPA accelerate the curve | ImageNet → LAION 5B → web-scale video | **Distillation steps (1–4)** |
 | **Flow matching** | Mean Flow / TarFlow shift the curve to 1 NFE | Same as diffusion | **Reflow iterations** |
-| **EBM** | Energy Matching / EqM finally got a stable curve | Smaller-scale (CIFAR / ImageNet) than AR | **Adaptive sampling steps** |
+| **EBM** | Little published on scaling laws | CIFAR-10 and ImageNet so far | Steps can stop per sample once the gradient is small |
 | **GAN** | R3GAN simplifies; GigaGAN scales to 1B params | LAION-class | **N/A (one NFE)** |
 
 **The deeper observation**: in 2026 *every* family has discovered a **test-time compute axis**. Diffusion has its sampler step count, AR has chain-of-thought, EBMs have adaptive-optimiser sampling, flows have reflow iterations. The training-compute axis is no longer the only knob — and across families this *new* axis often has steeper slopes than the old one.
@@ -554,7 +554,7 @@ OpenAI's o1, DeepSeek-R1, and successors ([Snell et al., 2024](https://arxiv.org
 
 Three takeaways from the cross-family lens:
 
-1. **Reasoning is a generative process under verification.** o1's RL with Verifiable Rewards (RLVR) is mathematically a *reward-shaped policy gradient* — equivalent to training an EBM whose energy is the *negative reward* under the [ARM ↔ EBM bijection (Wang et al. 2026)](https://arxiv.org/abs/2512.15605).
+1. **Reasoning is a generative process under verification.** o1's RL with Verifiable Rewards (RLVR) is mathematically a *reward-shaped policy gradient* — equivalent to training an EBM whose energy is the *negative reward* under the [ARM ↔ EBM bijection (Blondel et al. 2025)](https://arxiv.org/abs/2512.15605).
 2. **Diffusion-style trajectories generalise to reasoning.** A 50-step DDPM denoising trajectory and an o1 chain-of-thought are *both* iterative refinement processes that trade compute for quality. A research direction: can a diffusion model "reason" in latent space the way an LLM reasons in token space?
 3. **World models = visual reasoning.** The 2026 [Visual Generation in the New Era](https://arxiv.org/abs/2604.28185) survey identifies the migration from *atomic* generation to *agentic* world modelling as the dominant trend. Video diffusion models that can be queried for "what happens if this object moves left?" are doing visual chain-of-thought. See the next section.
 
@@ -676,7 +676,7 @@ graph TD
     style Draft fill:#f3e5f5
 ```
 
-The post-training step is now formally understood as **EBM-style energy shaping** ([Wang et al., 2026](https://arxiv.org/abs/2512.15605)).
+The post-training step can be read as **EBM-style energy shaping** ([Blondel et al., 2025](https://arxiv.org/abs/2512.15605)).
 
 ### Pattern 3: Scientific / Multimodal (Protein Design, Materials, Multimodal World Models)
 
@@ -734,7 +734,7 @@ Why does flow matching need orders of magnitude *fewer* gradient steps than deno
 
 ### 8. Generation–reasoning unification
 
-[Wang et al., 2026](https://arxiv.org/abs/2512.15605) connects ARMs to EBMs via maximum-entropy RL, but the connection between *iterative refinement* (diffusion sampling, MCMC, gradient descent on energy) and *iterative reasoning* (chain-of-thought, search, planning) is still informal. A unified theory would explain why o1 / R1 / o3 work and predict where they will fail.
+[Blondel et al., 2025](https://arxiv.org/abs/2512.15605) connects ARMs to EBMs via maximum-entropy RL, but the connection between *iterative refinement* (diffusion sampling, MCMC, gradient descent on energy) and *iterative reasoning* (chain-of-thought, search, planning) is still informal. A unified theory would explain why o1 / R1 / o3 work and predict where they will fail.
 
 ---
 

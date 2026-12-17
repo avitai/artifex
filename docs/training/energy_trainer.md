@@ -6,34 +6,34 @@
 
 **Source:** `src/artifex/generative_models/training/trainers/energy_trainer.py`
 
-`EnergyTrainer` implements Contrastive Divergence, Persistent Contrastive
-Divergence, and score-matching training with Langevin negative-sample updates.
+`EnergyTrainer` trains an energy function with contrastive divergence or denoising
+score matching.
+
+The model is a module whose call returns one energy per sample, such as
+`MLPEnergyFunction` or `CNNEnergyFunction`. `EBM` and `DeepEBM` return a dictionary of
+outputs, which the trainer does not accept. Train them with the loop of the
+[EBM guide](../user-guide/models/ebm-guide.md#basic-training-loop).
 
 ## Quick Start
 
 ```python
-from flax import nnx
 import jax
 import optax
+from flax import nnx
 
+from artifex.generative_models.models.energy import MLPEnergyFunction
 from artifex.generative_models.training.trainers import (
     EnergyTrainer,
     EnergyTrainingConfig,
 )
 
-model = create_energy_model(rngs=nnx.Rngs(0))
+model = MLPEnergyFunction([64, 64], input_dim=2, rngs=nnx.Rngs(0))
 optimizer = nnx.Optimizer(model, optax.adam(1e-4), wrt=nnx.Param)
-trainer = EnergyTrainer(
-    EnergyTrainingConfig(
-        training_method="pcd",
-        mcmc_steps=20,
-        step_size=0.01,
-        noise_scale=0.005,
-    )
-)
+trainer = EnergyTrainer(EnergyTrainingConfig(training_method="cd", mcmc_steps=20))
 
-key = jax.random.key(0)
-loss, metrics = trainer.train_step(model, optimizer, batch, key)
+data_key, step_key = jax.random.split(jax.random.key(0))
+batch = {"data": jax.random.normal(data_key, (128, 2))}
+loss, metrics = trainer.train_step(model, optimizer, batch, step_key)
 ```
 
 ## Configuration
@@ -50,8 +50,8 @@ loss, metrics = trainer.train_step(model, optimizer, batch, key)
 | `training_method` | `"cd"` | One of `cd`, `pcd`, or `score_matching` |
 | `mcmc_steps` | `20` | Number of Langevin updates for negative samples |
 | `step_size` | `0.01` | Langevin step size |
-| `noise_scale` | `0.005` | Noise multiplier in Langevin updates |
-| `gradient_clipping` | `1.0` | Clip norm applied to Langevin input gradients |
+| `noise_scale` | `0.005` | Factor of the noise, on top of `sqrt(step_size)` |
+| `gradient_clipping` | `1.0` | Bound `c` on the norm of each sample's input gradient. A norm `n` below `c` is also scaled, by `n / c` |
 | `replay_buffer_size` | `10000` | Replay-buffer capacity for `pcd` |
 | `replay_buffer_init_prob` | `0.95` | Probability of drawing PCD starts from the replay buffer |
 | `energy_regularization` | `0.0` | Optional energy-value penalty |
@@ -59,11 +59,15 @@ loss, metrics = trainer.train_step(model, optimizer, batch, key)
 
 ## Langevin Sampling
 
-The negative-sample path is always Langevin based:
+The negative samples come from Langevin dynamics:
 
 ```python
-negatives = trainer.run_mcmc_chain(model, x_init, key, num_steps=20)
+negatives = trainer.run_mcmc_chain(model, batch["data"], step_key, num_steps=20)
 ```
+
+A step is `x - step_size / 2 * gradient + sqrt(step_size) * noise_scale * noise`, with the
+gradient scaled as in the table above. Where that scaling is inactive, the chain samples
+the model's own distribution for `noise_scale=1.0` and small steps.
 
 The trainer does not expose alternate sampler families in its public config.
 
@@ -77,13 +81,10 @@ EnergyTrainingConfig(training_method="cd", mcmc_steps=20)
 
 ### Persistent Contrastive Divergence
 
-```python
-EnergyTrainingConfig(
-    training_method="pcd",
-    mcmc_steps=20,
-    replay_buffer_size=10000,
-)
-```
+`training_method="pcd"` does not keep its chains: a step that is not compiled raises an
+error from the second call on, and a compiled step does not update the replay buffer. Use the
+loop of the [EBM guide](../user-guide/models/ebm-guide.md#basic-training-loop), which reads and
+writes the buffer outside the compiled update.
 
 ### Score Matching
 
