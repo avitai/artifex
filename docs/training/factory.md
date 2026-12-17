@@ -6,15 +6,18 @@
 
 **Sources:** `src/artifex/generative_models/training/optimizers/factory.py`, `src/artifex/generative_models/training/schedulers/factory.py`
 
-Artifex owns one shared optimizer factory and one shared scheduler factory. The public contract is typed: pass `OptimizerConfig` and `SchedulerConfig`, then feed the resulting Optax objects into `Trainer` or a family-specific loop. The optimizer itself is built by `substrax.optim`: the factory maps `OptimizerConfig` onto substrax's specification, with the schedule as the optimizer's learning rate.
+`create_optimizer` builds an Optax transformation from an `OptimizerConfig`, and `create_scheduler` builds a learning-rate schedule from a `SchedulerConfig`. `Trainer` calls both for you. Call them yourself in a training loop of your own.
 
 ## Optimizer Factory
 
 ```python
+from flax import nnx
+
 from artifex.generative_models.core.configuration import OptimizerConfig
 from artifex.generative_models.training import create_optimizer
 
-optimizer = create_optimizer(
+model = nnx.Linear(8, 8, rngs=nnx.Rngs(0))
+transformation = create_optimizer(
     model,
     OptimizerConfig(
         name="adamw",
@@ -25,7 +28,9 @@ optimizer = create_optimizer(
 )
 ```
 
-Supported optimizer types today: `adam`, `adamw`, `sgd`, `rmsprop`, `adagrad`, `lamb`, `radam`, and `nadam`. A weight decay is accepted on `adamw` and `lamb` only, and `momentum` reaches `sgd` and `rmsprop`.
+The factory maps the config onto the optimizer specification of `substrax.optim`, which builds the transformation. The model is needed because the transformation reads its parameter tree.
+
+The optimizer types are `adam`, `adamw`, `sgd`, `rmsprop`, `adagrad`, `lamb`, `radam`, and `nadam`. A weight decay is accepted on `adamw` and `lamb` only, and `momentum` reaches `sgd` and `rmsprop`.
 
 ## Scheduler Factory
 
@@ -33,15 +38,15 @@ Supported optimizer types today: `adam`, `adamw`, `sgd`, `rmsprop`, `adagrad`, `
 from artifex.generative_models.core.configuration import SchedulerConfig
 from artifex.generative_models.training import create_scheduler
 
-scheduler = create_scheduler(
+schedule = create_scheduler(
     SchedulerConfig(
         name="cosine",
         scheduler_type="cosine",
-        warmup_steps=1_000,
-        cycle_length=100_000,
+        warmup_steps=20,
+        cycle_length=500,
         min_lr_ratio=0.1,
     ),
-    base_lr=1e-3,
+    base_lr=1e-2,
 )
 ```
 
@@ -63,64 +68,37 @@ With `warmup_steps`, the rate first rises in a straight line from zero to the ba
 
 The `Trainer` fills in `total_steps`, or the cosine schedule's `cycle_length`, from the length of the run when you leave it out.
 
-## Shared Trainer Integration
+## In a Training Loop
+
+Pass the schedule to `create_optimizer`, where it replaces the configured learning rate, and wrap the result in `nnx.Optimizer`:
 
 ```python
-from artifex.generative_models.core.configuration import (
-    OptimizerConfig,
-    SchedulerConfig,
-    TrainingConfig,
-)
-from artifex.generative_models.training import Trainer, create_optimizer, create_scheduler
+import jax
 
-optimizer_config = OptimizerConfig(
-    name="adamw",
-    optimizer_type="adamw",
-    learning_rate=1e-3,
-    weight_decay=0.01,
-)
-scheduler_config = SchedulerConfig(
-    name="cosine",
-    scheduler_type="cosine",
-    warmup_steps=1_000,
-    cycle_length=100_000,
-    min_lr_ratio=0.1,
-)
-training_config = TrainingConfig(
-    name="factory-demo",
-    optimizer=optimizer_config,
-    scheduler=scheduler_config,
-    batch_size=32,
-    num_epochs=10,
-)
-
-scheduler = create_scheduler(
-    SchedulerConfig(
-        name="cosine",
-        scheduler_type="cosine",
-        warmup_steps=1_000,
-        cycle_length=100_000,
-        min_lr_ratio=0.1,
-    ),
-    base_lr=optimizer_config.learning_rate,
-)
-optimizer = create_optimizer(
+optimizer = nnx.Optimizer(
     model,
-    OptimizerConfig(
-        name="adamw",
-        optimizer_type="adamw",
-        learning_rate=1e-3,
-        weight_decay=0.01,
+    create_optimizer(
+        model,
+        OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-3),
+        schedule=schedule,
     ),
-    schedule=scheduler,
+    wrt=nnx.Param,
 )
 
-trainer = Trainer(
-    model=model,
-    training_config=training_config,
-    optimizer=optimizer,
-    loss_fn=loss_fn,
-)
+
+@nnx.jit
+def train_step(model, optimizer, batch):
+    """Take one gradient step on the squared reconstruction error."""
+    loss, gradients = nnx.value_and_grad(lambda m: ((m(batch) - batch) ** 2).mean())(model)
+    optimizer.update(model, gradients)
+    return loss
+
+
+for key in jax.random.split(jax.random.key(1), 500):
+    loss = train_step(model, optimizer, jax.random.normal(key, (32, 8)))
+print(f"Loss after 500 steps: {loss:.1e}")
 ```
 
-Standalone pages like `adamw.md`, `cosine.md`, and `scheduler.md` stay in the coming-soon bucket because Artifex does not ship those as standalone runtime training modules today.
+`Trainer` does this from the `optimizer` and `scheduler` fields of its `TrainingConfig`, see [Training Systems](index.md#shared-trainer). Its `optimizer` argument takes any Optax transformation in place of the configured one. The schedule is then part of that transformation, and the trainer does not use the `scheduler` field.
+
+Standalone pages like `adamw.md`, `cosine.md`, and `scheduler.md` describe planned modules that artifex does not have yet.
