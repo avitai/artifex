@@ -7063,7 +7063,6 @@
   "tests/artifex/repo_contracts/test_tests_utils_contracts.py::test_dead_tests_utils_helper_framework_is_removed": 0.001,
   "tests/artifex/repo_contracts/test_tests_utils_contracts.py::test_integration_modules_use_marker_contract_not_env_toggles": 0.001,
   "tests/artifex/repo_contracts/test_tests_utils_contracts.py::test_testing_guidance_does_not_advertise_dead_runner_or_env_selection": 0.003,
-  "tests/artifex/repo_contracts/test_theory_page_code_blocks.py::test_block_extractor_finds_indented_fences": 0.001,
   "tests/artifex/repo_contracts/test_theory_page_code_blocks.py::test_theory_page_python_blocks_run_in_page_order[autoregressive-explained]": 20.082,
   "tests/artifex/repo_contracts/test_theory_page_code_blocks.py::test_theory_page_python_blocks_run_in_page_order[diffusion-explained]": 0.504,
   "tests/artifex/repo_contracts/test_theory_page_code_blocks.py::test_theory_page_python_blocks_run_in_page_order[ebm-explained]": 11.42,

@@ -581,8 +581,10 @@ high_quality_samples = annealed_sampling(
   - Clip gradients: `max_grad_norm=1.0`
 
     ```python
-    # Use a higher alpha when creating the config
-    config = EBMConfig(..., alpha=0.1)
+    import dataclasses
+
+    # Use a higher alpha
+    config = dataclasses.replace(config, alpha=0.1)
     ```
 
 - :material-alert: **Poor Sample Quality**
@@ -598,9 +600,14 @@ high_quality_samples = annealed_sampling(
   - Deeper energy function
 
     ```python
+    import dataclasses
+
     # Increase MCMC steps and buffer capacity in config
-    mcmc_config = MCMCConfig(name="mcmc", n_steps=100, ...)
-    buffer_config = SampleBufferConfig(name="buffer", capacity=16384, ...)
+    config = dataclasses.replace(
+        config,
+        mcmc=dataclasses.replace(config.mcmc, n_steps=100),
+        sample_buffer=dataclasses.replace(config.sample_buffer, capacity=16384),
+    )
     ```
 
 - :material-alert: **Mode Collapse**

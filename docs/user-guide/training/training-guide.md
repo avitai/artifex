@@ -25,12 +25,14 @@ encoder_config = EncoderConfig(
     input_shape=(28, 28, 1),
     latent_dim=32,
     hidden_dims=(256, 128),
+    activation="relu",
 )
 decoder_config = DecoderConfig(
     name="quick_decoder",
     latent_dim=32,
     output_shape=(28, 28, 1),
     hidden_dims=(128, 256),
+    activation="relu",
 )
 model_config = VAEConfig(
     name="simple_vae",
