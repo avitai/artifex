@@ -23,9 +23,7 @@ def _quantized(key: jax.Array) -> tuple[jax.Array, ...]:
 def cases() -> dict[str, Case]:
     """Return the audio cases, by the qualified name of the class each builds."""
 
-    from artifex.generative_models.modalities.audio.base import (  # noqa: PLC0415
-        AudioModalityConfig,
-    )
+    from artifex.generative_models.core.configuration import AudioModalityConfig  # noqa: PLC0415
     from artifex.generative_models.models.audio import wavenet  # noqa: PLC0415
 
     config = wavenet.WaveNetConfig(

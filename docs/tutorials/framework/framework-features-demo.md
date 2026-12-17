@@ -317,7 +317,8 @@ Each section is self-contained and can be run independently.
 
    ```python
    # Try different modalities
-   from artifex.generative_models.modalities.audio import AudioModalityConfig, create_audio_dataset
+   from artifex.generative_models.core.configuration import AudioModalityConfig
+   from artifex.generative_models.modalities.audio import create_audio_dataset
 
    audio_dataset = create_audio_dataset(config=AudioModalityConfig(), rngs=rngs)
    ```

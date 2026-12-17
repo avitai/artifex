@@ -6,10 +6,7 @@ import pytest
 from flax import nnx
 
 import artifex.generative_models.models.audio as audio_models
-from artifex.generative_models.modalities.audio import (
-    AudioModalityConfig,
-    AudioRepresentation,
-)
+from artifex.generative_models.core.configuration import AudioModalityConfig, AudioRepresentation
 from artifex.generative_models.models.audio import (
     AudioDiffusionModel,
     AudioModelConfig,

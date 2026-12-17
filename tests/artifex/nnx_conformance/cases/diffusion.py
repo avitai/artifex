@@ -114,6 +114,7 @@ class _ConsistencyBackbone(nnx.Module):
 def cases() -> dict[str, Case]:
     """Return the diffusion cases, by the qualified name of the class each builds."""
 
+    from artifex.generative_models.core.configuration import AudioModalityConfig  # noqa: PLC0415
     from artifex.generative_models.core.configuration.diffusion_config import (  # noqa: PLC0415
         DDIMConfig,
         DDPMConfig,
@@ -121,9 +122,6 @@ def cases() -> dict[str, Case]:
         DiTConfig,
         LatentDiffusionConfig,
         ScoreDiffusionConfig,
-    )
-    from artifex.generative_models.modalities.audio.base import (  # noqa: PLC0415
-        AudioModalityConfig,
     )
     from artifex.generative_models.models.audio import diffusion as audio  # noqa: PLC0415
     from artifex.generative_models.models.diffusion import (  # noqa: PLC0415

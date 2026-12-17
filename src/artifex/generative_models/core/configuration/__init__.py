@@ -127,6 +127,8 @@ _EXPORT_GROUPS: dict[str, tuple[str, ...]] = {
         "ProteinDiffusionInferenceConfig",
     ),
     "artifex.generative_models.core.configuration.modality_config": (
+        "AudioModalityConfig",
+        "AudioRepresentation",
         "BaseModalityConfig",
         "ModalityConfig",
     ),

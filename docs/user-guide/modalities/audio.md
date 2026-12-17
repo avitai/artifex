@@ -53,7 +53,7 @@ Artifex's audio modality provides a unified interface for working with audio dat
 Artifex supports three audio representations:
 
 ```python
-from artifex.generative_models.modalities.audio.base import AudioRepresentation
+from artifex.generative_models.core.configuration import AudioRepresentation
 
 # Raw waveform (time-domain signal)
 AudioRepresentation.RAW_WAVEFORM
@@ -68,11 +68,8 @@ AudioRepresentation.STFT
 ### Configuring Audio Modality
 
 ```python
-from artifex.generative_models.modalities.audio import (
-    AudioModality,
-    AudioModalityConfig,
-    AudioRepresentation
-)
+from artifex.generative_models.core.configuration import AudioModalityConfig, AudioRepresentation
+from artifex.generative_models.modalities.audio import AudioModality
 from flax import nnx
 
 # Initialize RNG
@@ -255,10 +252,7 @@ extracts those values from the config and forwards any remaining keyword
 arguments to the data generator:
 
 ```python
-from artifex.generative_models.modalities.audio import (
-    AudioModalityConfig,
-    AudioRepresentation,
-)
+from artifex.generative_models.core.configuration import AudioModalityConfig, AudioRepresentation
 
 audio_config = AudioModalityConfig(
     representation=AudioRepresentation.RAW_WAVEFORM,
@@ -754,11 +748,8 @@ print(f"8 kHz: {len(audio_8k)} samples")
 import jax
 import jax.numpy as jnp
 from flax import nnx
-from artifex.generative_models.modalities.audio import (
-    AudioModality,
-    AudioModalityConfig,
-    AudioRepresentation,
-)
+from artifex.generative_models.core.configuration import AudioModalityConfig, AudioRepresentation
+from artifex.generative_models.modalities.audio import AudioModality
 from artifex.generative_models.modalities.audio.datasets import create_audio_dataset
 
 # Setup

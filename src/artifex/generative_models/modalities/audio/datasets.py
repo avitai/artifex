@@ -11,7 +11,7 @@ import jax.numpy as jnp
 from datarax.sources import MemorySource, MemorySourceConfig
 from flax import nnx
 
-from .base import AudioModalityConfig
+from artifex.generative_models.core.configuration.modality_config import AudioModalityConfig
 
 
 # ---------------------------------------------------------------------------
