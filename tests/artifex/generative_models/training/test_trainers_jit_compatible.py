@@ -112,9 +112,14 @@ class SimpleAutoregressiveModel(nnx.Module):
         self.embed = nnx.Embed(vocab_size, hidden_dim, rngs=rngs)
         self.fc = nnx.Linear(hidden_dim, vocab_size, rngs=rngs)
 
-    def __call__(self, x: jax.Array, mask: jax.Array | None = None) -> jax.Array:
+    def __call__(
+        self,
+        x: jax.Array,
+        mask: jax.Array | None = None,
+        rngs: nnx.Rngs | None = None,
+    ) -> dict[str, jax.Array]:
         h = self.embed(x)
-        return self.fc(h)
+        return {"logits": self.fc(h)}
 
 
 @pytest.fixture
@@ -635,7 +640,7 @@ class TestAutoregressiveTrainerJITCompatible:
             AutoregressiveTrainingConfig,
         )
 
-        config = AutoregressiveTrainingConfig(use_causal_mask=False)
+        config = AutoregressiveTrainingConfig()
         trainer = AutoregressiveTrainer(config)
         optimizer = nnx.Optimizer(autoregressive_model, optax.adam(1e-3), wrt=nnx.Param)
 
@@ -656,7 +661,7 @@ class TestAutoregressiveTrainerJITCompatible:
             AutoregressiveTrainingConfig,
         )
 
-        config = AutoregressiveTrainingConfig(use_causal_mask=False)
+        config = AutoregressiveTrainingConfig()
         trainer = AutoregressiveTrainer(config)
         optimizer = nnx.Optimizer(autoregressive_model, optax.adam(1e-3), wrt=nnx.Param)
 

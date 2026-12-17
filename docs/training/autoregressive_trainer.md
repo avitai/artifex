@@ -6,48 +6,80 @@
 
 **Source:** `src/artifex/generative_models/training/trainers/autoregressive_trainer.py`
 
-`AutoregressiveTrainer` is the retained sequence-training owner for teacher forcing, scheduled sampling, label smoothing, and causal or padding masks. The caller still owns the model, optimizer, and outer loop.
+`AutoregressiveTrainer` trains a model to predict the next token, with teacher forcing, scheduled
+sampling, label smoothing and padding. The caller owns the model, the optimizer and the loop.
 
-## Quick Start
+## Quick start
 
 ```python
-from flax import nnx
 import jax
 import optax
+from flax import nnx
 
+from artifex.generative_models.core.configuration.autoregressive_config import (
+    TransformerConfig,
+    TransformerNetworkConfig,
+)
+from artifex.generative_models.models.autoregressive import TransformerAutoregressiveModel
 from artifex.generative_models.training.trainers import (
     AutoregressiveTrainer,
     AutoregressiveTrainingConfig,
 )
 
-model = TransformerModel(rngs=nnx.Rngs(0))
+model = TransformerAutoregressiveModel(
+    TransformerConfig(
+        name="text",
+        vocab_size=64,
+        sequence_length=16,
+        num_layers=1,
+        network=TransformerNetworkConfig(
+            name="network", hidden_dims=(32,), activation="gelu", embed_dim=32, num_heads=4
+        ),
+    ),
+    rngs=nnx.Rngs(0),
+)
 optimizer = nnx.Optimizer(model, optax.adam(1e-4), wrt=nnx.Param)
 trainer = AutoregressiveTrainer(
-    AutoregressiveTrainingConfig(
-        use_teacher_forcing=True,
-        scheduled_sampling="linear",
-        label_smoothing=0.1,
-        pad_token_id=0,
-    )
+    AutoregressiveTrainingConfig(label_smoothing=0.1, pad_token_id=0)
 )
+batch = {"input_ids": jax.random.randint(jax.random.key(1), (4, 16), 1, 64)}
 
-key = jax.random.key(0)
-loss, metrics = trainer.train_step(model, optimizer, batch, step=10, key=key)
+train_step = nnx.jit(trainer.train_step)
+loss, metrics = train_step(model, optimizer, batch, step=10, key=jax.random.key(0))
 ```
 
-## JIT-Friendly Step Boundary
+## The model it expects
 
-The trainer keeps model state and optimizer state explicit in `train_step(...)`, so the step can be wrapped by `nnx.jit` in the caller when that is appropriate.
+The trainer calls `model(tokens, mask=mask, rngs=rngs)` and reads `logits` from the returned dict,
+where `logits[:, t]` predicts token `t + 1`. `mask` marks the real tokens, shape
+`(batch, length)`, and is `None` without a `pad_token_id`. The model applies the causal rule itself.
+Without a `key`, `rngs` is `None`.
+
+## Scheduled sampling
+
+Teacher forcing gives the model the true previous tokens, which it does not have when it generates.
+Scheduled sampling ([Bengio et al., 2015](https://arxiv.org/abs/1506.03099)) replaces a growing
+share of them by the model's own:
 
 ```python
-jit_step = nnx.jit(trainer.train_step)
-loss, metrics = jit_step(model, optimizer, batch, step=10, key=key)
+sampled = AutoregressiveTrainer(
+    AutoregressiveTrainingConfig(
+        scheduled_sampling="linear",
+        sampling_warmup_steps=100,
+        sampling_decay_steps=1_000,
+        min_teacher_forcing_prob=0.5,
+    )
+)
+loss, metrics = sampled.train_step(model, optimizer, batch, step=600, key=jax.random.key(1))
 ```
 
-## Mask Helpers
+`"exponential"` and `"inverse_sigmoid"` take their rate from `sampling_decay_rate`, which has no
+default. Scheduled sampling needs a `key` and adds one forward pass to each step, which draws a
+token for every position from the true previous tokens
+([Duckworth et al., 2019](https://arxiv.org/abs/1906.04331)). With `use_teacher_forcing=False`,
+every input token after the first is such a drawn token.
 
-The module also exports three mask helpers:
+## Padding mask
 
-- `create_causal_mask(seq_length)`
-- `create_padding_mask(tokens, pad_token_id)`
-- `create_combined_mask(tokens, pad_token_id=None)`
+`create_padding_mask(tokens, pad_token_id)` returns the mask the trainer gives the model, `True`
+at real tokens.

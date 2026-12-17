@@ -7,7 +7,7 @@ Features:
 - Teacher forcing with optional scheduled sampling
 - Multiple sampling schedules (linear, exponential, inverse sigmoid)
 - Label smoothing for cross-entropy loss
-- Causal masking utilities
+- Padding masks
 - Temperature-controlled generation
 
 References:
@@ -18,6 +18,7 @@ References:
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -26,51 +27,79 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 
+from artifex.generative_models.core.sampling.inference import run_in_inference_mode
+from artifex.generative_models.core.sampling.tokens import decode_tokens, sample_token
+from artifex.generative_models.training.objective import LossFn
 
-@dataclass(slots=True)
+
+@dataclass(frozen=True, slots=True)
 class AutoregressiveTrainingConfig:
     """Configuration for autoregressive model training.
 
+    Scheduled sampling follows Bengio et al. (2015, https://arxiv.org/abs/1506.03099): an input
+    token is the ground truth with a probability that decays with the step ``i`` since the
+    warmup, and the model's own token otherwise.
+
     Attributes:
-        use_teacher_forcing: Whether to use teacher forcing during training.
-        scheduled_sampling: Type of sampling schedule for transitioning away
-            from teacher forcing. Only used if use_teacher_forcing=True.
-            - "none": Always use teacher forcing
-            - "linear": Linear decay of teacher forcing probability
-            - "exponential": Exponential decay
-            - "inverse_sigmoid": Inverse sigmoid decay (smoother transition)
+        use_teacher_forcing: Whether the model sees ground-truth inputs. If False, every input
+            token after the first is drawn from the model.
+        scheduled_sampling: How the probability of a ground-truth token decays.
+            - "none": It stays 1
+            - "linear": Linearly, to the minimum after ``sampling_decay_steps``
+            - "exponential": ``k ** i`` with ``k = sampling_decay_rate < 1``
+            - "inverse_sigmoid": ``k / (k + exp(i / k))`` with ``k = sampling_decay_rate >= 1``
         sampling_warmup_steps: Steps before scheduled sampling starts.
-        sampling_decay_steps: Steps over which sampling schedule decays.
-        min_teacher_forcing_prob: Minimum teacher forcing probability.
+        sampling_decay_steps: Steps of the linear decay.
+        sampling_decay_rate: The ``k`` of the exponential and inverse sigmoid decays, which
+            have no default.
+        min_teacher_forcing_prob: Minimum teacher forcing probability of a schedule.
         label_smoothing: Label smoothing factor for cross-entropy (0 = none).
-        use_causal_mask: Whether to apply causal masking.
-        pad_token_id: Token ID for padding (excluded from loss).
-        ignore_index: Index to ignore in loss computation (default: -100).
+        pad_token_id: Token ID for padding (hidden from the model and excluded from the loss).
+        ignore_index: Label to ignore in loss computation (default: -100).
     """
 
     use_teacher_forcing: bool = True
     scheduled_sampling: Literal["none", "linear", "exponential", "inverse_sigmoid"] = "none"
     sampling_warmup_steps: int = 0
     sampling_decay_steps: int = 10000
+    sampling_decay_rate: float | None = None
     min_teacher_forcing_prob: float = 0.0
     label_smoothing: float = 0.0
-    use_causal_mask: bool = True
     pad_token_id: int | None = None
     ignore_index: int = -100
 
+    def __post_init__(self) -> None:
+        """Check that the options describe one schedule.
 
-def create_causal_mask(seq_length: int) -> jax.Array:
-    """Create a causal attention mask.
+        Raises:
+            ValueError: If an option is unknown, missing or outside its range.
+        """
+        schedule = self.scheduled_sampling
+        if schedule not in ("none", "linear", "exponential", "inverse_sigmoid"):
+            raise ValueError(f"unknown scheduled_sampling {schedule!r}")
+        if not self.use_teacher_forcing and schedule != "none":
+            raise ValueError(
+                "a schedule decays teacher forcing: scheduled_sampling needs use_teacher_forcing"
+            )
+        _require_decay_rate(schedule, self.sampling_decay_rate)
+        if self.sampling_decay_steps < 1:
+            raise ValueError(
+                f"sampling_decay_steps must be positive, got {self.sampling_decay_steps}"
+            )
+        if not 0.0 <= self.min_teacher_forcing_prob <= 1.0:
+            raise ValueError(
+                f"min_teacher_forcing_prob must be in [0, 1], got {self.min_teacher_forcing_prob}"
+            )
 
-    Args:
-        seq_length: Length of the sequence.
 
-    Returns:
-        Boolean mask of shape (seq_length, seq_length) where True indicates
-        positions that should be attended to (lower triangular).
-    """
-    # Lower triangular mask: position i can attend to positions <= i
-    return jnp.tril(jnp.ones((seq_length, seq_length), dtype=jnp.bool_))
+def _require_decay_rate(schedule: str, rate: float | None) -> None:
+    """Refuse a decay rate the schedule cannot use, or the lack of one it needs."""
+    if schedule == "exponential" and (rate is None or not 0.0 < rate < 1.0):
+        raise ValueError(f"exponential needs sampling_decay_rate in (0, 1), got {rate}")
+    if schedule == "inverse_sigmoid" and (rate is None or rate < 1.0):
+        raise ValueError(f"inverse_sigmoid needs sampling_decay_rate >= 1, got {rate}")
+    if schedule in ("none", "linear") and rate is not None:
+        raise ValueError(f"{schedule!r} has no sampling_decay_rate")
 
 
 def create_padding_mask(
@@ -90,36 +119,35 @@ def create_padding_mask(
     return tokens != pad_token_id
 
 
-def create_combined_mask(
+def _model_outputs(
+    model: Callable[..., Any],
     tokens: jax.Array,
-    pad_token_id: int | None = None,
+    pad_token_id: int | None,
+    key: jax.Array | None = None,
+) -> dict[str, Any]:
+    """Run the model and check that it returns the family's output dictionary."""
+    mask = None if pad_token_id is None else create_padding_mask(tokens, pad_token_id)
+    outputs = model(tokens, mask=mask, rngs=None if key is None else nnx.Rngs(dropout=key))
+    if not isinstance(outputs, dict):
+        raise TypeError("the autoregressive trainer expects the model to return a dict output")
+    return outputs
+
+
+def _decode(
+    call: Callable[..., Any],
+    sequences: jax.Array,
+    key: jax.Array,
+    *,
+    masked_token_id: int | None,
+    **options: Any,
 ) -> jax.Array:
-    """Create combined causal and padding mask.
-
-    Args:
-        tokens: Token IDs of shape (batch, seq_length).
-        pad_token_id: ID of padding token (None = no padding mask).
-
-    Returns:
-        Attention mask of shape (batch, 1, seq_length, seq_length).
-    """
-    seq_length = tokens.shape[1]
-
-    # Causal mask: (seq_length, seq_length)
-    causal_mask = create_causal_mask(seq_length)
-
-    if pad_token_id is not None:
-        # Padding mask: (batch, seq_length)
-        padding_mask = create_padding_mask(tokens, pad_token_id)
-        # Expand for broadcasting: (batch, 1, 1, seq_length)
-        padding_mask = padding_mask[:, None, None, :]
-        # Combine: (batch, 1, seq_length, seq_length)
-        combined_mask = causal_mask[None, None, :, :] & padding_mask
-    else:
-        # Just causal mask: (1, 1, seq_length, seq_length)
-        combined_mask = causal_mask[None, None, :, :]
-
-    return combined_mask
+    """Fill the token buffer from the model's logits; ``options`` are those of decode_tokens."""
+    return decode_tokens(
+        lambda tokens: _model_outputs(call, tokens, masked_token_id)["logits"],
+        sequences,
+        key=key,
+        **options,
+    )
 
 
 class AutoregressiveTrainer:
@@ -130,7 +158,6 @@ class AutoregressiveTrainer:
     - Teacher forcing (using ground truth as input)
     - Scheduled sampling (gradually using model predictions)
     - Label smoothing for regularization
-    - Causal masking for autoregressive generation
 
     The train_step method takes model and optimizer as explicit arguments,
     allowing it to be wrapped with nnx.jit for performance.
@@ -154,7 +181,7 @@ class AutoregressiveTrainer:
 
         # Create model and optimizer separately
         model = TransformerLM(config, rngs=nnx.Rngs(0))
-        optimizer = nnx.Optimizer(model, optax.adam(1e-4))
+        optimizer = nnx.Optimizer(model, optax.adam(1e-4), wrt=nnx.Param)
 
         # Training loop
         for step, batch in enumerate(data):
@@ -175,8 +202,11 @@ class AutoregressiveTrainer:
         ```
 
     Note:
-        The model should accept (input_tokens, mask) and return logits
-        of shape (batch, seq_length, vocab_size).
+        The model is called as ``model(tokens, mask=mask, rngs=rngs)`` and returns a dict whose
+        ``logits`` have shape (batch, seq_length, vocab_size), as the sequence models of
+        this package do. ``mask`` is the boolean padding mask (batch, seq_length), or None
+        without a ``pad_token_id``; the causal rule is the model's own. ``rngs`` holds the
+        step's ``dropout`` key, or is None without a key.
     """
 
     __slots__ = ("config",)
@@ -203,32 +233,31 @@ class AutoregressiveTrainer:
 
         Returns:
             Probability of using teacher forcing (0 to 1), a float32 scalar.
+
+        Raises:
+            ValueError: If the schedule needs ``sampling_decay_rate`` and it is ``None``.
         """
-        min_prob = self.config.min_teacher_forcing_prob
-        if self.config.scheduled_sampling == "none":
+        config = self.config
+        if not config.use_teacher_forcing:
+            return jnp.float32(0.0)
+        if config.scheduled_sampling == "none":
             return jnp.float32(1.0)
 
-        decay_step = jnp.asarray(step, dtype=jnp.float32) - self.config.sampling_warmup_steps
-        progress = jnp.clip(decay_step / max(1, self.config.sampling_decay_steps), 0.0, 1.0)
-
-        if self.config.scheduled_sampling == "linear":
-            # Linear decay from 1 to min_prob
-            prob = 1.0 - progress * (1.0 - min_prob)
-        elif self.config.scheduled_sampling == "exponential":
-            # Exponential decay: p = k^progress where k = min_prob
-            k = max(min_prob, 1e-6)
-            prob = k**progress
-        elif self.config.scheduled_sampling == "inverse_sigmoid":
-            # Inverse sigmoid: smoother transition
-            # p = k / (k + exp(progress/k)) where k controls steepness
-            k = 0.5
-            prob = k / (k + jnp.exp(progress / k)) * (1.0 - min_prob) + min_prob
+        elapsed = jnp.asarray(step) - config.sampling_warmup_steps
+        steps = jnp.maximum(elapsed, 0).astype(jnp.float32)
+        minimum = config.min_teacher_forcing_prob
+        if config.scheduled_sampling == "linear":
+            probability = 1.0 - (1.0 - minimum) * steps / config.sampling_decay_steps
         else:
-            prob = jnp.float32(1.0)
-
-        # Warmup keeps pure teacher forcing whatever the schedule says.
-        in_warmup = jnp.asarray(step) < self.config.sampling_warmup_steps
-        return jnp.where(in_warmup, 1.0, jnp.maximum(min_prob, prob)).astype(jnp.float32)
+            rate = config.sampling_decay_rate
+            if rate is None:
+                raise ValueError(f"{config.scheduled_sampling} needs sampling_decay_rate")
+            if config.scheduled_sampling == "exponential":
+                probability = jnp.exp(steps * math.log(rate))
+            else:
+                # k / (k + exp(i / k)), written so that no exponential overflows.
+                probability = jax.nn.sigmoid(math.log(rate) - steps / rate)
+        return jnp.where(elapsed < 0, 1.0, jnp.maximum(probability, minimum)).astype(jnp.float32)
 
     def apply_label_smoothing(
         self,
@@ -273,12 +302,17 @@ class AutoregressiveTrainer:
 
         Args:
             model: Autoregressive model.
-            batch: Batch dict with "input_ids" and optionally "labels".
+            batch: Batch dict with "input_ids" and optionally "labels", where the label at
+                ``t`` is the token that the model predicts after reading input ``t``.
             step: Current training step (for scheduled sampling).
-            key: PRNG key (required for scheduled sampling, optional otherwise).
+            key: PRNG key of the step, for dropout and for the tokens drawn from the model.
 
         Returns:
             Tuple of (loss, metrics_dict).
+
+        Raises:
+            KeyError: If the batch has no tokens.
+            ValueError: If tokens have to be drawn from the model and there is no key.
         """
         # Extract inputs and targets
         input_ids = batch.get("input_ids", batch.get("tokens", batch.get("data")))
@@ -294,35 +328,27 @@ class AutoregressiveTrainer:
             labels = input_ids[:, 1:]
             input_ids = input_ids[:, :-1]
 
-        # Create attention mask
-        if self.config.use_causal_mask:
-            mask = create_combined_mask(input_ids, self.config.pad_token_id)
-        else:
-            mask = None
-
-        # Teacher forcing vs scheduled sampling. The choice is static (config and
-        # key); the probability is traced, so during warmup the sampling path
-        # keeps every position on teacher forcing (uniform < 1.0 always holds).
         tf_prob = self.get_teacher_forcing_prob(step)
-        use_scheduled_sampling = self.config.scheduled_sampling != "none" and key is not None
-
-        if use_scheduled_sampling and key is not None:
-            # Scheduled sampling: mix teacher forcing with model predictions
-            logits = self._forward_with_sampling(model, input_ids, tf_prob, mask, key)
+        if self.config.use_teacher_forcing and self.config.scheduled_sampling == "none":
+            logits = _model_outputs(model, input_ids, self.config.pad_token_id, key)["logits"]
         else:
-            # Pure teacher forcing: use ground truth inputs
-            logits = model(input_ids, mask=mask) if mask is not None else model(input_ids)
+            if key is None:
+                raise ValueError("training on tokens drawn from the model needs a random key")
+            draw_key, key = jax.random.split(key)
+            input_ids = self._replace_inputs(model, input_ids, tf_prob, draw_key)
+            logits = _model_outputs(model, input_ids, self.config.pad_token_id, key)["logits"]
 
         # Compute loss
         log_probs = nnx.log_softmax(logits, axis=-1)
-
-        # Cross-entropy with optional label smoothing
-        loss_per_position = self.apply_label_smoothing(log_probs, labels)
 
         # Create mask for valid positions (not padding, not ignore_index)
         valid_mask = labels != self.config.ignore_index
         if self.config.pad_token_id is not None:
             valid_mask = valid_mask & (labels != self.config.pad_token_id)
+
+        # Cross-entropy with optional label smoothing. An ignored label need not be a token,
+        # and reading the log-probability of one outside the vocabulary gives NaN.
+        loss_per_position = self.apply_label_smoothing(log_probs, jnp.where(valid_mask, labels, 0))
 
         # Masked mean
         num_valid = jnp.sum(valid_mask)
@@ -346,67 +372,46 @@ class AutoregressiveTrainer:
 
         return loss, metrics
 
-    def _forward_with_sampling(
+    def _replace_inputs(
         self,
         model: nnx.Module,
         input_ids: jax.Array,
-        tf_prob: float | jax.Array,
-        mask: jax.Array | None,
+        tf_prob: jax.Array,
         key: jax.Array,
     ) -> jax.Array:
-        """Forward pass with scheduled sampling.
+        """Replace input tokens by tokens that the model draws.
 
-        At each position, randomly choose between using the ground truth
-        token (teacher forcing) or the model's prediction.
+        One pass over the ground truth draws every token, instead of one pass per position
+        (Duckworth et al. 2019, https://arxiv.org/abs/1906.04331). The token at ``t`` is drawn
+        from the prediction at ``t - 1``, and the first one stays. No gradient passes through
+        the draw, as in Bengio et al. (2015).
 
         Args:
             model: Autoregressive model.
-            input_ids: Input token IDs (batch, seq).
-            tf_prob: Probability of teacher forcing.
-            mask: Attention mask.
-            key: PRNG key for sampling.
+            input_ids: Ground-truth input tokens (batch, seq).
+            tf_prob: Probability that a token stays.
+            key: PRNG key.
 
         Returns:
-            Logits of shape (batch, seq, vocab_size).
+            The input tokens, of which padding is never replaced.
         """
-        batch_size, seq_length = input_ids.shape[:2]
+        choice_key, token_key, dropout_key = jax.random.split(key, 3)
+        outputs = _model_outputs(model, input_ids, self.config.pad_token_id, dropout_key)
+        logits = jax.lax.stop_gradient(outputs["logits"])
+        drawn = sample_token(logits[:, :-1], token_key).astype(input_ids.dtype)
 
-        # Generate random values for deciding teacher forcing
-        use_teacher = jax.random.uniform(key, (batch_size, seq_length)) < tf_prob
-
-        # Forward pass with teacher forcing
-        if mask is not None:
-            logits = model(input_ids, mask=mask)
-        else:
-            logits = model(input_ids)
-
-        # For scheduled sampling, we would ideally run step by step
-        # For efficiency, we use a simplified version where we randomly
-        # replace some input positions with predictions from previous step
-        # This is an approximation that works well in practice
-
-        # Get predictions from logits
-        predictions = jnp.argmax(logits, axis=-1)
-
-        # Mix: use teacher (ground truth shifted) or model prediction
-        # For next-token prediction, the "input" at position t should be
-        # either labels[t-1] (teacher) or predictions[t-1] (model)
-        mixed_inputs = jnp.where(use_teacher, input_ids, predictions)
-
-        # Always re-run with mixed inputs (JIT-compatible: no Python if on traced values)
-        if mask is not None:
-            logits = model(mixed_inputs, mask=mask)
-        else:
-            logits = model(mixed_inputs)
-
-        return logits
+        given = input_ids[:, 1:]
+        stays = jax.random.uniform(choice_key, given.shape) < tf_prob
+        if self.config.pad_token_id is not None:
+            stays = stays | (given == self.config.pad_token_id)
+        return input_ids.at[:, 1:].set(jnp.where(stays, given, drawn))
 
     def train_step(
         self,
         model: nnx.Module,
         optimizer: nnx.Optimizer,
         batch: dict[str, Any],
-        step: int = 0,
+        step: int | jax.Array = 0,
         key: jax.Array | None = None,
     ) -> tuple[jax.Array, dict[str, Any]]:
         """Execute a single training step.
@@ -420,7 +425,7 @@ class AutoregressiveTrainer:
             optimizer: NNX optimizer for parameter updates.
             batch: Batch dictionary with token IDs.
             step: Current training step (for scheduled sampling).
-            key: PRNG key (required for scheduled sampling).
+            key: PRNG key of the step (see ``compute_loss``).
 
         Returns:
             Tuple of (loss, metrics_dict).
@@ -434,23 +439,15 @@ class AutoregressiveTrainer:
 
         return loss, metrics
 
-    def create_loss_fn(
-        self,
-    ) -> Callable[
-        [nnx.Module, dict[str, Any], jax.Array, jax.Array],
-        tuple[jax.Array, dict[str, Any]],
-    ]:
-        """Create a step-aware objective closure for shared training infrastructure.
+    def create_loss_fn(self) -> LossFn:
+        """Create the objective for the generic Trainer and the epoch loops.
 
         Returns:
-            Function with signature: (model, batch, rng, step) -> (loss, metrics)
+            The objective, called as ``(model, batch, rng, step) -> (loss, metrics)``.
         """
 
         def loss_fn(
-            model: nnx.Module,
-            batch: dict[str, Any],
-            rng: jax.Array,
-            step: jax.Array,
+            model: nnx.Module, batch: dict[str, Any], rng: jax.Array, step: jax.Array
         ) -> tuple[jax.Array, dict[str, Any]]:
             return self.compute_loss(model, batch, step, rng)
 
@@ -467,7 +464,7 @@ class AutoregressiveTrainer:
         top_p: float | None = None,
         eos_token_id: int | None = None,
     ) -> jax.Array:
-        """Generate tokens autoregressively.
+        """Generate tokens autoregressively, with the model in inference mode.
 
         Args:
             model: Autoregressive model for generation.
@@ -476,79 +473,26 @@ class AutoregressiveTrainer:
             key: PRNG key for sampling.
             temperature: Sampling temperature (higher = more random).
             top_k: Keep only top-k tokens for sampling (None = all).
-            top_p: Nucleus sampling threshold (None = disabled).
-            eos_token_id: Stop generation at this token.
+            top_p: Nucleus sampling threshold (None = all).
+            eos_token_id: Token that ends a sequence, which is then padded with the
+                ``pad_token_id`` of the configuration, or 0.
 
         Returns:
             Generated token IDs, shape (batch, total_length).
         """
         batch_size, prompt_length = prompt.shape
-
-        # Pre-allocate fixed-size output buffer (avoids shape changes per step)
-        # Fill with pad token or 0
-        pad_value = self.config.pad_token_id if self.config.pad_token_id is not None else 0
-        tokens = jnp.full((batch_size, max_length), pad_value, dtype=prompt.dtype)
-        tokens = tokens.at[:, :prompt_length].set(prompt)
-
-        # Track which sequences are still generating
-        use_causal = self.config.use_causal_mask
+        tokens = jnp.zeros((batch_size, max_length), dtype=prompt.dtype)
         pad_token_id = self.config.pad_token_id
-
-        for i in range(max_length - prompt_length):
-            step_key = jax.random.fold_in(key, i)
-            current_len = prompt_length + i
-
-            # Use only the valid prefix for the forward pass
-            current_tokens = tokens[:, :current_len]
-
-            # Forward pass
-            if use_causal:
-                mask = create_combined_mask(current_tokens, pad_token_id)
-                logits = model(current_tokens, mask=mask)
-            else:
-                logits = model(current_tokens)
-
-            # Get logits for the last position
-            next_logits = logits[:, -1, :]  # (batch, vocab_size)
-
-            # Apply temperature
-            if temperature != 1.0:
-                next_logits = next_logits / temperature
-
-            # Apply top-k filtering
-            if top_k is not None:
-                top_k_values, _ = jax.lax.top_k(next_logits, top_k)
-                threshold = top_k_values[:, -1:]
-                next_logits = jnp.where(
-                    next_logits >= threshold,
-                    next_logits,
-                    jnp.full_like(next_logits, -1e10),
-                )
-
-            # Apply top-p (nucleus) filtering
-            if top_p is not None:
-                sorted_logits = jnp.sort(next_logits, axis=-1)[:, ::-1]
-                sorted_probs = nnx.softmax(sorted_logits, axis=-1)
-                cumsum_probs = jnp.cumsum(sorted_probs, axis=-1)
-
-                cutoff_idx = jnp.sum(cumsum_probs <= top_p, axis=-1, keepdims=True)
-                cutoff_logit = jnp.take_along_axis(sorted_logits, cutoff_idx, axis=-1)
-
-                next_logits = jnp.where(
-                    next_logits >= cutoff_logit,
-                    next_logits,
-                    jnp.full_like(next_logits, -1e10),
-                )
-
-            # Sample next token
-            probs = nnx.softmax(next_logits, axis=-1)
-            next_token = jax.random.categorical(step_key, jnp.log(probs + 1e-10))
-
-            # Write to pre-allocated buffer (no shape change)
-            tokens = tokens.at[:, current_len].set(next_token)
-
-            # Early stopping on EOS (Python-level check, safe outside JIT)
-            if eos_token_id is not None and jnp.all(next_token == eos_token_id):
-                break
-
-        return tokens
+        return run_in_inference_mode(
+            _decode,
+            model,
+            tokens.at[:, :prompt_length].set(prompt),
+            key,
+            masked_token_id=pad_token_id,
+            start=prompt_length,
+            temperature=temperature,
+            top_k=top_k,
+            top_p=top_p,
+            eos_token_id=eos_token_id,
+            pad_token_id=0 if pad_token_id is None else pad_token_id,
+        )
