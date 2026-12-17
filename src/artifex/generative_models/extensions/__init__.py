@@ -15,7 +15,6 @@ from artifex.generative_models.extensions.base import (
     EvaluationExtension,
     Extension,
     extension_losses,
-    ExtensionDict,
     flat_bottom_excess,
     flat_bottom_penalty,
     FlatBottomConstraintExtension,
@@ -29,7 +28,6 @@ from artifex.generative_models.extensions.base import (
 
 __all__ = [
     "Extension",
-    "ExtensionDict",
     "ModelExtension",
     "ConstraintExtension",
     "BoxConstraintExtension",

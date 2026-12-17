@@ -14,7 +14,6 @@ from artifex.generative_models.extensions.base.extensions import (
     ConstraintExtension,
     EvaluationExtension,
     Extension,
-    ExtensionDict,
     LossExtension,
     ModalityExtension,
     ModelExtension,
@@ -28,7 +27,6 @@ from artifex.generative_models.extensions.base.losses import (
 
 __all__ = [
     "Extension",
-    "ExtensionDict",
     "ModelExtension",
     "ConstraintExtension",
     "BoxConstraintExtension",

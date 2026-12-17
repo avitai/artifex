@@ -21,7 +21,6 @@ OWNER_PAGES: dict[str, dict[str, object]] = {
             "EvaluationExtension",
             "CallbackExtension",
             "ModalityExtension",
-            "ExtensionDict",
         ],
         "class_methods": {
             "Extension": ["is_enabled", "get_weight"],
@@ -33,7 +32,6 @@ OWNER_PAGES: dict[str, dict[str, object]] = {
             "EvaluationExtension": ["compute_metrics"],
             "CallbackExtension": ["is_due", "on_train_begin", "on_epoch_end", "on_batch_end"],
             "ModalityExtension": ["preprocess", "postprocess", "get_input_spec"],
-            "ExtensionDict": ["__contains__"],
         },
         "required": [
             "Imported config types remain owned by `artifex.generative_models.core.configuration`.",

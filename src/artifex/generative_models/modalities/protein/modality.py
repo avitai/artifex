@@ -7,7 +7,6 @@ extension bundles and adapter lookup around the shared model families.
 from flax import nnx
 
 from artifex.generative_models.core.configuration import ProteinExtensionsConfig
-from artifex.generative_models.extensions.base import ExtensionDict
 from artifex.generative_models.extensions.protein import (
     create_protein_extensions,
 )
@@ -49,7 +48,7 @@ class ProteinModality(Modality):
 
     def get_extensions(
         self, config: ProteinExtensionsConfig, *, rngs: nnx.Rngs | None = None
-    ) -> ExtensionDict:
+    ) -> nnx.Dict:
         """Get protein-specific extensions.
 
         Args:
