@@ -117,7 +117,7 @@ Classify samples as real or fake.
 
 **Returns**:
 
-- `jax.Array`: Discrimination scores of shape `(batch_size, 1)`, values in `[0, 1]`
+- `jax.Array`: Logits of shape `(batch_size, 1)`, positive for samples it takes as real
 
 **Example**:
 
@@ -395,7 +395,7 @@ Classify images as real or fake.
 
 **Returns**:
 
-- `jax.Array`: Discrimination scores of shape `(batch_size, 1)`
+- `jax.Array`: Logits of shape `(batch_size, 1)`, positive for samples it takes as real
 
 **Example**:
 

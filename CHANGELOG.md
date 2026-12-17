@@ -315,6 +315,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default of 64 was valid only for some encoders.
 - `generate` of the GAN models refuses an option it does not have. It took any option and ignored
   it.
+- **`Discriminator` and `DCGANDiscriminator` return logits.** They returned probabilities. Apply
+  `nnx.sigmoid` to the score to get one.
+- **`vanilla_generator_loss` and `vanilla_discriminator_loss` take logits**, and
+  `ns_vanilla_generator_loss` and `ns_vanilla_discriminator_loss`, which did the same under another
+  name, are gone.
 
 ### Changed
 
@@ -552,6 +557,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   drew from the model's own stream.
 - `ConditionalGAN.generate` draws the random labels with a key of their own. Labels and latents
   shared one key.
+- **A GAN generator learns from a discriminator that is certain.** The vanilla loss clipped the
+  probability, so the gradient of a sample it was sure to reject was zero. `GANTrainer` applied a
+  second sigmoid to the scores of `GAN` and `DCGAN`, their hinge, Wasserstein and least-squares
+  losses worked on a score bounded to [0, 1], and `CycleGAN` with the vanilla loss took the
+  logarithm of a logit.
 
 ### Removed
 

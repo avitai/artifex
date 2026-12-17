@@ -108,10 +108,6 @@ class TestGANIntegration:
         # Verify discriminator output shape (real/fake prediction per image)
         assert disc_output.shape == (batch_size, 1)
 
-        # Verify values are in reasonable range for sigmoid output
-        assert jnp.all(disc_output >= 0.0)
-        assert jnp.all(disc_output <= 1.0)
-
     def test_wgan_with_gradient_penalty(self, rng, wgan_config):
         """Test WGAN with gradient penalty."""
         # Create model with required RNG streams

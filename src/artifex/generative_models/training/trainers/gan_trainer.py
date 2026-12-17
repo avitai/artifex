@@ -23,8 +23,8 @@ from artifex.generative_models.core.losses import (
     hinge_generator_loss,
     least_squares_discriminator_loss,
     least_squares_generator_loss,
-    ns_vanilla_discriminator_loss,
-    ns_vanilla_generator_loss,
+    vanilla_discriminator_loss,
+    vanilla_generator_loss,
     wasserstein_discriminator_loss,
     wasserstein_generator_loss,
 )
@@ -133,7 +133,7 @@ class GANTrainer:
     ) -> jax.Array:
         """Compute vanilla GAN discriminator loss.
 
-        Uses non-saturating loss from core/losses for numerical stability.
+        Uses vanilla_discriminator_loss from core/losses.
 
         Args:
             d_real: Discriminator output for real samples (logits).
@@ -142,7 +142,7 @@ class GANTrainer:
         Returns:
             Discriminator loss.
         """
-        return ns_vanilla_discriminator_loss(
+        return vanilla_discriminator_loss(
             d_real,
             d_fake,
             label_smoothing=self.config.label_smoothing,
@@ -231,7 +231,7 @@ class GANTrainer:
     def compute_g_loss_vanilla(self, d_fake: jax.Array) -> jax.Array:
         """Compute vanilla GAN generator loss.
 
-        Uses ns_vanilla_generator_loss from core/losses.
+        Uses vanilla_generator_loss from core/losses.
 
         Args:
             d_fake: Discriminator output for fake samples (logits).
@@ -239,7 +239,7 @@ class GANTrainer:
         Returns:
             Generator loss.
         """
-        return ns_vanilla_generator_loss(d_fake)
+        return vanilla_generator_loss(d_fake)
 
     def compute_g_loss_wasserstein(self, d_fake: jax.Array) -> jax.Array:
         """Compute Wasserstein generator loss.
