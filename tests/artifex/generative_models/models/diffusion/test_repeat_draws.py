@@ -14,6 +14,11 @@ from artifex.generative_models.core.configuration import (
     DDPMConfig,
     NoiseScheduleConfig,
 )
+from artifex.generative_models.models.diffusion.consistency import (
+    ConsistencyConfig,
+    ConsistencyModel,
+    karras_sigmas,
+)
 from artifex.generative_models.models.diffusion.ddim import DDIMModel
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel
 
@@ -62,6 +67,10 @@ def _ddim(seed: int) -> DDIMModel:
     return DDIMModel(config, rngs=rngs, backbone=_Denoiser(rngs=rngs))
 
 
+def _consistency(seed: int) -> ConsistencyModel:
+    return ConsistencyModel(_Denoiser(rngs=nnx.Rngs(seed)), ConsistencyConfig())
+
+
 _SAMPLES = jnp.linspace(-1.0, 1.0, 2 * FEATURES).reshape(2, FEATURES)
 
 DRAWS: list[tuple[Callable[[int], nnx.Module], Callable[[Any], jax.Array]]] = [
@@ -75,8 +84,23 @@ DRAWS: list[tuple[Callable[[int], nnx.Module], Callable[[Any], jax.Array]]] = [
         ),
     ),
     (_ddim, lambda model: model.ddim_reverse(_SAMPLES, ddim_steps=3)),
+    (_consistency, lambda model: model.sample(2, shape=(FEATURES,), key=jax.random.key(1))),
+    (
+        _consistency,
+        lambda model: model.sample(
+            2, shape=(FEATURES,), key=jax.random.key(1), sigmas=karras_sigmas(4)
+        ),
+    ),
 ]
-IDS = ["ancestral", "ddim-from-ddpm", "ddim", "ddim-conditioned", "ddim-inversion"]
+IDS = [
+    "ancestral",
+    "ddim-from-ddpm",
+    "ddim",
+    "ddim-conditioned",
+    "ddim-inversion",
+    "consistency-one-step",
+    "consistency-multistep",
+]
 
 
 @pytest.mark.parametrize(("build", "draw"), DRAWS, ids=IDS)

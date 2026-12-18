@@ -430,6 +430,17 @@ class TestConsistencyModel:
                 2, shape=(2,), key=jax.random.key(0), sigmas=jnp.array([80, 10], dtype=jnp.int32)
             )
 
+    @pytest.mark.parametrize("sigmas", [None, karras_sigmas(4)], ids=["one-step", "multistep"])
+    def test_sampling_turns_dropout_off_and_keeps_the_models_mode(
+        self, sigmas: jax.Array | None
+    ) -> None:
+        model = ConsistencyModel(_DropoutBackbone(4, rngs=nnx.Rngs(0)), ConsistencyConfig())
+        training = model.sample(2, shape=(4,), key=jax.random.key(1), sigmas=sigmas)
+        assert model.backbone.drop.deterministic is False
+        model.eval()
+        evaluating = model.sample(2, shape=(4,), key=jax.random.key(1), sigmas=sigmas)
+        np.testing.assert_array_equal(np.asarray(training), np.asarray(evaluating))
+
     def test_dropout_rngs_replay_matches_branches_and_sample_accepts_custom_noise(self) -> None:
         cfg = ConsistencyConfig(loss_type="l2")
         model = ConsistencyModel(_DropoutBackbone(4, rngs=nnx.Rngs(0)), cfg)
@@ -466,11 +477,19 @@ class TestConsistencyModel:
         s_a = det_model.sample(2, shape=(4,), key=jax.random.key(0), noise=custom_noise)
         s_b = det_model.sample(2, shape=(4,), key=jax.random.key(42), noise=custom_noise)
         np.testing.assert_array_equal(np.asarray(s_a), np.asarray(s_b))
-        expected = det_model(
-            custom_noise * jnp.asarray(cfg.sigma_max, dtype=jnp.float32),
-            jnp.full((2,), cfg.sigma_max, dtype=jnp.float32),
-        )
-        np.testing.assert_array_equal(np.asarray(s_a), np.asarray(expected))
+        # The sample is the model at sigma_max applied to the scaled noise, against float64.
+        with jax.enable_x64(True):
+            model_64 = ConsistencyModel(_EchoBackbone(), cfg)
+
+            def one_step(base_noise: jax.Array) -> jax.Array:
+                return model_64(
+                    base_noise * cfg.sigma_max, jnp.full((2,), cfg.sigma_max, dtype=jnp.float64)
+                )
+
+            noise_64 = jnp.asarray(np.asarray(custom_noise), dtype=jnp.float64)
+            expected = np.asarray(one_step(noise_64))
+            condition = mixed_condition_number(one_step, noise_64)
+        assert_forward_error(np.asarray(s_a), expected, condition=condition, what="one-step sample")
 
         with pytest.raises(ValueError, match="noise must have shape"):
             det_model.sample(2, shape=(4,), key=jax.random.key(0), noise=jnp.zeros((2, 3)))
