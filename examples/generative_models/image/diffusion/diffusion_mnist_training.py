@@ -97,6 +97,7 @@ from artifex.generative_models.core.configuration.diffusion_config import (
     DDPMConfig,
     NoiseScheduleConfig,
 )
+from artifex.generative_models.core.configuration.projection_config import StaticThresholdConfig
 from artifex.generative_models.core.noise_schedule import create_noise_schedule
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel
 from artifex.generative_models.training.trainers.diffusion_trainer import (
@@ -275,7 +276,7 @@ ddpm_config = DDPMConfig(
     noise_schedule=noise_schedule_config,
     input_shape=(IMAGE_SIZE, IMAGE_SIZE, 1),  # 32x32 padded MNIST
     loss_type="huber",  # Huber loss for stable training (recommended)
-    clip_denoised=True,
+    x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
 )
 
 # Create model
@@ -426,7 +427,7 @@ n_samples = 16
 # Use DDIM for faster sampling with more steps for better quality
 averaged_model = average.apply_to(model)
 samples = averaged_model.sample(
-    n_samples_or_shape=n_samples,
+    n_samples=n_samples,
     scheduler="ddim",
     steps=100,  # More steps for better quality
 )

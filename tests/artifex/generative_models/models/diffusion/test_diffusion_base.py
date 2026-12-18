@@ -4,6 +4,8 @@ DiffusionModel uses the (config, *, rngs) signature pattern.
 Backbone is created internally via create_backbone factory from config.backbone.
 """
 
+import dataclasses
+
 import jax
 import jax.numpy as jnp
 import pytest
@@ -12,6 +14,7 @@ from flax import nnx
 from artifex.generative_models.core.configuration import (
     DiffusionConfig,
     NoiseScheduleConfig,
+    StaticThresholdConfig,
     UNetBackboneConfig,
 )
 from artifex.generative_models.models.diffusion.base import DiffusionModel
@@ -251,23 +254,23 @@ class TestDiffusionModel:
         assert jnp.all(jnp.isfinite(out["log_variance"]))
         assert jnp.all(jnp.isfinite(out["pred_x_start"]))
 
-        # Check that predicted x_0 is clipped to [-1, 1] with a small tolerance
-        # for numerical precision
-        tolerance = 0.01  # Allow for small floating point errors
-        pred_min = out["pred_x_start"] >= -1.0 - tolerance
-        pred_max = out["pred_x_start"] <= 1.0 + tolerance
-        assert jnp.all(pred_min & pred_max)
+    def test_p_mean_variance_projects_x0_only_when_configured(self, config, rngs, input_data):
+        """The default leaves a large estimate as predicted; the unit interval clips it exactly."""
+        t = jnp.ones((input_data.shape[0],), dtype=jnp.int32)
+        model_output = jnp.full_like(input_data, -10.0)
+        unprojected = DiffusionModel(config, rngs=rngs)
+        projected = DiffusionModel(
+            dataclasses.replace(
+                config, x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0)
+            ),
+            rngs=rngs,
+        )
 
-        # Test without clipping using a larger noise value to ensure we get
-        # values outside [-1, 1]
-        model_output = jnp.ones_like(input_data) * 10.0
-        out_no_clip = model.p_mean_variance(model_output, input_data, t, clip_denoised=False)
+        raw_x0 = unprojected.p_mean_variance(model_output, input_data, t)["pred_x_start"]
+        clipped_x0 = projected.p_mean_variance(model_output, input_data, t)["pred_x_start"]
 
-        # Check that values change when clipping is disabled
-        # Values may still be within [-1, 1] range depending on the noise scale
-        # and timestep
-        # Just check for isfinite as that's the main concern
-        assert jnp.all(jnp.isfinite(out_no_clip["pred_x_start"]))
+        assert float(jnp.min(raw_x0)) > 1.0
+        assert jnp.array_equal(clipped_x0, jnp.clip(raw_x0, -1.0, 1.0))
 
     def test_p_sample_adds_no_noise_at_the_first_timestep(self, model, input_data):
         """At t = 0 the reverse step returns the posterior mean: Ho et al. 2020, Algorithm 2."""
@@ -316,11 +319,10 @@ class TestDiffusionModel:
         if jnp.any(t != 0):
             assert not jnp.allclose(sample, sample2)
 
-    def test_generate(self, model):
-        """Test generate method."""
-        # Generate 2 samples
+    def test_sample(self, model):
+        """Test sample method."""
         batch_size = 2
-        samples = model.generate(batch_size)
+        samples = model.sample(batch_size)
 
         # Check shape - use input_shape from DiffusionConfig
         expected_shape = (batch_size, *model.config.input_shape)
@@ -329,8 +331,19 @@ class TestDiffusionModel:
         # Values should be finite
         assert jnp.all(jnp.isfinite(samples))
 
-        # And within appropriate range for normalized images
-        assert jnp.all((samples >= -1.1) & (samples <= 1.1))
+    def test_sample_with_a_unit_interval_projection_stays_in_it(self, config, rngs):
+        """The last step returns coef1 * x0 with |x0| <= 1, so no sample exceeds coef1."""
+        model = DiffusionModel(
+            dataclasses.replace(
+                config, x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0)
+            ),
+            rngs=rngs,
+        )
+
+        samples = model.sample(2)
+
+        assert float(model.posterior_mean_coef2[0]) == 0.0
+        assert float(jnp.max(jnp.abs(samples))) <= float(model.posterior_mean_coef1[0])
 
     def test_loss_fn(self, model, input_data):
         """Test loss_fn method."""

@@ -266,7 +266,7 @@ class StyleGAN3Benchmark(BenchmarkBase):
         """Execute the evaluation phase of the benchmark."""
         # Generate sample images (reduced batch size)
         sample_images = self.generator.sample(
-            num_samples=min(20, self.num_samples),  # Reduced from 100 to 20
+            n_samples=min(20, self.num_samples),  # Reduced from 100 to 20
             rngs=self.rngs,
         )
 

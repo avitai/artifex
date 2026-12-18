@@ -29,6 +29,7 @@ from artifex.generative_models.core.noise_schedule import (
     weight_for_prediction_type,
 )
 from artifex.generative_models.core.sampling.inference import inference_view
+from artifex.generative_models.core.sampling.projection import project_clean_estimate
 from artifex.generative_models.models.backbones.builder import create_backbone
 
 
@@ -288,8 +289,6 @@ class DiffusionModel(GenerativeModel):
         model_output: jax.Array,
         x_t: jax.Array,
         t: jax.Array,
-        *,
-        clip_denoised: bool,
     ) -> tuple[jax.Array, jax.Array]:
         """Map raw backbone output to ``(pred_x_start, pred_noise)``."""
         if self.prediction_type == "epsilon":
@@ -303,10 +302,26 @@ class DiffusionModel(GenerativeModel):
             pred_noise = self.predict_noise_from_v(x_t, t, model_output)
         else:
             raise ValueError(f"Unsupported prediction_type: {self.prediction_type}")
-
-        if clip_denoised:
-            pred_x_start = jnp.clip(pred_x_start, -1.0, 1.0)
         return pred_x_start, pred_noise
+
+    def _sampling_predictions(
+        self,
+        model_output: jax.Array,
+        x_t: jax.Array,
+        t: jax.Array,
+    ) -> tuple[jax.Array, jax.Array]:
+        """Map backbone output to the ``(pred_x_start, pred_noise)`` a sampling step uses.
+
+        The config's ``x0_projection`` maps the clean-signal estimate, and the noise is then
+        re-derived from the projected estimate so the pair still satisfies
+        ``x_t = sqrt(alpha_bar) x_0 + sqrt(1 - alpha_bar) eps``, as improved-diffusion and
+        hackable_diffusion (``projection._from_x0``) do.
+        """
+        pred_x_start, pred_noise = self._predictions_from_model_output(model_output, x_t, t)
+        if self.config.x0_projection is None:
+            return pred_x_start, pred_noise
+        projected = project_clean_estimate(pred_x_start, self.config.x0_projection)
+        return projected, self.predict_noise_from_start(x_t, t, projected)
 
     def q_posterior_mean_variance(
         self, x_start: jax.Array, x_t: jax.Array, t: jax.Array
@@ -344,7 +359,6 @@ class DiffusionModel(GenerativeModel):
         model_output: jax.Array,
         x_t: jax.Array,
         t: jax.Array,
-        clip_denoised: bool = True,
     ) -> dict[str, jax.Array]:
         """Compute the model's predicted mean and variance for x_{t-1}.
 
@@ -352,18 +366,12 @@ class DiffusionModel(GenerativeModel):
             model_output: Predicted noise or x_0
             x_t: Noisy input at timestep t
             t: Timesteps
-            clip_denoised: Whether to clip the denoised signal to [-1, 1]
-            rngs: Optional RNG streams overriding the model-owned RNGs
 
         Returns:
-            dictionary with predicted mean and variance
+            dictionary with predicted mean and variance, and the clean-signal estimate after
+            the config's ``x0_projection``
         """
-        pred_x_start, _ = self._predictions_from_model_output(
-            model_output,
-            x_t,
-            t,
-            clip_denoised=clip_denoised,
-        )
+        pred_x_start, _ = self._sampling_predictions(model_output, x_t, t)
 
         # Get the parameters for q(x_{t-1} | x_t, x_0)
         posterior_mean, posterior_variance, posterior_log_variance = self.q_posterior_mean_variance(
@@ -382,7 +390,6 @@ class DiffusionModel(GenerativeModel):
         model_output: jax.Array,
         x_t: jax.Array,
         t: jax.Array,
-        clip_denoised: bool = True,
     ) -> jax.Array:
         """Sample from the denoising process p(x_{t-1} | x_t).
 
@@ -390,14 +397,12 @@ class DiffusionModel(GenerativeModel):
             model_output: Predicted noise
             x_t: Noisy input at timestep t
             t: Timesteps
-            clip_denoised: Whether to clip the denoised signal to [-1, 1]
-            rngs: Optional RNG streams overriding the model-owned RNGs
 
         Returns:
             Denoised x_{t-1}
         """
         # Get predicted mean and variance
-        out = self.p_mean_variance(model_output, x_t, t, clip_denoised=clip_denoised)
+        out = self.p_mean_variance(model_output, x_t, t)
 
         # Create noise for sampling using self.rngs
         noise = jax.random.normal(self.rngs.sample(), x_t.shape)
@@ -410,24 +415,25 @@ class DiffusionModel(GenerativeModel):
 
         return pred_prev_sample
 
-    def generate(
+    def sample(
         self,
         n_samples: int = 1,
         *,
-        shape: tuple[int, ...] | None = None,
-        clip_denoised: bool = True,
         rngs: nnx.Rngs | None = None,
+        shape: tuple[int, ...] | None = None,
     ) -> jax.Array:
-        """Generate samples from random noise.
+        """Draw samples with the ancestral sampler, one step per timestep.
+
+        The configuration's ``x0_projection``, if set, projects the estimate of the clean
+        signal at each step.
 
         Args:
-            n_samples: Number of samples to generate
-            shape: Shape of samples to generate (excluding batch dimension)
-            clip_denoised: Whether to clip the denoised signal to [-1, 1]
+            n_samples: Number of samples to draw
             rngs: Optional RNG streams overriding the model-owned RNGs
+            shape: Shape of one sample (the configured ``input_shape`` if None)
 
         Returns:
-            Generated samples
+            Samples of shape ``(n_samples, *shape)``
         """
         # Determine shape of samples - use input_shape from config
         sample_shape = self.config.input_shape if shape is None else shape
@@ -461,12 +467,7 @@ class DiffusionModel(GenerativeModel):
             model_output_dict = step_model(curr_img, timesteps)
             model_output = extract_model_prediction(model_output_dict)
 
-            out = step_model.p_mean_variance(
-                model_output,
-                curr_img,
-                timesteps,
-                clip_denoised=clip_denoised,
-            )
+            out = step_model.p_mean_variance(model_output, curr_img, timesteps)
             noise = jax.random.normal(step_key, curr_img.shape, dtype=curr_img.dtype)
             nonzero_mask = expand_dims_to_match(timesteps != 0, curr_img.ndim)
             next_img = out["mean"] + nonzero_mask * jnp.exp(0.5 * out["log_variance"]) * noise

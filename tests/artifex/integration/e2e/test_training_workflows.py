@@ -15,6 +15,7 @@ from artifex.generative_models.core.configuration import (
     EncoderConfig,
     NoiseScheduleConfig,
     RealNVPConfig,
+    StaticThresholdConfig,
     UNetBackboneConfig,
     VAEConfig,
 )
@@ -181,7 +182,7 @@ class TestTrainingWorkflows:
             noise_schedule=noise_schedule,
             input_shape=image_size,
             loss_type="mse",
-            clip_denoised=True,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
 
         model = DDPMModel(
@@ -313,7 +314,7 @@ class TestTrainingWorkflows:
                 noise_schedule=noise_schedule,
                 input_shape=image_size,
                 loss_type="mse",
-                clip_denoised=True,
+                x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
             ),
             rngs=nnx.Rngs(
                 params=rng,

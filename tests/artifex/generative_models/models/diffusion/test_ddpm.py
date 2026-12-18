@@ -15,6 +15,7 @@ from flax import nnx
 from artifex.generative_models.core.configuration import (
     DDPMConfig,
     NoiseScheduleConfig,
+    StaticThresholdConfig,
     UNetBackboneConfig,
 )
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel
@@ -63,7 +64,7 @@ class TestDDPMModel:
             noise_schedule=noise_schedule,
             input_shape=(28, 28, 1),  # (H, W, C) format - JAX convention
             loss_type="mse",
-            clip_denoised=True,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
 
     @pytest.fixture
@@ -92,7 +93,7 @@ class TestDDPMModel:
             noise_schedule=noise_schedule,
             input_shape=(32, 32, 3),  # (H, W, C) format - JAX convention
             loss_type="mse",
-            clip_denoised=True,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
 
     def test_ddpm_initialization(self, ddpm_config, base_rngs):
@@ -151,7 +152,7 @@ class TestDDPMModel:
             noise_schedule=noise_schedule,
             input_shape=(1, 28, 28),
             loss_type="mse",
-            clip_denoised=True,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
 
         with pytest.raises(ValueError, match="HWC convention"):
@@ -209,15 +210,12 @@ class TestDDPMModel:
         """Test sampling produces diverse but valid outputs."""
         model = DDPMModel(config=ddpm_config, rngs=base_rngs)
 
-        if hasattr(model, "sample"):
-            sample_shape = (4, *ddpm_config.input_shape)
-            samples = DiffusionTestUtils.test_sampling_consistency(
-                model, sample_shape, num_samples=2, tolerance=1e-2
-            )
+        samples = DiffusionTestUtils.test_sampling_consistency(
+            model, 4, ddpm_config.input_shape, num_samples=2, tolerance=1e-2
+        )
 
-            # Check sample properties
-            assert samples.shape == (2, *sample_shape)
-            assert jnp.all(jnp.isfinite(samples))
+        assert samples.shape == (2, 4, *ddpm_config.input_shape)
+        assert jnp.all(jnp.isfinite(samples))
 
     def test_forward_pass_with_timesteps(
         self, ddpm_config, base_rngs, diffusion_test_data, test_timesteps
@@ -313,17 +311,14 @@ class TestDDPMModel:
         )
         model = DDPMModel(config=config, rngs=base_rngs)
 
-        if hasattr(model, "sample"):
-            sample_shape = (1, *config.input_shape)  # Reduced batch size from 2 to 1
-            samples = model.sample(sample_shape)
+        samples = model.sample(1)
 
-            # Check output properties
-            assert samples.shape == sample_shape
-            assert jnp.all(jnp.isfinite(samples))
+        assert samples.shape == (1, *config.input_shape)
+        assert jnp.all(jnp.isfinite(samples))
 
-            # Should be different from pure noise
-            noise = jax.random.normal(jax.random.PRNGKey(42), sample_shape)
-            assert not jnp.allclose(samples, noise, atol=0.1)
+        # Should be different from pure noise
+        noise = jax.random.normal(jax.random.PRNGKey(42), samples.shape)
+        assert not jnp.allclose(samples, noise, atol=0.1)
 
     @pytest.mark.parametrize("schedule", ["linear", "cosine"])
     def test_different_schedules(self, ddpm_config, base_rngs, diffusion_test_data, schedule):
@@ -392,7 +387,7 @@ class TestDDPMForwardDiffusion:
             noise_schedule=noise_schedule,
             input_shape=(16, 16, 1),
             loss_type="mse",
-            clip_denoised=True,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
         return DDPMModel(config=config, rngs=base_rngs)
 
@@ -469,7 +464,7 @@ class TestDDPMDenoiseStep:
             noise_schedule=noise_schedule,
             input_shape=(16, 16, 1),
             loss_type="mse",
-            clip_denoised=True,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
         return DDPMModel(config=config, rngs=base_rngs)
 
@@ -482,34 +477,6 @@ class TestDDPMDenoiseStep:
         denoised = ddpm_model.denoise_step(x_t, t, predicted_noise)
 
         assert denoised.shape == x_t.shape
-        assert jnp.all(jnp.isfinite(denoised))
-
-    def test_denoise_step_with_clipping(self, ddpm_model):
-        """Test denoise_step with clip_denoised=True.
-
-        Note: clip_denoised clips the predicted x0, but the returned posterior_mean
-        is a weighted combination of pred_x0 and x_t, so it's not guaranteed to be
-        in [-1, 1]. The test verifies the method executes correctly with clipping enabled.
-        """
-        x_t = jnp.ones((2, 16, 16, 1))
-        t = jnp.array([25, 30])
-        predicted_noise = jax.random.normal(jax.random.key(0), x_t.shape)
-
-        denoised = ddpm_model.denoise_step(x_t, t, predicted_noise, clip_denoised=True)
-
-        # Method should execute and return finite values
-        assert denoised.shape == x_t.shape
-        assert jnp.all(jnp.isfinite(denoised))
-
-    def test_denoise_step_without_clipping(self, ddpm_model):
-        """Test denoise_step with clip_denoised=False."""
-        x_t = jnp.ones((2, 16, 16, 1))
-        t = jnp.array([25, 30])
-        predicted_noise = jax.random.normal(jax.random.key(0), x_t.shape)
-
-        denoised = ddpm_model.denoise_step(x_t, t, predicted_noise, clip_denoised=False)
-
-        # Without clipping, values can be outside [-1, 1]
         assert jnp.all(jnp.isfinite(denoised))
 
 
@@ -541,7 +508,7 @@ class TestDDPMSampling:
             noise_schedule=noise_schedule,
             input_shape=(8, 8, 1),
             loss_type="mse",
-            clip_denoised=True,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
         return DDPMModel(config=config, rngs=base_rngs)
 
@@ -553,12 +520,11 @@ class TestDDPMSampling:
         assert samples.shape[0] == n_samples
         assert jnp.all(jnp.isfinite(samples))
 
-    def test_sample_with_tuple_shape(self, ddpm_model):
-        """Test sample with tuple shape argument."""
-        shape = (2, 8, 8, 1)
-        samples = ddpm_model.sample(shape, scheduler="ddpm")
+    def test_sample_with_shape(self, ddpm_model):
+        """A shape given at the call replaces the configured shape of one sample."""
+        samples = ddpm_model.sample(2, shape=(4, 4, 1), scheduler="ddpm")
 
-        assert samples.shape == shape
+        assert samples.shape == (2, 4, 4, 1)
         assert jnp.all(jnp.isfinite(samples))
 
     def test_sample_with_ddim_scheduler(self, ddpm_model):
@@ -625,7 +591,7 @@ class TestDDPMDDIMSampling:
             noise_schedule=noise_schedule,
             input_shape=(8, 8, 1),
             loss_type="mse",
-            clip_denoised=True,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
         return DDPMModel(config=config, rngs=base_rngs)
 
@@ -714,7 +680,7 @@ class TestDDPMGetSampleShape:
             noise_schedule=noise_schedule,
             input_shape=(16, 16, 3),
             loss_type="mse",
-            clip_denoised=True,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
         model = DDPMModel(config=config, rngs=base_rngs)
 
@@ -746,7 +712,7 @@ class TestDDPMGetSampleShape:
             noise_schedule=noise_schedule,
             input_shape=(8, 8, 1),
             loss_type="mse",
-            clip_denoised=True,
+            x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
         )
         model = DDPMModel(config=config, rngs=base_rngs)
 

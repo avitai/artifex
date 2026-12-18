@@ -166,6 +166,7 @@ from artifex.generative_models.core.configuration.diffusion_config import (
     DDPMConfig,
     NoiseScheduleConfig,
 )
+from artifex.generative_models.core.configuration.projection_config import StaticThresholdConfig
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel
 
 
@@ -324,7 +325,8 @@ config = DDPMConfig(
     noise_schedule=noise_schedule_config,
     input_shape=(28, 28, 1),  # MNIST image dimensions (H, W, C)
     loss_type="mse",  # Mean squared error loss
-    clip_denoised=True,  # Clip denoised samples to [-1, 1]
+    # Clip each estimate of the clean image to [-1, 1] while sampling
+    x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
 )
 
 print("📋 Model Configuration:")
@@ -506,7 +508,7 @@ n_samples = 8
 # DDPM sampling: full 1000 steps
 # This is the original DDPM algorithm
 samples_ddpm = model.sample(
-    n_samples_or_shape=n_samples,
+    n_samples=n_samples,
     scheduler="ddpm",  # Use DDPM scheduler
 )
 
@@ -539,7 +541,7 @@ print()
 
 # DDIM sampling: only 50 steps instead of 1000!
 samples_ddim = model.sample(
-    n_samples_or_shape=n_samples,
+    n_samples=n_samples,
     scheduler="ddim",  # Use DDIM scheduler
     steps=50,  # Only 50 steps!
 )
@@ -656,7 +658,7 @@ def generate_with_trajectory(model, n_samples=1, save_every=100):
         predicted_noise = outputs.get("predicted_noise", outputs.get("output"))
 
         # Denoise one step
-        x = model.denoise_step(x, t_batch, predicted_noise, clip_denoised=True)
+        x = model.denoise_step(x, t_batch, predicted_noise)
 
         # Save snapshot
         if t % save_every == 0 or t == 0:

@@ -163,6 +163,7 @@ from artifex.generative_models.core.configuration.diffusion_config import (
     DDPMConfig,
     NoiseScheduleConfig,
 )
+from artifex.generative_models.core.configuration.projection_config import StaticThresholdConfig
 from artifex.generative_models.core.noise_schedule import create_noise_schedule
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel
 from artifex.generative_models.training.trainers.diffusion_trainer import (
@@ -377,7 +378,7 @@ ddpm_config = DDPMConfig(
     noise_schedule=noise_schedule_config,
     input_shape=(IMAGE_SIZE, IMAGE_SIZE, 1),  # 32x32 grayscale
     loss_type="huber",  # Key improvement: Huber > MSE for stability
-    clip_denoised=True,
+    x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
 )
 
 # Create the model
@@ -526,7 +527,7 @@ n_samples = 16
 # DDIM with 50-100 steps uses 10-20x fewer denoising steps than DDPM's 1000
 averaged_model = average.apply_to(model)
 samples = averaged_model.sample(
-    n_samples_or_shape=n_samples,
+    n_samples=n_samples,
     scheduler="ddim",
     steps=100,  # 100 steps (vs 1000 for DDPM)
 )
@@ -648,13 +649,13 @@ Compare DDPM vs DDIM sampling:
 ```python
 # DDPM sampling (slow but original algorithm)
 samples_ddpm = model.sample(
-    n_samples_or_shape=16,
+    n_samples=16,
     scheduler="ddpm",  # 1000 steps
 )
 
 # DDIM sampling (fast with comparable quality)
 samples_ddim = model.sample(
-    n_samples_or_shape=16,
+    n_samples=16,
     scheduler="ddim",
     steps=50,  # Try 50, 100, 200
 )
@@ -673,7 +674,7 @@ ddpm_config = DDPMConfig(
     noise_schedule=noise_schedule_config,
     input_shape=(32, 32, 1),
     loss_type="mse",  # Instead of "huber"
-    clip_denoised=True,
+    x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
 )
 ```
 

@@ -5,8 +5,11 @@ initialization, score function computation, noise scheduling, loss computation,
 and sample generation.
 """
 
+import dataclasses
+
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from flax import nnx
 
@@ -250,6 +253,39 @@ class TestScoreFunction:
         assert score.shape == x.shape
 
 
+class _PointMassScore(nnx.Module):
+    """Backbone giving the exact score of a point mass at zero.
+
+    ``score`` feeds ``x / sigma`` and divides the output by ``sigma``, so returning ``-x / sigma``
+    makes the score ``-x / sigma**2``: the score of ``N(0, sigma**2)``, the point mass at zero
+    noised to level ``sigma``.
+    """
+
+    def __call__(self, x: jax.Array, t: jax.Array) -> jax.Array:
+        return -x
+
+
+class _ZeroScore(nnx.Module):
+    """Backbone whose score is zero everywhere."""
+
+    def __call__(self, x: jax.Array, t: jax.Array) -> jax.Array:
+        return jnp.zeros_like(x)
+
+
+_SIGMA_MIN = 0.01
+_SIGMA_MAX = 50.0
+
+
+def _injected_model(backbone: nnx.Module) -> ScoreDiffusionModel:
+    """A model on 4-dimensional data with ``backbone`` injected, noise from 0.01 to 50."""
+    config = create_score_config(input_shape=(4,), sigma_min=_SIGMA_MIN, sigma_max=_SIGMA_MAX)
+    return ScoreDiffusionModel(
+        dataclasses.replace(config, backbone=None),
+        rngs=nnx.Rngs(params=0, sample=1, noise=2, timestep=3),
+        backbone=backbone,
+    )
+
+
 class TestLossFunction:
     """Test suite for score matching loss computation."""
 
@@ -304,21 +340,6 @@ class TestLossFunction:
 
         assert jnp.allclose(loss1, loss2)
 
-    def test_loss_score_matching_formula(self, simple_config, base_rngs):
-        """Test loss follows score matching formula approximately.
-
-        Score matching loss: E[||s(x + σε, σ) - (-ε/σ)||²]
-        """
-        model = ScoreDiffusionModel(simple_config, rngs=base_rngs)
-
-        # Use simple data
-        x = jnp.ones((4, 16, 16, 1))
-
-        # Loss should be finite and positive
-        loss = model.loss(x, rngs=base_rngs)
-        assert jnp.isfinite(loss)
-        assert loss >= 0
-
 
 class TestSampling:
     """Test suite for sample generation."""
@@ -351,14 +372,8 @@ class TestSampling:
             num_samples, rngs=base_rngs, num_steps=num_steps, return_trajectory=True
         )
 
-        # Should return list of samples at each step
-        assert isinstance(trajectory, list)
-        assert len(trajectory) == num_steps
-
-        # Each element should have correct shape
-        for step_samples in trajectory:
-            expected_shape = (num_samples, *simple_config.input_shape)
-            assert step_samples.shape == expected_shape
+        # The initial noise, then the state after each step
+        assert trajectory.shape == (num_steps + 1, num_samples, *simple_config.input_shape)
 
     def test_sample_uses_default_rngs(self, simple_config, base_rngs):
         """Test sample can use default rngs when not provided."""
@@ -399,6 +414,110 @@ class TestSampling:
 
         expected_shape = (1, *simple_config.input_shape)
         assert samples.shape == expected_shape
+
+
+class TestReverseSDE:
+    """``sample`` integrates the variance-exploding reverse SDE.
+
+    Reference: score_sde (Song et al., ICLR 2021) ``sde_lib.VESDE`` and
+    ``sampling.EulerMaruyamaPredictor``. For ``sigma(t) = sigma_min * r**t`` with
+    ``r = sigma_max / sigma_min`` the reverse SDE is ``dx = -g**2 score dt + g dW`` with
+    ``g**2 = d(sigma**2)/dt = 2 sigma**2 log r``, integrated from ``t = 1`` to ``t = 0``.
+    """
+
+    NUM_STEPS = 1000
+
+    def _scheme_variance(self) -> float:
+        """Variance after ``NUM_STEPS`` Euler-Maruyama steps, exactly, in float64.
+
+        With the exact score ``-x / sigma**2`` the step is linear:
+        ``x' = x (1 - g**2 dt / sigma**2) + g sqrt(dt) z`` on the grid ``t_i = 1 - i dt``, so
+        the variance follows ``v' = v (1 - 2 log(r) dt)**2 + 2 sigma**2 log(r) dt`` from
+        ``v = sigma_max**2``.
+        """
+        log_ratio = np.log(_SIGMA_MAX / _SIGMA_MIN)
+        dt = 1.0 / self.NUM_STEPS
+        variance = _SIGMA_MAX**2
+        for index in range(self.NUM_STEPS):
+            sigma = _SIGMA_MIN * np.exp(log_ratio * (1.0 - index * dt))
+            variance = (
+                variance * (1.0 - 2.0 * log_ratio * dt) ** 2 + 2.0 * sigma**2 * log_ratio * dt
+            )
+        return float(variance)
+
+    def test_point_mass_reaches_the_scheme_variance(self) -> None:
+        """The sample variance matches the scheme's exact variance within Monte Carlo error.
+
+        The 4,096 x 4 coordinates are independent normals (the exact score acts per
+        coordinate). For ``n`` normals the sample variance has relative standard deviation
+        ``sqrt(2 / (n - 1))`` and the mean has standard deviation ``sqrt(v / n)``; each
+        assertion allows five of them. The scheme's variance itself is within 1% of
+        ``sigma_min**2``, the variance of the exact reverse process at ``t = 0``.
+        """
+        model = _injected_model(_PointMassScore())
+        samples = np.asarray(model.sample(4096, num_steps=self.NUM_STEPS), dtype=np.float64)
+        count = samples.size
+        expected = self._scheme_variance()
+
+        assert abs(expected / _SIGMA_MIN**2 - 1.0) < 0.01
+        assert abs(samples.var() / expected - 1.0) < 5.0 * np.sqrt(2.0 / (count - 1))
+        assert abs(samples.mean()) < 5.0 * np.sqrt(expected / count)
+
+    def test_the_backbone_is_traced_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The steps run in one compiled loop: the score is traced once, not once per step."""
+        traces: list[None] = []
+        score = ScoreDiffusionModel.score
+
+        def traced_score(self: ScoreDiffusionModel, x: jax.Array, t: jax.Array) -> jax.Array:
+            traces.append(None)
+            return score(self, x, t)
+
+        monkeypatch.setattr(ScoreDiffusionModel, "score", traced_score)
+        _injected_model(_PointMassScore()).sample(2, num_steps=50)
+        assert len(traces) == 1
+
+    def test_sample_runs_under_nnx_jit(self) -> None:
+        """``sample`` composes with ``nnx.jit`` and returns finite values of the right shape."""
+        model = _injected_model(_PointMassScore())
+        samples = nnx.jit(lambda m: m.sample(3, num_steps=20))(model)
+        assert samples.shape == (3, 4)
+        assert bool(jnp.all(jnp.isfinite(samples)))
+
+
+class TestWeightedScoreMatching:
+    """``loss`` is denoising score matching weighted by ``sigma**2``.
+
+    Reference: score_sde (Song et al., ICLR 2021) ``losses.get_sde_loss_fn`` without likelihood
+    weighting, ``mean((score * std + z)**2)`` (losses.py:111), the weighting
+    ``lambda(sigma) = sigma**2`` of Song and Ermon (NeurIPS 2019) that keeps every noise level's
+    term of order one.
+    """
+
+    def test_exact_score_has_zero_loss(self) -> None:
+        """For data at zero, ``sigma * score + z = -z + z``: zero up to float32 rounding.
+
+        ``sigma * score`` reaches ``-z`` through two products (``x = sigma z`` and
+        ``sigma * score``) and two divisions by ``sigma``; ``score_scaling = 1`` is exact. Each
+        rounds to half an ulp, so each term is at most ``2 eps |z|`` and the mean square at most
+        ``4 eps**2 mean(z**2)``. ``mean(z**2)`` over 1,024 normals
+        is below 1.5, eleven standard deviations above its mean of 1; the bound allows four
+        times the rest.
+        """
+        model = _injected_model(_PointMassScore())
+        loss = model.loss(jnp.zeros((256, 4)))
+        eps = float(jnp.finfo(jnp.float32).eps)
+        assert float(loss) < 16 * eps**2 * 1.5
+
+    def test_zero_score_loss_is_the_noise_second_moment(self) -> None:
+        """With a zero score the loss is ``mean(z**2)`` over 1,024 standard normals.
+
+        Its expectation is 1 at every noise level and its standard deviation
+        ``sqrt(2 / 1024)``; the assertion allows five. An unweighted loss would average
+        ``z**2 / sigma**2``, whose expectation over these noise levels is about 590.
+        """
+        model = _injected_model(_ZeroScore())
+        loss = float(model.loss(jnp.zeros((256, 4))))
+        assert abs(loss - 1.0) < 5.0 * np.sqrt(2.0 / 1024)
 
 
 class TestDenoise:
@@ -442,8 +561,7 @@ class TestGradientFlow:
             sigma_expanded = expand_dims_to_match(sigma, x.ndim)
             noisy_x = x + sigma_expanded * noise
             score_pred = model.score(noisy_x, t)
-            target_score = -noise / sigma_expanded
-            return jnp.mean((score_pred - target_score) ** 2)
+            return jnp.mean((sigma_expanded * score_pred + noise) ** 2)
 
         t = jax.random.uniform(jax.random.key(100), (input_data.shape[0],))
         noise = jax.random.normal(jax.random.key(101), input_data.shape)

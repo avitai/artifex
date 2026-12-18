@@ -220,8 +220,8 @@ y = jnp.array([2, 7])  # Class labels
 
 output = model(x, t, y, deterministic=True)
 
-# Generate samples using the built-in generate method
-samples = model.generate(
+# Draw samples with the model's sample method
+samples = model.sample(
     n_samples=4,
     rngs=rngs,
     num_steps=10,

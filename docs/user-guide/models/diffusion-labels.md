@@ -15,6 +15,7 @@ from flax import nnx
 from artifex.generative_models.core.configuration import (
     DDIMConfig,
     NoiseScheduleConfig,
+    StaticThresholdConfig,
     UNetBackboneConfig,
 )
 from artifex.generative_models.models.backbones.unet import UNet
@@ -72,6 +73,7 @@ labelled_config = DDIMConfig(
     ),
     input_shape=(8, 8, 1),
     prediction_type="v",
+    x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
 )
 labelled_model = DDIMModel(
     labelled_config, backbone=LabelledUNet(rngs=nnx.Rngs(0)), rngs=nnx.Rngs(1)

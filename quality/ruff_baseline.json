@@ -597,7 +597,6 @@
     },
     "src/artifex/generative_models/models/audio/diffusion.py": {
       "ANN204": 1,
-      "ARG002": 1,
       "PLR0913": 1
     },
     "src/artifex/generative_models/models/audio/wavenet.py": {
@@ -668,13 +667,12 @@
     },
     "src/artifex/generative_models/models/diffusion/ddim.py": {
       "ANN204": 1,
-      "PLR0913": 1,
-      "RET505": 1
+      "PLR0913": 1
     },
     "src/artifex/generative_models/models/diffusion/ddpm.py": {
       "ANN204": 1,
       "PLR0913": 1,
-      "RET505": 2
+      "RET505": 1
     },
     "src/artifex/generative_models/models/diffusion/dit.py": {
       "ANN204": 1,
@@ -696,8 +694,7 @@
       "RET505": 1
     },
     "src/artifex/generative_models/models/diffusion/score.py": {
-      "ANN204": 1,
-      "RET505": 1
+      "ANN204": 1
     },
     "src/artifex/generative_models/models/diffusion/stable_diffusion.py": {
       "ANN204": 1,
@@ -804,7 +801,6 @@
       "ANN204": 2
     },
     "src/artifex/generative_models/models/gan/stylegan3.py": {
-      "ANN003": 1,
       "ANN204": 6,
       "B007": 1,
       "PLR0402": 1,

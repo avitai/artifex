@@ -12,6 +12,7 @@ from artifex.generative_models.core.configuration import (
     LatentDiffusionConfig,
     NoiseScheduleConfig,
     ScoreDiffusionConfig,
+    StaticThresholdConfig,
     UNetBackboneConfig,
 )
 from artifex.generative_models.core.configuration.network_configs import (
@@ -62,7 +63,7 @@ def ddpm_config():
         noise_schedule=noise_schedule,
         input_shape=(16, 16, 3),
         loss_type="mse",
-        clip_denoised=True,
+        x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
     )
 
 
@@ -226,7 +227,7 @@ class TestDiffusionIntegration:
         assert jnp.all(jnp.isfinite(score))
 
         # Test sampling
-        samples = model.sample(num_samples=1, num_steps=10)
+        samples = model.sample(n_samples=1, num_steps=10)
         assert samples.shape[0] == 1
         assert samples.shape[1:] == x_0.shape[1:]
 

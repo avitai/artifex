@@ -132,7 +132,7 @@ class TestDiTComponents:
 class TestDiffusionTransformer:
     """Test complete Diffusion Transformer backbone."""
 
-    def test_backbone_does_not_expose_model_level_generation_or_loss(self, rngs):
+    def test_backbone_does_not_expose_model_level_sampling_or_loss(self, rngs):
         """DiT backbone should stay a backbone, not a full generative model API."""
         dit = DiffusionTransformer(
             img_size=32,
@@ -144,7 +144,7 @@ class TestDiffusionTransformer:
             rngs=rngs,
         )
 
-        assert not hasattr(dit, "generate")
+        assert not hasattr(dit, "sample")
         assert not hasattr(dit, "loss_fn")
 
     def test_initialization(self, rngs):
@@ -326,8 +326,8 @@ class TestDiTModel:
         with pytest.raises(TypeError):
             model(x, t, y, deterministic=True, cfg_scale=3.0)
 
-    def test_dit_model_generate(self, rngs):
-        """Test DiTModel generation."""
+    def test_dit_model_sample(self, rngs):
+        """Test DiTModel sampling."""
         noise_schedule = NoiseScheduleConfig(
             name="test_schedule_generate",
             num_timesteps=10,
@@ -347,6 +347,6 @@ class TestDiTModel:
 
         model = DiTModel(config, rngs=rngs)
 
-        samples = model.generate(n_samples=2, rngs=rngs, num_steps=10, img_size=8)
+        samples = model.sample(n_samples=2, rngs=rngs, num_steps=10, img_size=8)
 
         assert samples.shape == (2, 8, 8, 3)

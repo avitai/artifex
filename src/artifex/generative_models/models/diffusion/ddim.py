@@ -173,70 +173,45 @@ class DDIMModel(DDPMModel):
             return (next_mut, x_next, rng), None
 
         (_, x_final, _), _ = jax.lax.scan(scan_step, (mut_state, x_init, key), (timesteps, t_prevs))
-        if self.clip_denoised:
-            x_final = jnp.clip(x_final, -1.0, 1.0)
         return x_final
-
-    def generate(
-        self,
-        n_samples: int = 1,
-        *,
-        shape: tuple[int, ...] | None = None,
-        clip_denoised: bool = True,
-        rngs: nnx.Rngs | None = None,
-    ) -> jax.Array:
-        """Generate samples using the retained DDIM fast-sampling path.
-
-        Args:
-            n_samples: Number of samples to generate
-            shape: Optional sample shape override; must match the configured shape
-            clip_denoised: Unused compatibility parameter kept for the diffusion interface
-            rngs: Optional RNG streams overriding the model-owned RNGs
-
-        Returns:
-            Generated samples
-        """
-        del clip_denoised
-        configured_shape = self._get_sample_shape()
-        if shape is not None and tuple(shape) != tuple(configured_shape):
-            raise ValueError(
-                "DDIMModel.generate(...) only supports the configured sample shape; "
-                f"expected {configured_shape}, got {shape}"
-            )
-
-        return self.ddim_sample(
-            n_samples,
-            steps=self.ddim_steps,
-            eta=self.eta,
-            rngs=rngs,
-        )
 
     def sample(
         self,
-        n_samples: int,
-        scheduler: str = "ddim",
-        steps: int | None = None,
+        n_samples: int = 1,
         *,
         rngs: nnx.Rngs | None = None,
+        shape: tuple[int, ...] | None = None,
+        scheduler: str = "ddim",
+        steps: int | None = None,
     ) -> jax.Array:
-        """Sample from the model.
+        """Draw samples with DDIM (the default) or with DDPM's ancestral sampler.
 
         Args:
-            n_samples: Number of samples to generate
-            scheduler: Sampling scheduler ("ddim" or "ddpm")
-            steps: Number of sampling steps
+            n_samples: Number of samples to draw
             rngs: Optional RNG streams overriding the model-owned RNGs
+            shape: Shape of one sample; DDIM takes only the configured shape
+            scheduler: ``"ddim"`` for DDIM with the configured ``eta``, or ``"ddpm"`` for the
+                ancestral sampler, one step per timestep
+            steps: Number of DDIM steps (the configured number if None); the ancestral
+                sampler does not read it
 
         Returns:
-            Generated samples
+            Samples of shape ``(n_samples, *shape)``
+
+        Raises:
+            ValueError: If DDIM is given a shape other than the configured one
         """
-        if scheduler == "ddim":
-            return self.ddim_sample(n_samples, steps=steps, rngs=rngs)
-        elif scheduler == "ddpm":
-            # Use parent DDPM sampling
-            return super().sample(n_samples, scheduler="ddpm", steps=steps, rngs=rngs)
-        else:
-            raise ValueError(f"Unknown scheduler: {scheduler}")
+        if scheduler != "ddim":
+            return super().sample(
+                n_samples, rngs=rngs, shape=shape, scheduler=scheduler, steps=steps
+            )
+        configured_shape = self._get_sample_shape()
+        if shape is not None and tuple(shape) != tuple(configured_shape):
+            raise ValueError(
+                "DDIMModel.sample(...) with DDIM takes only the configured sample shape; "
+                f"expected {configured_shape}, got {shape}"
+            )
+        return self.ddim_sample(n_samples, steps=steps, rngs=rngs)
 
     def ddim_reverse(self, x0: jax.Array, ddim_steps: int) -> jax.Array:
         """DDIM reverse process (encoding) from x_0 to noise.
@@ -287,10 +262,5 @@ class DDIMModel(DDPMModel):
     ) -> jax.Array:
         """Reverse DDIM step for encoding."""
         alpha_t_next = self._extract_into_tensor(self.alphas_cumprod, t_next, x_t.shape)
-        pred_x0, pred_eps = self._predictions_from_model_output(
-            predicted_noise,
-            x_t,
-            t,
-            clip_denoised=self.clip_denoised,
-        )
+        pred_x0, pred_eps = self._sampling_predictions(predicted_noise, x_t, t)
         return safe_sqrt(alpha_t_next) * pred_x0 + safe_sqrt(1.0 - alpha_t_next) * pred_eps

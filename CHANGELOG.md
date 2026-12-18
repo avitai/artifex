@@ -64,6 +64,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- `DiffusionConfig.x0_projection` replaces `DDPMConfig.clip_denoised` and the `clip_denoised`
+  argument of `generate`, `p_sample`, `p_mean_variance`, `denoise_step` and
+  `AudioDiffusionModel.generate`. It defaults to `None`, which leaves the clean-signal estimate
+  as predicted; `clip_denoised` defaulted to clipping it to [-1, 1]. A pixel model trained on
+  [-1, 1] sets `x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0)`.
+  `DynamicThresholdConfig(percentile=...)` applies dynamic thresholding (Saharia et al., 2022).
+  `core.sampling.project_clean_estimate(x0, projection)` applies either one in a sampling loop
+  written outside the models.
+  At each sampling step the noise estimate is recomputed from the projected estimate, as in
+  improved-diffusion and guided-diffusion; before, DDIM paired the clipped estimate with the
+  unclipped noise. DDIM no longer clamps its final output, `LDMModel` sampling and the Stable
+  Diffusion `DDPMScheduler` no longer clip latents unless a projection is set, and
+  `ConsistencyConfig` and `ScoreDiffusionModel` honour the field (the score sampler projects
+  the Tweedie estimate `x + sigma**2 score`). Classifier guidance converts the raw prediction
+  and the step projects after guidance. `AudioDiffusionModel.generate` no longer accepts
+  `**kwargs`.
+- `ScoreDiffusionModel.sample(..., return_trajectory=True)` returns one array of shape
+  `(num_steps + 1, n_samples, *input_shape)`, the initial noise first, instead of a list of the
+  `num_steps` later states.
 - `generate` of `GAN`, `DCGAN`, `WGAN` and `ConditionalGAN` requires `rngs` and draws from it.
   `CycleGAN.generate` requires it when it draws the images it translates. `GAN` and `DCGAN`
   ignored the `rngs` they were given, and without them every GAN drew from the model's own
@@ -314,6 +333,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `nnx.EMA(model, decay, only=nnx.Param)`, and update it in the compiled training step.
 - `VQVAE.sample` and `VQVAE.generate` take the number of samples and nothing else. The temperature
   had no effect.
+- `LDMModel.sample`, `ScoreDiffusionModel.sample` and `StyleGAN3Generator.sample` name the count
+  `n_samples`, as the other models do. `StyleGAN3Generator.sample` takes `truncation_psi` and
+  `truncation_cutoff` and refuses any other option. It passed every other option on to the
+  generator's forward pass, so `sample(n_samples=3)` raised `TypeError` there.
+- Diffusion models draw samples through `sample` alone. `DiffusionModel.generate`,
+  `DDIMModel.generate`, `GuidedDiffusionModel.generate`, `DiTModel.generate` and
+  `AudioDiffusionModel.generate` are now `sample`. `DDPMModel.sample` and `DDIMModel.sample` take
+  `sample(n_samples=1, *, rngs=None, shape=None, scheduler=..., steps=None)`: `DDPMModel.sample`
+  no longer takes a full shape as its first argument, and `scheduler` and `steps` are keyword-only.
+  `AudioDiffusionModel.sample` takes `rngs`.
+- `ConsistencyModel.sample` takes the count first, as every other model's `sample` does:
+  `sample(n_samples=1, *, shape, key, ...)`, where `shape` is the shape of one sample, in place of
+  a full shape with the batch first. A caller-supplied `noise` has shape `(n_samples, *shape)`.
 - `VQVAEConfig` requires `embedding_dim` and refuses one that does not divide the latent dimension.
   Such a model failed at most batch sizes, and at the others a code could span two inputs. The
   default of 64 was valid only for some encoders.
@@ -337,6 +369,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ScoreDiffusionModel.loss` weights denoising score matching by `sigma**2`,
+  `mean((sigma * score + z)**2)`, as score_sde's loss without likelihood weighting. The
+  unweighted loss scaled each noise level's term by `1 / sigma**2`, so the smallest noise levels
+  dominated it: with a zero score it averaged about 590 over noise from 0.01 to 50,
+  where every level of the weighted loss contributes about 1.
+- `ScoreDiffusionModel.sample` integrates the variance-exploding reverse SDE,
+  `dx = -g**2 score dt + g dW` with `g**2 = d(sigma**2)/dt`, as score_sde's `VESDE` with
+  Euler-Maruyama. Its drift was `-0.5 dsigma/dt score` and its noise `sqrt(2 sigma)`, so samples
+  missed the target: with the exact score of a point mass and noise from 0.01 to 50, the final
+  standard deviation was 0.0055 where the reverse process ends at 0.01. The steps run in one
+  `jax.lax.scan` through `sde_sampling` instead of an unrolled Python loop.
+- `DDIMModel.sample(scheduler="ddpm")` ran DDIM. It now runs the ancestral sampler.
+- `AudioDiffusionModel` dropped the `rngs` passed to its sampler and drew from its stored streams, so
+  the same `rngs` gave different audio. `sample` draws from the `rngs` it is given.
 - Preserve the leading batch axis on 3D batch-of-1 inputs in `CrossModalAttention.__call__`
   (squeezing only when the input query was unbatched 2D), resolving its `rows_independent`
   NNX conformance failure.

@@ -24,7 +24,7 @@ class DDPMModel(DiffusionModel):
     - backbone: BackboneConfig (polymorphic) for the denoising network
     - noise_schedule: NoiseScheduleConfig for the diffusion schedule
     - loss_type: Loss function type (mse, l1, huber)
-    - clip_denoised: Whether to clip denoised samples
+    - x0_projection: Projection of the clean-signal estimate while sampling
 
     Backbone type is determined by config.backbone.backbone_type discriminator.
     """
@@ -48,7 +48,6 @@ class DDPMModel(DiffusionModel):
         """
         # Store DDPM-specific parameters
         self.loss_type = config.loss_type
-        self.clip_denoised = config.clip_denoised
 
         # Store input shape from config using the public HWC image convention.
         self.input_dim = config.input_shape
@@ -104,7 +103,6 @@ class DDPMModel(DiffusionModel):
         x_t: jax.Array,
         t: jax.Array,
         predicted_noise: jax.Array,
-        clip_denoised: bool = True,
     ) -> jax.Array:
         """Perform a single denoising step: x_{t-1} = f(x_t, t, noise).
 
@@ -112,17 +110,11 @@ class DDPMModel(DiffusionModel):
             x_t: Noisy input at timestep t
             t: Current timestep indices
             predicted_noise: Predicted noise from the model
-            clip_denoised: Whether to clip values to [-1, 1]
 
         Returns:
             Denoised x_{t-1}
         """
-        pred_x0, _ = self._predictions_from_model_output(
-            predicted_noise,
-            x_t,
-            t,
-            clip_denoised=clip_denoised,
-        )
+        pred_x0, _ = self._sampling_predictions(predicted_noise, x_t, t)
 
         # Get posterior parameters
         posterior_mean, _, _ = self.q_posterior_mean_variance(pred_x0, x_t, t)
@@ -132,52 +124,37 @@ class DDPMModel(DiffusionModel):
 
     def sample(
         self,
-        n_samples_or_shape: int | tuple[int, ...],
-        scheduler: str = "ddpm",
-        steps: int | None = None,
+        n_samples: int = 1,
         *,
         rngs: nnx.Rngs | None = None,
+        shape: tuple[int, ...] | None = None,
+        scheduler: str = "ddpm",
+        steps: int | None = None,
     ) -> jax.Array:
-        """Sample from the diffusion model.
+        """Draw samples with DDPM's ancestral sampler or with strided DDIM.
 
         Args:
-            n_samples_or_shape: Number of samples or full shape including batch dimension
-            scheduler: Sampling scheduler to use ('ddpm', 'ddim')
-            steps: Number of sampling steps (if None, use default)
+            n_samples: Number of samples to draw
             rngs: Optional RNG streams overriding the model-owned RNGs
+            shape: Shape of one sample (the configured input shape if None)
+            scheduler: ``"ddpm"`` for the ancestral sampler, one step per timestep, or
+                ``"ddim"`` for deterministic strided DDIM
+            steps: Number of DDIM steps (every timestep if None); the ancestral sampler
+                does not read it
 
         Returns:
-            Generated samples
+            Samples of shape ``(n_samples, *shape)``
+
+        Raises:
+            ValueError: If ``scheduler`` is neither ``"ddpm"`` nor ``"ddim"``
         """
-        # Handle both int (n_samples) and tuple (full_shape) inputs
-        if isinstance(n_samples_or_shape, int):
-            n_samples = n_samples_or_shape
-            input_shape = self._get_sample_shape()
-        else:
-            # Extract n_samples and shape from the full shape tuple
-            full_shape = n_samples_or_shape
-            n_samples = full_shape[0]
-            input_shape = full_shape[1:]  # Remove batch dimension
-
-        # Set default steps if not provided
-        if steps is None:
-            steps = self.noise_steps
-        assert steps is not None
-
-        # Sample using selected scheduler
         if scheduler == "ddpm":
-            # Default DDPM sampling
-            return self.generate(
-                n_samples,
-                shape=input_shape,
-                clip_denoised=self.clip_denoised,
-                rngs=rngs,
-            )
-        elif scheduler == "ddim":
-            # DDIM sampling (deterministic)
-            return self._sample_ddim(n_samples, input_shape, steps, rngs=rngs)
-        else:
-            raise ValueError(f"Unknown scheduler: {scheduler}")
+            return super().sample(n_samples, rngs=rngs, shape=shape)
+        if scheduler == "ddim":
+            sample_shape = self._get_sample_shape() if shape is None else shape
+            ddim_steps = self.noise_steps if steps is None else steps
+            return self._sample_ddim(n_samples, sample_shape, ddim_steps, rngs=rngs)
+        raise ValueError(f"Unknown scheduler: {scheduler}")
 
     def _get_sample_shape(self) -> tuple[int, ...]:
         """Get the shape for sampling.
@@ -221,12 +198,7 @@ class DDPMModel(DiffusionModel):
         alpha_t = self._extract_into_tensor(self.alphas_cumprod, t, x_t.shape)
         alpha_t_prev = self._alpha_cumprod_for_prev_step(t_prev, x_t.shape, x_t.dtype)
 
-        pred_x0, pred_eps = self._predictions_from_model_output(
-            model_output,
-            x_t,
-            t,
-            clip_denoised=self.clip_denoised,
-        )
+        pred_x0, pred_eps = self._sampling_predictions(model_output, x_t, t)
 
         ratio_prev = jnp.maximum(safe_divide(1.0 - alpha_t_prev, 1.0 - alpha_t), 0.0)
         ratio_step = jnp.maximum(1.0 - safe_divide(alpha_t, alpha_t_prev, fill_value=1.0), 0.0)

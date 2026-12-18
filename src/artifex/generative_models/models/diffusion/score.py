@@ -10,6 +10,9 @@ from flax import nnx
 
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import ScoreDiffusionConfig
+from artifex.generative_models.core.sampling.inference import inference_view
+from artifex.generative_models.core.sampling.projection import project_clean_estimate
+from artifex.generative_models.core.sampling.sde import sde_sampling, Time
 from artifex.generative_models.models.diffusion.base import DiffusionModel
 
 
@@ -119,7 +122,12 @@ class ScoreDiffusionModel(DiffusionModel):
         *,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
-        """Compute the score matching loss.
+        """Denoising score matching weighted by ``sigma**2``.
+
+        ``mean((sigma * score(x + sigma z, t) + z)**2)`` with ``t`` uniform on ``[0, 1]``, as
+        score_sde (Song et al., ICLR 2021) ``losses.get_sde_loss_fn`` without likelihood
+        weighting. The weighting ``sigma**2`` (Song and Ermon, NeurIPS 2019) keeps the term of
+        every noise level of order one.
 
         Args:
             x: Input samples.
@@ -147,69 +155,85 @@ class ScoreDiffusionModel(DiffusionModel):
         # Predict score
         score_pred = self.score(noisy_x, t)
 
-        # Score matching loss
-        target_score = -eps / sigma_expanded
-        return jnp.mean((score_pred - target_score) ** 2)
+        return jnp.mean((sigma_expanded * score_pred + eps) ** 2)
 
     def sample(
         self,
-        num_samples: int,
+        n_samples: int,
         *,
         rngs: nnx.Rngs | None = None,
         num_steps: int = 1000,
         return_trajectory: bool = False,
-    ) -> jax.Array | list[jax.Array]:
-        """Generate samples using the reverse SDE.
+    ) -> jax.Array:
+        """Draw samples by integrating the reverse variance-exploding SDE.
+
+        Euler-Maruyama from ``t = 1`` to ``t = 0`` in ``num_steps`` equal steps, as in score_sde
+        (Song et al., ICLR 2021) ``sde_lib.VESDE`` with ``sampling.EulerMaruyamaPredictor``: the
+        reverse SDE is ``dx = -g(t)**2 score(x, t) dt + g(t) dW``, where
+        ``g(t)**2 = d(sigma(t)**2)/dt = 2 sigma(t)**2 log(sigma_max / sigma_min)``. In the
+        forward time ``s = 1 - t`` the drift is ``g**2 score``, and ``sde_sampling`` runs every
+        step in one ``jax.lax.scan``. The config's ``x0_projection`` applies to the Tweedie
+        estimate ``x + sigma**2 score`` of the clean signal, and the score is re-derived from
+        the projected estimate.
 
         Args:
-            num_samples: Number of samples to generate
-            rngs: Random number generators
-            num_steps: Number of integration steps
-            return_trajectory: If True, return full trajectory
+            n_samples: Number of samples to generate.
+            rngs: Random number generators. The ``sample`` stream draws the initial noise and
+                the ``noise`` stream the key of the steps.
+            num_steps: Number of integration steps.
+            return_trajectory: Whether to return every state rather than the last.
 
         Returns:
-            Generated samples or trajectory
+            The samples, of shape ``(n_samples, *input_shape)``. With ``return_trajectory``,
+            the initial noise followed by the state after each step, of shape
+            ``(num_steps + 1, n_samples, *input_shape)``.
         """
         if rngs is None:
             rngs = self.rngs
 
-        # Initialize from noise
-        x = jax.random.normal(rngs.sample(), (num_samples, *self.input_dim))
-        x = x * self.sigma_max
+        noise = jax.random.normal(rngs.sample(), (n_samples, *self.input_dim))
+        view = inference_view(self)
+        log_ratio = jnp.log(self.sigma_max / self.sigma_min)
 
-        trajectory = []
-        dt = 1.0 / num_steps
+        def time_of(forward_time: Time) -> jax.Array:
+            return jnp.full((n_samples,), 1.0 - forward_time)
 
-        # Reverse SDE integration
-        for i in range(num_steps):
-            t = jnp.full((num_samples,), 1.0 - i * dt)
+        def drift(state: jax.Array, forward_time: Time) -> jax.Array:
+            t = time_of(forward_time)
+            g_squared = 2.0 * log_ratio * self._get_sigma(t) ** 2
+            score = self._project_score(view.score(state, t), state, t)
+            return expand_dims_to_match(g_squared, state.ndim) * score
 
-            # Get score
-            score_val = self.score(x, t)
+        def diffusion(state: jax.Array, forward_time: Time) -> jax.Array:
+            g = self._get_sigma(time_of(forward_time)) * jnp.sqrt(2.0 * log_ratio)
+            return expand_dims_to_match(g, state.ndim)
 
-            # Get noise level and its derivative
-            sigma = self._get_sigma(t)
-            sigma_next = self._get_sigma(t - dt)
-            d_sigma = (sigma_next - sigma) / dt
-
-            # Expand sigma and d_sigma for proper broadcasting
-            sigma_expanded = expand_dims_to_match(sigma, x.ndim)
-            d_sigma_expanded = expand_dims_to_match(d_sigma, x.ndim)
-
-            # Update using Euler-Maruyama
-            drift = -0.5 * d_sigma_expanded * score_val
-            diffusion = jnp.sqrt(2 * sigma_expanded)
-
-            noise = jax.random.normal(rngs.noise(), x.shape)
-            x = x + drift * dt + diffusion * jnp.sqrt(dt) * noise
-
-            if return_trajectory:
-                trajectory.append(x)
-
-        if return_trajectory:
+        result = sde_sampling(
+            drift,
+            diffusion,
+            noise * self.sigma_max,
+            (0.0, 1.0),
+            key=rngs.noise(),
+            n_steps=num_steps,
+            return_trajectory=return_trajectory,
+        )
+        if isinstance(result, tuple):
+            trajectory, _ = result
             return trajectory
-        else:
-            return x
+        return result
+
+    def _project_score(self, score: jax.Array, x: jax.Array, t: jax.Array) -> jax.Array:
+        """Apply the config's ``x0_projection`` to the score through its Tweedie estimate.
+
+        For the variance-exploding process the clean-signal estimate is
+        ``x0 = x + sigma**2 score``, so the projected score is ``(P(x0) - x) / sigma**2``
+        (hackable_diffusion converts every prediction through ``x0`` the same way).
+        """
+        if self.config.x0_projection is None:
+            return score
+        sigma_squared = expand_dims_to_match(self._get_sigma(t) ** 2, x.ndim)
+        clean = project_clean_estimate(x + sigma_squared * score, self.config.x0_projection)
+        return (clean - x) / sigma_squared
 
     def denoise(self, x: jax.Array, t: jax.Array) -> jax.Array:
         """Predict denoised output.

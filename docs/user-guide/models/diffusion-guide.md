@@ -17,6 +17,7 @@ from artifex.generative_models.core.configuration import (
     DDIMConfig,
     NoiseScheduleConfig,
     OptimizerConfig,
+    StaticThresholdConfig,
     TrainingConfig,
     UNetBackboneConfig,
 )
@@ -42,7 +43,7 @@ squares = all_squares(3)
 choice = jax.random.randint(jax.random.key(0), (1024,), 0, len(squares))
 train_data = {"image": squares[choice]}
 
-schedule_config = NoiseScheduleConfig(name="cosine", schedule_type="cosine", num_timesteps=200)
+schedule_config = NoiseScheduleConfig(name="cosine", schedule_type="cosine", num_timesteps=100)
 model_config = DDIMConfig(
     name="squares",
     backbone=UNetBackboneConfig(
@@ -59,6 +60,7 @@ model_config = DDIMConfig(
     input_shape=(8, 8, 1),
     prediction_type="v",
     num_inference_steps=20,
+    x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
 )
 model = DDIMModel(model_config, rngs=nnx.Rngs(0))
 
@@ -81,11 +83,11 @@ print(f"loss {metrics['loss']:.2f}, right images {is_one_of(samples, squares).me
 
 About nine in ten of the generated images are one of the 36.
 
-Images are `(height, width, channels)` with values in [-1, 1]. While it samples, the model clips its estimate of the clean image to that range. Set `clip_denoised=False` for data with another range.
+Images are `(height, width, channels)` with values in [-1, 1]. `x0_projection` clips the model's estimate of the clean image to that range at each sampling step, and the noise estimate is recomputed from the clipped image. Leave it out (the default, `None`) for data with no fixed range, such as latents or physical quantities. `DynamicThresholdConfig(percentile=...)` rescales each sample by a percentile of its absolute values instead (Saharia et al., 2022).
 
 ## The Parts of a Model
 
-`DDPMModel` and `DDIMModel` have the same parts and the same training. They differ in how `generate` and `sample` work by default: `DDPMModel` goes through every timestep and adds noise at each one, and `DDIMModel` takes `num_inference_steps` steps without adding noise.
+`DDPMModel` and `DDIMModel` have the same parts and the same training. They differ in how `sample` works by default: `DDPMModel` goes through every timestep and adds noise at each one, and `DDIMModel` takes `num_inference_steps` steps without adding noise.
 
 | Part | Setting | Notes |
 | --- | --- | --- |
@@ -96,7 +98,7 @@ Images are `(height, width, channels)` with values in [-1, 1]. While it samples,
 The noise schedule can be used on its own. This prints how much of the image is left at four timesteps:
 
 ```python
-timesteps = jnp.array([0, 50, 100, 199])
+timesteps = jnp.array([0, 25, 50, 99])
 print("share of the image's variance:", model.noise_schedule.alphas_cumprod[timesteps].round(3))
 
 noise = jax.random.normal(jax.random.key(1), (4, 8, 8, 1))
@@ -162,7 +164,7 @@ The decay sets how far back the average reaches: 0.99 is about the last 100 upda
 
 ```python
 every_timestep = averaged.sample(256, scheduler="ddpm", rngs=nnx.Rngs(sample=3))
-print(f"ddpm, 200 steps: right images {is_one_of(every_timestep, squares).mean():.2f}")
+print(f"ddpm, 100 steps: right images {is_one_of(every_timestep, squares).mean():.2f}")
 ```
 
 `sample(n, steps=10)` takes 10 DDIM steps. `ddim_sample(n, eta=1.0)` adds as much noise at each step as DDPM would; `eta=0.0`, the default, adds none, so the first noise alone decides the image.

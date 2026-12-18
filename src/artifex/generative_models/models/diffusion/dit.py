@@ -223,7 +223,7 @@ class DiTModel(GenerativeModel):
 
         return x_t_minus_1
 
-    def generate(
+    def sample(
         self,
         n_samples: int = 1,
         *,
