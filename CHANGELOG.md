@@ -373,6 +373,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Diffusion sampling compiles its loop once. A second draw, or a draw from another model of the
+  same structure, with the same number of samples and steps, reuses the program: DDPM's
+  ancestral and DDIM samplers, `DDIMModel.sample`, `ddim_sample` and `ddim_reverse`. Every draw
+  used to compile the loop again.
 - `ScoreDiffusionModel.loss` weights denoising score matching by `sigma**2`,
   `mean((sigma * score + z)**2)`, as score_sde's loss without likelihood weighting. The
   unweighted loss scaled each noise level's term by `1 / sigma**2`, so the smallest noise levels
