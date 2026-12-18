@@ -13,6 +13,7 @@ from artifex.generative_models.core.configuration import (
     DDIMConfig,
     DDPMConfig,
     NoiseScheduleConfig,
+    ScoreDiffusionConfig,
 )
 from artifex.generative_models.models.diffusion.consistency import (
     ConsistencyConfig,
@@ -21,6 +22,7 @@ from artifex.generative_models.models.diffusion.consistency import (
 )
 from artifex.generative_models.models.diffusion.ddim import DDIMModel
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel
+from artifex.generative_models.models.diffusion.score import ScoreDiffusionModel
 
 
 FEATURES = 4
@@ -71,6 +73,19 @@ def _consistency(seed: int) -> ConsistencyModel:
     return ConsistencyModel(_Denoiser(rngs=nnx.Rngs(seed)), ConsistencyConfig())
 
 
+def _score(seed: int) -> ScoreDiffusionModel:
+    config = ScoreDiffusionConfig(
+        name="score",
+        backbone=None,
+        noise_schedule=_schedule(),
+        input_shape=(FEATURES,),
+        sigma_min=0.01,
+        sigma_max=50.0,
+    )
+    rngs = nnx.Rngs(seed)
+    return ScoreDiffusionModel(config, rngs=rngs, backbone=_Denoiser(rngs=rngs))
+
+
 _SAMPLES = jnp.linspace(-1.0, 1.0, 2 * FEATURES).reshape(2, FEATURES)
 
 DRAWS: list[tuple[Callable[[int], nnx.Module], Callable[[Any], jax.Array]]] = [
@@ -91,6 +106,13 @@ DRAWS: list[tuple[Callable[[int], nnx.Module], Callable[[Any], jax.Array]]] = [
             2, shape=(FEATURES,), key=jax.random.key(1), sigmas=karras_sigmas(4)
         ),
     ),
+    (_score, lambda model: model.sample(2, rngs=nnx.Rngs(sample=1, noise=2), num_steps=3)),
+    (
+        _score,
+        lambda model: model.sample(
+            2, rngs=nnx.Rngs(sample=1, noise=2), num_steps=3, return_trajectory=True
+        ),
+    ),
 ]
 IDS = [
     "ancestral",
@@ -100,6 +122,8 @@ IDS = [
     "ddim-inversion",
     "consistency-one-step",
     "consistency-multistep",
+    "score",
+    "score-trajectory",
 ]
 
 
