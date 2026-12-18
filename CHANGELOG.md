@@ -28,7 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `decode_tokens` fills a batch of sequences with it, stopping each at its end token. Both
   compile and map.
 - `core.sampling.run_in_inference_mode` compiles a sampling loop over a model in inference mode.
-  A later call with the same options and shapes reuses the program, with the current weights.
+  The loop is given the model and may call any of its methods. A later call with the same options
+  and shapes reuses the program, with the current weights.
 - `TransformerEncoderBlock` takes the `activation`, `layer_norm_epsilon` and `attention_fn`, and
   `core.layers.positional.rotary_dot_product_attention` is an `attention_fn` with rotary
   positions.
@@ -369,6 +370,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Diffusion sampling compiles its loop once. A second draw, or a draw from another model of the
+  same structure, with the same number of samples and steps, reuses the program: DDPM's
+  ancestral and DDIM samplers, `DDIMModel.sample`, `ddim_sample`, `ddim_reverse` and
+  `ScoreDiffusionModel.sample`. Every draw used to compile the loop again.
+- `ConsistencyModel.sample` compiles the whole draw, the first denoising step included, once per
+  number of samples, shape, dtype and number of noise levels. It samples with dropout off and batch
+  normalisation on its running statistics, and leaves the model's own mode as it was. A model in
+  training mode with dropout used to raise `ValueError` for want of a dropout stream.
+- `FlowMatchingModel.integrate`, `sample` and `log_prob` compile their integration once per
+  shape, number of steps, solver, direction and guidance scale; another model of the same
+  structure reuses the program and reads its own weights. Every call used to compile the
+  integration again.
+- `EnergyBasedModel.generate` compiles its Langevin chain once per number of samples, shape and
+  number of steps. The step size, noise scale, temperature and gradient clip are values of the
+  program, so changing them compiles nothing, and another model of the same structure reuses it.
+  Every call used to compile the chain again.
 - `ScoreDiffusionModel.loss` weights denoising score matching by `sigma**2`,
   `mean((sigma * score + z)**2)`, as score_sde's loss without likelihood weighting. The
   unweighted loss scaled each noise level's term by `1 / sigma**2`, so the smallest noise levels

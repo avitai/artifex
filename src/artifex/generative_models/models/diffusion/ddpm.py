@@ -10,7 +10,7 @@ from substrax.math import safe_divide, safe_sqrt
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import DDPMConfig
 from artifex.generative_models.core.model_outputs import extract_model_prediction
-from artifex.generative_models.core.sampling.inference import inference_view
+from artifex.generative_models.core.sampling.inference import run_in_inference_mode
 from artifex.generative_models.models.diffusion.base import DiffusionModel
 
 
@@ -223,43 +223,12 @@ class DDPMModel(DiffusionModel):
         eta: float = 0.0,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
-        """Strided DDIM sampling via ``jax.lax.scan``."""
+        """Strided DDIM sampling, evenly spaced from the last noise level to the first."""
         active_rngs = self.rngs if rngs is None else rngs
-        key = active_rngs.sample()
-        key, init_key = jax.random.split(key)
-        x_init = jax.random.normal(init_key, (n_samples, *shape))
-
-        timesteps = jnp.linspace(self.noise_steps - 1, 0, steps, dtype=jnp.int32)
-        t_prevs = jnp.concatenate(
-            [timesteps[1:], jnp.full((1,), -1, dtype=jnp.int32)],
-            axis=0,
-        )
-        eval_self = inference_view(self)
-        graphdef, params, mut_state = nnx.split(eval_self, nnx.Param, ...)
-
-        def scan_step(
-            carry: tuple[nnx.State, jax.Array, jax.Array],
-            step_pair: tuple[jax.Array, jax.Array],
-        ) -> tuple[tuple[nnx.State, jax.Array, jax.Array], None]:
-            curr_mut, x_curr, rng = carry
-            step_model = nnx.merge(graphdef, params, curr_mut)
-            t_curr, t_prev = step_pair
-            rng, step_key = jax.random.split(rng)
-            t_batch = jnp.full((n_samples,), t_curr, dtype=jnp.int32)
-            t_prev_batch = jnp.full((n_samples,), t_prev, dtype=jnp.int32)
-            model_out = extract_model_prediction(step_model(x_curr, t_batch))
-            x_next = step_model._ddim_step_from_key(
-                x_curr,
-                (t_batch, t_prev_batch),
-                model_out,
-                eta=eta,
-                step_key=step_key,
-            )
-            _, _, next_mut = nnx.split(step_model, nnx.Param, ...)
-            return (next_mut, x_next, rng), None
-
-        (_, x_final, _), _ = jax.lax.scan(scan_step, (mut_state, x_init, key), (timesteps, t_prevs))
-        return x_final
+        key, init_key = jax.random.split(active_rngs.sample())
+        noise = jax.random.normal(init_key, (n_samples, *shape))
+        levels = jnp.linspace(self.noise_steps - 1, 0, steps, dtype=jnp.int32)
+        return run_in_inference_mode(draw_with_ddim, self, noise, key, levels, {}, eta=eta)
 
     def _ddim_step(
         self,
@@ -294,3 +263,46 @@ class DDPMModel(DiffusionModel):
     ) -> dict[str, Any]:
         """Forward pass through the DDPM model."""
         return super().__call__(x, timesteps, conditioning=conditioning, **kwargs)
+
+
+def draw_with_ddim(
+    model: DDPMModel,
+    x: jax.Array,
+    key: jax.Array,
+    levels: jax.Array,
+    forward_arguments: dict[str, Any],
+    **step_options: Any,
+) -> jax.Array:
+    """Take ``x`` through the decreasing noise ``levels`` with DDIM steps, then to clean samples.
+
+    The loop of ``run_in_inference_mode`` for the DDIM samplers of ``DDPMModel`` and
+    ``DDIMModel``.
+
+    Args:
+        model: The model, in inference mode
+        x: Noise at the first of ``levels``
+        key: The key from which each step's key is split
+        levels: The noise levels to visit, decreasing
+        forward_arguments: Keyword arguments of every call of the model, such as its conditioning
+        **step_options: Those of ``_ddim_step_from_key`` but its key: ``eta``
+
+    Returns:
+        The samples
+    """
+    n_samples = x.shape[0]
+    previous = jnp.concatenate([levels[1:], jnp.full((1,), -1, dtype=jnp.int32)])
+
+    @nnx.scan(in_axes=(nnx.Carry, 0), out_axes=nnx.Carry)
+    def step(
+        carry: tuple[DDPMModel, jax.Array, jax.Array], pair: tuple[jax.Array, jax.Array]
+    ) -> tuple[DDPMModel, jax.Array, jax.Array]:
+        model, x, key = carry
+        key, step_key = jax.random.split(key)
+        timesteps, earlier = (jnp.full((n_samples,), level, dtype=jnp.int32) for level in pair)
+        prediction = extract_model_prediction(model(x, timesteps, **forward_arguments))
+        x = model._ddim_step_from_key(
+            x, (timesteps, earlier), prediction, step_key=step_key, **step_options
+        )
+        return model, x, key
+
+    return step((model, x, key), (levels, previous))[1]

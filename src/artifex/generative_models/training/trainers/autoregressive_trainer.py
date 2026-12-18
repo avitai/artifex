@@ -139,7 +139,7 @@ def _model_outputs(
 
 
 def _decode(
-    call: Callable[..., Any],
+    model: nnx.Module,
     sequences: jax.Array,
     key: jax.Array,
     *,
@@ -148,7 +148,7 @@ def _decode(
 ) -> jax.Array:
     """Fill the token buffer from the model's logits; ``options`` are those of decode_tokens."""
     return decode_tokens(
-        lambda tokens: _model_outputs(call, tokens, masked_token_id)["logits"],
+        lambda tokens: _model_outputs(model, tokens, masked_token_id)["logits"],
         sequences,
         key=key,
         **options,

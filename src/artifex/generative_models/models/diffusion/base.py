@@ -28,7 +28,7 @@ from artifex.generative_models.core.noise_schedule import (
     NoiseSchedule,
     weight_for_prediction_type,
 )
-from artifex.generative_models.core.sampling.inference import inference_view
+from artifex.generative_models.core.sampling.inference import run_in_inference_mode
 from artifex.generative_models.core.sampling.projection import project_clean_estimate
 from artifex.generative_models.models.backbones.builder import create_backbone
 
@@ -438,46 +438,10 @@ class DiffusionModel(GenerativeModel):
         # Determine shape of samples - use input_shape from config
         sample_shape = self.config.input_shape if shape is None else shape
 
-        # Initialize noise — extract RNG key before entering lax.scan
-        # to avoid mutating NNX RngCount inside a different trace level
         active_rngs = self.rngs if rngs is None else rngs
-        key = active_rngs.sample()
-        key, init_key = jax.random.split(key)
-        img = jax.random.normal(init_key, (n_samples, *sample_shape))
-
-        # Get number of timesteps from noise schedule
-        num_timesteps = self.noise_schedule.num_timesteps
-
-        # Split deterministic eval view into pure JAX state trees so jax.lax.scan
-        # composes across eager, nnx.jit, and jax.jit / jax.vmap / jax.grad closures
-        # without mutating self's BatchNorm stats or Dropout RNG counters.
-        reversed_timesteps = jnp.arange(num_timesteps - 1, -1, -1, dtype=jnp.int32)
-        eval_self = inference_view(self)
-        graphdef, params, mut_state = nnx.split(eval_self, nnx.Param, ...)
-
-        def denoise_step(
-            carry: tuple[nnx.State, jax.Array, jax.Array],
-            t_scalar: jax.Array,
-        ) -> tuple[tuple[nnx.State, jax.Array, jax.Array], None]:
-            curr_mut, curr_img, rng = carry
-            step_model = nnx.merge(graphdef, params, curr_mut)
-            rng, step_key = jax.random.split(rng)
-            timesteps = jnp.full((n_samples,), t_scalar, dtype=jnp.int32)
-
-            model_output_dict = step_model(curr_img, timesteps)
-            model_output = extract_model_prediction(model_output_dict)
-
-            out = step_model.p_mean_variance(model_output, curr_img, timesteps)
-            noise = jax.random.normal(step_key, curr_img.shape, dtype=curr_img.dtype)
-            nonzero_mask = expand_dims_to_match(timesteps != 0, curr_img.ndim)
-            next_img = out["mean"] + nonzero_mask * jnp.exp(0.5 * out["log_variance"]) * noise
-            _, _, next_mut = nnx.split(step_model, nnx.Param, ...)
-
-            return (next_mut, next_img, rng), None
-
-        (_, img, _), _ = jax.lax.scan(denoise_step, (mut_state, img, key), reversed_timesteps)
-
-        return img
+        key, init_key = jax.random.split(active_rngs.sample())
+        noise = jax.random.normal(init_key, (n_samples, *sample_shape))
+        return run_in_inference_mode(_draw_ancestrally, self, noise, key)
 
     def _target_for_prediction_type(
         self,
@@ -579,3 +543,24 @@ class DiffusionModel(GenerativeModel):
             f"{self.loss_type}_loss": loss,
             "avg_timestep": jnp.mean(t.astype(jnp.float32)),
         }
+
+
+def _draw_ancestrally(model: DiffusionModel, x: jax.Array, key: jax.Array) -> jax.Array:
+    """Take ``x`` from the last noise level to the clean sample, one level per step."""
+    n_samples = x.shape[0]
+    levels = jnp.arange(model.noise_schedule.num_timesteps - 1, -1, -1, dtype=jnp.int32)
+
+    @nnx.scan(in_axes=(nnx.Carry, 0), out_axes=nnx.Carry)
+    def denoise(
+        carry: tuple[DiffusionModel, jax.Array, jax.Array], level: jax.Array
+    ) -> tuple[DiffusionModel, jax.Array, jax.Array]:
+        model, x, key = carry
+        key, step_key = jax.random.split(key)
+        timesteps = jnp.full((n_samples,), level, dtype=jnp.int32)
+        prediction = extract_model_prediction(model(x, timesteps))
+        out = model.p_mean_variance(prediction, x, timesteps)
+        noise = jax.random.normal(step_key, x.shape, dtype=x.dtype)
+        is_noisy = expand_dims_to_match(timesteps != 0, x.ndim)
+        return model, out["mean"] + is_noisy * jnp.exp(0.5 * out["log_variance"]) * noise, key
+
+    return denoise((model, x, key), levels)[1]

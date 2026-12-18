@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any, cast
 
 import jax
@@ -30,7 +29,7 @@ _ADDED_ENCODINGS = {
 
 
 def _search_beams(
-    call: Callable[..., dict[str, Any]],
+    model: nnx.Module,
     sequences: jax.Array,
     forward_arguments: dict[str, Any],
     *,
@@ -43,7 +42,7 @@ def _search_beams(
         beams: tuple[jax.Array, jax.Array], position: jax.Array
     ) -> tuple[tuple[jax.Array, jax.Array], None]:
         sequences, scores = beams
-        logits = call(sequences, **forward_arguments)["logits"][:, position - 1]
+        logits = model(sequences, **forward_arguments)["logits"][:, position - 1]
         extended = (scores[:, None] + nnx.log_softmax(logits, axis=-1)).flatten()
         scores, best = jax.lax.top_k(extended, beam_size)
         beam, token = jnp.divmod(best, logits.shape[-1])

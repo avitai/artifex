@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 import jax
@@ -16,7 +15,7 @@ from artifex.generative_models.models.autoregressive.base import AutoregressiveM
 
 
 def _draw_in_raster_order(
-    call: Callable[..., dict[str, Any]],
+    model: nnx.Module,
     images: jax.Array,
     is_missing: jax.Array,
     key: jax.Array,
@@ -27,7 +26,7 @@ def _draw_in_raster_order(
     batch_size, height, width, channels = images.shape
 
     def draw(values: jax.Array, position: jax.Array) -> jax.Array:
-        logits = call(values.reshape(images.shape), **forward_arguments)["logits"][:, position]
+        logits = model(values.reshape(images.shape), **forward_arguments)["logits"][:, position]
         drawn = sample_token(logits, jax.random.fold_in(key, position), **options)
         return values.at[:, position].set(drawn.astype(values.dtype))
 

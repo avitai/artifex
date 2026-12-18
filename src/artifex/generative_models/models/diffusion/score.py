@@ -10,7 +10,7 @@ from flax import nnx
 
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import ScoreDiffusionConfig
-from artifex.generative_models.core.sampling.inference import inference_view
+from artifex.generative_models.core.sampling.inference import run_in_inference_mode
 from artifex.generative_models.core.sampling.projection import project_clean_estimate
 from artifex.generative_models.core.sampling.sde import sde_sampling, Time
 from artifex.generative_models.models.diffusion.base import DiffusionModel
@@ -192,35 +192,14 @@ class ScoreDiffusionModel(DiffusionModel):
             rngs = self.rngs
 
         noise = jax.random.normal(rngs.sample(), (n_samples, *self.input_dim))
-        view = inference_view(self)
-        log_ratio = jnp.log(self.sigma_max / self.sigma_min)
-
-        def time_of(forward_time: Time) -> jax.Array:
-            return jnp.full((n_samples,), 1.0 - forward_time)
-
-        def drift(state: jax.Array, forward_time: Time) -> jax.Array:
-            t = time_of(forward_time)
-            g_squared = 2.0 * log_ratio * self._get_sigma(t) ** 2
-            score = self._project_score(view.score(state, t), state, t)
-            return expand_dims_to_match(g_squared, state.ndim) * score
-
-        def diffusion(state: jax.Array, forward_time: Time) -> jax.Array:
-            g = self._get_sigma(time_of(forward_time)) * jnp.sqrt(2.0 * log_ratio)
-            return expand_dims_to_match(g, state.ndim)
-
-        result = sde_sampling(
-            drift,
-            diffusion,
-            noise * self.sigma_max,
-            (0.0, 1.0),
-            key=rngs.noise(),
-            n_steps=num_steps,
+        return run_in_inference_mode(
+            _integrate_reverse_sde,
+            self,
+            noise,
+            rngs.noise(),
+            num_steps=num_steps,
             return_trajectory=return_trajectory,
         )
-        if isinstance(result, tuple):
-            trajectory, _ = result
-            return trajectory
-        return result
 
     def _project_score(self, score: jax.Array, x: jax.Array, t: jax.Array) -> jax.Array:
         """Apply the config's ``x0_projection`` to the score through its Tweedie estimate.
@@ -247,3 +226,43 @@ class ScoreDiffusionModel(DiffusionModel):
         """
         # Use the backbone network to predict score
         return self.backbone(x, t)
+
+
+def _integrate_reverse_sde(
+    model: ScoreDiffusionModel,
+    noise: jax.Array,
+    key: jax.Array,
+    *,
+    num_steps: int,
+    return_trajectory: bool,
+) -> jax.Array:
+    """Integrate the reverse variance-exploding SDE from ``noise`` scaled to ``sigma_max``."""
+    n_samples = noise.shape[0]
+    log_ratio = jnp.log(model.sigma_max / model.sigma_min)
+
+    def time_of(forward_time: Time) -> jax.Array:
+        return jnp.full((n_samples,), 1.0 - forward_time)
+
+    def drift(state: jax.Array, forward_time: Time) -> jax.Array:
+        t = time_of(forward_time)
+        g_squared = 2.0 * log_ratio * model._get_sigma(t) ** 2
+        score = model._project_score(model.score(state, t), state, t)
+        return expand_dims_to_match(g_squared, state.ndim) * score
+
+    def diffusion(state: jax.Array, forward_time: Time) -> jax.Array:
+        g = model._get_sigma(time_of(forward_time)) * jnp.sqrt(2.0 * log_ratio)
+        return expand_dims_to_match(g, state.ndim)
+
+    result = sde_sampling(
+        drift,
+        diffusion,
+        noise * model.sigma_max,
+        (0.0, 1.0),
+        key=key,
+        n_steps=num_steps,
+        return_trajectory=return_trajectory,
+    )
+    if isinstance(result, tuple):
+        trajectory, _ = result
+        return trajectory
+    return result
