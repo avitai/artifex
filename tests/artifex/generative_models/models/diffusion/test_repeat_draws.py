@@ -1,13 +1,11 @@
 """A second draw from a model of the same structure reuses the compiled sampling loop."""
 
-from collections.abc import Callable
 from typing import Any
 
 import jax
 import jax.numpy as jnp
 import pytest
 from flax import nnx
-from substrax.testing.compiles import expect_compiles
 
 from artifex.generative_models.core.configuration import (
     DDIMConfig,
@@ -23,6 +21,12 @@ from artifex.generative_models.models.diffusion.consistency import (
 from artifex.generative_models.models.diffusion.ddim import DDIMModel
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel
 from artifex.generative_models.models.diffusion.score import ScoreDiffusionModel
+from tests.utils.repeat_draws import (
+    assert_a_draw_reads_the_weights_of_its_own_model,
+    assert_a_second_draw_compiles_nothing,
+    Build,
+    Draw,
+)
 
 
 FEATURES = 4
@@ -88,7 +92,7 @@ def _score(seed: int) -> ScoreDiffusionModel:
 
 _SAMPLES = jnp.linspace(-1.0, 1.0, 2 * FEATURES).reshape(2, FEATURES)
 
-DRAWS: list[tuple[Callable[[int], nnx.Module], Callable[[Any], jax.Array]]] = [
+DRAWS: list[tuple[Build, Draw]] = [
     (_ddpm, lambda model: model.sample(2, rngs=nnx.Rngs(sample=1))),
     (_ddpm, lambda model: model.sample(2, scheduler="ddim", steps=3, rngs=nnx.Rngs(sample=1))),
     (_ddim, lambda model: model.sample(2, rngs=nnx.Rngs(sample=1))),
@@ -128,25 +132,12 @@ IDS = [
 
 
 @pytest.mark.parametrize(("build", "draw"), DRAWS, ids=IDS)
-def test_a_second_draw_compiles_nothing(
-    build: Callable[[int], nnx.Module], draw: Callable[[Any], jax.Array]
-) -> None:
+def test_a_second_draw_compiles_nothing(build: Build, draw: Draw) -> None:
     """A model of the same structure reuses the program and draws the same samples."""
-    model, twin = build(0), build(0)
-    first = draw(model)
-    with expect_compiles(0):
-        second = draw(twin)
-    assert jnp.array_equal(second, first)
+    assert_a_second_draw_compiles_nothing(build, draw)
 
 
 @pytest.mark.parametrize(("build", "draw"), DRAWS, ids=IDS)
-def test_a_draw_reads_the_weights_of_its_own_model(
-    build: Callable[[int], nnx.Module], draw: Callable[[Any], jax.Array]
-) -> None:
+def test_a_draw_reads_the_weights_of_its_own_model(build: Build, draw: Draw) -> None:
     """Weights loaded into a model change its draw to that of the model they came from."""
-    model, other = build(0), build(7)
-    before = draw(model)
-    nnx.update(model, nnx.state(other, nnx.Param))
-    after = draw(model)
-    assert not jnp.array_equal(after, before)
-    assert jnp.array_equal(after, draw(other))
+    assert_a_draw_reads_the_weights_of_its_own_model(build, draw)
