@@ -28,7 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `decode_tokens` fills a batch of sequences with it, stopping each at its end token. Both
   compile and map.
 - `core.sampling.run_in_inference_mode` compiles a sampling loop over a model in inference mode.
-  A later call with the same options and shapes reuses the program, with the current weights.
+  The loop is given the model and may call any of its methods. A later call with the same options
+  and shapes reuses the program, with the current weights.
 - `TransformerEncoderBlock` takes the `activation`, `layer_norm_epsilon` and `attention_fn`, and
   `core.layers.positional.rotary_dot_product_attention` is an `attention_fn` with rotary
   positions.

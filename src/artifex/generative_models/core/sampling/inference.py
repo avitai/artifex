@@ -35,7 +35,12 @@ def run_in_inference_mode(
     """Compile ``loop`` and run it with the model in inference mode.
 
     Dropout is off and batch normalisation uses its running statistics. The model keeps its
-    own mode, and state that a call changes is discarded, so ``jax.lax`` loops can call it.
+    own mode, and state that the loop changes is discarded.
+
+    ``loop`` is called as ``loop(model, *args, **options)`` with the model in inference mode.
+    A loop whose body changes the model's state, as a layer drawing from a random stream does,
+    runs on ``nnx.scan``, ``nnx.fori_loop`` or ``nnx.while_loop``, which carry that state from
+    one step to the next. A ``jax.lax`` body can only read the model.
 
     One compiled program serves every model of the same structure, whatever its weights, and
     every call with the same options and argument shapes. ``jax.jit`` finds the program by
@@ -43,8 +48,7 @@ def run_in_inference_mode(
     a new one on each call, and would be compiled each time.
 
     Args:
-        loop: Called as ``loop(call, *args, **options)``, where ``call`` has the arguments and
-            the result of ``model.__call__``.
+        loop: The loop, a module-level function.
         model: The model.
         *args: Arrays, or trees of them, that the compiled program receives.
         **options: Values the program is compiled for.
@@ -69,8 +73,4 @@ def _run(
     The graph definition has no hash, so it is not a static argument: it is a tree without
     leaves, which ``jax.jit`` compares as part of the argument's structure.
     """
-
-    def call(*inputs: Any, **kwargs: Any) -> Any:
-        return nnx.merge(graphdef, state)(*inputs, **kwargs)
-
-    return loop(call, *args, **dict(options))
+    return loop(nnx.merge(graphdef, state), *args, **dict(options))
