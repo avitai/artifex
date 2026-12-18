@@ -33,6 +33,7 @@ from artifex.generative_models.core.configuration.projection_config import (
     load_clean_estimate_projection,
 )
 from artifex.generative_models.core.configuration.validation import validate_positive_float
+from artifex.generative_models.core.sampling.inference import run_in_inference_mode
 from artifex.generative_models.core.sampling.projection import project_clean_estimate
 
 
@@ -483,44 +484,52 @@ class ConsistencyModel(nnx.Module):
         out_dtype, z0, sigma_init = self._resolve_sample_init(
             batch_shape, init_key=init_key, sigmas=sigmas, dtype=dtype, noise=noise
         )
-        x = self._project_denoised(
-            self(
-                z0 * sigma_init,
-                jnp.full((n_samples,), sigma_init, dtype=out_dtype),
-                **backbone_kwargs,
-            )
+        levels = sigma_init[None] if sigmas is None else jnp.asarray(sigmas, dtype=out_dtype)
+        step_keys = jax.random.split(step_key, levels.shape[0] - 1)
+        return run_in_inference_mode(
+            _draw_consistently, self, z0, levels, step_keys, backbone_kwargs
         )
-        if sigmas is None or sigmas.shape[0] <= 1:
+
+
+def _draw_consistently(
+    model: ConsistencyModel,
+    noise: jax.Array,
+    levels: jax.Array,
+    keys: jax.Array,
+    forward_arguments: dict[str, Any],
+) -> jax.Array:
+    """Denoise ``noise`` scaled to ``levels[0]``, then renoise to and denoise at each later level.
+
+    A level at or below ``sigma_min`` is skipped without calling the network.
+    """
+    n_samples = noise.shape[0]
+    sigma_min = jnp.asarray(model.config.sigma_min, dtype=levels.dtype)
+    sigma_min_sq = sigma_min**2
+
+    def denoise(model: ConsistencyModel, x: jax.Array, sigma: jax.Array) -> jax.Array:
+        sigmas = jnp.full((n_samples,), sigma, dtype=levels.dtype)
+        return model._project_denoised(model(x, sigmas, **forward_arguments))
+
+    @nnx.scan(in_axes=(nnx.Carry, 0), out_axes=nnx.Carry)
+    def refine(
+        carry: tuple[ConsistencyModel, jax.Array], inputs: tuple[jax.Array, jax.Array]
+    ) -> tuple[ConsistencyModel, jax.Array]:
+        model, x = carry
+        sigma, key = inputs
+
+        def renoise_and_denoise(model: ConsistencyModel, x: jax.Array) -> jax.Array:
+            var_diff = sigma**2 - sigma_min_sq
+            # Double-where guards sqrt(0) reverse-mode gradient against NaN.
+            safe_diff = jnp.where(var_diff > 0.0, var_diff, jnp.ones_like(var_diff))
+            noise_scale = jnp.where(var_diff > 0.0, jnp.sqrt(safe_diff), 0.0)
+            step_noise = jax.random.normal(key, x.shape, dtype=levels.dtype)
+            return denoise(model, x + noise_scale * step_noise, sigma)
+
+        def keep(model: ConsistencyModel, x: jax.Array) -> jax.Array:
+            del model
             return x
 
-        sigma_min = jnp.asarray(self.config.sigma_min, dtype=out_dtype)
-        sigma_min_sq = sigma_min**2
-        step_sigmas = jnp.asarray(sigmas[1:], dtype=out_dtype)
-        step_keys = jax.random.split(step_key, step_sigmas.shape[0])
-        graphdef, state = nnx.split(self)
+        return model, nnx.cond(sigma > sigma_min, renoise_and_denoise, keep, model, x)
 
-        def refine(
-            carry: jax.Array, step_inputs: tuple[jax.Array, jax.Array]
-        ) -> tuple[jax.Array, None]:
-            sigma_t, k_t = step_inputs
-
-            def _apply_step(cur: jax.Array) -> jax.Array:
-                var_diff = sigma_t**2 - sigma_min_sq
-                # Double-where guards sqrt(0) reverse-mode gradient against NaN.
-                safe_diff = jnp.where(var_diff > 0.0, var_diff, jnp.ones_like(var_diff))
-                noise_scale = jnp.where(var_diff > 0.0, jnp.sqrt(safe_diff), 0.0)
-                noisy = cur + noise_scale * jax.random.normal(k_t, batch_shape, dtype=out_dtype)
-                model_ref = nnx.merge(graphdef, state)
-                return model_ref._project_denoised(
-                    model_ref(
-                        noisy,
-                        jnp.full((n_samples,), sigma_t, dtype=out_dtype),
-                        **backbone_kwargs,
-                    )
-                )
-
-            next_x = jax.lax.cond(sigma_t > sigma_min, _apply_step, lambda cur: cur, carry)
-            return next_x, None
-
-        final_x, _ = jax.lax.scan(refine, x, (step_sigmas, step_keys))
-        return final_x
+    x = denoise(model, noise * levels[0], levels[0])
+    return refine((model, x), (levels[1:], keys))[1]
