@@ -382,6 +382,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shape, number of steps, solver, direction and guidance scale; another model of the same
   structure reuses the program and reads its own weights. Every call used to compile the
   integration again.
+- `EnergyBasedModel.generate` compiles its Langevin chain once per number of samples, shape and
+  number of steps. The step size, noise scale, temperature and gradient clip are values of the
+  program, so changing them compiles nothing, and another model of the same structure reuses it.
+  Every call used to compile the chain again.
 - `ScoreDiffusionModel.loss` weights denoising score matching by `sigma**2`,
   `mean((sigma * score + z)**2)`, as score_sde's loss without likelihood weighting. The
   unweighted loss scaled each noise level's term by `1 / sigma**2`, so the smallest noise levels

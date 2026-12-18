@@ -16,7 +16,10 @@ from flax import nnx
 from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.configuration.energy_config import MCMCConfig
 from artifex.generative_models.core.keyword_routing import call_with_accepted_keywords
-from artifex.generative_models.core.sampling.inference import inference_view
+from artifex.generative_models.core.sampling.inference import (
+    inference_view,
+    run_in_inference_mode,
+)
 from artifex.generative_models.models.energy.blocks import (
     conv_block,
     dense_block,
@@ -294,11 +297,10 @@ class EnergyBasedModel(GenerativeModel):
         key, subkey = jax.random.split(sample_key)
         samples = jax.random.uniform(subkey, (n_samples, *shape), minval=-1.0, maxval=1.0)
 
-        return langevin_dynamics(
-            energy_fn=inference_view(self).energy,
-            initial_samples=samples,
-            key=key,
-            **{**self._chain_options(), **chain_options},
+        settings = {**self._chain_options(), **chain_options}
+        n_steps = settings.pop("n_steps")
+        return run_in_inference_mode(
+            _draw_by_langevin_dynamics, self, samples, key, settings, n_steps=n_steps
         )
 
     def _chain_options(self) -> dict[str, Any]:
@@ -310,6 +312,21 @@ class EnergyBasedModel(GenerativeModel):
             "grad_clip": self.mcmc.clip_value,
             "temperature": self.mcmc.temperature,
         }
+
+
+def _draw_by_langevin_dynamics(
+    model: EnergyBasedModel,
+    samples: jax.Array,
+    key: jax.Array,
+    settings: dict[str, Any],
+    *,
+    n_steps: int,
+) -> jax.Array:
+    """Run ``n_steps`` of Langevin dynamics on the model's energy from ``samples``.
+
+    ``settings`` holds the other options of ``langevin_dynamics``, as values of the program.
+    """
+    return langevin_dynamics(model.energy, samples, n_steps, key=key, **settings)
 
 
 class MLPEnergyFunction(EnergyFunction):
