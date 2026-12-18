@@ -1,6 +1,5 @@
 """Base class for autoregressive generative models."""
 
-from collections.abc import Callable
 from typing import Any
 
 import jax
@@ -14,7 +13,7 @@ from artifex.generative_models.core.sampling.tokens import decode_tokens
 
 
 def _decode(
-    call: Callable[..., dict[str, Any]],
+    model: nnx.Module,
     sequences: jax.Array,
     key: jax.Array,
     forward_arguments: dict[str, Any],
@@ -22,7 +21,7 @@ def _decode(
 ) -> jax.Array:
     """Fill the token buffer from the model's logits; ``options`` are those of decode_tokens."""
     return decode_tokens(
-        lambda tokens: jnp.asarray(call(tokens, **forward_arguments)["logits"]),
+        lambda tokens: jnp.asarray(model(tokens, **forward_arguments)["logits"]),
         sequences,
         key=key,
         **options,
