@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, TypeVar
 
 import jax
@@ -22,7 +23,7 @@ from artifex.generative_models.core.model_outputs import (
     extract_model_prediction,
     FLOW_PREDICTION_KEYS,
 )
-from artifex.generative_models.core.sampling.inference import inference_view
+from artifex.generative_models.core.sampling.inference import run_in_inference_mode
 from artifex.generative_models.core.sampling.ode import (
     euler_step,
     gauss_legendre2_step,
@@ -152,6 +153,15 @@ class FlowLogProbConfig:
             raise ValueError(f"hutchinson_samples must be positive, got {self.hutchinson_samples}")
         if self.num_steps is not None and self.num_steps <= 0:
             raise ValueError(f"num_steps must be positive, got {self.num_steps}")
+
+
+@dataclass(frozen=True, slots=True)
+class _UnitIntervalGrid:
+    """``steps`` equal steps of ``solver`` across ``[0, 1]``, or ``[1, 0]`` when ``reverse``."""
+
+    steps: int
+    solver: str | None
+    reverse: bool
 
 
 class FlowMatchingModel(nnx.Module):
@@ -307,74 +317,6 @@ class FlowMatchingModel(nnx.Module):
             )
         return _SOLVER_STEPPERS[solver_name], solver_name
 
-    def _integrate_pytree(
-        self,
-        init_carry: tuple[FlowMatchingModel, StateT],
-        advance_fn: Callable[
-            [ODEStepperFn, FlowMatchingModel, StateT, jax.Array, jax.Array],
-            tuple[FlowMatchingModel, StateT],
-        ],
-        *,
-        steps: int,
-        solver: str | None,
-        reverse: bool = False,
-    ) -> tuple[FlowMatchingModel, StateT]:
-        """Integrate over ``[0, 1]`` or ``[1, 0]`` avoiding singular endpoints via ``lax.scan``."""
-        curr_model, state = init_carry
-        dtype = jax.tree.leaves(state)[0].dtype
-        stepper, solver_name = self._resolve_solver(solver)
-        boundary_name = "rk4" if solver_name is None else solver_name
-        step_delta = -1.0 / steps if reverse else 1.0 / steps
-        dt = jnp.asarray(step_delta, dtype=dtype)
-        t_start = jnp.asarray(1.0 if reverse else 0.0, dtype=dtype)
-        singular_left, singular_right = _endpoint_singularities(
-            self.config.prediction_type,
-            reverse=reverse,
-        )
-
-        graphdef, params, mut_state = nnx.split(curr_model, nnx.Param, ...)
-        start_idx = 1 if singular_left else 0
-        end_idx = (steps - 1) if singular_right else steps
-        if singular_left:
-            step_mod = nnx.merge(graphdef, params, mut_state)
-            step_mod, state = advance_fn(
-                lambda s, t_s, dt_s, fn: _open_left_boundary_step(boundary_name, s, t_s, dt_s, fn),
-                step_mod,
-                state,
-                t_start,
-                dt,
-            )
-            _, _, mut_state = nnx.split(step_mod, nnx.Param, ...)
-
-        if end_idx > start_idx:
-            interior_times = t_start + jnp.arange(start_idx, end_idx, dtype=dtype) * dt
-
-            def scan_body(
-                carry: tuple[nnx.State, StateT],
-                t_scalar: jax.Array,
-            ) -> tuple[tuple[nnx.State, StateT], None]:
-                step_mut, step_state = carry
-                step_mod = nnx.merge(graphdef, params, step_mut)
-                step_mod, next_state = advance_fn(stepper, step_mod, step_state, t_scalar, dt)
-                _, _, next_mut = nnx.split(step_mod, nnx.Param, ...)
-                return (next_mut, next_state), None
-
-            (mut_state, state), _ = jax.lax.scan(scan_body, (mut_state, state), interior_times)
-
-        if singular_right:
-            t_last = t_start + jnp.asarray(steps - 1, dtype=dtype) * dt
-            step_mod = nnx.merge(graphdef, params, mut_state)
-            step_mod, state = advance_fn(
-                lambda s, t_s, dt_s, fn: _open_right_boundary_step(boundary_name, s, t_s, dt_s, fn),
-                step_mod,
-                state,
-                t_last,
-                dt,
-            )
-            _, _, mut_state = nnx.split(step_mod, nnx.Param, ...)
-
-        return nnx.merge(graphdef, params, mut_state), state
-
     def integrate(
         self,
         x_init: jax.Array,
@@ -404,29 +346,15 @@ class FlowMatchingModel(nnx.Module):
         if steps <= 0:
             raise ValueError(f"num_steps must be positive, got {steps}")
 
-        eval_self = inference_view(self)
-
-        def _advance_x(
-            step_fn: ODEStepperFn,
-            step_model: FlowMatchingModel,
-            curr_x: jax.Array,
-            t_scalar: jax.Array,
-            dt_scalar: jax.Array,
-        ) -> tuple[FlowMatchingModel, jax.Array]:
-            def vel_fn(s: jax.Array, t_s: jax.Array) -> jax.Array:
-                return step_model.velocity(s, t_s, **velocity_kwargs)
-
-            next_x = step_fn(curr_x, t_scalar, dt_scalar, vel_fn)
-            return step_model, next_x
-
-        _, final_x = self._integrate_pytree(
-            (eval_self, x_init),
-            _advance_x,
-            steps=steps,
-            solver=solver,
-            reverse=reverse,
+        guidance_scale = velocity_kwargs.pop("guidance_scale", None)
+        return run_in_inference_mode(
+            _integrate_velocity,
+            self,
+            x_init,
+            velocity_kwargs,
+            grid=_UnitIntervalGrid(steps, solver, reverse),
+            guidance_scale=guidance_scale,
         )
-        return final_x
 
     def sample(
         self,
@@ -563,39 +491,13 @@ class FlowMatchingModel(nnx.Module):
                 dtype=x1.dtype,
             )
 
-        eval_self = inference_view(self)
-
-        def _advance_aug(
-            step_fn: ODEStepperFn,
-            step_model: FlowMatchingModel,
-            curr_aug: tuple[jax.Array, jax.Array],
-            t_s: jax.Array,
-            dt_s: jax.Array,
-        ) -> tuple[FlowMatchingModel, tuple[jax.Array, jax.Array]]:
-            pure_pair = nnx.split(step_model)
-
-            def aug_rhs(
-                state: tuple[jax.Array, jax.Array],
-                t_scalar: jax.Array,
-            ) -> tuple[jax.Array, jax.Array]:
-                x_curr, _ = state
-                return step_model._velocity_and_divergence(
-                    x_curr,
-                    t_scalar,
-                    conditioning,
-                    probes,
-                    pure_pair,
-                )
-
-            return step_model, step_fn(curr_aug, t_s, dt_s, aug_rhs)
-
-        init_delta = jnp.zeros((x1.shape[0],), dtype=x1.dtype)
-        _, (x0, delta_logp) = self._integrate_pytree(
-            (eval_self, (x1, init_delta)),
-            _advance_aug,
-            steps=steps,
-            solver=cfg.solver,
-            reverse=True,
+        x0, delta_logp = run_in_inference_mode(
+            _integrate_log_density,
+            self,
+            x1,
+            conditioning,
+            probes,
+            grid=_UnitIntervalGrid(steps, cfg.solver, reverse=True),
         )
 
         feat_dim = int(np.prod(x1.shape[1:]))
@@ -607,3 +509,103 @@ class FlowMatchingModel(nnx.Module):
             - feat_dim * math.log(sigma)
         )
         return log_p0 + delta_logp
+
+
+Advance = Callable[[ODEStepperFn, FlowMatchingModel, StateT, jax.Array, jax.Array], StateT]
+
+
+def _integrate_over_unit_interval(
+    model: FlowMatchingModel,
+    state: StateT,
+    advance: Advance[StateT],
+    grid: _UnitIntervalGrid,
+) -> StateT:
+    """Integrate ``state`` over ``grid``, stepping open across a singular endpoint.
+
+    ``advance(step, model, state, t, dt)`` takes one step of ``step`` from ``t``. The interior
+    steps run in one ``nnx.scan`` that carries the model.
+    """
+    dtype = jax.tree.leaves(state)[0].dtype
+    stepper, solver_name = model._resolve_solver(grid.solver)
+    boundary_name = "rk4" if solver_name is None else solver_name
+    dt = jnp.asarray(-1.0 / grid.steps if grid.reverse else 1.0 / grid.steps, dtype=dtype)
+    t_start = jnp.asarray(1.0 if grid.reverse else 0.0, dtype=dtype)
+    singular_left, singular_right = _endpoint_singularities(
+        model.config.prediction_type, reverse=grid.reverse
+    )
+    first = 1 if singular_left else 0
+    last = grid.steps - 1 if singular_right else grid.steps
+
+    if singular_left:
+        left_step = partial(_open_left_boundary_step, boundary_name)
+        state = advance(left_step, model, state, t_start, dt)
+
+    if last > first:
+
+        @nnx.scan(in_axes=(nnx.Carry, 0), out_axes=nnx.Carry)
+        def interior(
+            carry: tuple[FlowMatchingModel, StateT], t: jax.Array
+        ) -> tuple[FlowMatchingModel, StateT]:
+            model, state = carry
+            return model, advance(stepper, model, state, t, dt)
+
+        times = t_start + jnp.arange(first, last, dtype=dtype) * dt
+        state = interior((model, state), times)[1]
+
+    if singular_right:
+        t_last = t_start + jnp.asarray(grid.steps - 1, dtype=dtype) * dt
+        right_step = partial(_open_right_boundary_step, boundary_name)
+        state = advance(right_step, model, state, t_last, dt)
+    return state
+
+
+def _integrate_velocity(
+    model: FlowMatchingModel,
+    x: jax.Array,
+    velocity_arguments: dict[str, Any],
+    *,
+    grid: _UnitIntervalGrid,
+    guidance_scale: float | None,
+) -> jax.Array:
+    """Integrate ``dx / dt = velocity(x, t)`` from ``x`` over ``grid``."""
+
+    def advance(
+        step: ODEStepperFn, model: FlowMatchingModel, x: jax.Array, t: jax.Array, dt: jax.Array
+    ) -> jax.Array:
+        def velocity(state: jax.Array, time: jax.Array) -> jax.Array:
+            return model.velocity(state, time, guidance_scale=guidance_scale, **velocity_arguments)
+
+        return step(x, t, dt, velocity)
+
+    return _integrate_over_unit_interval(model, x, advance, grid)
+
+
+def _integrate_log_density(
+    model: FlowMatchingModel,
+    x1: jax.Array,
+    conditioning: Any | None,
+    probes: jax.Array | None,
+    *,
+    grid: _UnitIntervalGrid,
+) -> tuple[jax.Array, jax.Array]:
+    """Integrate ``x`` and the divergence of the velocity backward from ``x1`` over ``grid``."""
+
+    def advance(
+        step: ODEStepperFn,
+        model: FlowMatchingModel,
+        state: tuple[jax.Array, jax.Array],
+        t: jax.Array,
+        dt: jax.Array,
+    ) -> tuple[jax.Array, jax.Array]:
+        pure_model = nnx.split(model)
+
+        def velocity_and_divergence(
+            state: tuple[jax.Array, jax.Array], time: jax.Array
+        ) -> tuple[jax.Array, jax.Array]:
+            x, _ = state
+            return model._velocity_and_divergence(x, time, conditioning, probes, pure_model)
+
+        return step(state, t, dt, velocity_and_divergence)
+
+    initial = (x1, jnp.zeros((x1.shape[0],), dtype=x1.dtype))
+    return _integrate_over_unit_interval(model, initial, advance, grid)

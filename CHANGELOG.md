@@ -381,6 +381,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   number of samples, shape, dtype and number of noise levels. It samples with dropout off and batch
   normalisation on its running statistics, and leaves the model's own mode as it was. A model in
   training mode with dropout used to raise `ValueError` for want of a dropout stream.
+- `FlowMatchingModel.integrate`, `sample` and `log_prob` compile their integration once per
+  shape, number of steps, solver, direction and guidance scale; another model of the same
+  structure reuses the program and reads its own weights. Every call used to compile the
+  integration again.
 - `ScoreDiffusionModel.loss` weights denoising score matching by `sigma**2`,
   `mean((sigma * score + z)**2)`, as score_sde's loss without likelihood weighting. The
   unweighted loss scaled each noise level's term by `1 / sigma**2`, so the smallest noise levels
