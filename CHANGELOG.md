@@ -372,8 +372,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Diffusion sampling compiles its loop once. A second draw, or a draw from another model of the
   same structure, with the same number of samples and steps, reuses the program: DDPM's
-  ancestral and DDIM samplers, `DDIMModel.sample`, `ddim_sample` and `ddim_reverse`. Every draw
-  used to compile the loop again.
+  ancestral and DDIM samplers, `DDIMModel.sample`, `ddim_sample`, `ddim_reverse` and
+  `ScoreDiffusionModel.sample`. Every draw used to compile the loop again.
 - `ConsistencyModel.sample` compiles the whole draw, the first denoising step included, once per
   number of samples, shape, dtype and number of noise levels. It samples with dropout off and batch
   normalisation on its running statistics, and leaves the model's own mode as it was. A model in
