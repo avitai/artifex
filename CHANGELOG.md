@@ -363,6 +363,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are removed. `GuidedDiffusionModel` takes `guidance_method="classifier"` or `None` and refuses
   any other. Classifier-free guidance is `sample(..., conditioning=..., guidance=...)` on any
   diffusion model.
+- `FlowMatchingModel.velocity`, `integrate` and `sample` take
+  `guidance=ClassifierFreeGuidance(...)` in place of `unconditional_conditioning` and
+  `guidance_scale`, and `FlowConfig.guidance_scale` is removed.
 - `ConsistencyModel.sample` takes the count first, as every other model's `sample` does:
   `sample(n_samples=1, *, shape, key, ...)`, where `shape` is the shape of one sample, in place of
   a full shape with the batch first. A caller-supplied `noise` has shape `(n_samples, *shape)`.
@@ -400,7 +403,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   normalisation on its running statistics, and leaves the model's own mode as it was. A model in
   training mode with dropout used to raise `ValueError` for want of a dropout stream.
 - `FlowMatchingModel.integrate`, `sample` and `log_prob` compile their integration once per
-  shape, number of steps, solver, direction and guidance scale; another model of the same
+  shape, number of steps, solver and direction; another model of the same
   structure reuses the program and reads its own weights. Every call used to compile the
   integration again.
 - `EnergyBasedModel.generate` compiles its Langevin chain once per number of samples, shape and

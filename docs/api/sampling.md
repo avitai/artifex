@@ -86,8 +86,9 @@ the diagnostics of burn-in steps, use BlackJAX directly.
 - `ClassifierFreeGuidance(unconditional_conditioning, scale)` guides a prediction towards its
   conditioning. It is a JAX pytree whose two fields are traced, so it passes through
   `jax.jit`, `jax.vmap`, `jax.grad` and `jax.lax.scan`, and a new scale reuses the compiled
-  program. It is the `guidance` argument of the diffusion models' `prediction` and `sample`.
-  See the [guidance reference](../models/guidance.md).
+  program. It is the `guidance` argument of the diffusion models' `prediction` and `sample`
+  and of the flow-matching model's `velocity`, `integrate` and `sample`. See the
+  [guidance reference](../models/guidance.md).
 
 ## Submodule Note
 
