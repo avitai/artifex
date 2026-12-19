@@ -150,7 +150,7 @@ for scale in (0.0, 1.0, 1.5, 4.0):
     print(f"scale {scale}: right side {is_right.mean():.2f}")
 ```
 
-A scale a little above 1 helps. A large one pushes the images out of the data, and here most of them stop being squares. The best scale depends on the model, so try several on your data.
+A scale a little above 1 helps. A large one pushes the images away from the data: at 4 fewer are right than at 1.5, and none of the wrong ones is a square. The best scale depends on the model, so try several on your data.
 
 `ClassifierGuidance` uses the gradient of a separate classifier instead of a second prediction. The [guidance reference](../../models/guidance.md) lists both.
 
