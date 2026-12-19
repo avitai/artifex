@@ -167,7 +167,7 @@ every_timestep = averaged.sample(256, scheduler="ddpm", rngs=nnx.Rngs(sample=3))
 print(f"ddpm, 100 steps: right images {is_one_of(every_timestep, squares).mean():.2f}")
 ```
 
-`sample(n, steps=10)` takes 10 DDIM steps. `ddim_sample(n, eta=1.0)` adds as much noise at each step as DDPM would; `eta=0.0`, the default, adds none, so the first noise alone decides the image.
+`sample(n, steps=10)` takes 10 DDIM steps. `sample(n, eta=1.0)` adds as much noise at each step as DDPM would; `eta=0.0`, the default, adds none, so the first noise alone decides the image.
 
 ### Your Own Sampling Loop
 

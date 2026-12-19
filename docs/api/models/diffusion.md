@@ -5,8 +5,8 @@ This page documents the live top-level diffusion package surface.
 ## Public Imports
 
 ```python
+from artifex.generative_models.core.sampling import ClassifierFreeGuidance
 from artifex.generative_models.models.diffusion import (
-    ClassifierFreeGuidance,
     ClassifierGuidance,
     ConditionalDiffusionMixin,
     DDPMModel,
@@ -15,7 +15,6 @@ from artifex.generative_models.models.diffusion import (
     GuidedDiffusionModel,
     LDMModel,
     ScoreDiffusionModel,
-    apply_guidance,
     cosine_guidance_schedule,
     linear_guidance_schedule,
 )
@@ -28,9 +27,14 @@ mode management.
 
 - `DiffusionModel.__call__(x, timesteps, *, conditioning=None, **kwargs)`
 - `DiffusionModel.q_sample(x_start, t, noise=None)`
-- `DiffusionModel.sample(n_samples=1, *, rngs=None, shape=None)` runs the
-  ancestral sampler and projects the predicted clean signal with
+- `DiffusionModel.prediction(x, timesteps, *, conditioning=None, guidance=None)` is the
+  backbone's prediction in the model's `prediction_type` space, guided when `guidance` is set
+- `DiffusionModel.sample(n_samples=1, *, rngs=None, shape=None, conditioning=None, guidance=None)`
+  runs the ancestral sampler and projects the predicted clean signal with
   `DiffusionConfig.x0_projection` when it is set
+- `guidance=ClassifierFreeGuidance(unconditional_conditioning=..., scale=...)` runs the
+  backbone once per step on the conditional and unconditional batch together and returns
+  `u + scale * (c - u)`; the scale is traced, so a new scale reuses the compiled sampler
 - `model.train()`
 - `model.eval()`
 
@@ -39,7 +43,7 @@ mode management.
 `DDPMModel` is the canonical denoising diffusion implementation currently
 exported from the top-level package.
 
-- `DDPMModel.sample(n_samples=1, *, rngs=None, shape=None, scheduler="ddpm", steps=None)`
+- `DDPMModel.sample(n_samples=1, *, rngs=None, shape=None, scheduler="ddpm", steps=None, eta=0.0, conditioning=None, guidance=None)`
 - `DDPMConfig.input_shape` uses the public HWC convention and must match the
   configured backbone channel count
 - `DiffusionConfig.x0_projection` (default `None`) maps the clean-signal estimate at
@@ -52,11 +56,9 @@ exported from the top-level package.
 - `ScoreDiffusionModel`
 - `LDMModel`
 - `DiTModel`
-- `ClassifierFreeGuidance`
 - `ClassifierGuidance`
 - `GuidedDiffusionModel`
 - `ConditionalDiffusionMixin`
-- `apply_guidance(...)`
 - `linear_guidance_schedule(...)`
 - `cosine_guidance_schedule(...)`
 

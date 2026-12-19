@@ -460,7 +460,6 @@ nav:
               - inference/base.md
               - inference/beam_search.md
               - inference/caching.md
-              - inference/classifier_free.md
               - inference/compilation.md
               - inference/diffusion_generator.md
               - inference/distillation.md

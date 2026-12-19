@@ -9,7 +9,7 @@ from substrax.math import safe_divide, safe_sqrt
 
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import DDPMConfig
-from artifex.generative_models.core.model_outputs import extract_model_prediction
+from artifex.generative_models.core.sampling.guidance import ClassifierFreeGuidance
 from artifex.generative_models.core.sampling.inference import run_in_inference_mode
 from artifex.generative_models.models.diffusion.base import DiffusionModel
 
@@ -122,7 +122,8 @@ class DDPMModel(DiffusionModel):
         # Return posterior mean (deterministic step)
         return posterior_mean
 
-    def sample(
+    # PLR0913: the count every model's sample takes, then the options of strided DDIM sampling.
+    def sample(  # noqa: PLR0913
         self,
         n_samples: int = 1,
         *,
@@ -130,6 +131,9 @@ class DDPMModel(DiffusionModel):
         shape: tuple[int, ...] | None = None,
         scheduler: str = "ddpm",
         steps: int | None = None,
+        eta: float = 0.0,
+        conditioning: Any | None = None,
+        guidance: ClassifierFreeGuidance | None = None,
     ) -> jax.Array:
         """Draw samples with DDPM's ancestral sampler or with strided DDIM.
 
@@ -138,9 +142,14 @@ class DDPMModel(DiffusionModel):
             rngs: Optional RNG streams overriding the model-owned RNGs
             shape: Shape of one sample (the configured input shape if None)
             scheduler: ``"ddpm"`` for the ancestral sampler, one step per timestep, or
-                ``"ddim"`` for deterministic strided DDIM
+                ``"ddim"`` for strided DDIM
             steps: Number of DDIM steps (every timestep if None); the ancestral sampler
                 does not read it
+            eta: DDIM stochasticity, 0 for deterministic steps and 1 for DDPM's variance;
+                the ancestral sampler does not read it
+            conditioning: Optional conditioning of every step, one entry per sample
+            guidance: Optional classifier-free guidance towards ``conditioning``; traced, so a
+                new scale compiles nothing
 
         Returns:
             Samples of shape ``(n_samples, *shape)``
@@ -149,12 +158,24 @@ class DDPMModel(DiffusionModel):
             ValueError: If ``scheduler`` is neither ``"ddpm"`` nor ``"ddim"``
         """
         if scheduler == "ddpm":
-            return super().sample(n_samples, rngs=rngs, shape=shape)
-        if scheduler == "ddim":
-            sample_shape = self._get_sample_shape() if shape is None else shape
-            ddim_steps = self.noise_steps if steps is None else steps
-            return self._sample_ddim(n_samples, sample_shape, ddim_steps, rngs=rngs)
-        raise ValueError(f"Unknown scheduler: {scheduler}")
+            return super().sample(
+                n_samples, rngs=rngs, shape=shape, conditioning=conditioning, guidance=guidance
+            )
+        if scheduler != "ddim":
+            raise ValueError(f"Unknown scheduler: {scheduler}")
+        sample_shape = self._get_sample_shape() if shape is None else shape
+        active_rngs = self.rngs if rngs is None else rngs
+        key, init_key = jax.random.split(active_rngs.sample())
+        noise = jax.random.normal(init_key, (n_samples, *sample_shape))
+        levels = self._ddim_levels(self.noise_steps if steps is None else steps)
+        prediction_arguments = {"conditioning": conditioning, "guidance": guidance}
+        return run_in_inference_mode(
+            draw_with_ddim, self, noise, key, levels, prediction_arguments, eta=eta
+        )
+
+    def _ddim_levels(self, steps: int) -> jax.Array:
+        """The ``steps`` noise levels of a DDIM draw, evenly spaced and decreasing."""
+        return jnp.linspace(self.noise_steps - 1, 0, steps, dtype=jnp.int32)
 
     def _get_sample_shape(self) -> tuple[int, ...]:
         """Get the shape for sampling.
@@ -215,21 +236,6 @@ class DDPMModel(DiffusionModel):
 
         return safe_sqrt(alpha_t_prev) * pred_x0 + pred_dir + random_noise
 
-    def _sample_ddim(
-        self,
-        n_samples: int,
-        shape: tuple[int, ...],
-        steps: int,
-        eta: float = 0.0,
-        rngs: nnx.Rngs | None = None,
-    ) -> jax.Array:
-        """Strided DDIM sampling, evenly spaced from the last noise level to the first."""
-        active_rngs = self.rngs if rngs is None else rngs
-        key, init_key = jax.random.split(active_rngs.sample())
-        noise = jax.random.normal(init_key, (n_samples, *shape))
-        levels = jnp.linspace(self.noise_steps - 1, 0, steps, dtype=jnp.int32)
-        return run_in_inference_mode(draw_with_ddim, self, noise, key, levels, {}, eta=eta)
-
     def _ddim_step(
         self,
         x_t: jax.Array,
@@ -270,7 +276,7 @@ def draw_with_ddim(
     x: jax.Array,
     key: jax.Array,
     levels: jax.Array,
-    forward_arguments: dict[str, Any],
+    prediction_arguments: dict[str, Any],
     **step_options: Any,
 ) -> jax.Array:
     """Take ``x`` through the decreasing noise ``levels`` with DDIM steps, then to clean samples.
@@ -283,7 +289,8 @@ def draw_with_ddim(
         x: Noise at the first of ``levels``
         key: The key from which each step's key is split
         levels: The noise levels to visit, decreasing
-        forward_arguments: Keyword arguments of every call of the model, such as its conditioning
+        prediction_arguments: The keyword arguments of every step's ``model.prediction``:
+            ``conditioning`` and ``guidance``
         **step_options: Those of ``_ddim_step_from_key`` but its key: ``eta``
 
     Returns:
@@ -299,7 +306,7 @@ def draw_with_ddim(
         model, x, key = carry
         key, step_key = jax.random.split(key)
         timesteps, earlier = (jnp.full((n_samples,), level, dtype=jnp.int32) for level in pair)
-        prediction = extract_model_prediction(model(x, timesteps, **forward_arguments))
+        prediction = model.prediction(x, timesteps, **prediction_arguments)
         x = model._ddim_step_from_key(
             x, (timesteps, earlier), prediction, step_key=step_key, **step_options
         )

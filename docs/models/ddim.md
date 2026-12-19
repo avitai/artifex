@@ -30,12 +30,6 @@ def __init__()
 def ddim_reverse()
 ```
 
-### ddim_sample
-
-```python
-def ddim_sample()
-```
-
 ### ddim_step
 
 ```python

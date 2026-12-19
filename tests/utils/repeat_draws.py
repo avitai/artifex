@@ -41,3 +41,14 @@ def assert_a_draw_reads_the_weights_of_its_own_model(build: Build, draw: Draw) -
     after = draw(model)
     assert not _equal(after, before)
     assert _equal(after, draw(other))
+
+
+def assert_a_new_guidance_scale_compiles_nothing(
+    build: Build, guided_draw: Callable[[Any, float], Any]
+) -> None:
+    """A draw guided at a new scale reuses the program, because the scale is traced."""
+    model = build(0)
+    first = guided_draw(model, 2.0)
+    with expect_compiles(0):
+        second = guided_draw(model, 3.5)
+    assert not _equal(second, first)

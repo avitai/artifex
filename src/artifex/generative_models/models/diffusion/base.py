@@ -28,6 +28,7 @@ from artifex.generative_models.core.noise_schedule import (
     NoiseSchedule,
     weight_for_prediction_type,
 )
+from artifex.generative_models.core.sampling.guidance import ClassifierFreeGuidance
 from artifex.generative_models.core.sampling.inference import run_in_inference_mode
 from artifex.generative_models.core.sampling.projection import project_clean_estimate
 from artifex.generative_models.models.backbones.builder import create_backbone
@@ -187,6 +188,39 @@ class DiffusionModel(GenerativeModel):
             return output
         else:
             return {"predicted_noise": output}
+
+    def prediction(
+        self,
+        x: jax.Array,
+        timesteps: jax.Array,
+        *,
+        conditioning: Any | None = None,
+        guidance: ClassifierFreeGuidance | None = None,
+    ) -> jax.Array:
+        """Return the prediction in the ``prediction_type`` space, guided when ``guidance`` is set.
+
+        Guidance combines the predictions extracted from the model's output, never a learned
+        variance; the combination is affine, so it commutes with the epsilon, x0 and v
+        conversions at a fixed ``(x, timesteps)``.
+
+        Args:
+            x: Noisy input of shape ``(batch, ...)``
+            timesteps: Diffusion timesteps of shape ``(batch,)``
+            conditioning: Optional conditioning forwarded to the backbone
+            guidance: Optional classifier-free guidance towards ``conditioning``
+
+        Returns:
+            The prediction, of the shape of ``x``
+        """
+        if guidance is None:
+            return self._unguided_prediction(x, timesteps, conditioning=conditioning)
+        return guidance(self._unguided_prediction, x, timesteps, conditioning=conditioning)
+
+    def _unguided_prediction(
+        self, x: jax.Array, timesteps: jax.Array, *, conditioning: Any | None
+    ) -> jax.Array:
+        """Extract the prediction from one forward pass."""
+        return extract_model_prediction(self(x, timesteps, conditioning=conditioning))
 
     def q_sample(
         self,
@@ -421,6 +455,8 @@ class DiffusionModel(GenerativeModel):
         *,
         rngs: nnx.Rngs | None = None,
         shape: tuple[int, ...] | None = None,
+        conditioning: Any | None = None,
+        guidance: ClassifierFreeGuidance | None = None,
     ) -> jax.Array:
         """Draw samples with the ancestral sampler, one step per timestep.
 
@@ -431,6 +467,9 @@ class DiffusionModel(GenerativeModel):
             n_samples: Number of samples to draw
             rngs: Optional RNG streams overriding the model-owned RNGs
             shape: Shape of one sample (the configured ``input_shape`` if None)
+            conditioning: Optional conditioning of every step, one entry per sample
+            guidance: Optional classifier-free guidance towards ``conditioning``; traced, so a
+                new scale compiles nothing
 
         Returns:
             Samples of shape ``(n_samples, *shape)``
@@ -441,7 +480,8 @@ class DiffusionModel(GenerativeModel):
         active_rngs = self.rngs if rngs is None else rngs
         key, init_key = jax.random.split(active_rngs.sample())
         noise = jax.random.normal(init_key, (n_samples, *sample_shape))
-        return run_in_inference_mode(_draw_ancestrally, self, noise, key)
+        prediction_arguments = {"conditioning": conditioning, "guidance": guidance}
+        return run_in_inference_mode(_draw_ancestrally, self, noise, key, prediction_arguments)
 
     def _target_for_prediction_type(
         self,
@@ -545,7 +585,12 @@ class DiffusionModel(GenerativeModel):
         }
 
 
-def _draw_ancestrally(model: DiffusionModel, x: jax.Array, key: jax.Array) -> jax.Array:
+def _draw_ancestrally(
+    model: DiffusionModel,
+    x: jax.Array,
+    key: jax.Array,
+    prediction_arguments: dict[str, Any],
+) -> jax.Array:
     """Take ``x`` from the last noise level to the clean sample, one level per step."""
     n_samples = x.shape[0]
     levels = jnp.arange(model.noise_schedule.num_timesteps - 1, -1, -1, dtype=jnp.int32)
@@ -557,7 +602,7 @@ def _draw_ancestrally(model: DiffusionModel, x: jax.Array, key: jax.Array) -> ja
         model, x, key = carry
         key, step_key = jax.random.split(key)
         timesteps = jnp.full((n_samples,), level, dtype=jnp.int32)
-        prediction = extract_model_prediction(model(x, timesteps))
+        prediction = model.prediction(x, timesteps, **prediction_arguments)
         out = model.p_mean_variance(prediction, x, timesteps)
         noise = jax.random.normal(step_key, x.shape, dtype=x.dtype)
         is_noisy = expand_dims_to_match(timesteps != 0, x.ndim)

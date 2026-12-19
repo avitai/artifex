@@ -1,7 +1,7 @@
-"""Guidance techniques for diffusion models.
+"""Classifier guidance and conditional diffusion models.
 
-This module implements various guidance methods including classifier-free guidance,
-classifier guidance, and other conditional generation techniques.
+Classifier-free guidance is the ``guidance`` argument of ``DiffusionModel.sample``, from
+``artifex.generative_models.core.sampling.guidance``.
 """
 
 from typing import Any, cast
@@ -14,54 +14,6 @@ from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.model_outputs import extract_model_prediction
 from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.diffusion.base import DiffusionModel
-
-
-class ClassifierFreeGuidance:
-    """Classifier-free guidance for conditional diffusion models.
-
-    This implements the classifier-free guidance technique that allows
-    trading off between sample diversity and adherence to conditioning.
-    """
-
-    def __init__(self, guidance_scale: float = 7.5, unconditional_conditioning: Any | None = None):
-        """Initialize classifier-free guidance.
-
-        Args:
-            guidance_scale: Guidance strength (higher = more conditioning)
-            unconditional_conditioning: Unconditional conditioning token/embedding
-        """
-        self.guidance_scale = guidance_scale
-        self.unconditional_conditioning = unconditional_conditioning
-
-    def __call__(
-        self,
-        model: DiffusionModel,
-        x: jax.Array,
-        t: jax.Array,
-        conditioning: Any,
-        **kwargs,
-    ) -> jax.Array:
-        """Apply classifier-free guidance.
-
-        Args:
-            model: Diffusion model
-            x: Noisy input
-            t: Timesteps
-            conditioning: Conditional information
-            **kwargs: Additional model arguments
-
-        Returns:
-            Guided noise prediction
-        """
-        # Get conditional and unconditional predictions in model.prediction_type space
-        # (affine combinations at fixed (x, t) commute with epsilon <-> x0 <-> v conversions).
-        cond_output = model(x, t, conditioning=conditioning, **kwargs)
-        cond_pred = extract_model_prediction(cond_output)
-
-        uncond_output = model(x, t, conditioning=self.unconditional_conditioning, **kwargs)
-        uncond_pred = extract_model_prediction(uncond_output)
-
-        return uncond_pred + self.guidance_scale * (cond_pred - uncond_pred)
 
 
 class ClassifierGuidance:
@@ -184,7 +136,7 @@ class GuidedDiffusionModel(DiffusionModel):
                 when an explicit ``backbone`` module is injected).
             rngs: Random number generators
             backbone: Optional pre-built ``nnx.Module`` denoiser backbone
-            guidance_method: Type of guidance ("classifier_free", "classifier", None)
+            guidance_method: ``"classifier"`` for classifier guidance, or None
             guidance_scale: Guidance strength
             classifier: Classifier for classifier guidance
         """
@@ -193,18 +145,18 @@ class GuidedDiffusionModel(DiffusionModel):
         self.guidance_method = guidance_method
         self.guidance_scale = guidance_scale
 
-        # Initialize guidance
-        if guidance_method == "classifier_free":
-            self.guidance = ClassifierFreeGuidance(
-                guidance_scale=guidance_scale,
-                unconditional_conditioning=getattr(config, "unconditional_token", None),
-            )
-        elif guidance_method == "classifier":
+        if guidance_method == "classifier":
             if classifier is None:
                 raise ValueError("Classifier required for classifier guidance")
             self.guidance = ClassifierGuidance(classifier=classifier, guidance_scale=guidance_scale)
-        else:
+        elif guidance_method is None:
             self.guidance = None
+        else:
+            raise ValueError(
+                f"Unknown guidance_method {guidance_method!r}: GuidedDiffusionModel takes "
+                '"classifier" or None; classifier-free guidance is the guidance argument of '
+                "DiffusionModel.sample"
+            )
 
     def guided_sample_step(
         self,
@@ -225,18 +177,8 @@ class GuidedDiffusionModel(DiffusionModel):
             Guided noise prediction
         """
         if self.guidance is None:
-            # No guidance - use standard model
-            output = self(x, t, **kwargs)
-            return extract_model_prediction(output)
-
-        elif isinstance(self.guidance, ClassifierFreeGuidance):
-            return self.guidance(self, x, t, conditioning, **kwargs)
-
-        elif isinstance(self.guidance, ClassifierGuidance):
-            return self.guidance(self, x, t, **kwargs)
-
-        else:
-            raise ValueError(f"Unknown guidance type: {type(self.guidance)}")
+            return extract_model_prediction(self(x, t, conditioning=conditioning, **kwargs))
+        return self.guidance(self, x, t, **kwargs)
 
     def sample(
         self,
@@ -360,22 +302,6 @@ class ConditionalDiffusionMixin:
         """
         parent_call = cast(Any, getattr(super(), "__call__"))
         return cast(dict[str, Any], parent_call(x, timesteps, conditioning=conditioning, **kwargs))
-
-
-def apply_guidance(
-    noise_pred_cond: jax.Array, noise_pred_uncond: jax.Array, guidance_scale: float
-) -> jax.Array:
-    """Apply classifier-free guidance to noise predictions.
-
-    Args:
-        noise_pred_cond: Conditional noise prediction
-        noise_pred_uncond: Unconditional noise prediction
-        guidance_scale: Guidance strength
-
-    Returns:
-        Guided noise prediction
-    """
-    return noise_pred_uncond + guidance_scale * (noise_pred_cond - noise_pred_uncond)
 
 
 def linear_guidance_schedule(

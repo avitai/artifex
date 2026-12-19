@@ -483,8 +483,6 @@ src/artifex/generative_models/models/diffusion/guidance.py
     DOC503: Method `ClassifierGuidance.__call__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
     DOC501: Method `GuidedDiffusionModel.__init__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `GuidedDiffusionModel.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC501: Method `GuidedDiffusionModel.guided_sample_step` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `GuidedDiffusionModel.guided_sample_step` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
     DOC107: Method `ConditionalDiffusionMixin.__init__`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
 --------------------
 src/artifex/generative_models/models/diffusion/latent.py

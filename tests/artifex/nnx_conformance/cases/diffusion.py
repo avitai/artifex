@@ -183,8 +183,7 @@ def cases() -> dict[str, Case]:
             build=lambda r: guidance.GuidedDiffusionModel(
                 _diffusion_config(DiffusionConfig),
                 rngs=r,
-                guidance_method="classifier_free",
-                guidance_scale=3.0,
+                guidance_method=None,
             ),
             inputs=_signal_and_steps,
             call=lambda module, x, t: module.guided_sample_step(x, t),

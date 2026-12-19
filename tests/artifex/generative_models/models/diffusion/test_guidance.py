@@ -1,7 +1,7 @@
 """Tests for diffusion guidance techniques.
 
-This module provides complete tests for guidance methods including
-classifier-free guidance, classifier guidance, and conditional diffusion.
+This module tests classifier-free guidance through ``DiffusionModel.prediction``, classifier
+guidance, and conditional diffusion.
 
 DiffusionModel uses the (config, *, rngs) signature pattern.
 Backbone is created internally via create_backbone factory from config.backbone.
@@ -11,6 +11,7 @@ import jax
 import jax.numpy as jnp
 import pytest
 from flax import nnx
+from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
 from artifex.generative_models.core.configuration import (
     DiffusionConfig,
@@ -21,10 +22,9 @@ from artifex.generative_models.core.configuration import (
 from artifex.generative_models.core.configuration.diffusion_config import (
     ConditionalDiffusionConfig,
 )
+from artifex.generative_models.core.sampling import ClassifierFreeGuidance
 from artifex.generative_models.models.diffusion.base import DiffusionModel
 from artifex.generative_models.models.diffusion.guidance import (
-    apply_guidance,
-    ClassifierFreeGuidance,
     ClassifierGuidance,
     ConditionalDiffusionMixin,
     cosine_guidance_schedule,
@@ -135,77 +135,53 @@ def create_cfg_test_config() -> DiffusionConfig:
 
 
 class TestClassifierFreeGuidance:
-    """Tests for classifier-free guidance."""
-
-    @pytest.fixture
-    def base_model(self, base_rngs):
-        """Create a simple diffusion model for testing."""
-        config = create_test_diffusion_config()
-        # DiffusionModel uses (config, *, rngs) signature
-        # Backbone is created internally via create_backbone factory
-        return DiffusionModel(config, rngs=base_rngs)
+    """Classifier-free guidance of a diffusion model's prediction."""
 
     @pytest.fixture
     def cfg_model(self, base_rngs):
-        """Create a conditioning-aware diffusion model for CFG testing.
+        """A diffusion model whose UNet2DCondition backbone reads the conditioning."""
+        return DiffusionModel(create_cfg_test_config(), rngs=base_rngs)
 
-        Uses UNet2DCondition backbone which actually responds to conditioning,
-        unlike the base UNet which ignores it.
-        """
-        config = create_cfg_test_config()
-        return DiffusionModel(config, rngs=base_rngs)
+    def test_guided_prediction_combines_the_two_predictions(self, cfg_model):
+        """``prediction`` with guidance is ``u + s (c - u)`` of the two unguided predictions."""
+        x = jax.random.normal(jax.random.key(0), (2, 28, 28, 1))
+        t = jnp.array([50, 20])
+        conditioning = jax.random.normal(jax.random.key(1), (2, 4, 8))
+        unconditional = jnp.zeros_like(conditioning)
+        guidance = ClassifierFreeGuidance(unconditional_conditioning=unconditional, scale=3.0)
 
-    def test_cfg_initialization(self):
-        """Test ClassifierFreeGuidance initialization."""
-        guidance = ClassifierFreeGuidance(guidance_scale=7.5)
-        assert guidance.guidance_scale == 7.5
-        assert guidance.unconditional_conditioning is None
+        guided = cfg_model.prediction(x, t, conditioning=conditioning, guidance=guidance)
+        conditional = cfg_model.prediction(x, t, conditioning=conditioning)
+        unguided = cfg_model.prediction(x, t, conditioning=unconditional)
 
-        # With unconditional conditioning
-        uncond = jnp.zeros((1, 10))
-        guidance = ClassifierFreeGuidance(guidance_scale=3.0, unconditional_conditioning=uncond)
-        assert guidance.guidance_scale == 3.0
-        assert jnp.array_equal(guidance.unconditional_conditioning, uncond)
+        assert not jnp.allclose(conditional, unguided)
+        with jax.enable_x64(True):
+            conditional_64 = conditional.astype(jnp.float64)
+            unconditional_64 = unguided.astype(jnp.float64)
+            combine = lambda c, u: u + 3.0 * (c - u)
+            expected = combine(conditional_64, unconditional_64)
+            condition = mixed_condition_number(combine, conditional_64, unconditional_64)
+        assert_forward_error(
+            guided, expected, condition=condition, what="guided diffusion prediction"
+        )
 
-    def test_cfg_guidance_application(self, base_model, base_rngs):
-        """Test applying classifier-free guidance."""
-        guidance = ClassifierFreeGuidance(guidance_scale=7.5)
-
-        # Create test inputs
-        x = jnp.ones((4, 28, 28, 1))
-        t = jnp.array([50, 50, 50, 50])
-        conditioning = jnp.ones((4, 10))
-
-        # Apply guidance (NNX stores rngs at init, no need to pass)
-        guided_noise = guidance(base_model, x, t, conditioning)
-
-        # Should return an array
-        assert isinstance(guided_noise, jax.Array)
-        assert guided_noise.shape == x.shape
-        assert jnp.all(jnp.isfinite(guided_noise))
-
-    def test_cfg_different_scales(self, cfg_model, base_rngs):
-        """Test different guidance scales produce different outputs.
-
-        This test uses a conditioning-aware model (UNet2DCondition) to verify
-        that different guidance scales produce different outputs.
-        """
+    def test_guided_prediction_works_in_train_and_eval_mode(self, cfg_model):
+        """Guidance reads the backbone the same way in either mode."""
         x = jnp.ones((2, 28, 28, 1))
-        t = jnp.array([50, 50])
-        # Conditioning with shape matching cross_attention_dim (8)
-        # Adding seq_len dimension for text embedding: [batch, seq_len, cross_attention_dim]
+        t = jnp.array([25, 25])
         conditioning = jnp.ones((2, 4, 8))
+        guidance = ClassifierFreeGuidance(
+            unconditional_conditioning=jnp.zeros_like(conditioning), scale=7.5
+        )
 
-        # Test different scales
-        guidance_weak = ClassifierFreeGuidance(guidance_scale=1.0)
-        guidance_strong = ClassifierFreeGuidance(guidance_scale=10.0)
+        cfg_model.train()
+        output_train = cfg_model.prediction(x, t, conditioning=conditioning, guidance=guidance)
+        cfg_model.eval()
+        output_eval = cfg_model.prediction(x, t, conditioning=conditioning, guidance=guidance)
 
-        # NNX stores rngs at init, no need to pass
-        output_weak = guidance_weak(cfg_model, x, t, conditioning)
-        output_strong = guidance_strong(cfg_model, x, t, conditioning)
-
-        # Different scales should produce different outputs
-        assert not jnp.allclose(output_weak, output_strong, atol=1e-5)
+        assert output_train.shape == x.shape
+        assert jnp.all(jnp.isfinite(output_train))
+        assert jnp.all(jnp.isfinite(output_eval))
 
 
 class TestClassifierGuidance:
@@ -305,18 +281,10 @@ class TestGuidedDiffusionModel:
         assert model.guidance_method is None
         assert model.guidance is None
 
-    def test_guided_model_initialization_cfg(self, guided_config, base_rngs):
-        """Test initialization with classifier-free guidance."""
-        model = GuidedDiffusionModel(
-            guided_config,
-            rngs=base_rngs,
-            guidance_method="classifier_free",
-            guidance_scale=7.5,
-        )
-
-        assert model.guidance_method == "classifier_free"
-        assert isinstance(model.guidance, ClassifierFreeGuidance)
-        assert model.guidance.guidance_scale == 7.5
+    def test_an_unknown_guidance_method_is_refused(self, guided_config, base_rngs):
+        """Classifier-free guidance is the ``guidance`` argument of ``sample``, not a method."""
+        with pytest.raises(ValueError, match="guidance argument of DiffusionModel.sample"):
+            GuidedDiffusionModel(guided_config, rngs=base_rngs, guidance_method="classifier_free")
 
     def test_guided_model_initialization_classifier(self, guided_config, base_rngs):
         """Test initialization with classifier guidance."""
@@ -355,6 +323,20 @@ class TestGuidedDiffusionModel:
         output = model.guided_sample_step(x, t)
         assert isinstance(output, jax.Array)
         assert jnp.all(jnp.isfinite(output))
+
+    def test_guided_sample_step_without_guidance_reads_the_conditioning(self, base_rngs):
+        """Without a guidance method the step is the model's prediction for its conditioning."""
+        model = GuidedDiffusionModel(create_cfg_test_config(), rngs=base_rngs)
+        model.eval()
+        x = jax.random.normal(jax.random.key(0), (2, 28, 28, 1))
+        t = jnp.array([50, 20])
+        conditioning = jax.random.normal(jax.random.key(1), (2, 4, 8))
+
+        step = model.guided_sample_step(x, t, conditioning=conditioning)
+
+        assert jnp.array_equal(step, model.prediction(x, t, conditioning=conditioning))
+        unconditional = model.prediction(x, t, conditioning=jnp.zeros_like(conditioning))
+        assert not jnp.allclose(step, unconditional)
 
 
 class TestConditionalDiffusionMixin:
@@ -395,22 +377,6 @@ class TestConditionalDiffusionMixin:
 
 class TestGuidanceHelperFunctions:
     """Tests for guidance helper functions."""
-
-    def test_apply_guidance(self):
-        """Test apply_guidance function."""
-        noise_cond = jnp.ones((4, 28, 28, 1))
-        noise_uncond = jnp.zeros((4, 28, 28, 1))
-
-        # Test with different guidance scales
-        guided_weak = apply_guidance(noise_cond, noise_uncond, guidance_scale=1.0)
-        guided_strong = apply_guidance(noise_cond, noise_uncond, guidance_scale=7.5)
-
-        # Weak guidance should be closer to conditional
-        assert jnp.allclose(guided_weak, noise_cond)
-
-        # Strong guidance should amplify difference
-        expected_strong = noise_uncond + 7.5 * (noise_cond - noise_uncond)
-        assert jnp.allclose(guided_strong, expected_strong)
 
     def test_linear_guidance_schedule(self):
         """Test linear guidance schedule."""
@@ -459,32 +425,3 @@ class TestGuidanceHelperFunctions:
             # Both should be within [1.0, 7.5]
             assert 1.0 <= linear_scale <= 7.5
             assert 1.0 <= cosine_scale <= 7.5
-
-
-class TestGuidanceIntegration:
-    """Integration tests for guidance with diffusion models."""
-
-    def test_training_eval_mode_compatibility(self, base_rngs):
-        """Test that guidance works with train/eval mode switching."""
-        config = create_test_diffusion_config()
-
-        # GuidedDiffusionModel uses (config, *, rngs) signature
-        model = GuidedDiffusionModel(
-            config,
-            rngs=base_rngs,
-            guidance_method="classifier_free",
-            guidance_scale=7.5,
-        )
-
-        x = jnp.ones((2, 28, 28, 1))
-        t = jnp.array([25, 25])
-        conditioning = jnp.ones((2, 10))
-
-        # Should work in both modes (NNX stores rngs at init)
-        model.train()
-        output_train = model.guided_sample_step(x, t, conditioning=conditioning)
-        assert jnp.all(jnp.isfinite(output_train))
-
-        model.eval()
-        output_eval = model.guided_sample_step(x, t, conditioning=conditioning)
-        assert jnp.all(jnp.isfinite(output_eval))

@@ -352,6 +352,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `sample(n_samples=1, *, rngs=None, shape=None, scheduler=..., steps=None)`: `DDPMModel.sample`
   no longer takes a full shape as its first argument, and `scheduler` and `steps` are keyword-only.
   `AudioDiffusionModel.sample` takes `rngs`.
+- `DiffusionModel.prediction(x, timesteps, *, conditioning=None, guidance=None)` returns the
+  network's prediction in its `prediction_type` space, guided when `guidance` is a
+  `core.sampling.ClassifierFreeGuidance`. `sample` of `DiffusionModel`, `DDPMModel` and
+  `DDIMModel` takes `conditioning` and `guidance`, and every sampler step goes through
+  `prediction`. `DDPMModel.sample` and `DDIMModel.sample` take `eta`.
+- `DDIMModel.ddim_sample` is removed: `sample` draws with DDIM. DDIM draws any `shape`, where
+  `sample(scheduler="ddim", shape=...)` refused every shape but the configured one.
+- `models.diffusion.ClassifierFreeGuidance`, `apply_guidance` and `ClassifierFreeGuidanceConfig`
+  are removed. `GuidedDiffusionModel` takes `guidance_method="classifier"` or `None` and refuses
+  any other. Classifier-free guidance is `sample(..., conditioning=..., guidance=...)` on any
+  diffusion model.
 - `ConsistencyModel.sample` takes the count first, as every other model's `sample` does:
   `sample(n_samples=1, *, shape, key, ...)`, where `shape` is the shape of one sample, in place of
   a full shape with the batch first. A caller-supplied `noise` has shape `(n_samples, *shape)`.
@@ -378,9 +389,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `GuidedDiffusionModel.guided_sample_step` without a guidance method passes `conditioning` to
+  the network. It dropped it.
 - Diffusion sampling compiles its loop once. A second draw, or a draw from another model of the
   same structure, with the same number of samples and steps, reuses the program: DDPM's
-  ancestral and DDIM samplers, `DDIMModel.sample`, `ddim_sample`, `ddim_reverse` and
+  ancestral and DDIM samplers, `DDIMModel.sample`, `ddim_reverse` and
   `ScoreDiffusionModel.sample`. Every draw used to compile the loop again.
 - `ConsistencyModel.sample` compiles the whole draw, the first denoising step included, once per
   number of samples, shape, dtype and number of noise levels. It samples with dropout off and batch

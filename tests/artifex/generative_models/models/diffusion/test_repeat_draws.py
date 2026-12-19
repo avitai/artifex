@@ -1,5 +1,6 @@
 """A second draw from a model of the same structure reuses the compiled sampling loop."""
 
+from collections.abc import Callable
 from typing import Any
 
 import jax
@@ -13,6 +14,7 @@ from artifex.generative_models.core.configuration import (
     NoiseScheduleConfig,
     ScoreDiffusionConfig,
 )
+from artifex.generative_models.core.sampling import ClassifierFreeGuidance
 from artifex.generative_models.models.diffusion.consistency import (
     ConsistencyConfig,
     ConsistencyModel,
@@ -23,6 +25,7 @@ from artifex.generative_models.models.diffusion.ddpm import DDPMModel
 from artifex.generative_models.models.diffusion.score import ScoreDiffusionModel
 from tests.utils.repeat_draws import (
     assert_a_draw_reads_the_weights_of_its_own_model,
+    assert_a_new_guidance_scale_compiles_nothing,
     assert_a_second_draw_compiles_nothing,
     Build,
     Draw,
@@ -38,11 +41,21 @@ class _Denoiser(nnx.Module):
     def __init__(self, *, rngs: nnx.Rngs) -> None:
         self.inputs = nnx.Linear(FEATURES, 8, rngs=rngs)
         self.time = nnx.Linear(1, 8, rngs=rngs)
+        self.condition = nnx.Linear(FEATURES, 8, rngs=rngs)
         self.outputs = nnx.Linear(8, FEATURES, rngs=rngs)
 
-    def __call__(self, x: jax.Array, timesteps: jax.Array, **kwargs: Any) -> jax.Array:
+    def __call__(
+        self,
+        x: jax.Array,
+        timesteps: jax.Array,
+        *,
+        conditioning: jax.Array | None = None,
+        **kwargs: Any,
+    ) -> jax.Array:
         del kwargs
         hidden = self.inputs(x) + self.time(timesteps.astype(x.dtype)[:, None])
+        if conditioning is not None:
+            hidden = hidden + self.condition(conditioning)
         return self.outputs(nnx.silu(hidden))
 
 
@@ -91,6 +104,25 @@ def _score(seed: int) -> ScoreDiffusionModel:
 
 
 _SAMPLES = jnp.linspace(-1.0, 1.0, 2 * FEATURES).reshape(2, FEATURES)
+_CONDITIONS = jnp.linspace(0.0, 1.0, 2 * FEATURES).reshape(2, FEATURES)
+
+
+def _guided(scheduler: str) -> Callable[[Any, float], jax.Array]:
+    def draw(model: Any, scale: float = 2.0) -> jax.Array:
+        guidance = ClassifierFreeGuidance(
+            unconditional_conditioning=jnp.zeros_like(_CONDITIONS), scale=scale
+        )
+        return model.sample(
+            2,
+            scheduler=scheduler,
+            steps=3,
+            rngs=nnx.Rngs(sample=1),
+            conditioning=_CONDITIONS,
+            guidance=guidance,
+        )
+
+    return draw
+
 
 DRAWS: list[tuple[Build, Draw]] = [
     (_ddpm, lambda model: model.sample(2, rngs=nnx.Rngs(sample=1))),
@@ -98,10 +130,13 @@ DRAWS: list[tuple[Build, Draw]] = [
     (_ddim, lambda model: model.sample(2, rngs=nnx.Rngs(sample=1))),
     (
         _ddim,
-        lambda model: model.ddim_sample(
+        lambda model: model.sample(
             2, steps=3, rngs=nnx.Rngs(sample=1), conditioning=jnp.ones((2, FEATURES))
         ),
     ),
+    (_ddpm, _guided("ddpm")),
+    (_ddpm, _guided("ddim")),
+    (_ddim, _guided("ddim")),
     (_ddim, lambda model: model.ddim_reverse(_SAMPLES, ddim_steps=3)),
     (_consistency, lambda model: model.sample(2, shape=(FEATURES,), key=jax.random.key(1))),
     (
@@ -123,6 +158,9 @@ IDS = [
     "ddim-from-ddpm",
     "ddim",
     "ddim-conditioned",
+    "ancestral-guided",
+    "ddim-from-ddpm-guided",
+    "ddim-guided",
     "ddim-inversion",
     "consistency-one-step",
     "consistency-multistep",
@@ -141,3 +179,11 @@ def test_a_second_draw_compiles_nothing(build: Build, draw: Draw) -> None:
 def test_a_draw_reads_the_weights_of_its_own_model(build: Build, draw: Draw) -> None:
     """Weights loaded into a model change its draw to that of the model they came from."""
     assert_a_draw_reads_the_weights_of_its_own_model(build, draw)
+
+
+@pytest.mark.parametrize(
+    ("build", "scheduler"), [(_ddpm, "ddpm"), (_ddpm, "ddim"), (_ddim, "ddim")]
+)
+def test_a_new_guidance_scale_compiles_nothing(build: Build, scheduler: str) -> None:
+    """The guidance scale is traced, so a draw at a new scale reuses the program."""
+    assert_a_new_guidance_scale_compiles_nothing(build, _guided(scheduler))
