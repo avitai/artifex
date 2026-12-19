@@ -13,7 +13,6 @@ from typing import Any, Literal
 from .base_dataclass import BaseConfig
 from .base_network import BaseNetworkConfig
 from .validation import (
-    validate_non_negative_float,
     validate_positive_float,
     validate_positive_int,
     validate_positive_tuple,
@@ -325,7 +324,6 @@ class FlowMatchingConfig(BaseConfig):
         solver: Fixed-step ODE solver ('euler', 'midpoint', or 'rk4').
         num_steps: Number of ODE integration steps on [0, 1].
         prediction_type: Model target parameterization ('velocity', 'x_start', or 'noise').
-        guidance_scale: Classifier-free guidance scale (1.0 disables guidance).
         sample_temperature: Standard deviation multiplier for Gaussian base samples.
         time_eps: Endpoint denominator floor for x_start and noise velocity conversion.
     """
@@ -334,7 +332,6 @@ class FlowMatchingConfig(BaseConfig):
     solver: Literal["euler", "midpoint", "rk4"] = "midpoint"
     num_steps: int = 32
     prediction_type: Literal["velocity", "x_start", "noise"] = "velocity"
-    guidance_scale: float = 1.0
     sample_temperature: float = 1.0
     time_eps: float = 1e-5
 
@@ -361,7 +358,6 @@ class FlowMatchingConfig(BaseConfig):
             )
 
         validate_positive_int(self.num_steps, "num_steps")
-        validate_non_negative_float(self.guidance_scale, "guidance_scale")
         validate_positive_float(self.sample_temperature, "sample_temperature")
         validate_positive_float(self.time_eps, "time_eps")
         if self.time_eps >= 0.5:

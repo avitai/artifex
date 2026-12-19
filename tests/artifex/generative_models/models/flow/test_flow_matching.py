@@ -13,6 +13,7 @@ from flax import nnx
 from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
 from artifex.generative_models.core.configuration import FlowMatchingConfig
+from artifex.generative_models.core.sampling import ClassifierFreeGuidance
 from artifex.generative_models.core.sampling.ode import rk4_step
 from artifex.generative_models.models.flow import FlowLogProbConfig, FlowMatchingModel
 from artifex.generative_models.training.trainers.flow_trainer import (
@@ -104,13 +105,11 @@ class TestFlowMatchingConfig:
             solver="rk4",
             num_steps=16,
             prediction_type="velocity",
-            guidance_scale=2.0,
         )
         restored = FlowMatchingConfig.from_dict(cfg.to_dict())
         assert restored.input_shape == (8, 2)
         assert restored.solver == "rk4"
         assert restored.num_steps == 16
-        assert restored.guidance_scale == 2.0
 
         with pytest.raises(ValueError, match="input_shape"):
             FlowMatchingConfig(name="bad_shape", input_shape=())
@@ -389,8 +388,16 @@ class TestFlowMatchingModel:
             out_custom = custom_perturbed.integrate(x0_32, num_steps=16)
             assert float(jnp.max(jnp.abs(out_custom - exact_x1_32))) < 0.02
 
-    def test_batched_2b_classifier_free_guidance_and_missing_uncond_refusal(self) -> None:
-        """CFG runs one 2B pass matching v_uncond + w * (v_cond - v_uncond) and refuses incomplete args."""
+    @pytest.mark.parametrize("prediction_type", ["velocity", "x_start", "noise"])
+    def test_guided_velocity_is_the_combination_of_the_two_velocities(
+        self, prediction_type: Literal["velocity", "x_start", "noise"]
+    ) -> None:
+        """One 2B pass whose velocity is ``v_u + s (v_c - v_u)`` for every prediction type.
+
+        Guidance combines the raw predictions before the conversion to a velocity, which is
+        affine in the prediction with the coefficients of both halves equal, so the result is
+        the combination of the two velocities.
+        """
         observed_batch_sizes: list[int] = []
 
         class _CountingCondBackbone(_ConditionalVelocityBackbone):
@@ -407,10 +414,7 @@ class TestFlowMatchingModel:
         rngs = nnx.Rngs(default=jax.random.key(31))
         backbone = _CountingCondBackbone(features=4, cond_dim=3, rngs=rngs)
         cfg = FlowMatchingConfig(
-            name="cfg_2b",
-            input_shape=(4,),
-            guidance_scale=2.5,
-            num_steps=4,
+            name="cfg_2b", input_shape=(4,), num_steps=4, prediction_type=prediction_type
         )
         model = FlowMatchingModel(cfg, backbone)
 
@@ -418,23 +422,14 @@ class TestFlowMatchingModel:
         t = jnp.array([0.2, 0.5, 0.8], dtype=jnp.float32)
         cond = jax.random.normal(jax.random.key(2), (3, 3))
         uncond = jnp.zeros_like(cond)
-
-        with pytest.raises(ValueError, match="unconditional_conditioning"):
-            model.velocity(x_t, t, conditioning=cond)
-        with pytest.raises(ValueError, match="conditioning"):
-            model.velocity(x_t, t, unconditional_conditioning=uncond)
+        guidance = ClassifierFreeGuidance(unconditional_conditioning=uncond, scale=2.5)
 
         observed_batch_sizes.clear()
-        v_cfg = model.velocity(
-            x_t,
-            t,
-            conditioning=cond,
-            unconditional_conditioning=uncond,
-        )
+        v_cfg = model.velocity(x_t, t, conditioning=cond, guidance=guidance)
         assert observed_batch_sizes == [6]
 
-        v_cond = model.velocity(x_t, t, conditioning=cond, guidance_scale=1.0)
-        v_uncond = model.velocity(x_t, t, conditioning=uncond, guidance_scale=1.0)
+        v_cond = model.velocity(x_t, t, conditioning=cond)
+        v_uncond = model.velocity(x_t, t, conditioning=uncond)
         with jax.enable_x64(True):
             vc_64 = v_cond.astype(jnp.float64)
             vu_64 = v_uncond.astype(jnp.float64)
@@ -442,8 +437,20 @@ class TestFlowMatchingModel:
             expected_64 = cfg_fn(vc_64, vu_64)
             kappa_cfg = mixed_condition_number(cfg_fn, vc_64, vu_64)
         assert_forward_error(
-            v_cfg, expected_64, condition=kappa_cfg, what="2B batched CFG velocity"
+            v_cfg, expected_64, condition=kappa_cfg, what=f"2B guided {prediction_type} velocity"
         )
+
+    def test_guidance_without_conditioning_is_refused(self) -> None:
+        """Guidance needs the conditioning it guides towards."""
+        rngs = nnx.Rngs(default=jax.random.key(31))
+        model = FlowMatchingModel(
+            FlowMatchingConfig(name="cfg_refusal", input_shape=(4,)),
+            _ConditionalVelocityBackbone(features=4, cond_dim=3, rngs=rngs),
+        )
+        guidance = ClassifierFreeGuidance(unconditional_conditioning=jnp.zeros((3, 3)), scale=2.5)
+
+        with pytest.raises(ValueError, match="conditioning"):
+            model.velocity(jnp.zeros((3, 4)), jnp.asarray(0.5), guidance=guidance)
 
     def test_exact_and_hutchinson_log_prob_match_analytic_pushforward_gaussian(self) -> None:
         """Exact trace log_prob matches analytic pushforward N(0, exp(2*alpha) I); Hutchinson is unbiased."""

@@ -19,10 +19,11 @@ from artifex.generative_models.models.diffusion import (
 ## Overview
 
 `ClassifierFreeGuidance(unconditional_conditioning, scale)` is the `guidance` argument of
-`DiffusionModel.prediction` and `sample`. It runs the model once on the conditional and
-unconditional batch together and returns `u + scale * (c - u)` (Ho and Salimans, 2022). Both
-fields are traced: a new scale or a new unconditional input reuses the compiled sampler, and
-the scale may hold one value per sample.
+`DiffusionModel.prediction` and `sample`, and of `FlowMatchingModel.velocity`, `integrate`
+and `sample`. It runs the model once on the conditional and unconditional batch together and
+returns `u + scale * (c - u)` (Ho and Salimans, 2022). Both fields are traced: a new scale or
+a new unconditional input reuses the compiled sampler, and the scale may hold one value per
+sample.
 
 `ClassifierGuidance` uses the gradient of a separate classifier, `GuidedDiffusionModel` wraps
 it, `ConditionalDiffusionMixin` adds a conditioning input, and the schedule helpers vary a

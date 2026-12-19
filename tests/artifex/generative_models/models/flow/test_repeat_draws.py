@@ -8,12 +8,14 @@ import pytest
 from flax import nnx
 
 from artifex.generative_models.core.configuration.flow_config import FlowMatchingConfig
+from artifex.generative_models.core.sampling import ClassifierFreeGuidance
 from artifex.generative_models.models.flow.flow_matching import (
     FlowLogProbConfig,
     FlowMatchingModel,
 )
 from tests.utils.repeat_draws import (
     assert_a_draw_reads_the_weights_of_its_own_model,
+    assert_a_new_guidance_scale_compiles_nothing,
     assert_a_second_draw_compiles_nothing,
     Build,
     Draw,
@@ -60,13 +62,14 @@ _DATA = jnp.linspace(-1.0, 1.0, 2 * FEATURES).reshape(2, FEATURES)
 _CONDITIONS = jnp.linspace(0.0, 1.0, 2 * CONDITIONS).reshape(2, CONDITIONS)
 
 
-def _guided(model: FlowMatchingModel) -> jax.Array:
+def _guided(model: FlowMatchingModel, scale: float = 2.0) -> jax.Array:
     return model.sample(
         2,
         rngs=nnx.Rngs(sample=1),
         conditioning=_CONDITIONS,
-        unconditional_conditioning=jnp.zeros_like(_CONDITIONS),
-        guidance_scale=2.0,
+        guidance=ClassifierFreeGuidance(
+            unconditional_conditioning=jnp.zeros_like(_CONDITIONS), scale=scale
+        ),
     )
 
 
@@ -109,3 +112,8 @@ def test_a_second_draw_compiles_nothing(build: Build, draw: Draw) -> None:
 def test_a_draw_reads_the_weights_of_its_own_model(build: Build, draw: Draw) -> None:
     """Weights loaded into a model change its integration to that of their model."""
     assert_a_draw_reads_the_weights_of_its_own_model(build, draw)
+
+
+def test_a_new_guidance_scale_compiles_nothing() -> None:
+    """The guidance scale is traced, so a draw at a new scale reuses the program."""
+    assert_a_new_guidance_scale_compiles_nothing(_flow("velocity"), _guided)

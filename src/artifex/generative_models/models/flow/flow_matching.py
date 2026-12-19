@@ -23,6 +23,7 @@ from artifex.generative_models.core.model_outputs import (
     extract_model_prediction,
     FLOW_PREDICTION_KEYS,
 )
+from artifex.generative_models.core.sampling.guidance import ClassifierFreeGuidance
 from artifex.generative_models.core.sampling.inference import run_in_inference_mode
 from artifex.generative_models.core.sampling.ode import (
     euler_step,
@@ -246,63 +247,38 @@ class FlowMatchingModel(nnx.Module):
         t: jax.Array,
         *,
         conditioning: Any | None = None,
-        unconditional_conditioning: Any | None = None,
-        guidance_scale: float | None = None,
+        guidance: ClassifierFreeGuidance | None = None,
     ) -> jax.Array:
-        """Evaluate instantaneous velocity field with optional ``2B``-batched CFG.
+        """Evaluate the velocity field, guided by classifier-free guidance when given.
+
+        Guidance combines the raw predictions, which are then converted to a velocity once;
+        the conversion is affine in the prediction with the same coefficients for both halves,
+        so this equals combining the two velocities.
 
         Args:
             x_t: Current state tensor of shape ``(batch, ...)``.
             t: Time tensor of shape ``(batch,)`` or scalar in ``[0, 1]``.
             conditioning: Optional conditional context PyTree.
-            unconditional_conditioning: Optional null/unconditional context PyTree
-                matching ``conditioning``'s structure and shape.
-            guidance_scale: Optional override for ``self.config.guidance_scale``.
+            guidance: Optional classifier-free guidance of the prediction towards
+                ``conditioning``.
 
         Returns:
             Guided or unguided velocity tensor matching ``x_t.shape``.
-
-        Raises:
-            ValueError: If ``guidance_scale != 1.0`` and either ``conditioning`` or
-                ``unconditional_conditioning`` is omitted.
         """
-        scale = self.config.guidance_scale if guidance_scale is None else guidance_scale
         batch_size = x_t.shape[0]
         t_vec = jnp.broadcast_to(jnp.asarray(t, dtype=x_t.dtype), (batch_size,))
-
-        if scale == 1.0:
-            pred = self(x_t, t_vec, conditioning=conditioning)
-            return prediction_to_velocity(
-                pred,
-                x_t,
-                t_vec,
-                prediction_type=self.config.prediction_type,
-                time_eps=self.config.time_eps,
-            )
-
-        if conditioning is None or unconditional_conditioning is None:
-            raise ValueError(
-                "conditioning and unconditional_conditioning are both required when "
-                f"guidance_scale != 1.0 (got guidance_scale={scale})"
-            )
-
-        x_2b = jnp.concatenate([x_t, x_t], axis=0)
-        t_2b = jnp.concatenate([t_vec, t_vec], axis=0)
-        cond_2b = jax.tree.map(
-            lambda c, u: jnp.concatenate([c, u], axis=0),
-            conditioning,
-            unconditional_conditioning,
+        prediction = (
+            self(x_t, t_vec, conditioning=conditioning)
+            if guidance is None
+            else guidance(self, x_t, t_vec, conditioning=conditioning)
         )
-        pred_2b = self(x_2b, t_2b, conditioning=cond_2b)
-        vel_2b = prediction_to_velocity(
-            pred_2b,
-            x_2b,
-            t_2b,
+        return prediction_to_velocity(
+            prediction,
+            x_t,
+            t_vec,
             prediction_type=self.config.prediction_type,
             time_eps=self.config.time_eps,
         )
-        v_cond, v_uncond = jnp.split(vel_2b, 2, axis=0)
-        return v_uncond + scale * (v_cond - v_uncond)
 
     def _resolve_solver(self, solver: str | None) -> tuple[ODEStepperFn, str | None]:
         """Return ``(stepper_fn, builtin_solver_name_or_none_for_custom)``."""
@@ -333,27 +309,25 @@ class FlowMatchingModel(nnx.Module):
             num_steps: Optional override for ``self.config.num_steps``.
             solver: Optional override for ``self.config.solver`` ('euler', 'midpoint', 'rk4').
             reverse: If ``True``, integrate backward from ``t = 1`` to ``t = 0``.
-            **velocity_kwargs: Keyword arguments forwarded to :meth:`velocity`.
+            **velocity_kwargs: Keyword arguments of :meth:`velocity`, such as ``conditioning``
+                and ``guidance``. They are traced, so a new guidance scale compiles nothing.
 
         Returns:
             Terminal state tensor with the same shape and dtype as ``x_init``.
 
         Raises:
-            ValueError: If ``num_steps <= 0``, ``solver`` is invalid, or guidance inputs are
-                incomplete.
+            ValueError: If ``num_steps <= 0`` or ``solver`` is invalid.
         """
         steps = self.config.num_steps if num_steps is None else int(num_steps)
         if steps <= 0:
             raise ValueError(f"num_steps must be positive, got {steps}")
 
-        guidance_scale = velocity_kwargs.pop("guidance_scale", None)
         return run_in_inference_mode(
             _integrate_velocity,
             self,
             x_init,
             velocity_kwargs,
             grid=_UnitIntervalGrid(steps, solver, reverse),
-            guidance_scale=guidance_scale,
         )
 
     def sample(
@@ -406,7 +380,6 @@ class FlowMatchingModel(nnx.Module):
                 z_single[None, ...],
                 t_scalar,
                 conditioning=c_batched,
-                guidance_scale=1.0,
             )[0]
 
         if probes is None:
@@ -427,7 +400,6 @@ class FlowMatchingModel(nnx.Module):
                 z,
                 t_scalar,
                 conditioning=conditioning,
-                guidance_scale=1.0,
             )
 
         v_t, vjp_fn = jax.vjp(_pure_batch_velocity, x_t)
@@ -565,7 +537,6 @@ def _integrate_velocity(
     velocity_arguments: dict[str, Any],
     *,
     grid: _UnitIntervalGrid,
-    guidance_scale: float | None,
 ) -> jax.Array:
     """Integrate ``dx / dt = velocity(x, t)`` from ``x`` over ``grid``."""
 
@@ -573,7 +544,7 @@ def _integrate_velocity(
         step: ODEStepperFn, model: FlowMatchingModel, x: jax.Array, t: jax.Array, dt: jax.Array
     ) -> jax.Array:
         def velocity(state: jax.Array, time: jax.Array) -> jax.Array:
-            return model.velocity(state, time, guidance_scale=guidance_scale, **velocity_arguments)
+            return model.velocity(state, time, **velocity_arguments)
 
         return step(x, t, dt, velocity)
 
