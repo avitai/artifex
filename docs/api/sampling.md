@@ -7,6 +7,7 @@ package exports.
 
 ```python
 from artifex.generative_models.core.sampling import (
+    ClassifierFreeGuidance,
     effective_sample_size,
     euler_maruyama_step,
     hmc_sampling,
@@ -79,6 +80,13 @@ the diagnostics of burn-in steps, use BlackJAX directly.
 - `sde_sampling(drift_fn, diffusion_fn, init_state, t_span, *, key, ...)`
 - `euler_maruyama_step(state, t, dt, drift_fn, diffusion_fn, *, key)`
 - `milstein_step(state, t, dt, drift_fn, diffusion_fn, diffusion_grad_fn=None, *, key)`
+
+### Guidance
+
+- `ClassifierFreeGuidance(unconditional_conditioning, scale)` guides a prediction towards its
+  conditioning. It is a JAX pytree whose two fields are traced, so it passes through
+  `jax.jit`, `jax.vmap`, `jax.grad` and `jax.lax.scan`, and a new scale reuses the compiled
+  program.
 
 ## Submodule Note
 

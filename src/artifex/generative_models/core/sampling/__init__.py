@@ -10,6 +10,7 @@ from artifex.generative_models.core.sampling.blackjax_samplers import (
     nuts_sampling,
 )
 from artifex.generative_models.core.sampling.diagnostics import effective_sample_size
+from artifex.generative_models.core.sampling.guidance import ClassifierFreeGuidance
 from artifex.generative_models.core.sampling.inference import (
     inference_view,
     run_in_inference_mode,
@@ -30,6 +31,8 @@ __all__ = [
     "hmc_sampling",
     "mala_sampling",
     "nuts_sampling",
+    # Guidance
+    "ClassifierFreeGuidance",
     # Inference mode
     "inference_view",
     "run_in_inference_mode",

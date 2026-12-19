@@ -65,6 +65,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the model does not hold as `extensions["objective"]`.
 - `AutoregressiveTrainer` adds the weighted loss of each extension in `model.extensions` to the
   cross-entropy and reports it under the extension's name.
+- `core.sampling.ClassifierFreeGuidance(unconditional_conditioning, scale)` guides a prediction
+  towards its conditioning. It runs the prediction once, on the batch doubled with the
+  unconditional input, and returns `u + scale * (c - u)` for every output leaf. Both fields are
+  traced, so a new scale or unconditional input reuses the compiled sampler. The scale is one
+  number or one per sample.
 
 ### Breaking
 
