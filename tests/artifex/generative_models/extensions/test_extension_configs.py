@@ -16,7 +16,6 @@ from artifex.generative_models.core.configuration import (
     AugmentationExtensionConfig,
     BoxConstraintConfig,
     CallbackExtensionConfig,
-    ClassifierFreeGuidanceConfig,
     ConstrainedSamplingConfig,
     ConstraintExtensionConfig,
     EvaluationExtensionConfig,
@@ -621,27 +620,6 @@ class TestTextEmbeddingConfig:
 
         with pytest.raises(ValueError, match="dropout_rate"):
             TextEmbeddingConfig(name="test", dropout_rate=1.5)
-
-
-# =============================================================================
-# ClassifierFreeGuidanceConfig Tests
-# =============================================================================
-
-
-class TestClassifierFreeGuidanceConfig:
-    """Tests for ClassifierFreeGuidanceConfig class."""
-
-    def test_create_with_defaults(self):
-        """Test creating ClassifierFreeGuidanceConfig with default values."""
-        config = ClassifierFreeGuidanceConfig(name="cfg")
-
-        assert config.guidance_scale == 1.0
-        assert config.unconditional_conditioning is True
-
-    def test_inheritance(self):
-        """Test that ClassifierFreeGuidanceConfig inherits from SamplingExtensionConfig."""
-        config = ClassifierFreeGuidanceConfig(name="test")
-        assert isinstance(config, SamplingExtensionConfig)
 
 
 # =============================================================================

@@ -28,8 +28,6 @@ from artifex.generative_models.models.diffusion.dit import DiTModel
 # Use: from artifex.generative_models.factory import create_model
 # Guidance techniques
 from artifex.generative_models.models.diffusion.guidance import (
-    apply_guidance,
-    ClassifierFreeGuidance,
     ClassifierGuidance,
     ConditionalDiffusionMixin,
     cosine_guidance_schedule,
@@ -59,11 +57,9 @@ __all__ = [
     "consistency_scalings",
     "karras_sigmas",
     # Guidance
-    "ClassifierFreeGuidance",
     "ClassifierGuidance",
     "ConditionalDiffusionMixin",
     "GuidedDiffusionModel",
-    "apply_guidance",
     "linear_guidance_schedule",
     "cosine_guidance_schedule",
 ]

@@ -158,7 +158,7 @@ class TestInjectedDiffusionBackbone:
         assert jnp.isfinite(losses["total_loss"])
 
         compiled_sample = nnx.jit(
-            lambda m: m.ddim_sample(
+            lambda m: m.sample(
                 2,
                 steps=50,
                 eta=0.0,
@@ -183,7 +183,7 @@ class TestInjectedDiffusionBackbone:
             num_inference_steps=50,
         )
         model = DDIMModel(config, rngs=rngs, backbone=_ConstantBackbone(25.0))
-        samples = model.ddim_sample(2, steps=50, eta=0.0)
+        samples = model.sample(2, steps=50, eta=0.0)
         assert float(jnp.min(samples)) > 20.0
 
     def test_backbone_exclusivity_and_type_validation(self) -> None:
@@ -275,7 +275,7 @@ class TestInjectedDiffusionBackbone:
         ddim_count_0 = int(ddim_backbone.dropout.rngs.count[...])
         ddim_bn_0 = ddim_backbone.bn.mean[...].copy()
         sampled = nnx.jit(
-            lambda m: m.ddim_sample(3, steps=4, eta=0.2, rngs=nnx.Rngs(default=jax.random.key(3)))
+            lambda m: m.sample(3, steps=4, eta=0.2, rngs=nnx.Rngs(default=jax.random.key(3)))
         )(ddim)
         encoded = nnx.jit(lambda m, x: m.ddim_reverse(x, ddim_steps=4))(ddim, sampled)
         assert sampled.shape == (3, 4)
@@ -291,7 +291,7 @@ class TestInjectedDiffusionBackbone:
             jax.random.key(1)
         )
         out_ddim_jax_jit = jax.jit(
-            lambda k: ddim.ddim_sample(3, steps=4, eta=0.2, rngs=nnx.Rngs(default=k))
+            lambda k: ddim.sample(3, steps=4, eta=0.2, rngs=nnx.Rngs(default=k))
         )(jax.random.key(3))
         encoded_jax_jit = jax.jit(lambda x: ddim.ddim_reverse(x, ddim_steps=4))(sampled)
         encoded_vmap = jax.vmap(lambda x_row: ddim.ddim_reverse(x_row[None, :], ddim_steps=4)[0])(
@@ -374,6 +374,25 @@ class TestDiffusionSampleEntryPoint:
 
         assert jnp.array_equal(with_ddpm_scheduler, ancestral)
         assert not jnp.array_equal(with_ddim, ancestral)
+
+    @pytest.mark.parametrize("scheduler", ["ddim", "ddpm"])
+    def test_ddim_draws_the_shape_given_at_the_call(self, scheduler: str) -> None:
+        """A shape given at the call replaces the configured shape with either sampler."""
+        config = DDIMConfig(
+            name="ddim_with_a_call_shape",
+            backbone=None,
+            noise_schedule=_schedule_config(num_timesteps=12),
+            input_shape=(4, 8, 3),
+            eta=0.0,
+            num_inference_steps=4,
+        )
+        backbone = _InjectedTrajectoryBackbone(features=3, hidden_dim=8, rngs=nnx.Rngs(0))
+        model = DDIMModel(config, rngs=nnx.Rngs(0), backbone=backbone)
+
+        samples = model.sample(2, rngs=nnx.Rngs(5), shape=(6, 5, 3), scheduler=scheduler)
+
+        assert samples.shape == (2, 6, 5, 3)
+        assert jnp.all(jnp.isfinite(samples))
 
 
 class TestPredictionParameterizationsAndMinSNR:
@@ -1064,7 +1083,7 @@ class TestCleanEstimateProjection:
         )
         model = DDIMModel(config, rngs=nnx.Rngs(13), backbone=_ConstantBackbone(25.0))
 
-        samples = model.ddim_sample(2, steps=50, eta=0.0)
+        samples = model.sample(2, steps=50, eta=0.0)
 
         np.testing.assert_array_equal(samples, jnp.ones_like(samples))
 

@@ -595,37 +595,12 @@ class TestDDPMDDIMSampling:
         )
         return DDPMModel(config=config, rngs=base_rngs)
 
-    def test_sample_ddim_output_shape(self, ddpm_model):
-        """Test _sample_ddim returns correct output shape."""
-        n_samples = 2
-        shape = (8, 8, 1)
-        steps = 10
+    @pytest.mark.parametrize("eta", [0.0, 0.5])
+    def test_sample_with_the_ddim_scheduler_draws_the_given_shape(self, ddpm_model, eta):
+        """``sample(scheduler="ddim")`` draws finite samples of the shape given, at any eta."""
+        samples = ddpm_model.sample(2, shape=(8, 8, 1), scheduler="ddim", steps=5, eta=eta)
 
-        samples = ddpm_model._sample_ddim(n_samples, shape, steps)
-
-        assert samples.shape == (n_samples, *shape)
-        assert jnp.all(jnp.isfinite(samples))
-
-    def test_sample_ddim_with_eta_zero(self, ddpm_model):
-        """Test DDIM with eta=0 (deterministic)."""
-        n_samples = 1
-        shape = (8, 8, 1)
-        steps = 5
-
-        samples = ddpm_model._sample_ddim(n_samples, shape, steps, eta=0.0)
-
-        assert samples.shape == (n_samples, *shape)
-        assert jnp.all(jnp.isfinite(samples))
-
-    def test_sample_ddim_with_eta_nonzero(self, ddpm_model):
-        """Test DDIM with eta > 0 (stochastic)."""
-        n_samples = 1
-        shape = (8, 8, 1)
-        steps = 5
-
-        samples = ddpm_model._sample_ddim(n_samples, shape, steps, eta=0.5)
-
-        assert samples.shape == (n_samples, *shape)
+        assert samples.shape == (2, 8, 8, 1)
         assert jnp.all(jnp.isfinite(samples))
 
     def test_ddim_step_output_shape(self, ddpm_model):

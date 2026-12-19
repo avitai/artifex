@@ -534,22 +534,6 @@ class TextEmbeddingConfig(ExtensionConfig):
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
-class ClassifierFreeGuidanceConfig(SamplingExtensionConfig):
-    """Configuration for classifier-free guidance.
-
-    Attributes:
-        guidance_scale: Scale factor for guidance (typically 1.0-20.0).
-        unconditional_conditioning: Whether to use unconditional conditioning.
-    """
-
-    unconditional_conditioning: bool = True
-
-    def __post_init__(self) -> None:
-        """Validate classifier-free guidance configuration."""
-        super(ClassifierFreeGuidanceConfig, self).__post_init__()
-
-
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class ConstrainedSamplingConfig(SamplingExtensionConfig):
     """Configuration for constrained sampling.
 

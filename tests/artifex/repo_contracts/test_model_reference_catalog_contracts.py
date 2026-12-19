@@ -76,18 +76,20 @@ def test_curated_model_pages_match_live_owner_surfaces() -> None:
     ]:
         assert banned not in dit_docs
 
+    assert "from artifex.generative_models.core.sampling import ClassifierFreeGuidance" in (
+        guidance_docs
+    )
     for required in [
-        "ClassifierFreeGuidance",
         "ClassifierGuidance",
         "ConditionalDiffusionMixin",
         "GuidedDiffusionModel",
-        "apply_guidance",
         "linear_guidance_schedule",
         "cosine_guidance_schedule",
     ]:
         assert required in guidance_docs
         assert required in payload["diffusion_exports"]
     for banned in [
+        "apply_guidance",
         "classifier_fn",
         "guided_sample_step",
         "generate()",

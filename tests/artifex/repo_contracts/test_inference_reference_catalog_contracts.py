@@ -29,7 +29,6 @@ COMING_SOON_PAGES = {
     "base.md": "artifex.generative_models.inference.base",
     "beam_search.md": "artifex.generative_models.inference.beam_search",
     "caching.md": "artifex.generative_models.inference.caching",
-    "classifier_free.md": "artifex.generative_models.inference.classifier_free",
     "compilation.md": "artifex.generative_models.inference.compilation",
     "diffusion_generator.md": "artifex.generative_models.inference.diffusion_generator",
     "distillation.md": "artifex.generative_models.inference.distillation",

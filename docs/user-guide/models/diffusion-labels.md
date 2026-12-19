@@ -118,37 +118,30 @@ print(f"loss {loss:.2f}")
 
 ## Classifier-Free Guidance
 
-The model now predicts with and without the label. Guidance moves the prediction along the difference between the two. A scale of 0 ignores the label, 1 is the plain prediction for the label, and above 1 the label counts for more:
+The model now predicts with and without the label. Guidance moves the prediction along the difference between the two. A scale of 0 ignores the label, 1 is the plain prediction for the label, and above 1 the label counts for more. `sample` takes the labels as `conditioning` and the guidance as `guidance`:
 
 ```python
-from artifex.generative_models.core.sampling.inference import inference_view
-from artifex.generative_models.models.diffusion import ClassifierFreeGuidance
+from artifex.generative_models.core.sampling import ClassifierFreeGuidance
 
-
-@nnx.jit
-def guided_step(model, images, timestep, next_timestep, labels, scale):
-    """One DDIM step with classifier-free guidance."""
-    current = jnp.full((len(images),), timestep)
-    following = jnp.full((len(images),), next_timestep)
-    guidance = ClassifierFreeGuidance(scale, jnp.full_like(labels, NO_LABEL))
-    prediction = guidance(model, images, current, labels)
-    return model.ddim_step(images, current, following, prediction, eta=0.0)
-
-
-labelled_sampler = inference_view(labelled_model)  # evaluation mode
-timesteps = labelled_sampler.get_ddim_timesteps(20).tolist()
-step_pairs = list(zip(timesteps, [*timesteps[1:], -1]))  # -1 is the clean image
 wanted = jnp.repeat(jnp.arange(3), 128)
-noise = jax.random.normal(jax.random.key(8), (len(wanted), 8, 8, 1))
+without_label = jnp.full_like(wanted, NO_LABEL)
 for scale in (0.0, 1.0, 1.5, 4.0):
-    images = noise
-    for timestep, next_timestep in step_pairs:
-        images = guided_step(labelled_sampler, images, timestep, next_timestep, wanted, scale)
+    guidance = ClassifierFreeGuidance(unconditional_conditioning=without_label, scale=scale)
+    images = labelled_model.sample(
+        len(wanted),
+        steps=20,
+        eta=0.0,
+        conditioning=wanted,
+        guidance=guidance,
+        rngs=nnx.Rngs(sample=8),
+    )
     is_right = jnp.stack(
         [is_one_of(images[wanted == label], by_side[label]).mean() for label in range(3)]
     )
     print(f"scale {scale}: right side {is_right.mean():.2f}")
 ```
+
+Each step runs the network once, on the images with their labels and the same images with `NO_LABEL`. The scale is an input of the compiled sampler, so the four scales share one program.
 
 A scale a little above 1 helps. A large one pushes the images away from the data: at 4 fewer are right than at 1.5, and none of the wrong ones is a square. The best scale depends on the model, so try several on your data.
 

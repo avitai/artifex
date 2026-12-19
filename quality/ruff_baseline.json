@@ -680,11 +680,10 @@
     },
     "src/artifex/generative_models/models/diffusion/guidance.py": {
       "ANN001": 1,
-      "ANN003": 3,
-      "ANN204": 4,
+      "ANN003": 2,
+      "ANN204": 3,
       "B004": 1,
-      "B009": 1,
-      "RET505": 1
+      "B009": 1
     },
     "src/artifex/generative_models/models/diffusion/latent.py": {
       "ANN201": 1,

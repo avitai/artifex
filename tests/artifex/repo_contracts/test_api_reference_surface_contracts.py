@@ -50,10 +50,8 @@ def test_diffusion_api_docs_match_live_exports_and_signatures() -> None:
         "ScoreDiffusionModel",
         "LDMModel",
         "DiTModel",
-        "ClassifierFreeGuidance",
         "ClassifierGuidance",
         "GuidedDiffusionModel",
-        "apply_guidance",
     ]:
         assert expected in payload["exports"]
         assert expected in docs
@@ -65,12 +63,17 @@ def test_diffusion_api_docs_match_live_exports_and_signatures() -> None:
         "DDIMModel",
         "StableDiffusionModel",
         "TextEncoder",
+        "apply_guidance",
     ]
     required_terms = [
         "DiffusionModel.__call__(x, timesteps, *, conditioning=None, **kwargs)",
         "DiffusionModel.q_sample(x_start, t, noise=None)",
-        "DiffusionModel.sample(n_samples=1, *, rngs=None, shape=None)",
-        'DDPMModel.sample(n_samples=1, *, rngs=None, shape=None, scheduler="ddpm", steps=None)',
+        "DiffusionModel.prediction(x, timesteps, *, conditioning=None, guidance=None)",
+        "DiffusionModel.sample(n_samples=1, *, rngs=None, shape=None, conditioning=None, "
+        "guidance=None)",
+        'DDPMModel.sample(n_samples=1, *, rngs=None, shape=None, scheduler="ddpm", steps=None, '
+        "eta=0.0, conditioning=None, guidance=None)",
+        "from artifex.generative_models.core.sampling import ClassifierFreeGuidance",
         "model.train()",
         "model.eval()",
     ]

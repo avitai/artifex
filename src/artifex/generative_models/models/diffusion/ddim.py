@@ -8,9 +8,9 @@ from flax import nnx
 from substrax.math import safe_sqrt
 
 from artifex.generative_models.core.configuration import DDIMConfig
-from artifex.generative_models.core.model_outputs import extract_model_prediction
+from artifex.generative_models.core.sampling.guidance import ClassifierFreeGuidance
 from artifex.generative_models.core.sampling.inference import run_in_inference_mode
-from artifex.generative_models.models.diffusion.ddpm import DDPMModel, draw_with_ddim
+from artifex.generative_models.models.diffusion.ddpm import DDPMModel
 
 
 class DDIMModel(DDPMModel):
@@ -107,39 +107,8 @@ class DDIMModel(DDPMModel):
             rngs=rngs,
         )
 
-    def ddim_sample(
-        self,
-        n_samples: int,
-        steps: int | None = None,
-        eta: float | None = None,
-        rngs: nnx.Rngs | None = None,
-        *,
-        conditioning: Any | None = None,
-    ) -> jax.Array:
-        """Generate samples using strided DDIM.
-
-        Args:
-            n_samples: Number of samples to generate
-            steps: Number of DDIM steps (default: self.ddim_steps)
-            eta: DDIM interpolation parameter
-            rngs: Optional RNG streams overriding the model-owned RNGs
-            conditioning: Optional conditioning forwarded to the model
-
-        Returns:
-            Generated samples
-        """
-        steps_value = self.ddim_steps if steps is None else steps
-        eta_value = self.eta if eta is None else eta
-        active_rngs = self.rngs if rngs is None else rngs
-        key, init_key = jax.random.split(active_rngs.sample())
-        noise = jax.random.normal(init_key, (n_samples, *self._get_sample_shape()))
-        levels = self.get_ddim_timesteps(steps_value)
-        forward_arguments = {} if conditioning is None else {"conditioning": conditioning}
-        return run_in_inference_mode(
-            draw_with_ddim, self, noise, key, levels, forward_arguments, eta=eta_value
-        )
-
-    def sample(
+    # PLR0913: the count every model's sample takes, then the options of strided DDIM sampling.
+    def sample(  # noqa: PLR0913
         self,
         n_samples: int = 1,
         *,
@@ -147,35 +116,43 @@ class DDIMModel(DDPMModel):
         shape: tuple[int, ...] | None = None,
         scheduler: str = "ddim",
         steps: int | None = None,
+        eta: float | None = None,
+        conditioning: Any | None = None,
+        guidance: ClassifierFreeGuidance | None = None,
     ) -> jax.Array:
         """Draw samples with DDIM (the default) or with DDPM's ancestral sampler.
 
         Args:
             n_samples: Number of samples to draw
             rngs: Optional RNG streams overriding the model-owned RNGs
-            shape: Shape of one sample; DDIM takes only the configured shape
-            scheduler: ``"ddim"`` for DDIM with the configured ``eta``, or ``"ddpm"`` for the
-                ancestral sampler, one step per timestep
+            shape: Shape of one sample (the configured input shape if None)
+            scheduler: ``"ddim"`` for DDIM over the configured ``skip_type`` levels, or
+                ``"ddpm"`` for the ancestral sampler, one step per timestep
             steps: Number of DDIM steps (the configured number if None); the ancestral
                 sampler does not read it
+            eta: DDIM stochasticity (the configured ``eta`` if None); the ancestral sampler
+                does not read it
+            conditioning: Optional conditioning of every step, one entry per sample
+            guidance: Optional classifier-free guidance towards ``conditioning``; traced, so a
+                new scale compiles nothing
 
         Returns:
             Samples of shape ``(n_samples, *shape)``
-
-        Raises:
-            ValueError: If DDIM is given a shape other than the configured one
         """
-        if scheduler != "ddim":
-            return super().sample(
-                n_samples, rngs=rngs, shape=shape, scheduler=scheduler, steps=steps
-            )
-        configured_shape = self._get_sample_shape()
-        if shape is not None and tuple(shape) != tuple(configured_shape):
-            raise ValueError(
-                "DDIMModel.sample(...) with DDIM takes only the configured sample shape; "
-                f"expected {configured_shape}, got {shape}"
-            )
-        return self.ddim_sample(n_samples, steps=steps, rngs=rngs)
+        return super().sample(
+            n_samples,
+            rngs=rngs,
+            shape=shape,
+            scheduler=scheduler,
+            steps=self.ddim_steps if steps is None else steps,
+            eta=self.eta if eta is None else eta,
+            conditioning=conditioning,
+            guidance=guidance,
+        )
+
+    def _ddim_levels(self, steps: int) -> jax.Array:
+        """The ``steps`` noise levels of a DDIM draw, spaced by the configured ``skip_type``."""
+        return self.get_ddim_timesteps(steps)
 
     def ddim_reverse(self, x0: jax.Array, ddim_steps: int) -> jax.Array:
         """DDIM reverse process (encoding) from x_0 to noise.
@@ -219,7 +196,7 @@ def _encode_with_ddim(model: DDIMModel, x: jax.Array, levels: jax.Array) -> jax.
     ) -> tuple[DDIMModel, jax.Array]:
         model, x = carry
         timesteps, later = (jnp.full((n_samples,), level, dtype=jnp.int32) for level in pair)
-        prediction = extract_model_prediction(model(x, timesteps))
+        prediction = model.prediction(x, timesteps)
         return model, model._ddim_reverse_step(x, timesteps, later, prediction)
 
     return step((model, x), (levels[:-1], levels[1:]))[1]

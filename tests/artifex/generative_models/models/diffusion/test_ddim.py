@@ -55,7 +55,6 @@ class TestDDIM:
         model = DDIMModel(config=ddim_config, rngs=rngs)
 
         assert model is not None
-        assert hasattr(model, "ddim_sample")
         assert hasattr(model, "get_ddim_timesteps")
         assert model.eta == 0.0
         assert model.noise_steps == 1000
@@ -82,8 +81,8 @@ class TestDDIM:
         model2 = DDIMModel(config=ddim_config, rngs=rngs2)
 
         # Generate samples with eta=0 (deterministic)
-        samples1 = model1.ddim_sample(2, steps=20, eta=0.0)
-        samples2 = model2.ddim_sample(2, steps=20, eta=0.0)
+        samples1 = model1.sample(2, steps=20, eta=0.0)
+        samples2 = model2.sample(2, steps=20, eta=0.0)
 
         # Should be identical for deterministic sampling with same seed
         assert jnp.allclose(samples1, samples2)
@@ -119,7 +118,7 @@ class TestDDIM:
         model = DDIMModel(config=config, rngs=rngs)
 
         # Generate samples - rngs stored at init, not passed here
-        samples = model.ddim_sample(2, steps=20)
+        samples = model.sample(2, steps=20)
 
         assert samples.shape == (2, 32, 32, 3)
         # Check samples are in reasonable range
@@ -200,7 +199,7 @@ class TestDDIM:
         model_ddim = DDIMModel(config=ddim_config, rngs=nnx.Rngs(default=jax.random.PRNGKey(7)))
 
         generated = model_generate.sample(n_samples=2)
-        direct_ddim = model_ddim.ddim_sample(2, steps=model_ddim.ddim_steps, eta=model_ddim.eta)
+        direct_ddim = model_ddim.sample(2, steps=model_ddim.ddim_steps, eta=model_ddim.eta)
 
         assert generated.shape == direct_ddim.shape
         assert jnp.allclose(generated, direct_ddim)
@@ -216,7 +215,7 @@ class TestDDIM:
             n_samples=2,
             rngs=nnx.Rngs(default=jax.random.PRNGKey(99)),
         )
-        direct_ddim = model_ddim.ddim_sample(
+        direct_ddim = model_ddim.sample(
             2,
             steps=model_ddim.ddim_steps,
             eta=model_ddim.eta,
@@ -232,6 +231,6 @@ class TestDDIM:
 
         for steps in [10, 25, 50, 100]:
             # rngs stored at init, not passed here
-            samples = model.ddim_sample(1, steps=steps)
+            samples = model.sample(1, steps=steps)
             assert samples.shape == (1, 32, 32, 3)
             assert jnp.all(jnp.isfinite(samples))
