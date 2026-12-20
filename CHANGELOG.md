@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.23] - 2026-12-19
+
 ### Added
 
 - Add optional keyword-only `mask` parameter to `CrossModalAttention.__call__` (normalizing 2D and
@@ -73,6 +75,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- Sibling repositories whose artifex imports these changes reach, read from each one's main
+  branch. Each pins an earlier release, and its re-pin to 0.1.23 carries the change.
+  - pertrax: `OptimizerConfig` and `TrainingConfig` ask for the settings they cannot do without,
+    `TrainingConfig` loses `gradient_clip_norm`, `log_frequency`, `use_wandb` and
+    `wandb_project`, and `Trainer` takes no `val_data_loader`.
+  - cellifex: the same, and `DDPMConfig`, `EncoderConfig`, `DecoderConfig`, `VAEConfig`,
+    `UNet1DBackboneConfig`, `CouplingNetworkConfig` and `RealNVPConfig` ask for their settings;
+    `DDPMConfig` has no `clip_denoised`.
+  - opifex: `ConditionalFlowConfig` and `CouplingNetworkConfig` ask for their settings.
+  - DiffAV and fluctifex: `FlowMatchingConfig` requires `input_shape`.
+  - DiffBio: `loss_fn` of `BondAngleExtension` and `BondLengthExtension` takes no `**kwargs`, and
+    the tables of `SinusoidalPositionalEncoding` and `RotaryPositionalEncoding` are
+    `nnx.Variable`s.
+  - DiffBio and cellifex also import `MLP` from `core.base`, which 0.1.21 moved to `core.layers`.
+  - boltzifex, pharmacofex, receptifex and state-nnx import nothing that changed.
 - `DiffusionConfig.x0_projection` replaces `DDPMConfig.clip_denoised` and the `clip_denoised`
   argument of `generate`, `p_sample`, `p_mean_variance`, `denoise_step` and
   `AudioDiffusionModel.generate`. It defaults to `None`, which leaves the clean-signal estimate
