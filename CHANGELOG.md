@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.24] - 2026-12-20
+
+### Changed
+
+- Updated sibling dependency pins to `substrax==0.1.46`, `calibrax==0.1.34`, and
+  `datarax==0.1.22`.
+- Lifted the exact `jax[cuda12]==0.11.1` and `jaxlib==0.11.1` pins in the `cuda12` extra to
+  `>=0.11.1` and promoted the locked `jax`/`jaxlib` pair from `0.11.1` to `0.12.1` (with `flax`
+  `0.12.12`).
+
+### Fixed
+
+- Annotated `dtype` parameters in `precompute_rope_freqs`, `TransformerDecoderLayer.init_cache`,
+  `TransformerDecoder.init_cache`, and `create_sinusoidal_positions` as `jax.typing.DTypeLike`,
+  and converted the scalar timestep element in `StableDiffusionPipeline.__call__` with `int(t)`,
+  so `artifex` type-checks cleanly on JAX 0.12 as well as 0.11.
+
 ## [0.1.23] - 2026-12-19
 
 ### Added
