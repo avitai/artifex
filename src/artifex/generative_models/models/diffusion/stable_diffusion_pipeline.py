@@ -344,7 +344,7 @@ class StableDiffusionPipeline(nnx.Module):
 
             # Compute previous noisy sample
             step_key = rngs()
-            latents = self.scheduler.step(noise_pred, t, latents, key=step_key)
+            latents = self.scheduler.step(noise_pred, int(t), latents, key=step_key)
 
         # Decode latents to images
         images = self.decode_latents(latents)

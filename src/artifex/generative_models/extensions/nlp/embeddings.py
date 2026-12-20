@@ -10,6 +10,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from jax.typing import DTypeLike
 
 from artifex.generative_models.core.configuration import TextEmbeddingConfig
 from artifex.generative_models.core.layers.positional import apply_rope, precompute_rope_freqs
@@ -25,7 +26,7 @@ def create_sinusoidal_positions(
     max_seq_len: int,
     dim: int,
     base: float = 10000.0,
-    dtype: jnp.dtype = jnp.float32,
+    dtype: DTypeLike = jnp.float32,
 ) -> jax.Array:
     """Create sinusoidal positional encodings as in the original Transformer paper.
 

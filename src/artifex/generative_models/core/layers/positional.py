@@ -10,6 +10,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from jax.typing import DTypeLike
 
 from artifex.generative_models.core.layers.flash_attention import flash_dot_product_attention
 
@@ -244,7 +245,7 @@ def precompute_rope_freqs(
     dim: int,
     max_seq_len: int,
     base: float = ROTARY_BASE,
-    dtype: jnp.dtype = jnp.float32,
+    dtype: DTypeLike = jnp.float32,
 ) -> tuple[jax.Array, jax.Array]:
     """Compute the rotation angle of each position and feature pair.
 
