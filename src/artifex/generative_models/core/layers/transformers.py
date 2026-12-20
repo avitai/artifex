@@ -12,6 +12,7 @@ from typing import Literal
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from jax.typing import DTypeLike
 
 from artifex.generative_models.core.layers._utils import get_activation_function
 from artifex.generative_models.core.layers.flash_attention import flash_dot_product_attention
@@ -453,7 +454,7 @@ class TransformerDecoderBlock(nnx.Module):
         else:
             self.dropout: nnx.Dropout | None = None
 
-    def init_cache(self, input_shape: tuple[int, ...], dtype: jnp.dtype = jnp.float32) -> None:
+    def init_cache(self, input_shape: tuple[int, ...], dtype: DTypeLike = jnp.float32) -> None:
         """Allocate the self-attention cache used by autoregressive decoding.
 
         Follows the `nnx.MultiHeadAttention` contract: call this once, with the
@@ -832,7 +833,7 @@ class TransformerDecoder(nnx.Module):
         # Final layer normalization
         self.norm = nnx.LayerNorm(num_features=hidden_dim, rngs=rngs)
 
-    def init_cache(self, input_shape: tuple[int, ...], dtype: jnp.dtype = jnp.float32) -> None:
+    def init_cache(self, input_shape: tuple[int, ...], dtype: DTypeLike = jnp.float32) -> None:
         """Allocate the self-attention cache for every decoder layer.
 
         Follows the `nnx.MultiHeadAttention` contract: call this once, with the
