@@ -6,6 +6,7 @@ import jax
 import jax.numpy as jnp
 import pytest
 from flax import nnx
+from substrax.testing.accuracy import assert_forward_error
 
 from artifex.generative_models.core.configuration import (
     ConditionalDiscriminatorConfig,
@@ -174,7 +175,14 @@ def test_compiled_generation_moves_on_in_the_callers_stream(family: str) -> None
 
     first, second = compiled(model, streams), compiled(model, streams)
 
-    assert jnp.array_equal(first, draw(model, nnx.Rngs(sample=5)))
+    assert jnp.array_equal(first, compiled(model, nnx.Rngs(sample=5)))
+    # XLA whole-graph fusion may differ by ~1 ULP from eager op dispatch across CPU ISAs.
+    assert_forward_error(
+        first,
+        draw(model, nnx.Rngs(sample=5)),
+        condition=1.0,
+        what=f"{family} compiled vs eager generation",
+    )
     assert not jnp.array_equal(first, second)
 
 
