@@ -48,7 +48,7 @@ jobs:
   # are skipped with their reasons, never run. Pinned by commit (substrax v0.1.38).
   examples:
     needs: [already_tested]
-    uses: avitai/substrax/.github/workflows/examples.yml@d0c7a483f082e9e1b23bba1e245747bf5a463177
+    uses: avitai/substrax/.github/workflows/examples.yml@0f76b2b120c95570b9f4018c2f27903d08faa421
     with:
       already-tested: ${{ needs.already_tested.outputs.skip }}
 

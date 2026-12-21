@@ -54,9 +54,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Constrain wheel resolution to uv.lock (-c, not -r) so missing declared runtime
+          # dependencies still fail while PR verification stays immune to unpinned upstream
+          # releases. Unpinned PyPI compatibility runs weekly in upstream-compat.yml.
+          uv export --frozen --no-dev --no-emit-project --no-hashes --no-header -o "$RUNNER_TEMP/constraints.txt"
           uv venv test_venv
           . test_venv/bin/activate
-          uv pip install dist/*.whl
+          uv pip install -c "$RUNNER_TEMP/constraints.txt" dist/*.whl
           python scripts/require_python.py ${{ matrix.python-version }}
           python - <<'PY'
           from artifex import generative_models

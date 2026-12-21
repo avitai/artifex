@@ -193,6 +193,7 @@ def test_the_setup_action_upgrades_named_packages_with_the_project_s_requirement
 
     assert action["inputs"]["upgrade-packages"]["default"] == ""
     assert install["env"]["UPGRADE_PACKAGES"] == "${{ inputs.upgrade-packages }}"
+    assert "--exclude-newer false" in install["run"]
     assert '--upgrade-package "$package"' in install["run"]
     assert 'uv pip install -e "$editable_target" "${upgrade_args[@]}"' in install["run"]
     assert "uv pip check" in install["run"]
@@ -204,7 +205,36 @@ def test_shared_setup_action_uses_current_pinned_uv_toolchain() -> None:
     install_uv = next(step for step in action["runs"]["steps"] if step.get("name") == "Install uv")
 
     assert install_uv["uses"] == "astral-sh/setup-uv@v10.2.0"
-    assert install_uv["with"]["version"] == "0.12.21"
+    assert install_uv["with"]["version"] == "0.13.4"
+
+
+def test_pyproject_configures_uv_version_floor_and_external_cooldown() -> None:
+    """``pyproject.toml`` enforces ``uv>=0.13.4`` and a 7-day cooldown with Avitai siblings exempt."""
+    uv_cfg = _load_pyproject()["tool"]["uv"]
+    assert uv_cfg["required-version"] == ">=0.13.4"
+    assert uv_cfg["exclude-newer"] == "7 days"
+    exempt = uv_cfg["exclude-newer-package"]
+    for package in ("avitai-artifex", "calibrax", "datarax", "substrax"):
+        assert exempt[package] is False
+
+
+def test_build_verification_locks_wheel_install_to_uv_lock_constraints() -> None:
+    """PR build verification constrains wheel installs via ``uv export --frozen`` + ``-c``."""
+    workflow = _load_yaml(".github/workflows/build-verification.yml")
+    steps = workflow["jobs"]["build"]["steps"]
+    install_runs = [step["run"] for step in steps if "uv pip install" in step.get("run", "")]
+    assert len(install_runs) >= 1
+    for run_script in install_runs:
+        assert "uv export --frozen" in run_script
+        assert " -c " in run_script
+
+
+def test_upstream_compat_tests_fresh_pypi_wheel_without_cooldown() -> None:
+    """Weekly upstream compatibility canary verifies unpinned PyPI wheel installs."""
+    workflow = _load_yaml(UPSTREAM_WORKFLOW)
+    fresh_job = workflow["jobs"]["fresh-pypi-install"]
+    runs = "\n".join(step.get("run", "") for step in fresh_job["steps"])
+    assert "--refresh --exclude-newer false" in runs
 
 
 def test_workflow_roles_and_blocking_quality_commands_are_explicit() -> None:

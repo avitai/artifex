@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `.github/actions/setup-artifex/action.yml`, `.github/workflows/build-verification.yml`,
+  `.github/workflows/upstream-compat.yml`, `.github/workflows/{ci,codspeed,examples-nightly}.yml`,
+  `deploy/modal_app.py`, `pyproject.toml`: bump pinned `uv` to `0.13.4` (including pinned
+  reusable workflow SHAs and the Modal image), constrain PR wheel verification to exported
+  `uv.lock` constraints (`-c`), add weekly unpinned fresh-PyPI wheel verification and
+  `--exclude-newer false` in `upstream-compat.yml`, and configure a 7-day external
+  `[tool.uv] exclude-newer` cooldown (exempting internal Avitai packages) with
+  `required-version = ">=0.13.4"`.
+
 ## [0.1.25] - 2026-12-21
 
 ### Added
