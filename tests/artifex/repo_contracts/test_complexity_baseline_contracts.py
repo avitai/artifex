@@ -120,4 +120,4 @@ def test_pre_commit_runs_the_complexity_baseline_gate() -> None:
     contents = (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
 
     assert "id: complexity-baseline" in contents
-    assert "uv run --locked python scripts/check_complexity_baseline.py" in contents
+    assert "uv run --no-sync python scripts/check_complexity_baseline.py" in contents
