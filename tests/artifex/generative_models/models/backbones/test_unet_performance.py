@@ -4,6 +4,10 @@
 UNet uses the (config, *, rngs) signature pattern.
 """
 
+import os
+import subprocess
+import sys
+
 import jax
 import jax.numpy as jnp
 import optax
@@ -242,6 +246,69 @@ class TestUNetStability:
         # Note: We don't assert about NaN propagation as it's model-dependent
 
 
+def test_multi_device_spmd_compilation_on_emulated_cpu_devices() -> None:
+    """UNet compiles and matches single-device output across 2 emulated CPU devices."""
+    script = """
+import jax
+jax.config.update("jax_num_cpu_devices", 2)
+import jax.numpy as jnp
+from flax import nnx
+from jax.sharding import AxisType, NamedSharding, PartitionSpec
+from substrax.testing.accuracy import assert_forward_error
+
+from artifex.generative_models.core.configuration import UNetBackboneConfig
+from artifex.generative_models.models.backbones.unet import UNet
+
+assert len(jax.devices("cpu")) == 2, f"expected 2 cpu devices, got {len(jax.devices('cpu'))}"
+mesh = jax.make_mesh((2,), ("data",), axis_types=(AxisType.Auto,))
+sharding = NamedSharding(mesh, PartitionSpec("data"))
+
+config = UNetBackboneConfig(
+    name="test_unet_spmd",
+    hidden_dims=(16, 32),
+    activation="gelu",
+    in_channels=3,
+    out_channels=3,
+    time_embedding_dim=32,
+)
+unet = UNet(config, rngs=nnx.Rngs(0))
+unet.eval()
+
+x = jax.random.normal(jax.random.key(1), (4, 16, 16, 3))
+t = jnp.array([10, 20, 30, 40])
+x_sharded = jax.device_put(x, sharding)
+t_sharded = jax.device_put(t, sharding)
+
+@nnx.jit
+def forward(model, latents, timesteps):
+    return model(latents, timesteps, deterministic=True)
+
+ref = forward(unet, x, t)
+out = forward(unet, x_sharded, t_sharded)
+assert out.shape == x.shape
+assert bool(jnp.all(jnp.isfinite(out)))
+assert_forward_error(out, ref, condition=10.0, what="2-device sharded UNet forward")
+"""
+    env = dict(os.environ)
+    filtered_flags = [
+        tok
+        for tok in env.get("XLA_FLAGS", "").split()
+        if not tok.startswith("--xla_force_host_platform_device_count")
+    ]
+    filtered_flags.append("--xla_force_host_platform_device_count=2")
+    env["XLA_FLAGS"] = " ".join(filtered_flags)
+    env["JAX_PLATFORMS"] = "cpu"
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert result.returncode == 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+
+
 @pytest.mark.accelerator(kind="gpu")
 class TestUNetGPU:
     """GPU-specific tests, which skip unless the test run uses a GPU backend."""
@@ -259,23 +326,3 @@ class TestUNetGPU:
 
         assert output.shape == x.shape
         assert jnp.isfinite(output).all()
-
-    @pytest.mark.devices(2, kind="gpu")
-    def test_multi_gpu_compilation(self, rngs):
-        """Test compilation with multiple GPUs."""
-        x = jnp.ones((4, 32, 32, 3))  # Batch divisible by 2
-        t = jnp.array([10, 20, 30, 40])
-
-        # Test with pmap (if applicable for your use case)
-        @jax.pmap
-        def parallel_forward(x, t):
-            # This would require adapting the model for pmap
-            # For now, just test that we can compile
-            return x + t[:, None, None, None]
-
-        # Split data across devices
-        x_parallel = x.reshape(2, 2, 32, 32, 3)
-        t_parallel = t.reshape(2, 2)
-
-        output = parallel_forward(x_parallel, t_parallel)
-        assert output.shape == x_parallel.shape
