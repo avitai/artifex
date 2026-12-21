@@ -521,7 +521,7 @@ def macos_on_push_violations(workflow: dict) -> list[str]:
         if "steps" not in job:
             continue
         runner = job.get("runs-on")
-        allowed = {"ubuntu-latest"}
+        allowed = {"ubuntu-latest", "ubuntu-slim"}
         if called_with_a_runner:
             allowed.add(INPUT_RUNNER)
         if runner not in allowed:
