@@ -259,6 +259,10 @@ class TestAutoregressiveModel:
         fallback = model._get_rng_key(rngs, "nonexistent")
         assert jax.dtypes.issubdtype(fallback.dtype, jax.dtypes.prng_key)
 
+        # A bare JAX PRNG key is validated and returned directly
+        raw_key = jax.random.key(99)
+        assert model._get_rng_key(raw_key, "sample") is raw_key
+
         # No owner means no key: nothing is drawn from a default seed
         with pytest.raises(TypeError, match="autoregressive generation"):
             model._get_rng_key(None, "sample")

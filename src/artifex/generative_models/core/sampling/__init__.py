@@ -16,7 +16,10 @@ from artifex.generative_models.core.sampling.inference import (
     run_in_inference_mode,
 )
 from artifex.generative_models.core.sampling.mcmc import mcmc_sampling
-from artifex.generative_models.core.sampling.projection import project_clean_estimate
+from artifex.generative_models.core.sampling.projection import (
+    CleanEstimateProjector,
+    project_clean_estimate,
+)
 from artifex.generative_models.core.sampling.sde import (
     euler_maruyama_step,
     milstein_step,
@@ -39,6 +42,7 @@ __all__ = [
     # MCMC
     "mcmc_sampling",
     # Clean-signal projection
+    "CleanEstimateProjector",
     "project_clean_estimate",
     # SDE solvers
     "euler_maruyama_step",

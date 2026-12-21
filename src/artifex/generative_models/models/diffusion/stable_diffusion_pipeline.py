@@ -18,7 +18,10 @@ from artifex.generative_models.core.configuration import (
     CleanEstimateProjection,
     StableDiffusionConfig,
 )
-from artifex.generative_models.core.sampling.projection import project_clean_estimate
+from artifex.generative_models.core.sampling.projection import (
+    CleanEstimateProjector,
+    project_clean_estimate,
+)
 from artifex.generative_models.models.diffusion.stable_diffusion import StableDiffusionModel
 
 
@@ -97,12 +100,14 @@ class DDPMScheduler:
         noisy_samples = sqrt_alpha_prod * original_samples + sqrt_one_minus_alpha_prod * noise
         return noisy_samples
 
-    def step(
+    def step(  # noqa: PLR0913  # scheduler step args + optional x0_projection
         self,
         model_output: jax.Array,
         timestep: int,
         sample: jax.Array,
         key: jax.Array | None = None,
+        *,
+        x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
     ) -> jax.Array:
         """Predict the sample at the previous timestep.
 
@@ -111,6 +116,8 @@ class DDPMScheduler:
             timestep: Current discrete timestep
             sample: Current instance of sample
             key: Random key for sampling
+            x0_projection: Optional runtime :class:`CleanEstimateProjector` or declarative
+                projection config overriding ``self.x0_projection``
 
         Returns:
             Predicted previous sample
@@ -128,8 +135,14 @@ class DDPMScheduler:
         )
 
         # 3. Project the predicted original sample
-        if self.x0_projection is not None:
-            pred_original_sample = project_clean_estimate(pred_original_sample, self.x0_projection)
+        active_projection = self.x0_projection if x0_projection is None else x0_projection
+        if active_projection is not None:
+            pred_original_sample = project_clean_estimate(
+                pred_original_sample,
+                active_projection,
+                t=jnp.asarray(t, dtype=jnp.int32),
+                sigma=jnp.sqrt(beta_prod_t),
+            )
 
         # 4. Compute coefficients for pred_original_sample and current sample
         pred_original_sample_coeff = (jnp.sqrt(alpha_prod_t_prev) * self.betas[t]) / beta_prod_t
@@ -267,6 +280,7 @@ class StableDiffusionPipeline(nnx.Module):
         width: int = 512,
         *,
         rngs: nnx.Rngs,
+        x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
     ) -> jax.Array:
         """Generate images from text prompts.
 
@@ -277,6 +291,8 @@ class StableDiffusionPipeline(nnx.Module):
             height: Output image height
             width: Output image width
             rngs: Random number generators
+            x0_projection: Optional runtime clean-estimate projector overriding the
+                scheduler's configured ``x0_projection``.
 
         Returns:
             Generated images [batch_size, height, width, 3]
@@ -344,7 +360,13 @@ class StableDiffusionPipeline(nnx.Module):
 
             # Compute previous noisy sample
             step_key = rngs()
-            latents = self.scheduler.step(noise_pred, int(t), latents, key=step_key)
+            latents = self.scheduler.step(
+                noise_pred,
+                int(t),
+                latents,
+                key=step_key,
+                x0_projection=x0_projection,
+            )
 
         # Decode latents to images
         images = self.decode_latents(latents)

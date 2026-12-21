@@ -36,10 +36,8 @@ class GenerativeModule(nnx.Module):
             precision: Numerical precision for computations.
         """
         super().__init__()
-        # Store RNGs for JIT-compatible random operations
-        self.rngs = rngs
-        # Store precision as a Variable for proper state management
-        self.precision = nnx.Variable(precision) if precision is not None else None
+        del rngs  # Backbone modules stay stateless with respect to RNG streams.
+        self.precision = precision
 
     def _get_default_activation(self) -> Callable[[jax.Array], jax.Array]:
         """Return a default activation function."""
@@ -88,6 +86,7 @@ class GenerativeModel(GenerativeModule):
             rngs=rngs,
             precision=precision,
         )
+        self.rngs = rngs
 
     def __call__(self, x: PyTree, *args, **kwargs) -> dict[str, Any]:
         """Forward pass through the model.
@@ -371,14 +370,13 @@ class CNN(nnx.Module):
         """
         super().__init__()
 
-        # Store configuration as Variables for proper state management
-        # Use Cache for static config, Variable for mutable config
-        self.hidden_dims = nnx.Cache(hidden_dims)
-        self.dropout_rate = nnx.Variable(dropout_rate)
-        self.use_transpose = nnx.Cache(use_transpose)
-        self.use_batch_norm = nnx.Cache(use_batch_norm)
-        self.use_depthwise_separable = nnx.Cache(use_depthwise_separable)
-        self.groups = nnx.Cache(groups)
+        # Store structural hyperparameters as static Python attributes (never nnx.Variable).
+        self.hidden_dims = list(hidden_dims)
+        self.dropout_rate = dropout_rate
+        self.use_transpose = use_transpose
+        self.use_batch_norm = use_batch_norm
+        self.use_depthwise_separable = use_depthwise_separable
+        self.groups = groups
 
         # Set up activation function using shared utility
         self.activation = _get_activation_function(activation)

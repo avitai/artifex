@@ -15,7 +15,7 @@ from artifex.generative_models.core.base import GenerativeModel, GenerativeModul
 `GenerativeModule` is the low-level base for Artifex components.
 
 - constructor: `GenerativeModule(*, rngs: nnx.Rngs, precision: jax.lax.Precision | None = None)`
-- stores RNG state on the module instance at initialization time
+- consumes `rngs` during layer initialization without storing it on the module (stored RNG state lives on `GenerativeModel`)
 - keeps precision handling local to the module owner
 
 ## GenerativeModel

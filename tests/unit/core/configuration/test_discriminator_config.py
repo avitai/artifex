@@ -104,13 +104,19 @@ class TestDiscriminatorConfigBasics:
         assert config1 != config2
 
     def test_hash(self) -> None:
-        """Test that DiscriminatorConfig is NOT hashable due to metadata dict field."""
-        config = DiscriminatorConfig(
+        """Test that DiscriminatorConfig is hashable for JAX static arguments."""
+        config1 = DiscriminatorConfig(
             name="test", hidden_dims=(128,), activation="relu", input_shape=(1, 28, 28)
         )
-        # Cannot be hashed due to dict field (metadata)
-        with pytest.raises(TypeError, match="unhashable type"):
-            hash(config)
+        config2 = DiscriminatorConfig(
+            name="test",
+            hidden_dims=(128,),
+            activation="relu",
+            input_shape=(1, 28, 28),
+            metadata={"run": 2},
+        )
+        assert hash(config1) == hash(config2)
+        assert config1 == config2
 
 
 class TestDiscriminatorConfigInheritance:

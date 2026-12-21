@@ -34,7 +34,10 @@ from artifex.generative_models.core.configuration.projection_config import (
 )
 from artifex.generative_models.core.configuration.validation import validate_positive_float
 from artifex.generative_models.core.sampling.inference import run_in_inference_mode
-from artifex.generative_models.core.sampling.projection import project_clean_estimate
+from artifex.generative_models.core.sampling.projection import (
+    CleanEstimateProjector,
+    project_clean_estimate,
+)
 
 
 ConsistencyLossType = Literal["pseudo_huber", "l2"]
@@ -397,11 +400,18 @@ class ConsistencyModel(nnx.Module):
             )
         )
 
-    def _project_denoised(self, denoised: jax.Array) -> jax.Array:
-        """Apply the config's ``x0_projection`` to a denoised sampling output."""
-        if self.config.x0_projection is None:
+    def _project_denoised(
+        self,
+        denoised: jax.Array,
+        *,
+        sigma: jax.Array | None = None,
+        x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
+    ) -> jax.Array:
+        """Apply the active ``x0_projection`` to a denoised sampling output."""
+        active_projection = self.config.x0_projection if x0_projection is None else x0_projection
+        if active_projection is None:
             return denoised
-        return project_clean_estimate(denoised, self.config.x0_projection)
+        return project_clean_estimate(denoised, active_projection, sigma=sigma)
 
     def _resolve_sample_init(
         self,
@@ -446,6 +456,7 @@ class ConsistencyModel(nnx.Module):
         sigmas: jax.Array | None = None,
         dtype: jnp.dtype | None = None,
         noise: jax.Array | None = None,
+        x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
         **backbone_kwargs: Any,
     ) -> jax.Array:
         """Generate samples via 1-step (``sigmas=None``) or multistep consistency sampling.
@@ -455,7 +466,7 @@ class ConsistencyModel(nnx.Module):
         ``sigma_t > sigma_min``. Any trailing level ``sigma_t <= sigma_min``
         (such as the final entry of :func:`karras_sigmas`) is skipped via
         ``jax.lax.cond`` without spending a redundant identity network call.
-        Each denoised output passes through the config's ``x0_projection``.
+        Each denoised output passes through the active ``x0_projection``.
 
         Args:
             n_samples: Number of samples to draw.
@@ -469,6 +480,8 @@ class ConsistencyModel(nnx.Module):
             noise: Optional caller-supplied initial base noise tensor of shape
                 ``(n_samples, *shape)`` (for correlated or manifold-isotropic
                 priors); drawn from standard normal when ``None``.
+            x0_projection: Optional runtime :class:`CleanEstimateProjector` or
+                declarative projection config overriding ``self.config.x0_projection``.
             **backbone_kwargs: Extra conditioning arguments forwarded to ``backbone``.
 
         Returns:
@@ -487,16 +500,24 @@ class ConsistencyModel(nnx.Module):
         levels = sigma_init[None] if sigmas is None else jnp.asarray(sigmas, dtype=out_dtype)
         step_keys = jax.random.split(step_key, levels.shape[0] - 1)
         return run_in_inference_mode(
-            _draw_consistently, self, z0, levels, step_keys, backbone_kwargs
+            _draw_consistently,
+            self,
+            z0,
+            levels,
+            step_keys,
+            backbone_kwargs,
+            x0_projection=x0_projection,
         )
 
 
-def _draw_consistently(
+def _draw_consistently(  # noqa: PLR0913  # internal inference helper
     model: ConsistencyModel,
     noise: jax.Array,
     levels: jax.Array,
     keys: jax.Array,
     forward_arguments: dict[str, Any],
+    *,
+    x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
 ) -> jax.Array:
     """Denoise ``noise`` scaled to ``levels[0]``, then renoise to and denoise at each later level.
 
@@ -508,7 +529,11 @@ def _draw_consistently(
 
     def denoise(model: ConsistencyModel, x: jax.Array, sigma: jax.Array) -> jax.Array:
         sigmas = jnp.full((n_samples,), sigma, dtype=levels.dtype)
-        return model._project_denoised(model(x, sigmas, **forward_arguments))
+        return model._project_denoised(
+            model(x, sigmas, **forward_arguments),
+            sigma=sigmas,
+            x0_projection=x0_projection,
+        )
 
     @nnx.scan(in_axes=(nnx.Carry, 0), out_axes=nnx.Carry)
     def refine(

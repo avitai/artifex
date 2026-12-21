@@ -5,7 +5,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
-from substrax.rng import key_from
+from substrax.rng import require_key
 
 from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.sampling.inference import run_in_inference_mode
@@ -343,9 +343,19 @@ class AutoregressiveModel(GenerativeModel):
 
         Returns:
             JAX random key
+
+        Raises:
+            TypeError: If ``rngs`` is ``None`` or neither an ``nnx.Rngs`` nor a valid JAX PRNG key.
+            ValueError: If ``rngs`` is an ``nnx.Rngs`` lacking the expected streams.
         """
-        return key_from(
-            rngs,  # type: ignore[arg-type]
-            streams=(key_name, "sample", "params"),
-            context="autoregressive generation",
-        )
+        if rngs is None:
+            msg = "autoregressive generation requires an explicit rngs or PRNG key, got None"
+            raise TypeError(msg)
+        if isinstance(rngs, nnx.Rngs):
+            streams = tuple(dict.fromkeys((key_name, "sample", "params", "default")))
+            for stream in streams:
+                if stream in rngs:
+                    return rngs[stream]()
+            msg = f"autoregressive generation requires one of {streams} in rngs"
+            raise ValueError(msg)
+        return require_key(rngs, name="rngs")

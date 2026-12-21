@@ -15,6 +15,9 @@ from artifex.generative_models.core.configuration.diffusion_config import (
     VALID_DIFFUSION_LOSS_TYPES,
     VALID_DIFFUSION_PREDICTION_TYPES,
 )
+from artifex.generative_models.core.configuration.projection_config import (
+    CleanEstimateProjection,
+)
 from artifex.generative_models.core.losses.reconstruction import (
     huber_loss,
     mae_loss,
@@ -30,7 +33,10 @@ from artifex.generative_models.core.noise_schedule import (
 )
 from artifex.generative_models.core.sampling.guidance import ClassifierFreeGuidance
 from artifex.generative_models.core.sampling.inference import run_in_inference_mode
-from artifex.generative_models.core.sampling.projection import project_clean_estimate
+from artifex.generative_models.core.sampling.projection import (
+    CleanEstimateProjector,
+    project_clean_estimate,
+)
 from artifex.generative_models.models.backbones.builder import create_backbone
 
 
@@ -344,18 +350,23 @@ class DiffusionModel(GenerativeModel):
         model_output: jax.Array,
         x_t: jax.Array,
         t: jax.Array,
+        *,
+        x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
     ) -> tuple[jax.Array, jax.Array]:
         """Map backbone output to the ``(pred_x_start, pred_noise)`` a sampling step uses.
 
-        The config's ``x0_projection`` maps the clean-signal estimate, and the noise is then
-        re-derived from the projected estimate so the pair still satisfies
-        ``x_t = sqrt(alpha_bar) x_0 + sqrt(1 - alpha_bar) eps``, as improved-diffusion and
-        hackable_diffusion (``projection._from_x0``) do.
+        An optional call-time ``x0_projection`` overrides ``self.config.x0_projection`` to
+        project the clean-signal estimate (passing ``t`` and ``sigma`` to runtime
+        :class:`CleanEstimateProjector` callables), and the noise is re-derived from the
+        projected estimate so the pair satisfies
+        ``x_t = sqrt(alpha_bar) x_0 + sqrt(1 - alpha_bar) eps``.
         """
         pred_x_start, pred_noise = self._predictions_from_model_output(model_output, x_t, t)
-        if self.config.x0_projection is None:
+        active_projection = self.config.x0_projection if x0_projection is None else x0_projection
+        if active_projection is None:
             return pred_x_start, pred_noise
-        projected = project_clean_estimate(pred_x_start, self.config.x0_projection)
+        sigma = self.sqrt_one_minus_alphas_cumprod[jnp.asarray(t, dtype=jnp.int32)]
+        projected = project_clean_estimate(pred_x_start, active_projection, t=t, sigma=sigma)
         return projected, self.predict_noise_from_start(x_t, t, projected)
 
     def q_posterior_mean_variance(
@@ -394,6 +405,8 @@ class DiffusionModel(GenerativeModel):
         model_output: jax.Array,
         x_t: jax.Array,
         t: jax.Array,
+        *,
+        x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
     ) -> dict[str, jax.Array]:
         """Compute the model's predicted mean and variance for x_{t-1}.
 
@@ -401,12 +414,16 @@ class DiffusionModel(GenerativeModel):
             model_output: Predicted noise or x_0
             x_t: Noisy input at timestep t
             t: Timesteps
+            x0_projection: Optional runtime clean-estimate projector overriding
+                ``self.config.x0_projection``.
 
         Returns:
             dictionary with predicted mean and variance, and the clean-signal estimate after
-            the config's ``x0_projection``
+            the active ``x0_projection``
         """
-        pred_x_start, _ = self._sampling_predictions(model_output, x_t, t)
+        pred_x_start, _ = self._sampling_predictions(
+            model_output, x_t, t, x0_projection=x0_projection
+        )
 
         # Get the parameters for q(x_{t-1} | x_t, x_0)
         posterior_mean, posterior_variance, posterior_log_variance = self.q_posterior_mean_variance(
@@ -425,6 +442,8 @@ class DiffusionModel(GenerativeModel):
         model_output: jax.Array,
         x_t: jax.Array,
         t: jax.Array,
+        *,
+        x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
     ) -> jax.Array:
         """Sample from the denoising process p(x_{t-1} | x_t).
 
@@ -432,12 +451,14 @@ class DiffusionModel(GenerativeModel):
             model_output: Predicted noise
             x_t: Noisy input at timestep t
             t: Timesteps
+            x0_projection: Optional runtime clean-estimate projector overriding
+                ``self.config.x0_projection``.
 
         Returns:
             Denoised x_{t-1}
         """
         # Get predicted mean and variance
-        out = self.p_mean_variance(model_output, x_t, t)
+        out = self.p_mean_variance(model_output, x_t, t, x0_projection=x0_projection)
 
         # Create noise for sampling using self.rngs
         noise = jax.random.normal(self.rngs.sample(), x_t.shape)
@@ -450,7 +471,7 @@ class DiffusionModel(GenerativeModel):
 
         return pred_prev_sample
 
-    def sample(
+    def sample(  # noqa: PLR0913  # standard diffusion sampling kwargs + x0_projection
         self,
         n_samples: int = 1,
         *,
@@ -458,11 +479,12 @@ class DiffusionModel(GenerativeModel):
         shape: tuple[int, ...] | None = None,
         conditioning: Any | None = None,
         guidance: ClassifierFreeGuidance | None = None,
+        x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
     ) -> jax.Array:
         """Draw samples with the ancestral sampler, one step per timestep.
 
-        The configuration's ``x0_projection``, if set, projects the estimate of the clean
-        signal at each step.
+        The active ``x0_projection`` (call-time override or ``self.config.x0_projection``),
+        if set, projects the estimate of the clean signal at each step.
 
         Args:
             n_samples: Number of samples to draw
@@ -471,6 +493,8 @@ class DiffusionModel(GenerativeModel):
             conditioning: Optional conditioning of every step, one entry per sample
             guidance: Optional classifier-free guidance towards ``conditioning``; traced, so a
                 new scale compiles nothing
+            x0_projection: Optional runtime :class:`CleanEstimateProjector` or declarative
+                projection config overriding ``self.config.x0_projection`` for this draw
 
         Returns:
             Samples of shape ``(n_samples, *shape)``
@@ -482,7 +506,14 @@ class DiffusionModel(GenerativeModel):
         key, init_key = jax.random.split(active_rngs.sample())
         noise = jax.random.normal(init_key, (n_samples, *sample_shape))
         prediction_arguments = {"conditioning": conditioning, "guidance": guidance}
-        return run_in_inference_mode(_draw_ancestrally, self, noise, key, prediction_arguments)
+        return run_in_inference_mode(
+            _draw_ancestrally,
+            self,
+            noise,
+            key,
+            prediction_arguments,
+            x0_projection=x0_projection,
+        )
 
     def _target_for_prediction_type(
         self,
@@ -591,6 +622,8 @@ def _draw_ancestrally(
     x: jax.Array,
     key: jax.Array,
     prediction_arguments: dict[str, Any],
+    *,
+    x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
 ) -> jax.Array:
     """Take ``x`` from the last noise level to the clean sample, one level per step."""
     n_samples = x.shape[0]
@@ -604,7 +637,7 @@ def _draw_ancestrally(
         key, step_key = jax.random.split(key)
         timesteps = jnp.full((n_samples,), level, dtype=jnp.int32)
         prediction = model.prediction(x, timesteps, **prediction_arguments)
-        out = model.p_mean_variance(prediction, x, timesteps)
+        out = model.p_mean_variance(prediction, x, timesteps, x0_projection=x0_projection)
         noise = jax.random.normal(step_key, x.shape, dtype=x.dtype)
         is_noisy = expand_dims_to_match(timesteps != 0, x.ndim)
         return model, out["mean"] + is_noisy * jnp.exp(0.5 * out["log_variance"]) * noise, key
