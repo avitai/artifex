@@ -40,25 +40,13 @@ CLIFFORD_GROUP_NORM = (
     "R018 CliffordGroupNorm reduces over the batch axis, so a sample's output depends on the"
     " others (clifford/norm.py:198-214)"
 )
-HYPERPARAMETERS_IN_VARIABLES = (
-    "R056 {names} are stored in nnx.Variable rather than as static attributes (base.py:{lines})"
-)
 DIT = "R154 " + _EVAL_OVERRIDE.format(
     target="nnx.Dropout and nnx.MultiHeadAttention", where="backbones/dit.py:168, 248, 461"
-)
-SHARED_RNGS = (
-    "R027 GenerativeModule stores self.rngs (core/base.py:122), so child blocks built from their"
-    " parent's Rngs share one RngCount (.block1.rngs, .block2.rngs) and tree mode refuses the"
-    " module"
 )
 VAE_SAMPLING = (
     "R520 VAE.__call__ draws its reparameterisation noise from the Rngs the module stores"
     " (vae/base.py:127, reparameterize), so .eval() calls draw keys and differ; flax's VAE takes"
     " the key as a call argument (examples/vae/models.py:56)"
-)
-INHERITED_HYPERPARAMETERS = (
-    "R056 inherited from core.base.{backbone}, which stores its hyperparameters in nnx.Variable"
-    " (base.py:{lines}); this module builds one"
 )
 ACTNORM = (
     "R112 ActNormLayer initialises bias and logs from the first batch it sees (glow.py:36, 60-77),"
@@ -84,15 +72,10 @@ STORED_RNGS_TWICE = (
     "R027 {model} stores self.rngs ({where}) and so does {holder}, built from the same Rngs, so"
     " the two share one RngCount and tree mode refuses the module"
 )
-DIFFUSION_SHARED_RNGS = STORED_RNGS_TWICE.format(
-    model="DiffusionModel, a GenerativeModel,",
-    where="core/base.py:122",
-    holder="its UNet1D's TimeEmbedding, a GenerativeModule (backbones/unet.py:18)",
-)
-STABLE_DIFFUSION_SHARED_RNGS = STORED_RNGS_TWICE.format(
-    model="StableDiffusionModel",
-    where="stable_diffusion.py:62",
-    holder="each GenerativeModule block of its UNet2DCondition (.unet.down_blocks[0].block1)",
+STABLE_DIFFUSION_PIPELINE_SHARED_RNGS = STORED_RNGS_TWICE.format(
+    model="StableDiffusionPipeline",
+    where="stable_diffusion_pipeline.py:204",
+    holder="its StableDiffusionModel (.model.rngs)",
 )
 LDM_SAMPLING = (
     "R527 LDMModel.__call__ falls back to the Rngs the module stores (latent.py:443-444) for its"
@@ -101,7 +84,7 @@ LDM_SAMPLING = (
 )
 AUTOREGRESSIVE_SHARED_RNGS = (
     "R220 AutoregressiveModel stores its Rngs again as self._rngs (autoregressive/base.py:49),"
-    " beside the self.rngs GenerativeModule stores (core/base.py:122), so the two paths share one"
+    " beside the self.rngs GenerativeModel stores (core/base.py:89), so the two paths share one"
     " RngCount and tree mode refuses the module"
 )
 ENERGY_SHARED_RNGS = (
@@ -245,7 +228,7 @@ VIEW_STORED_RNGS = (
 )
 _GENERATIVE = "artifex.generative_models"
 _VIEW_RNGS_PATHS = {
-    "models.audio.diffusion.AudioDiffusionModel": "backbone.time_embedding.rngs",
+    "models.audio.diffusion.AudioDiffusionModel": "rngs",
     "modalities.audio.base.AudioModality": "rngs",
     "modalities.image.base.ImageModality": "rngs",
     "modalities.image.representations.AugmentationProcessor": "rngs",
@@ -270,23 +253,13 @@ _VIEW_RNGS_PATHS = {
     "models.energy.ebm.EBM": "energy_fn.rngs",
     "models.autoregressive.transformer.TransformerAutoregressiveModel": "_rngs",
     "models.autoregressive.wavenet.WaveNet": "_rngs",
-    "models.backbones.unet.ConvBlock": "rngs",
-    "models.backbones.unet.DownBlock": "block1.rngs",
-    "models.backbones.unet.TimeEmbedding": "rngs",
-    "models.backbones.unet.UNet": "down_blocks[0].block1.rngs",
-    "models.backbones.unet.UpBlock": "block1.rngs",
-    "models.backbones.unet_1d.UNet1D": "time_embedding.rngs",
-    "models.backbones.unet_cross_attention.CrossAttentionBlock": "rngs",
-    "models.backbones.unet_cross_attention.DownBlockWithCrossAttention": "attn_blocks[0].rngs",
-    "models.backbones.unet_cross_attention.UNet2DCondition": "down_blocks[0].block1.rngs",
-    "models.backbones.unet_cross_attention.UpBlockWithCrossAttention": "attn_blocks[0].rngs",
-    "models.diffusion.base.DiffusionModel": "backbone.time_embedding.rngs",
-    "models.diffusion.ddim.DDIMModel": "backbone.time_embedding.rngs",
-    "models.diffusion.ddpm.DDPMModel": "backbone.time_embedding.rngs",
+    "models.diffusion.base.DiffusionModel": "rngs",
+    "models.diffusion.ddim.DDIMModel": "rngs",
+    "models.diffusion.ddpm.DDPMModel": "rngs",
     "models.diffusion.dit.DiTModel": "rngs",
-    "models.diffusion.guidance.GuidedDiffusionModel": "backbone.time_embedding.rngs",
-    "models.diffusion.latent.LDMModel": "backbone.time_embedding.rngs",
-    "models.diffusion.score.ScoreDiffusionModel": "backbone.time_embedding.rngs",
+    "models.diffusion.guidance.GuidedDiffusionModel": "rngs",
+    "models.diffusion.latent.LDMModel": "rngs",
+    "models.diffusion.score.ScoreDiffusionModel": "rngs",
     "models.diffusion.stable_diffusion.StableDiffusionModel": "rngs",
     "models.diffusion.stable_diffusion_pipeline.StableDiffusionPipeline": "model.rngs",
     "models.flow.conditional.ConditionalNormalizingFlow": "rngs",
@@ -360,15 +333,6 @@ def _resnet() -> dict[tuple[str, str], str]:
     }
 
 
-def _base() -> dict[tuple[str, str], str]:
-    cnn = HYPERPARAMETERS_IN_VARIABLES.format(
-        names="dropout_rate, groups and other hyperparameters", lines="715-720"
-    )
-    return {
-        (f"{_CORE}.base.CNN", "state_holds_arrays"): cnn,
-    }
-
-
 def _backbones() -> dict[tuple[str, str], str]:
     failures: dict[tuple[str, str], str] = {}
     for module in ("DiTBlock", "LabelEmbedder", "DiffusionTransformer"):
@@ -380,30 +344,11 @@ def _backbones() -> dict[tuple[str, str], str]:
         failures[(f"{_BACKBONES}.dit.{module}", "gradient_matches_finite_differences")] = (
             EMBED_LOOKUP.format(embed=f"{owner}embedding_table (backbones/dit.py:157)")
         )
-    for module in (
-        "unet.DownBlock",
-        "unet.UpBlock",
-        "unet.UNet",
-        "unet_cross_attention.DownBlockWithCrossAttention",
-        "unet_cross_attention.UpBlockWithCrossAttention",
-        "unet_cross_attention.UNet2DCondition",
-    ):
-        for check in ("tree_mode_split", "gradient_matches_finite_differences"):
-            failures[(f"{_BACKBONES}.{module}", check)] = SHARED_RNGS
     return failures
 
 
 def _vae() -> dict[tuple[str, str], str]:
-    cnn = INHERITED_HYPERPARAMETERS.format(backbone="CNN", lines="715-720")
-    failures: dict[tuple[str, str], str] = {
-        (f"{_VAE}.{module}", "state_holds_arrays"): cnn
-        for module in (
-            "encoders.CNNEncoder",
-            "encoders.ResNetEncoder",
-            "decoders.CNNDecoder",
-            "decoders.ResNetDecoder",
-        )
-    }
+    failures: dict[tuple[str, str], str] = {}
     for module in (
         "base.VAE",
         "beta_vae.BetaVAE",
@@ -432,21 +377,12 @@ def _flow() -> dict[tuple[str, str], str]:
 def _diffusion() -> dict[tuple[str, str], str]:
     shared = ("tree_mode_split", "gradient_matches_finite_differences")
     failures: dict[tuple[str, str], str] = {}
-    for model in (
-        f"{_DIFFUSION}.base.DiffusionModel",
-        f"{_DIFFUSION}.ddpm.DDPMModel",
-        f"{_DIFFUSION}.ddim.DDIMModel",
-        f"{_DIFFUSION}.guidance.GuidedDiffusionModel",
-        f"{_DIFFUSION}.score.ScoreDiffusionModel",
-        "artifex.generative_models.models.audio.diffusion.AudioDiffusionModel",
-    ):
-        failures |= {(model, check): DIFFUSION_SHARED_RNGS for check in shared}
+    sd_model = f"{_DIFFUSION}.stable_diffusion.StableDiffusionModel"
+    failures[(sd_model, "gradient_matches_finite_differences")] = EMBED_LOOKUP.format(
+        embed="its CLIPTextEncoder's token_embedding (clip_text_encoder.py:88)"
+    )
     pipeline = f"{_DIFFUSION}.stable_diffusion_pipeline.StableDiffusionPipeline"
-    for model, defect in (
-        (f"{_DIFFUSION}.stable_diffusion.StableDiffusionModel", STABLE_DIFFUSION_SHARED_RNGS),
-        (pipeline, f"inherited from its StableDiffusionModel: {STABLE_DIFFUSION_SHARED_RNGS}"),
-    ):
-        failures |= {(model, check): defect for check in shared}
+    failures |= {(pipeline, check): STABLE_DIFFUSION_PIPELINE_SHARED_RNGS for check in shared}
 
     clip = f"{_DIFFUSION}.clip_text_encoder.CLIPTextEncoder"
     failures[(clip, "gradient_matches_finite_differences")] = EMBED_LOOKUP.format(
@@ -455,7 +391,6 @@ def _diffusion() -> dict[tuple[str, str], str]:
 
     ldm = f"{_DIFFUSION}.latent.LDMModel"
     failures |= _eval_draws_held_keys(ldm, LDM_SAMPLING, draws="sampling keys")
-    failures |= {(ldm, check): DIFFUSION_SHARED_RNGS for check in shared}
 
     failures[(f"{_DIFFUSION}.dit.DiTModel", "gradient_matches_finite_differences")] = (
         EMBED_LOOKUP.format(embed="its DiffusionTransformer's LabelEmbedder (backbones/dit.py:155)")
@@ -686,7 +621,6 @@ def _views() -> dict[tuple[str, str], str]:
 KNOWN_FAILURES: dict[tuple[str, str], str] = (
     _clifford()
     | _resnet()
-    | _base()
     | _backbones()
     | _vae()
     | _flow()

@@ -116,17 +116,24 @@ class TestDecoderConfigBasics:
         assert config1 != config2
 
     def test_hash(self) -> None:
-        """Test that DecoderConfig is NOT hashable due to metadata dict field."""
-        config = DecoderConfig(
+        """Test that DecoderConfig is hashable for JAX static arguments."""
+        config1 = DecoderConfig(
             name="test",
             hidden_dims=(128,),
             activation="relu",
             latent_dim=32,
             output_shape=(28, 28, 1),
         )
-        # Cannot be hashed due to dict field (metadata)
-        with pytest.raises(TypeError, match="unhashable type"):
-            hash(config)
+        config2 = DecoderConfig(
+            name="test",
+            hidden_dims=(128,),
+            activation="relu",
+            latent_dim=32,
+            output_shape=(28, 28, 1),
+            metadata={"run": 2},
+        )
+        assert hash(config1) == hash(config2)
+        assert config1 == config2
 
 
 class TestDecoderConfigInheritance:

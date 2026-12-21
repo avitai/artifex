@@ -62,17 +62,24 @@ class TestGeneratorConfigBasics:
             config.latent_dim = 200  # type: ignore
 
     def test_hash(self) -> None:
-        """Test that GeneratorConfig is NOT hashable due to metadata dict field."""
-        config = GeneratorConfig(
+        """Test that GeneratorConfig is hashable for JAX static arguments."""
+        config1 = GeneratorConfig(
             name="hash_test",
             latent_dim=100,
             output_shape=(28, 28, 1),
             hidden_dims=(256,),
             activation="relu",
         )
-        # Cannot be hashed due to dict field (metadata)
-        with pytest.raises(TypeError, match="unhashable type"):
-            hash(config)
+        config2 = GeneratorConfig(
+            name="hash_test",
+            latent_dim=100,
+            output_shape=(28, 28, 1),
+            hidden_dims=(256,),
+            activation="relu",
+            metadata={"run": 2},
+        )
+        assert hash(config1) == hash(config2)
+        assert config1 == config2
 
 
 class TestGeneratorConfigValidation:

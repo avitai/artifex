@@ -9,8 +9,12 @@ from substrax.math import safe_divide, safe_sqrt
 
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import DDPMConfig
+from artifex.generative_models.core.configuration.projection_config import (
+    CleanEstimateProjection,
+)
 from artifex.generative_models.core.sampling.guidance import ClassifierFreeGuidance
 from artifex.generative_models.core.sampling.inference import run_in_inference_mode
+from artifex.generative_models.core.sampling.projection import CleanEstimateProjector
 from artifex.generative_models.models.diffusion.base import DiffusionModel
 
 
@@ -103,6 +107,8 @@ class DDPMModel(DiffusionModel):
         x_t: jax.Array,
         t: jax.Array,
         predicted_noise: jax.Array,
+        *,
+        x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
     ) -> jax.Array:
         """Perform a single denoising step: x_{t-1} = f(x_t, t, noise).
 
@@ -110,11 +116,15 @@ class DDPMModel(DiffusionModel):
             x_t: Noisy input at timestep t
             t: Current timestep indices
             predicted_noise: Predicted noise from the model
+            x0_projection: Optional runtime clean-estimate projector overriding
+                ``self.config.x0_projection``.
 
         Returns:
             Denoised x_{t-1}
         """
-        pred_x0, _ = self._sampling_predictions(predicted_noise, x_t, t)
+        pred_x0, _ = self._sampling_predictions(
+            predicted_noise, x_t, t, x0_projection=x0_projection
+        )
 
         # Get posterior parameters
         posterior_mean, _, _ = self.q_posterior_mean_variance(pred_x0, x_t, t)
@@ -134,6 +144,7 @@ class DDPMModel(DiffusionModel):
         eta: float = 0.0,
         conditioning: Any | None = None,
         guidance: ClassifierFreeGuidance | None = None,
+        x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
     ) -> jax.Array:
         """Draw samples with DDPM's ancestral sampler or with strided DDIM.
 
@@ -150,6 +161,8 @@ class DDPMModel(DiffusionModel):
             conditioning: Optional conditioning of every step, one entry per sample
             guidance: Optional classifier-free guidance towards ``conditioning``; traced, so a
                 new scale compiles nothing
+            x0_projection: Optional runtime :class:`CleanEstimateProjector` or declarative
+                projection config overriding ``self.config.x0_projection`` for this draw
 
         Returns:
             Samples of shape ``(n_samples, *shape)``
@@ -159,7 +172,12 @@ class DDPMModel(DiffusionModel):
         """
         if scheduler == "ddpm":
             return super().sample(
-                n_samples, rngs=rngs, shape=shape, conditioning=conditioning, guidance=guidance
+                n_samples,
+                rngs=rngs,
+                shape=shape,
+                conditioning=conditioning,
+                guidance=guidance,
+                x0_projection=x0_projection,
             )
         if scheduler != "ddim":
             raise ValueError(f"Unknown scheduler: {scheduler}")
@@ -170,7 +188,14 @@ class DDPMModel(DiffusionModel):
         levels = self._ddim_levels(self.noise_steps if steps is None else steps)
         prediction_arguments = {"conditioning": conditioning, "guidance": guidance}
         return run_in_inference_mode(
-            draw_with_ddim, self, noise, key, levels, prediction_arguments, eta=eta
+            draw_with_ddim,
+            self,
+            noise,
+            key,
+            levels,
+            prediction_arguments,
+            eta=eta,
+            x0_projection=x0_projection,
         )
 
     def _ddim_levels(self, steps: int) -> jax.Array:
@@ -217,7 +242,7 @@ class DDPMModel(DiffusionModel):
             jnp.where(terminal_mask, ones, sqrt_alpha_prev),
         )
 
-    def _ddim_step_from_key(
+    def _ddim_step_from_key(  # noqa: PLR0913  # mirrors DDIM step args + x0_projection
         self,
         x_t: jax.Array,
         step_pair: tuple[jax.Array, jax.Array],
@@ -225,6 +250,7 @@ class DDPMModel(DiffusionModel):
         *,
         eta: float,
         step_key: jax.Array | None,
+        x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
     ) -> jax.Array:
         """Execute one singularity-safe DDIM transition using an explicit step PRNG key."""
         t, t_prev = step_pair
@@ -233,7 +259,9 @@ class DDPMModel(DiffusionModel):
             t_prev, x_t.shape, x_t.dtype
         )
 
-        pred_x0, pred_eps = self._sampling_predictions(model_output, x_t, t)
+        pred_x0, pred_eps = self._sampling_predictions(
+            model_output, x_t, t, x0_projection=x0_projection
+        )
 
         ratio_prev = jnp.maximum(safe_divide(one_minus_alpha_t_prev, one_minus_alpha_t), 0.0)
         ratio_step = jnp.maximum(
@@ -262,6 +290,7 @@ class DDPMModel(DiffusionModel):
         eta: float = 0.0,
         *,
         rngs: nnx.Rngs | None = None,
+        x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
     ) -> jax.Array:
         """Single DDIM step."""
         step_key: jax.Array | None = None
@@ -274,6 +303,7 @@ class DDPMModel(DiffusionModel):
             predicted_noise,
             eta=eta,
             step_key=step_key,
+            x0_projection=x0_projection,
         )
 
     def __call__(

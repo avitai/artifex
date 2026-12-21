@@ -313,7 +313,7 @@ class TestCNN:
         )
 
         assert len(cnn.layers) == 2
-        assert cnn.hidden_dims.get_value() == [32, 64]
+        assert cnn.hidden_dims == [32, 64]
 
     def test_forward_pass(self, rngs):
         """Test CNN forward pass."""
@@ -561,8 +561,8 @@ class TestOptimizations:
             rngs=rngs,
         )
 
-        # Check that precision is stored as Variable
-        assert module.precision is None or isinstance(module.precision, nnx.Variable)
+        # Precision is a static attribute, not an nnx.Variable
+        assert module.precision is None or isinstance(module.precision, jax.lax.Precision)
 
     def test_mlp_parameter_counting(self, rngs):
         """Test MLP parameter counting functionality."""

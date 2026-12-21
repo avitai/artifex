@@ -29,6 +29,10 @@ from artifex.generative_models.core.configuration import (
 )
 from artifex.generative_models.core.noise_schedule import create_noise_schedule
 from artifex.generative_models.models.diffusion.base import DiffusionModel
+from artifex.generative_models.models.diffusion.consistency import (
+    ConsistencyConfig,
+    ConsistencyModel,
+)
 from artifex.generative_models.models.diffusion.ddim import DDIMModel
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel
 from artifex.generative_models.models.diffusion.guidance import (
@@ -38,7 +42,10 @@ from artifex.generative_models.models.diffusion.guidance import (
 from artifex.generative_models.models.diffusion.latent import LDMModel
 from artifex.generative_models.models.diffusion.score import ScoreDiffusionModel
 from artifex.generative_models.models.diffusion.stable_diffusion import StableDiffusionModel
-from artifex.generative_models.models.diffusion.stable_diffusion_pipeline import DDPMScheduler
+from artifex.generative_models.models.diffusion.stable_diffusion_pipeline import (
+    DDPMScheduler,
+    StableDiffusionPipeline,
+)
 
 
 class _InjectedTrajectoryBackbone(nnx.Module):
@@ -1224,3 +1231,178 @@ class TestCleanEstimateProjection:
             reference_64 = _projected_64(*inputs_64)
             kappa = mixed_condition_number(_projected_64, *inputs_64)
         assert_forward_error(projected, reference_64, condition=kappa, what="projected score")
+
+    def test_call_time_clean_estimate_projector_receives_t_and_sigma_across_samplers(self) -> None:
+        """Call-time CleanEstimateProjector overrides config and receives matching-shape (t, sigma)."""
+        seen_shapes: list[tuple[tuple[int, ...], tuple[int, ...]]] = []
+
+        def _schedule_aware_projector(
+            x0: jax.Array,
+            *,
+            t: jax.Array | None = None,
+            sigma: jax.Array | None = None,
+        ) -> jax.Array:
+            assert sigma is not None
+            if t is not None:
+                assert t.shape == sigma.shape
+                seen_shapes.append((tuple(t.shape), tuple(sigma.shape)))
+                factor = 1.0 / (1.0 + sigma.astype(x0.dtype) + 0.01 * t.astype(x0.dtype))
+            else:
+                seen_shapes.append(((), tuple(sigma.shape)))
+                factor = 1.0 / (1.0 + sigma.astype(x0.dtype))
+            while factor.ndim < x0.ndim:
+                factor = factor[..., None]
+            return jnp.clip(x0 * factor, -0.5, 0.5)
+
+        # Use non-square shape (4, 3) with B=2 (B != last dim) to catch any broadcasting corruption,
+        # and configure a wider StaticThresholdConfig to prove the call-time override wins.
+        ddpm_cfg = DDPMConfig(
+            name="ddpm_call_proj",
+            backbone=None,
+            noise_schedule=_schedule_config(num_timesteps=5),
+            input_shape=(4, 3),
+            prediction_type="x0",
+            x0_projection=StaticThresholdConfig(min_value=-10.0, max_value=10.0),
+        )
+        ddpm = DDPMModel(ddpm_cfg, rngs=nnx.Rngs(0), backbone=_ConstantBackbone(25.0))
+        ddpm_samples = nnx.jit(
+            lambda m: m.sample(2, rngs=nnx.Rngs(1), x0_projection=_schedule_aware_projector)
+        )(ddpm)
+        assert ddpm_samples.shape == (2, 4, 3)
+        assert (
+            float(jnp.max(jnp.abs(ddpm_samples)))
+            <= 0.5 * float(ddpm.posterior_mean_coef1[0]) + 1e-6
+        )
+
+        # DiffusionModel.p_sample also forwards call-time x0_projection.
+        x_zero = jnp.zeros((2, 4, 3), dtype=jnp.float32)
+        t_zero = jnp.zeros((2,), dtype=jnp.int32)
+        p_sampled = ddpm.p_sample(
+            jnp.full_like(x_zero, 25.0),
+            x_zero,
+            t_zero,
+            x0_projection=_schedule_aware_projector,
+        )
+        assert (
+            float(jnp.max(jnp.abs(p_sampled))) <= 0.5 * float(ddpm.posterior_mean_coef1[0]) + 1e-6
+        )
+
+        ddim_cfg = DDIMConfig(
+            name="ddim_call_proj",
+            backbone=None,
+            noise_schedule=_schedule_config(num_timesteps=10),
+            input_shape=(4, 3),
+            prediction_type="x0",
+            eta=0.0,
+            num_inference_steps=4,
+        )
+        ddim = DDIMModel(ddim_cfg, rngs=nnx.Rngs(0), backbone=_ConstantBackbone(25.0))
+        ddim_samples = nnx.jit(
+            lambda m: m.sample(
+                2, steps=4, eta=0.0, rngs=nnx.Rngs(2), x0_projection=_schedule_aware_projector
+            )
+        )(ddim)
+        assert ddim_samples.shape == (2, 4, 3)
+        assert float(jnp.max(jnp.abs(ddim_samples))) < 10.0
+
+        score_cfg = ScoreDiffusionConfig(
+            name="score_call_proj",
+            backbone=None,
+            noise_schedule=_schedule_config(num_timesteps=8),
+            input_shape=(4, 3),
+        )
+        score_model = ScoreDiffusionModel(
+            score_cfg, rngs=nnx.Rngs(2), backbone=_ConstantBackbone(0.0)
+        )
+        score_samples = score_model.sample(
+            2, rngs=nnx.Rngs(3), num_steps=4, x0_projection=_schedule_aware_projector
+        )
+        assert score_samples.shape == (2, 4, 3)
+        assert bool(jnp.all(jnp.isfinite(score_samples)))
+
+        consistency_cfg = ConsistencyConfig(
+            sigma_min=0.01,
+            sigma_max=1.0,
+        )
+        consistency = ConsistencyModel(_ConstantBackbone(25.0), consistency_cfg)
+        cons_samples = consistency.sample(
+            2,
+            shape=(4, 3),
+            key=jax.random.key(5),
+            x0_projection=_schedule_aware_projector,
+        )
+        assert cons_samples.shape == (2, 4, 3)
+        assert float(jnp.max(jnp.abs(cons_samples))) <= 0.5 + 1e-6
+
+        scheduler = DDPMScheduler(num_train_timesteps=10)
+        sample = jnp.zeros((2, 4, 3))
+        model_output = (sample - jnp.sqrt(scheduler.alphas_cumprod[0]) * 25.0) / jnp.sqrt(
+            1.0 - scheduler.alphas_cumprod[0]
+        )
+        stepped = scheduler.step(model_output, 0, sample, x0_projection=_schedule_aware_projector)
+        beta_prod = 1.0 - scheduler.alphas_cumprod[0]
+        x0_coeff = float(scheduler.betas[0] / beta_prod)
+        assert float(jnp.max(jnp.abs(stepped))) <= 0.5 * x0_coeff + 1e-6
+
+        sd_cfg = StableDiffusionConfig(
+            name="sd_call_proj",
+            backbone=UNet2DConditionBackboneConfig(
+                name="sd_unet",
+                hidden_dims=(8,),
+                in_channels=2,
+                out_channels=2,
+                cross_attention_dim=8,
+                num_heads=2,
+                num_res_blocks=1,
+                attention_levels=(0,),
+                time_embedding_dim=8,
+            ),
+            noise_schedule=_schedule_config(num_timesteps=8),
+            encoder=EncoderConfig(
+                name="sd_enc",
+                input_shape=(16, 16, 3),
+                latent_dim=2,
+                hidden_dims=(8,),
+                activation="silu",
+            ),
+            decoder=DecoderConfig(
+                name="sd_dec",
+                latent_dim=2,
+                output_shape=(16, 16, 3),
+                hidden_dims=(8,),
+                activation="silu",
+            ),
+            input_shape=(16, 16, 3),
+            text_embedding_dim=8,
+            text_max_length=4,
+            vocab_size=16,
+            guidance_scale=1.0,
+            use_guidance=False,
+        )
+        sd_pipeline = StableDiffusionPipeline(sd_cfg, rngs=nnx.Rngs(7))
+        pipe_seen: list[tuple[tuple[int, ...], tuple[int, ...]]] = []
+
+        def _pipe_projector(
+            x0: jax.Array,
+            *,
+            t: jax.Array | None = None,
+            sigma: jax.Array | None = None,
+        ) -> jax.Array:
+            assert t is not None and sigma is not None
+            assert t.shape == sigma.shape == ()
+            pipe_seen.append((tuple(t.shape), tuple(sigma.shape)))
+            return jnp.clip(x0, -0.5, 0.5)
+
+        images = sd_pipeline.generate_from_text(
+            jnp.ones((1, 4), dtype=jnp.int32),
+            num_inference_steps=2,
+            guidance_scale=1.0,
+            height=16,
+            width=16,
+            rngs=nnx.Rngs(8),
+            x0_projection=_pipe_projector,
+        )
+        assert images.shape == (1, 4, 4, 3)
+        assert bool(jnp.all(jnp.isfinite(images)))
+        assert len(pipe_seen) == 2
+        assert seen_shapes

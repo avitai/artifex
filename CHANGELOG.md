@@ -9,8 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added the runtime-checkable `CleanEstimateProjector` protocol (`__call__(x0, *, t=None, sigma=None)`)
+  and threaded optional call-time `x0_projection` overrides through `project_clean_estimate`,
+  `DiffusionModel`, `DDPMModel`, `DDIMModel`, `ScoreDiffusionModel`, `ConsistencyModel`,
+  `DDPMScheduler`, and `StableDiffusionPipeline`.
 - Forwarded Flax NNX's `normalize_qk: bool = False` option on `PerceiverCrossAttentionConfig`,
   `PerceiverResamplerConfig`, `PerceiverConfig`, `DiTBlock`, and `DiffusionTransformer`.
+
+### Changed
+
+- Made `BaseConfig` and its pure-dataclass subclasses hashable by excluding non-functional
+  `metadata` from hashing and equality (`hash=False, compare=False`) while preserving
+  serialization (`to_dict`/`from_dict`/`to_yaml`/`from_yaml`).
+- Moved stored `self.rngs` from `GenerativeModule` down to `GenerativeModel`, kept
+  `GenerativeModule.precision` static, and stored `CNN` structural hyperparameters
+  (`hidden_dims`, `dropout_rate`, `use_transpose`, `use_batch_norm`, `use_depthwise_separable`,
+  `groups`) as static Python attributes instead of `nnx.Variable`/`nnx.Cache`.
+- Updated `AutoregressiveModel._get_rng_key` to validate explicit JAX PRNG keys via
+  `substrax.rng.require_key` alongside explicit `nnx.Rngs` stream lookup.
 
 ### Fixed
 

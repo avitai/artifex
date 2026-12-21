@@ -254,6 +254,7 @@ def test_the_target_check_holds_inside_jit_and_vmap(name: str) -> None:
 def test_the_package_exports() -> None:
     assert sorted(sampling.__all__) == [
         "ClassifierFreeGuidance",
+        "CleanEstimateProjector",
         "decode_tokens",
         "effective_sample_size",
         "euler_maruyama_step",

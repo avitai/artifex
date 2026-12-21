@@ -223,19 +223,16 @@ class TestBaseConfig:
         loaded = BaseConfig.from_yaml(yaml_path)
         assert isinstance(loaded.tags, tuple)
 
-    def test_hash_not_supported_with_dict_fields(self):
-        """Test that configs with dict fields are not hashable.
+    def test_hashable_ignores_non_functional_metadata(self):
+        """Test that BaseConfig is hashable for JAX static args while preserving metadata."""
+        config1 = BaseConfig(name="test", tags=("a", "b"), metadata={"run": 1})
+        config2 = BaseConfig(name="test", tags=("a", "b"), metadata={"run": 2})
 
-        This is expected and acceptable - configs are for configuration,
-        not for use as dict keys or in sets. The metadata field is a dict,
-        making the config unhashable. This follows the same pattern as
-        image-reconstruction repo.
-        """
-        config1 = BaseConfig(name="test", tags=("a", "b"))
-
-        # Cannot hash configs with dict fields (metadata)
-        with pytest.raises(TypeError, match="unhashable type"):
-            hash(config1)
+        assert hash(config1) == hash(config2)
+        assert config1 == config2
+        assert config1.metadata == {"run": 1}
+        assert config2.metadata == {"run": 2}
+        assert {config1: "value"}[config2] == "value"
 
     def test_equality(self):
         """Test equality comparison of configs."""

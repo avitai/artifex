@@ -135,7 +135,7 @@ class BaseConfig(ConfigDocument):
     name: str
     description: str = ""
     tags: tuple[str, ...] = ()  # Tuple, not list! (immutable)
-    metadata: dict[str, Any] = dataclasses.field(default_factory=dict)
+    metadata: dict[str, Any] = dataclasses.field(default_factory=dict, hash=False, compare=False)
 
     def __post_init__(self) -> None:
         """Validate base configuration.

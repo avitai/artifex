@@ -10,7 +10,10 @@ from artifex.generative_models.core.configuration import (
     DynamicThresholdConfig,
     StaticThresholdConfig,
 )
-from artifex.generative_models.core.sampling import project_clean_estimate
+from artifex.generative_models.core.sampling import (
+    CleanEstimateProjector,
+    project_clean_estimate,
+)
 
 
 def _estimates() -> jax.Array:
@@ -142,3 +145,80 @@ def test_the_gradient_of_a_static_threshold_is_its_indicator() -> None:
     )(x0)
 
     np.testing.assert_array_equal(gradient, (jnp.abs(x0) < 1.0).astype(x0.dtype))
+
+
+def test_clean_estimate_projector_protocol_forwards_t_and_sigma_under_transforms() -> None:
+    """Callable projectors satisfy CleanEstimateProjector and compose with jit, vmap, and grad."""
+
+    class _AnnealedScaleProjector:
+        def __call__(
+            self,
+            x0: jax.Array,
+            *,
+            t: jax.Array | None = None,
+            sigma: jax.Array | None = None,
+        ) -> jax.Array:
+            assert t is not None and sigma is not None
+            weight = (1.0 / (1.0 + sigma + 0.5 * t)).astype(x0.dtype)
+            while weight.ndim < x0.ndim:
+                weight = weight[..., None]
+            return x0 * weight
+
+    projector = _AnnealedScaleProjector()
+    assert isinstance(projector, CleanEstimateProjector)
+
+    x0 = _estimates()
+    t = jnp.array([0.25, 0.75], dtype=jnp.float32)
+    sigma = jnp.array([0.5, 1.5], dtype=jnp.float32)
+
+    with jax.enable_x64(True):
+        x0_64 = x0.astype(jnp.float64)
+        t_64 = t.astype(jnp.float64)
+        sigma_64 = sigma.astype(jnp.float64)
+
+        def _project_64(x_in: jax.Array, t_in: jax.Array, s_in: jax.Array) -> jax.Array:
+            return x_in * (1.0 / (1.0 + s_in + 0.5 * t_in))[:, None, None]
+
+        expected_64 = _project_64(x0_64, t_64, sigma_64)
+        kappa = mixed_condition_number(_project_64, x0_64, t_64, sigma_64)
+        expected_grad_64 = jnp.broadcast_to(
+            (1.0 / (1.0 + sigma_64 + 0.5 * t_64))[:, None, None], x0.shape
+        )
+
+    eager = project_clean_estimate(x0, projector, t=t, sigma=sigma)
+    compiled = jax.jit(project_clean_estimate, static_argnums=1)(x0, projector, t=t, sigma=sigma)
+    assert_forward_error(eager, expected_64, condition=kappa, what="callable projector eager")
+    assert_forward_error(compiled, expected_64, condition=kappa, what="callable projector jit")
+
+    # Analytical gradient wrt x0 equals the broadcast weight factor.
+    grad_x0 = jax.grad(lambda x: jnp.sum(project_clean_estimate(x, projector, t=t, sigma=sigma)))(
+        x0
+    )
+    assert_forward_error(
+        grad_x0, expected_grad_64, condition=kappa, what="callable projector gradient"
+    )
+
+    # vmap over leading batch of (x0, t, sigma).
+    mapped = jax.vmap(lambda x, tt, ss: project_clean_estimate(x, projector, t=tt, sigma=ss))(
+        jnp.stack([x0, 2.0 * x0]),
+        jnp.stack([t, t]),
+        jnp.stack([sigma, sigma]),
+    )
+    assert_forward_error(mapped[0], expected_64, condition=kappa, what="callable projector vmap[0]")
+    assert_forward_error(
+        mapped[1], 2.0 * expected_64, condition=kappa, what="callable projector vmap[1]"
+    )
+
+
+@pytest.mark.parametrize("dtype", [jnp.float16, jnp.bfloat16, jnp.float32])
+def test_projections_trace_cleanly_under_strict_dtype_and_debug_nans(dtype: jnp.dtype) -> None:
+    """Built-in projections preserve input dtype under strict promotion and debug_nans."""
+    x0 = _estimates().astype(dtype)
+    with jax.debug_nans(True), jax.numpy_dtype_promotion("strict"):
+        for config in (
+            StaticThresholdConfig(min_value=-1.0, max_value=1.0),
+            DynamicThresholdConfig(percentile=95.0),
+        ):
+            out = project_clean_estimate(x0, config)
+            assert out.dtype == dtype
+            assert bool(jnp.all(jnp.isfinite(out)))

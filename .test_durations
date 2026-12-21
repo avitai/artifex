@@ -7117,7 +7117,7 @@
   "tests/unit/core/configuration/test_base_dataclass.py::TestBaseConfig::test_from_dict_minimal": 0.001,
   "tests/unit/core/configuration/test_base_dataclass.py::TestBaseConfig::test_from_dict_returns_exact_subclass_type": 0.002,
   "tests/unit/core/configuration/test_base_dataclass.py::TestBaseConfig::test_from_yaml_nonexistent_file_raises": 0.001,
-  "tests/unit/core/configuration/test_base_dataclass.py::TestBaseConfig::test_hash_not_supported_with_dict_fields": 0.001,
+  "tests/unit/core/configuration/test_base_dataclass.py::TestBaseConfig::test_hashable_ignores_non_functional_metadata": 0.001,
   "tests/unit/core/configuration/test_base_dataclass.py::TestBaseConfig::test_immutable_frozen_dataclass": 0.001,
   "tests/unit/core/configuration/test_base_dataclass.py::TestBaseConfig::test_tags_are_tuple_immutable": 0.001,
   "tests/unit/core/configuration/test_base_dataclass.py::TestBaseConfig::test_to_dict": 0.001,

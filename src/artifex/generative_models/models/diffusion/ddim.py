@@ -7,8 +7,12 @@ import jax.numpy as jnp
 from flax import nnx
 
 from artifex.generative_models.core.configuration import DDIMConfig
+from artifex.generative_models.core.configuration.projection_config import (
+    CleanEstimateProjection,
+)
 from artifex.generative_models.core.sampling.guidance import ClassifierFreeGuidance
 from artifex.generative_models.core.sampling.inference import run_in_inference_mode
+from artifex.generative_models.core.sampling.projection import CleanEstimateProjector
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel
 
 
@@ -82,6 +86,7 @@ class DDIMModel(DDPMModel):
         eta: float | None = None,
         *,
         rngs: nnx.Rngs | None = None,
+        x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
     ) -> jax.Array:
         """Perform a single DDIM sampling step.
 
@@ -92,6 +97,8 @@ class DDIMModel(DDPMModel):
             predicted_noise: Raw model prediction (epsilon, x_0, or v per ``prediction_type``)
             eta: DDIM interpolation parameter (0=deterministic, 1=DDPM)
             rngs: Optional RNG streams overriding the model-owned RNGs
+            x0_projection: Optional runtime clean-estimate projector overriding
+                ``self.config.x0_projection``
 
         Returns:
             Sample at timestep t_prev
@@ -104,6 +111,7 @@ class DDIMModel(DDPMModel):
             predicted_noise,
             eta=eta_value,
             rngs=rngs,
+            x0_projection=x0_projection,
         )
 
     # PLR0913: the count every model's sample takes, then the options of strided DDIM sampling.
@@ -118,6 +126,7 @@ class DDIMModel(DDPMModel):
         eta: float | None = None,
         conditioning: Any | None = None,
         guidance: ClassifierFreeGuidance | None = None,
+        x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
     ) -> jax.Array:
         """Draw samples with DDIM (the default) or with DDPM's ancestral sampler.
 
@@ -134,6 +143,8 @@ class DDIMModel(DDPMModel):
             conditioning: Optional conditioning of every step, one entry per sample
             guidance: Optional classifier-free guidance towards ``conditioning``; traced, so a
                 new scale compiles nothing
+            x0_projection: Optional runtime :class:`CleanEstimateProjector` or declarative
+                projection config overriding ``self.config.x0_projection`` for this draw
 
         Returns:
             Samples of shape ``(n_samples, *shape)``
@@ -147,6 +158,7 @@ class DDIMModel(DDPMModel):
             eta=self.eta if eta is None else eta,
             conditioning=conditioning,
             guidance=guidance,
+            x0_projection=x0_projection,
         )
 
     def _ddim_levels(self, steps: int) -> jax.Array:
