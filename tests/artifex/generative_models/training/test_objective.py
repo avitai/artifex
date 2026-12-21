@@ -371,7 +371,7 @@ class TestGenericTrainer:
         model = _extended(TinyVAE(rngs=nnx.Rngs(0)), {"learned": _learned()})
         state = _trainer(model, _vae().create_loss_fn()).checkpoint_state()
         assert len(jax.tree.leaves(state["model"])) == len(_leaves(model))
-        assert state["extensions"] == {}
+        assert "extensions" not in state
 
     def test_an_extension_cannot_take_the_objective_entry(self) -> None:
         model, objective = TinyVAE(rngs=nnx.Rngs(0)), _vae().create_loss_fn()

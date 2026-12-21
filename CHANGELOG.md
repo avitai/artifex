@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.25] - 2026-12-21
+
 ### Added
 
 - Added the runtime-checkable `CleanEstimateProjector` protocol (`__call__(x0, *, t=None, sigma=None)`)
@@ -16,8 +18,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Forwarded Flax NNX's `normalize_qk: bool = False` option on `PerceiverCrossAttentionConfig`,
   `PerceiverResamplerConfig`, `PerceiverConfig`, `DiTBlock`, and `DiffusionTransformer`.
 
+### Breaking
+
+- `Trainer.checkpoint_state` now omits the `"extensions"` item (and stateless extensions with zero
+  pytree leaves) when no trainer extension or objective holds state, aligning with Orbax V1's
+  non-empty checkpointable contract in `substrax>=0.1.47`. `Trainer.apply_checkpoint_state`
+  validates required keys (including `"extensions"` and its entries whenever stateful extensions
+  or a stateful objective are registered) before updating live state.
+- Removed unused `Distribution._safe_log` and `Distribution._safe_div` wrappers from
+  `artifex.generative_models.core.distributions.base` in favor of `substrax.math.safe_log` and
+  `substrax.math.safe_divide`.
+
 ### Changed
 
+- Updated Avitai sibling dependencies to closed patch ranges (`substrax>=0.1.47,<0.1.48`,
+  `calibrax>=0.1.35,<0.1.36`, `datarax>=0.1.23,<0.1.24`) and aligned minimum runtime floors with
+  the `jax>=0.12.1`, `optax>=0.2.9`, `orbax-checkpoint>=0.12.13` stack.
+- Migrated `maximum_mean_discrepancy` in `artifex.generative_models.core.losses.divergence` to
+  delegate all kernels (`rbf`, `linear`, `polynomial`) to `calibrax.metrics.functional.divergence.mmd`
+  with `calibrax.metrics.kernels.GaussianKernel` and `PolynomialKernel`.
 - Made `BaseConfig` and its pure-dataclass subclasses hashable by excluding non-functional
   `metadata` from hashing and equality (`hash=False, compare=False`) while preserving
   serialization (`to_dict`/`from_dict`/`to_yaml`/`from_yaml`).

@@ -18,7 +18,16 @@ from artifex.generative_models.extensions.base import Extension
 from artifex.generative_models.training.trainer import Trainer
 
 
-ITEMS = {"model", "optimizer", "rng", "extensions"}
+BASE_ITEMS = {"model", "optimizer", "rng"}
+ITEMS_WITH_EXTENSIONS = BASE_ITEMS | {"extensions"}
+
+
+class _StatefulExtension(Extension):
+    """Extension carrying a mutable NNX variable so checkpointing exercises extension state."""
+
+    def __init__(self, config: ExtensionConfig, *, rngs: nnx.Rngs | None = None) -> None:
+        super().__init__(config, rngs=rngs)
+        self.counter = nnx.Variable(jnp.asarray(0))
 
 
 def objective(model, batch, rng, step):
@@ -65,16 +74,20 @@ DATA = {"x": jnp.ones((8, 2)), "y": jnp.ones((8, 1))}
 @pytest.mark.parametrize("with_extension", [False, True])
 def test_detached_restore_then_apply_preserves_next_training_step(tmp_path, with_extension):
     """Inspect the record without mutation, then resume the exact optimizer trajectory."""
-    extension = Extension(ExtensionConfig(name="test"), rngs=nnx.Rngs(7))
+    extension = _StatefulExtension(ExtensionConfig(name="test"), rngs=nnx.Rngs(7))
     trainer = build_trainer(
         tmp_path / "native", extensions={"test": extension} if with_extension else {}
     )
     trainer.train_step(BATCH)
+    if with_extension:
+        extension.counter[...] = 5
     saved = trainer.checkpoint_state()
-    assert set(saved) == ITEMS
+    assert set(saved) == (ITEMS_WITH_EXTENSIONS if with_extension else BASE_ITEMS)
     with OrbaxCheckpointStore(tmp_path / "composed") as store:
         store.save(1, saved, extra={"request": "expected"})
         trainer.train_step(BATCH)
+        if with_extension:
+            extension.counter[...] = 9
         expected_next = trainer.checkpoint_state()
         checkpoint = store.restore(1, templates=trainer.checkpoint_state())
         assert checkpoint.metadata.extra["request"] == "expected"
@@ -82,14 +95,129 @@ def test_detached_restore_then_apply_preserves_next_training_step(tmp_path, with
         assert_same(trainer.checkpoint_state(), expected_next)
         trainer.apply_checkpoint_state(checkpoint.items, step=checkpoint.step)
     assert trainer.step == 1
+    if with_extension:
+        assert int(extension.counter[...]) == 5
     assert_same(trainer.checkpoint_state(), saved)
     trainer.train_step(BATCH)
+    if with_extension:
+        extension.counter[...] = 9
     assert_same(trainer.checkpoint_state(), expected_next)
     trainer.save_checkpoint()
     trainer.train_step(BATCH)
     trainer.load_checkpoint(step=2)
     assert trainer.step == 2
     assert_same(trainer.checkpoint_state(), expected_next)
+
+
+def test_stateless_extension_is_omitted_from_checkpoint_items(tmp_path):
+    """Extensions with zero NNX leaves are omitted so Orbax V1 never sees empty items."""
+    stateless = Extension(ExtensionConfig(name="stateless"), rngs=nnx.Rngs(7))
+    trainer = build_trainer(tmp_path / "ckpt", extensions={"stateless": stateless})
+    trainer.train_step(BATCH)
+    assert set(trainer.checkpoint_state()) == BASE_ITEMS
+    trainer.save_checkpoint()
+    trainer.train_step(BATCH)
+    trainer.load_checkpoint(step=1)
+    assert trainer.step == 1
+
+
+def test_mixed_stateful_and_stateless_extensions_checkpoint_only_stateful(tmp_path):
+    """Only extensions carrying leaves appear under ``extensions`` and round-trip cleanly."""
+    stateful = _StatefulExtension(ExtensionConfig(name="stateful"), rngs=nnx.Rngs(7))
+    stateless = Extension(ExtensionConfig(name="stateless"), rngs=nnx.Rngs(11))
+    trainer = build_trainer(
+        tmp_path / "ckpt", extensions={"stateful": stateful, "stateless": stateless}
+    )
+    trainer.train_step(BATCH)
+    stateful.counter[...] = 42
+    state = trainer.checkpoint_state()
+    assert set(state) == ITEMS_WITH_EXTENSIONS
+    assert set(state["extensions"]) == {"stateful"}
+    trainer.save_checkpoint()
+    stateful.counter[...] = 99
+    trainer.train_step(BATCH)
+    trainer.load_checkpoint(step=1)
+    assert trainer.step == 1
+    assert int(stateful.counter[...]) == 42
+
+
+def test_stateful_and_leafless_objectives_round_trip_checkpoints(tmp_path):
+    """Objectives with leaves are checkpointed; leaf-less objective caches are omitted."""
+
+    class _StatefulObjective(nnx.Module):
+        def __init__(self) -> None:
+            self.calls = nnx.Variable(jnp.asarray(0))
+
+        def __call__(self, model, batch, rng, step):
+            del rng, step
+            self.calls[...] = self.calls[...] + 1
+            loss = jnp.mean(jnp.square(model(batch["x"]) - batch["y"]))
+            return loss, {"loss": loss}
+
+    class _LeaflessObjective(nnx.Module):
+        def __init__(self) -> None:
+            self.empty_cache = nnx.Cache(None)
+
+        def __call__(self, model, batch, rng, step):
+            del rng, step
+            loss = jnp.mean(jnp.square(model(batch["x"]) - batch["y"]))
+            return loss, {"loss": loss}
+
+    stateful_obj = _StatefulObjective()
+    stateful_trainer = Trainer(
+        nnx.Linear(2, 1, rngs=nnx.Rngs(3)),
+        config(tmp_path / "stateful_obj"),
+        loss_fn=stateful_obj,
+    )
+    stateful_trainer.train_step(BATCH)
+    assert set(stateful_trainer.checkpoint_state()) == ITEMS_WITH_EXTENSIONS
+    assert set(stateful_trainer.checkpoint_state()["extensions"]) == {"objective"}
+    stateful_trainer.save_checkpoint()
+    stateful_trainer.train_step(BATCH)
+    assert int(stateful_obj.calls[...]) == 2
+    stateful_trainer.load_checkpoint(step=1)
+    assert stateful_trainer.step == 1
+    assert int(stateful_obj.calls[...]) == 1
+
+    leafless_obj = _LeaflessObjective()
+    leafless_trainer = Trainer(
+        nnx.Linear(2, 1, rngs=nnx.Rngs(3)),
+        config(tmp_path / "leafless_obj"),
+        loss_fn=leafless_obj,
+    )
+    leafless_trainer.train_step(BATCH)
+    assert set(leafless_trainer.checkpoint_state()) == BASE_ITEMS
+    leafless_trainer.save_checkpoint()
+    leafless_trainer.train_step(BATCH)
+    leafless_trainer.load_checkpoint(step=1)
+    assert leafless_trainer.step == 1
+
+
+def test_apply_checkpoint_state_fails_fast_when_required_extension_missing(tmp_path):
+    """Missing ``extensions`` or stateful extension entry raises KeyError without mutation."""
+    stateful = _StatefulExtension(ExtensionConfig(name="stateful"), rngs=nnx.Rngs(7))
+    trainer = build_trainer(tmp_path / "ckpt", extensions={"stateful": stateful})
+    trainer.train_step(BATCH)
+    stateful.counter[...] = 7
+    before = jax.tree.map(jnp.array, trainer.checkpoint_state())
+
+    trainer.train_step(BATCH)
+    stateful.counter[...] = 13
+    current = jax.tree.map(jnp.array, trainer.checkpoint_state())
+
+    missing_extensions = {k: v for k, v in before.items() if k != "extensions"}
+    with pytest.raises(KeyError, match="extensions"):
+        trainer.apply_checkpoint_state(missing_extensions, step=1)
+    assert trainer.step == 2
+    assert int(stateful.counter[...]) == 13
+    assert_same(trainer.checkpoint_state(), current)
+
+    missing_entry = {**before, "extensions": {}}
+    with pytest.raises(KeyError, match="stateful"):
+        trainer.apply_checkpoint_state(missing_entry, step=1)
+    assert trainer.step == 2
+    assert int(stateful.counter[...]) == 13
+    assert_same(trainer.checkpoint_state(), current)
 
 
 def test_save_checkpoint_writes_the_items_and_names_artifex_as_the_producer(tmp_path):
@@ -102,7 +230,7 @@ def test_save_checkpoint_writes_the_items_and_names_artifex_as_the_producer(tmp_
     assert path.is_relative_to(tmp_path / "ckpt")
     with OrbaxCheckpointStore(tmp_path / "ckpt") as store:
         metadata = store.read_metadata(1)
-    assert set(metadata.items) == ITEMS
+    assert set(metadata.items) == BASE_ITEMS
     assert metadata.step == 1
     assert metadata.producer is not None
     assert (metadata.producer.name, metadata.producer.version) == (

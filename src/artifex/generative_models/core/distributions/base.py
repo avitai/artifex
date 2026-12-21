@@ -162,18 +162,6 @@ class Distribution(nnx.Module):
         return kl_value
 
     @staticmethod
-    def _safe_log(x: jax.Array, eps: float | None = None) -> jax.Array:
-        eps_value = float(jnp.finfo(x.dtype).eps) if eps is None else eps
-        return jnp.log(jnp.maximum(x, eps_value))
-
-    @staticmethod
-    def _safe_div(
-        numerator: jax.Array, denominator: jax.Array, eps: float | None = None
-    ) -> jax.Array:
-        eps_value = float(jnp.finfo(denominator.dtype).eps) if eps is None else eps
-        return numerator / jnp.maximum(denominator, eps_value)
-
-    @staticmethod
     def _materialize_leaf(value: Any) -> Any:
         if hasattr(value, "get_value"):
             return value.get_value()
