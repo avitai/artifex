@@ -764,12 +764,13 @@ class TestUNet2DConditionJITCompatibility:
         small floating-point differences (1e-7 to 5e-6) during backward passes
         through multiple attention layers when non-deterministic mode is enabled.
         """
-        xla_flags = parse_xla_flags(os.environ.get("XLA_FLAGS", ""))
-        if xla_flags.get("--xla_gpu_deterministic_ops") != "true":
-            pytest.skip(
-                "Test requires deterministic GPU operations for strict gradient reproducibility. "
-                "Run: XLA_FLAGS=--xla_gpu_deterministic_ops=true pytest tests/... --no-cov"
-            )
+        if jax.default_backend() == "gpu":
+            xla_flags = parse_xla_flags(os.environ.get("XLA_FLAGS", ""))
+            if xla_flags.get("--xla_gpu_deterministic_ops") != "true":
+                pytest.skip(
+                    "GPU test requires --xla_gpu_deterministic_ops=true for strict gradient "
+                    "reproducibility. Run: XLA_FLAGS=--xla_gpu_deterministic_ops=true pytest ..."
+                )
 
         rngs = nnx.Rngs(0)
         unet = UNet2DCondition(
