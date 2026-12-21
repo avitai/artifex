@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.26] - 2026-12-21
+
 ### Added
 
 - `artifex.generative_models.models.flow.flow_matching` and
@@ -25,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Updated sibling dependency pins to closed ranges `substrax>=0.1.49,<0.1.50`,
+  `calibrax>=0.1.36,<0.1.37`, and `datarax>=0.1.24,<0.1.25`.
+- Enabled CPU execution of `TestUNet2DConditionJITCompatibility.test_jit_gradient_computation`
+  (restricting the `--xla_gpu_deterministic_ops` guard to GPU backends) and replaced the skipped
+  2-GPU toy `pmap` test with a 2-device emulated-CPU `jax.make_mesh` + `NamedSharding` `UNet`
+  SPMD test.
 - `.github/actions/setup-artifex/action.yml`, `.github/workflows/build-verification.yml`,
   `.github/workflows/upstream-compat.yml`, `.github/workflows/{ci,codspeed,examples-nightly}.yml`,
   `deploy/modal_app.py`, `pyproject.toml`: bump pinned `uv` to `0.13.4` (including pinned
