@@ -849,4 +849,14 @@ source_url = "https://github.com/avitai/artifex/blob/main"
 "examples/generative_models/vae/multi_beta_vae_benchmark_demo.py" = "R560: the suite calls the VAE with rngs (F1.3 VAE)"
 
 [tool.uv]
+# 7-day cooldown on external PyPI dependencies so new upstream releases settle before
+# lockfile promotions; internal Avitai packages remain at zero cooldown below.
+exclude-newer = "7 days"
 python-preference = "only-managed"
+required-version = ">=0.13.4"
+
+[tool.uv.exclude-newer-package]
+avitai-artifex = false
+calibrax = false
+datarax = false
+substrax = false

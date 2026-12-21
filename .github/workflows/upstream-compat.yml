@@ -20,6 +20,42 @@ env:
   UNIT_TEST_SHARDS: 12
 
 jobs:
+  fresh-pypi-install:
+    name: Fresh PyPI wheel install (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Artifex
+        uses: ./.github/actions/setup-artifex
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache-suffix: upstream-fresh-${{ matrix.python-version }}
+          linux-editable-target: ".[dev]"
+
+      - name: Build wheel
+        run: uv build --wheel
+
+      - name: Install wheel unpinned from PyPI and verify import
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv venv "$RUNNER_TEMP/fresh"
+          # Explicitly bypass [tool.uv] exclude-newer so this canary measures what an
+          # external user installing from PyPI today receives.
+          VIRTUAL_ENV="$RUNNER_TEMP/fresh" uv pip install --refresh --exclude-newer false dist/*.whl
+          "$RUNNER_TEMP/fresh/bin/python" scripts/require_python.py ${{ matrix.python-version }}
+          "$RUNNER_TEMP/fresh/bin/python" - <<'PY'
+          from artifex import generative_models
+
+          print(generative_models.__file__)
+          PY
+
   latest-jax-stack:
     name: Latest jax, flax, optax and orbax-checkpoint (shard ${{ matrix.group }})
     runs-on: ubuntu-latest

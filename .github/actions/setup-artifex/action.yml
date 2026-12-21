@@ -39,7 +39,7 @@ runs:
       uses: astral-sh/setup-uv@v10.2.0
       with:
         prune-cache: true
-        version: "0.12.21"
+        version: "0.13.4"
         enable-cache: true
         cache-suffix: ${{ inputs.cache-suffix }}
 
@@ -103,7 +103,9 @@ runs:
         # `uv pip install --upgrade <name>` alone does not hold the installed packages' bounds;
         # reinstalling the editable target resolves the upgrade with all of its requirements.
         if [[ -n "$UPGRADE_PACKAGES" ]]; then
-          upgrade_args=()
+          # Bypass [tool.uv] exclude-newer so the weekly upstream-compat canary tests
+          # the newest releases PyPI serves today.
+          upgrade_args=(--exclude-newer false)
           for package in $UPGRADE_PACKAGES; do
             upgrade_args+=(--upgrade-package "$package")
           done
