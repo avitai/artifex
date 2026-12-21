@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `artifex.generative_models.models.flow.flow_matching` and
+  `artifex.generative_models.core.sampling.sde`: added optional
+  `x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None` support to
+  `FlowMatchingModel.integrate` (and forwarded from `FlowMatchingModel.sample`) and
+  `sde_sampling` (with optional `sigma_fn`), matching `DiffusionModel` projection semantics under
+  `jax.numpy_dtype_promotion("strict")` and `jax.debug_nans(True)`.
+
 ### Fixed
 
 - `DDPMModel._ddim_step_from_key`: eliminate pure-`float32` catastrophic cancellation in the DDIM

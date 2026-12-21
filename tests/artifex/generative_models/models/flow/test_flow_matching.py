@@ -12,7 +12,10 @@ import pytest
 from flax import nnx
 from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
-from artifex.generative_models.core.configuration import FlowMatchingConfig
+from artifex.generative_models.core.configuration import (
+    FlowMatchingConfig,
+    StaticThresholdConfig,
+)
 from artifex.generative_models.core.sampling import ClassifierFreeGuidance
 from artifex.generative_models.core.sampling.ode import rk4_step
 from artifex.generative_models.models.flow import FlowLogProbConfig, FlowMatchingModel
@@ -792,3 +795,127 @@ class TestFlowTrainerExtensions:
 
         with pytest.raises(Exception, match="Sinkhorn OT coupling did not converge"):
             jax.block_until_ready(jitted_loss(model, {"x": x1}, key))
+
+
+class TestFlowMatchingCleanEstimateProjection:
+    """Verify runtime and declarative x0_projection on FlowMatchingModel.integrate and sample."""
+
+    @pytest.mark.parametrize("solver", ["euler", "midpoint", "rk4"])
+    def test_integrate_and_sample_enforce_clean_estimate_projection(self, solver: str) -> None:
+        """Both StaticThresholdConfig and callable CleanEstimateProjector enforce feasibility."""
+        with jax.enable_x64(True), jax.numpy_dtype_promotion("strict"), jax.debug_nans(True):
+            model = FlowMatchingModel(
+                FlowMatchingConfig(
+                    name=f"proj_{solver}",
+                    input_shape=(3,),
+                    solver=solver,
+                    num_steps=8,
+                ),
+                _LinearDilationBackbone(alpha=1.5),
+            )
+            x_init = jnp.array([[2.0, -3.0, 0.5], [-1.5, 4.0, -2.5]], dtype=jnp.float64)
+
+            # Declarative StaticThresholdConfig enforces box bounds on terminal sample.
+            box_cfg = StaticThresholdConfig(min_value=-0.75, max_value=0.75)
+            out_box = model.integrate(x_init, x0_projection=box_cfg)
+            assert out_box.shape == x_init.shape
+            assert out_box.dtype == jnp.float64
+            assert bool(jnp.all(out_box >= -0.75 - 1e-12))
+            assert bool(jnp.all(out_box <= 0.75 + 1e-12))
+
+            # Runtime CleanEstimateProjector receives (B,) t and sigma = 1 - t and enforces sum == 1.
+            seen_shapes: list[tuple[tuple[int, ...], tuple[int, ...]]] = []
+
+            def hyperplane_proj(
+                x0: jax.Array,
+                *,
+                t: jax.Array | None = None,
+                sigma: jax.Array | None = None,
+            ) -> jax.Array:
+                assert t is not None and sigma is not None
+                seen_shapes.append((t.shape, sigma.shape))
+                # Verify sigma == 1 - t along the linear flow path: any discrepancy shifts
+                # target away from 1.0 and fails assert_forward_error below.
+                one = jnp.ones((), dtype=x0.dtype)
+                diff = jnp.max(jnp.abs(sigma - (one - t)))
+                target = one + diff
+                shift = (jnp.sum(x0, axis=-1, keepdims=True) - target) / jnp.asarray(
+                    x0.shape[-1], dtype=x0.dtype
+                )
+                return x0 - shift
+
+            out_hp = model.integrate(x_init, x0_projection=hyperplane_proj)
+            assert seen_shapes and all(s == ((2,), (2,)) for s in seen_shapes)
+            assert_forward_error(
+                jnp.sum(out_hp, axis=-1),
+                jnp.ones((2,), dtype=jnp.float64),
+                condition=10.0,
+                what=f"flow x0_projection hyperplane sum ({solver})",
+            )
+
+            # reverse=True with x0_projection stays finite and preserves shape/dtype without
+            # terminal projection overwriting the reversed endpoint.
+            out_rev = model.integrate(x_init, reverse=True, x0_projection=box_cfg)
+            assert out_rev.shape == x_init.shape
+            assert bool(jnp.all(jnp.isfinite(out_rev)))
+
+            # Single-step integration with prediction_type="noise" + x0_projection has both
+            # endpoints singular and must take one interior step (no double-step or 1/eps blowup).
+            class _ConstNoiseBackbone(nnx.Module):
+                def __call__(self, x: jax.Array, t: jax.Array, **_kw: Any) -> jax.Array:
+                    one = jnp.ones((), dtype=x.dtype)
+                    tb = t.reshape((x.shape[0],) + (1,) * (x.ndim - 1))
+                    # Choose noise eps = x_t - t * v_const (v_const = 1) with small perturbation.
+                    return x - tb * (one - jnp.asarray(1e-3, dtype=x.dtype))
+
+            noise_model = FlowMatchingModel(
+                FlowMatchingConfig(
+                    name=f"noise_1step_{solver}",
+                    input_shape=(2,),
+                    prediction_type="noise",
+                    solver=solver,
+                    num_steps=1,
+                ),
+                _ConstNoiseBackbone(),
+            )
+            z0 = jnp.zeros((1, 2), dtype=jnp.float64)
+            id_proj = lambda x0, *, t=None, sigma=None: x0
+            out_1_fwd = noise_model.integrate(z0, x0_projection=id_proj)
+            out_1_rev = noise_model.integrate(z0, reverse=True, x0_projection=id_proj)
+            assert_forward_error(
+                out_1_fwd,
+                jnp.full((1, 2), 0.999, dtype=jnp.float64),
+                condition=10.0,
+                what=f"noise num_steps=1 forward ({solver})",
+            )
+            assert_forward_error(
+                out_1_rev,
+                jnp.full((1, 2), -0.999, dtype=jnp.float64),
+                condition=10.0,
+                what=f"noise num_steps=1 reverse ({solver})",
+            )
+
+            # sample() forwards x0_projection cleanly; nnx.jit + reverse-mode grad stay finite.
+            drawn = model.sample(
+                2,
+                rngs=nnx.Rngs(sample=jax.random.key(9)),
+                x0_projection=box_cfg,
+            )
+            assert bool(jnp.all(drawn >= -0.75 - 1e-12))
+            assert bool(jnp.all(drawn <= 0.75 + 1e-12))
+
+            @nnx.jit
+            def jitted_integrate(m: FlowMatchingModel, z: jax.Array) -> jax.Array:
+                return m.integrate(z, x0_projection=hyperplane_proj)
+
+            assert_forward_error(
+                jnp.sum(jitted_integrate(model, x_init), axis=-1),
+                jnp.ones((2,), dtype=jnp.float64),
+                condition=10.0,
+                what=f"nnx.jit flow x0_projection ({solver})",
+            )
+
+            grad_x = jax.grad(
+                lambda z: jnp.sum(model.integrate(z, x0_projection=hyperplane_proj) ** 2)
+            )(x_init)
+            assert bool(jnp.all(jnp.isfinite(grad_x)))

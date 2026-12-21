@@ -73,8 +73,11 @@ def project_clean_estimate(
     with jax.numpy_dtype_promotion("standard"):
         work_dtype = jnp.promote_types(x0.dtype, jnp.float32)
     working = x0.astype(work_dtype)
-    threshold = jnp.percentile(
-        jnp.abs(working), projection.percentile, axis=sample_axes, keepdims=True
-    )
+    if not sample_axes:
+        threshold = jnp.abs(working)
+    else:
+        threshold = jnp.percentile(
+            jnp.abs(working), projection.percentile, axis=sample_axes, keepdims=True
+        )
     threshold = jnp.maximum(threshold, jnp.ones((), dtype=work_dtype))
     return (jnp.clip(working, -threshold, threshold) / threshold).astype(x0.dtype)
