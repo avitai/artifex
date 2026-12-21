@@ -12,6 +12,7 @@ on:
       - 'docs/**'
       - 'mkdocs.yml'
       - 'pyproject.toml'
+      - 'uv.lock'
       - 'src/artifex/**'
       - 'scripts/validate_docs.py'
       - '.github/actions/setup-artifex/action.yml'
@@ -23,6 +24,7 @@ on:
       - 'docs/**'
       - 'mkdocs.yml'
       - 'pyproject.toml'
+      - 'uv.lock'
       - 'src/artifex/**'
       - 'scripts/validate_docs.py'
       - '.github/actions/setup-artifex/action.yml'
@@ -49,7 +51,7 @@ jobs:
         uses: ./.github/actions/setup-artifex
         with:
           python-version: '3.12'
-          cache-suffix: docs-py311
+          cache-suffix: docs-py312
           linux-editable-target: ".[docs]"
 
       - name: Validate documentation contract

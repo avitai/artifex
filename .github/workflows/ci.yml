@@ -20,7 +20,7 @@ env:
 jobs:
   already_tested:
     name: Tree already tested
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     # The action reads the merged pull request and its checks; a private repository's token
     # reads them only with these, and naming them keeps a public one working if it turns private.
     permissions:
@@ -32,7 +32,7 @@ jobs:
       skip: ${{ steps.compare.outputs.skip }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # A merge repeats the pull request; a manual run is asked for. When this step does not run
       # the output is empty, which every consumer reads as "test it". The compare lives in
@@ -41,14 +41,14 @@ jobs:
       - name: Compare this tree with the pull request that produced it
         id: compare
         if: github.event_name == 'push'
-        uses: avitai/substrax/.github/actions/already-tested@a61235ad7f851081efca508285b660a9d7f921ea
+        uses: avitai/substrax/.github/actions/already-tested@c085aa3ba397546bee6bcec9bd14f001a8b59360
 
   # The examples, run as substrax's example guide runs them: on a pull request the examples the
   # change reaches, on any other event every example. [tool.substrax.examples] pending examples
   # are skipped with their reasons, never run. Pinned by commit (substrax v0.1.38).
   examples:
     needs: [already_tested]
-    uses: avitai/substrax/.github/workflows/examples.yml@0f76b2b120c95570b9f4018c2f27903d08faa421
+    uses: avitai/substrax/.github/workflows/examples.yml@c085aa3ba397546bee6bcec9bd14f001a8b59360
     with:
       already-tested: ${{ needs.already_tested.outputs.skip }}
 
