@@ -283,3 +283,37 @@ class TestDDIM:
             condition=2.0,
             what="DDIM reverse encoding step t=0->1",
         )
+
+        # Exercise eta=1.0 (ratio_prev, ratio_step, dir_radicand, sigma_t) at t=1->0.
+        step_key = jax.random.key(3)
+        stoch_f32 = model._ddim_step_from_key(x_t, (t1, t0), pred_eps, eta=1.0, step_key=step_key)
+        stoch_det_part_f32 = model._ddim_step_from_key(
+            x_t, (t1, t0), pred_eps, eta=1.0, step_key=None
+        )
+        noise_64 = np.asarray(
+            jax.random.normal(step_key, x_t.shape, dtype=jnp.float32), dtype=np.float64
+        )
+        ratio_prev_64 = one_minus_64[0] / one_minus_64[1]
+        ratio_step_64 = (one_minus_64[1] - one_minus_64[0]) / alphas_cumprod_64[0]
+        sigma_t_64 = np.sqrt(ratio_prev_64 * ratio_step_64)
+        dir_coeff_64 = np.sqrt(max(one_minus_64[0] - sigma_t_64**2, 0.0))
+        expected_stoch_det = np.sqrt(alphas_cumprod_64[0]) * x0_from_t1 + dir_coeff_64 * eps_64
+        expected_stoch = expected_stoch_det + sigma_t_64 * noise_64
+        assert_forward_error(
+            stoch_det_part_f32,
+            expected_stoch_det,
+            condition=4.0,
+            what="DDIM stochastic direction term (eta=1.0, t=1->0)",
+        )
+        assert_forward_error(
+            stoch_f32,
+            expected_stoch,
+            condition=4.0,
+            what="DDIM stochastic forward step (eta=1.0, t=1->0)",
+        )
+        assert_forward_error(
+            stoch_f32 - stoch_det_part_f32,
+            sigma_t_64 * noise_64,
+            condition=8.0,
+            what="DDIM posterior noise scale sigma_t * z (eta=1.0, t=1->0)",
+        )
