@@ -317,3 +317,62 @@ class TestDDIM:
             condition=8.0,
             what="DDIM posterior noise scale sigma_t * z (eta=1.0, t=1->0)",
         )
+
+    def test_ddim_high_timestep_eta_one_avoids_dir_coeff_cancellation(
+        self, ddim_config, rngs
+    ) -> None:
+        """At t=999->998 with eta=1.0 on a cosine schedule, dir_coeff stays accurate in float32."""
+        from dataclasses import replace
+
+        import numpy as np
+        from substrax.testing.accuracy import assert_forward_error
+
+        cosine_schedule = replace(
+            ddim_config.noise_schedule,
+            schedule_type="cosine",
+            num_timesteps=1000,
+        )
+        cosine_cfg = replace(ddim_config, noise_schedule=cosine_schedule)
+        model = DDIMModel(config=cosine_cfg, rngs=rngs)
+
+        x_t = jax.random.normal(jax.random.key(11), (2, 32, 32, 3), dtype=jnp.float32)
+        pred_eps = jax.random.normal(jax.random.key(12), x_t.shape, dtype=jnp.float32)
+        t_cur = jnp.full((2,), 999, dtype=jnp.int32)
+        t_prev = jnp.full((2,), 998, dtype=jnp.int32)
+
+        det_part_f32 = model._ddim_step_from_key(
+            x_t, (t_cur, t_prev), pred_eps, eta=1.0, step_key=None
+        )
+        step_key = jax.random.key(13)
+        full_f32 = model._ddim_step_from_key(
+            x_t, (t_cur, t_prev), pred_eps, eta=1.0, step_key=step_key
+        )
+
+        betas_64 = np.asarray(model.noise_schedule.betas, dtype=np.float64)
+        alphas_64 = np.cumprod(1.0 - betas_64)
+        oma_64 = 1.0 - alphas_64
+        x_64 = np.asarray(x_t, dtype=np.float64)
+        eps_64 = np.asarray(pred_eps, dtype=np.float64)
+        x0_64 = (x_64 - np.sqrt(oma_64[999]) * eps_64) / np.sqrt(alphas_64[999])
+        dir_64 = np.sqrt(
+            oma_64[998] * (alphas_64[999] / alphas_64[998]) * (oma_64[998] / oma_64[999])
+        )
+        sigma_64 = np.sqrt(
+            (oma_64[998] / oma_64[999]) * ((alphas_64[998] - alphas_64[999]) / alphas_64[998])
+        )
+        expected_det = np.sqrt(alphas_64[998]) * x0_64 + dir_64 * eps_64
+        noise_64 = np.asarray(
+            jax.random.normal(step_key, x_t.shape, dtype=jnp.float32), dtype=np.float64
+        )
+        assert_forward_error(
+            det_part_f32,
+            expected_det,
+            condition=2.0,
+            what="DDIM high-timestep deterministic direction (cosine, eta=1.0, t=999->998)",
+        )
+        assert_forward_error(
+            full_f32 - det_part_f32,
+            sigma_64 * noise_64,
+            condition=2.0,
+            what="DDIM high-timestep noise scale sigma_t * z (cosine, eta=1.0, t=999->998)",
+        )

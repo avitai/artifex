@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `DDPMModel._ddim_step_from_key`: eliminate pure-`float32` catastrophic cancellation in the DDIM
+  direction coefficient `(1 - alpha_t_prev) - sigma_t^2` via exact algebraic factorization and
+  complementary `alpha_t_prev - alpha_t` switching across high-noise timesteps (`t -> T - 1`,
+  `eta = 1.0`).
+
 ### Changed
 
 - `.github/actions/setup-artifex/action.yml`, `.github/workflows/build-verification.yml`,
