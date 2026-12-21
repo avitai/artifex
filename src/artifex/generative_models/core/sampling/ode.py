@@ -25,6 +25,20 @@ __all__ = [
 _SQRT3_OVER_6 = math.sqrt(3.0) / 6.0
 
 
+def _as_leaf_dtype(value: TimeScalar, leaf: jax.Array) -> jax.Array:
+    """Cast a scalar time/weight into ``leaf.dtype`` for strict dtype promotion."""
+    return jnp.asarray(value, dtype=leaf.dtype)
+
+
+def _scale_time(t: TimeScalar, dt: TimeScalar, factor: float) -> TimeScalar:
+    """Evaluate ``t + factor * dt`` preserving array dtype under strict promotion."""
+    if isinstance(t, jax.Array):
+        return t + jnp.asarray(factor, dtype=t.dtype) * jnp.asarray(dt, dtype=t.dtype)
+    if isinstance(dt, jax.Array):
+        return jnp.asarray(t, dtype=dt.dtype) + jnp.asarray(factor, dtype=dt.dtype) * dt
+    return t + factor * dt
+
+
 def euler_step(
     state: StateT,
     t: TimeScalar,
@@ -33,7 +47,7 @@ def euler_step(
 ) -> StateT:
     """Take one first-order explicit Euler step over a PyTree state."""
     vector_field = vector_field_fn(state, t)
-    return jax.tree.map(lambda s, k: s + dt * k, state, vector_field)
+    return jax.tree.map(lambda s, k: s + _as_leaf_dtype(dt, s) * k, state, vector_field)
 
 
 def midpoint_step(
@@ -43,11 +57,12 @@ def midpoint_step(
     vector_field_fn: Callable[[StateT, Any], StateT],
 ) -> StateT:
     """Take one second-order explicit midpoint (RK2) step over a PyTree state."""
-    half_dt = 0.5 * dt
     k1 = vector_field_fn(state, t)
-    mid_state = jax.tree.map(lambda s, d1: s + half_dt * d1, state, k1)
-    k2 = vector_field_fn(mid_state, t + half_dt)
-    return jax.tree.map(lambda s, d2: s + dt * d2, state, k2)
+    mid_state = jax.tree.map(
+        lambda s, d1: s + _as_leaf_dtype(0.5, s) * _as_leaf_dtype(dt, s) * d1, state, k1
+    )
+    k2 = vector_field_fn(mid_state, _scale_time(t, dt, 0.5))
+    return jax.tree.map(lambda s, d2: s + _as_leaf_dtype(dt, s) * d2, state, k2)
 
 
 def ralston3_step(
@@ -62,12 +77,24 @@ def ralston3_step(
     fourth-order local accuracy on a single boundary step whose right endpoint is singular.
     """
     k1 = vector_field_fn(state, t)
-    s2 = jax.tree.map(lambda s, d1: s + 0.5 * dt * d1, state, k1)
-    k2 = vector_field_fn(s2, t + 0.5 * dt)
-    s3 = jax.tree.map(lambda s, d2: s + 0.75 * dt * d2, state, k2)
-    k3 = vector_field_fn(s3, t + 0.75 * dt)
+    s2 = jax.tree.map(
+        lambda s, d1: s + _as_leaf_dtype(0.5, s) * _as_leaf_dtype(dt, s) * d1, state, k1
+    )
+    k2 = vector_field_fn(s2, _scale_time(t, dt, 0.5))
+    s3 = jax.tree.map(
+        lambda s, d2: s + _as_leaf_dtype(0.75, s) * _as_leaf_dtype(dt, s) * d2, state, k2
+    )
+    k3 = vector_field_fn(s3, _scale_time(t, dt, 0.75))
     return jax.tree.map(
-        lambda s, d1, d2, d3: s + dt * ((2.0 / 9.0) * d1 + (1.0 / 3.0) * d2 + (4.0 / 9.0) * d3),
+        lambda s, d1, d2, d3: (
+            s
+            + _as_leaf_dtype(dt, s)
+            * (
+                _as_leaf_dtype(2.0 / 9.0, s) * d1
+                + _as_leaf_dtype(1.0 / 3.0, s) * d2
+                + _as_leaf_dtype(4.0 / 9.0, s) * d3
+            )
+        ),
         state,
         k1,
         k2,
@@ -82,16 +109,23 @@ def rk4_step(
     vector_field_fn: Callable[[StateT, Any], StateT],
 ) -> StateT:
     """Take one fourth-order Runge-Kutta (RK4) step over a PyTree state."""
-    half_dt = 0.5 * dt
     k1 = vector_field_fn(state, t)
-    s2 = jax.tree.map(lambda s, d1: s + half_dt * d1, state, k1)
-    k2 = vector_field_fn(s2, t + half_dt)
-    s3 = jax.tree.map(lambda s, d2: s + half_dt * d2, state, k2)
-    k3 = vector_field_fn(s3, t + half_dt)
-    s4 = jax.tree.map(lambda s, d3: s + dt * d3, state, k3)
-    k4 = vector_field_fn(s4, t + dt)
+    s2 = jax.tree.map(
+        lambda s, d1: s + _as_leaf_dtype(0.5, s) * _as_leaf_dtype(dt, s) * d1, state, k1
+    )
+    k2 = vector_field_fn(s2, _scale_time(t, dt, 0.5))
+    s3 = jax.tree.map(
+        lambda s, d2: s + _as_leaf_dtype(0.5, s) * _as_leaf_dtype(dt, s) * d2, state, k2
+    )
+    k3 = vector_field_fn(s3, _scale_time(t, dt, 0.5))
+    s4 = jax.tree.map(lambda s, d3: s + _as_leaf_dtype(dt, s) * d3, state, k3)
+    k4 = vector_field_fn(s4, _scale_time(t, dt, 1.0))
     return jax.tree.map(
-        lambda s, d1, d2, d3, d4: s + (dt / 6.0) * (d1 + 2.0 * d2 + 2.0 * d3 + d4),
+        lambda s, d1, d2, d3, d4: (
+            s
+            + (_as_leaf_dtype(dt, s) / _as_leaf_dtype(6.0, s))
+            * (d1 + _as_leaf_dtype(2.0, s) * d2 + _as_leaf_dtype(2.0, s) * d3 + d4)
+        ),
         state,
         k1,
         k2,
@@ -129,25 +163,40 @@ def gauss_legendre2_step(
     a21 = 0.25 + _SQRT3_OVER_6
     a22 = 0.25
 
-    k1_curr = vector_field_fn(state, t + 0.5 * dt)
+    t1 = _scale_time(t, dt, c1)
+    t2 = _scale_time(t, dt, c2)
+    k1_curr = vector_field_fn(state, _scale_time(t, dt, 0.5))
     k2_curr = k1_curr
     for _ in range(num_picard_iters):
         stage1 = jax.tree.map(
-            lambda s, d1, d2: s + dt * (a11 * d1 + a12 * d2),
+            lambda s, d1, d2: (
+                s
+                + _as_leaf_dtype(dt, s)
+                * (_as_leaf_dtype(a11, s) * d1 + _as_leaf_dtype(a12, s) * d2)
+            ),
             state,
             k1_curr,
             k2_curr,
         )
         stage2 = jax.tree.map(
-            lambda s, d1, d2: s + dt * (a21 * d1 + a22 * d2),
+            lambda s, d1, d2: (
+                s
+                + _as_leaf_dtype(dt, s)
+                * (_as_leaf_dtype(a21, s) * d1 + _as_leaf_dtype(a22, s) * d2)
+            ),
             state,
             k1_curr,
             k2_curr,
         )
-        k1_curr = vector_field_fn(stage1, t + c1 * dt)
-        k2_curr = vector_field_fn(stage2, t + c2 * dt)
+        k1_curr = vector_field_fn(stage1, t1)
+        k2_curr = vector_field_fn(stage2, t2)
 
-    return jax.tree.map(lambda s, d1, d2: s + 0.5 * dt * (d1 + d2), state, k1_curr, k2_curr)
+    return jax.tree.map(
+        lambda s, d1, d2: s + _as_leaf_dtype(0.5, s) * _as_leaf_dtype(dt, s) * (d1 + d2),
+        state,
+        k1_curr,
+        k2_curr,
+    )
 
 
 def ode_sampling(
@@ -158,7 +207,7 @@ def ode_sampling(
     n_steps: int = 100,
     return_trajectory: bool = False,
 ) -> jax.Array | tuple[jax.Array, jax.Array]:
-    """Sample from a vector field using fixed-step ODE integration."""
+    """Sample from a vector field using fixed-step ``jax.lax.scan`` ODE integration."""
     t_start, t_end = t_span
     dt = (t_end - t_start) / n_steps
 
@@ -171,19 +220,18 @@ def ode_sampling(
     else:
         raise ValueError(f"Unknown method: {method}")
 
-    state = init_state
-    t = t_start
+    dtype = init_state.dtype
+    t_start_arr = jnp.asarray(t_start, dtype=dtype)
+    dt_arr = jnp.asarray(dt, dtype=dtype)
 
-    trajectory: jax.Array | None = None
-    if return_trajectory:
-        trajectory = jnp.zeros((n_steps + 1, *init_state.shape)).at[0].set(init_state)
+    def advance(state: jax.Array, index: jax.Array) -> tuple[jax.Array, jax.Array | None]:
+        time = t_start_arr + index.astype(dtype) * dt_arr
+        new_state = step_fn(state, time, dt_arr, vector_field_fn)
+        return new_state, (new_state if return_trajectory else None)
 
-    for i in range(n_steps):
-        state = step_fn(state, t, dt, vector_field_fn)
-        t = t + dt
-        if trajectory is not None:
-            trajectory = trajectory.at[i + 1].set(state)
+    final_state, later_states = jax.lax.scan(advance, init_state, jnp.arange(n_steps))
 
-    if trajectory is not None:
-        return trajectory, jnp.linspace(t_start, t_end, n_steps + 1)
-    return state
+    if later_states is not None:
+        trajectory = jnp.concatenate([init_state[None], later_states])
+        return trajectory, jnp.linspace(t_start, t_end, n_steps + 1, dtype=dtype)
+    return final_state

@@ -191,12 +191,13 @@ class LabelEmbedder(nnx.Module):
 class DiTBlock(nnx.Module):
     """Transformer block with adaptive layer norm (adaLN) for DiT."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913  # DiT block hyperparameters + rngs
         self,
         hidden_size: int,
         num_heads: int,
         mlp_ratio: float = 4.0,
         dropout_rate: float = 0.0,
+        normalize_qk: bool = False,
         *,
         rngs: nnx.Rngs,
     ):
@@ -207,6 +208,7 @@ class DiTBlock(nnx.Module):
             num_heads: Number of attention heads
             mlp_ratio: MLP hidden dimension ratio
             dropout_rate: Dropout rate
+            normalize_qk: Whether to apply QK LayerNorm inside self-attention
             rngs: Random number generators
         """
         super().__init__()
@@ -214,20 +216,21 @@ class DiTBlock(nnx.Module):
         self.num_heads = num_heads
 
         # Attention components
-        self.norm1 = nnx.LayerNorm(num_features=hidden_size, rngs=rngs)
+        self.norm1 = nnx.LayerNorm(num_features=hidden_size, use_fast_variance=False, rngs=rngs)
         self.attn = nnx.MultiHeadAttention(
             num_heads=num_heads,
             in_features=hidden_size,
             qkv_features=hidden_size,  # Explicitly set qkv features
             dropout_rate=dropout_rate,
             decode=False,
+            normalize_qk=normalize_qk,
             attention_fn=flash_dot_product_attention,
             keep_rngs=False,
             rngs=rngs,
         )
 
         # MLP components
-        self.norm2 = nnx.LayerNorm(num_features=hidden_size, rngs=rngs)
+        self.norm2 = nnx.LayerNorm(num_features=hidden_size, use_fast_variance=False, rngs=rngs)
         mlp_hidden_dim = int(hidden_size * mlp_ratio)
         self.mlp = nnx.Sequential(
             nnx.Linear(hidden_size, mlp_hidden_dim, rngs=rngs),
@@ -317,7 +320,9 @@ class FinalLayer(nnx.Module):
             rngs: Random number generators
         """
         super().__init__()
-        self.norm_final = nnx.LayerNorm(num_features=hidden_size, rngs=rngs)
+        self.norm_final = nnx.LayerNorm(
+            num_features=hidden_size, use_fast_variance=False, rngs=rngs
+        )
         self.linear = nnx.Linear(hidden_size, patch_size * patch_size * out_channels, rngs=rngs)
         self.adaLN_modulation = AdaptiveLayerNormModulation(
             AdaptiveLayerNormModulationConfig(
@@ -366,6 +371,7 @@ class DiffusionTransformer(nnx.Module):
         num_classes: int | None = None,
         dropout_rate: float = 0.0,
         learn_sigma: bool = False,
+        normalize_qk: bool = False,
         *,
         rngs: nnx.Rngs,
     ):
@@ -382,6 +388,7 @@ class DiffusionTransformer(nnx.Module):
             num_classes: Number of classes for conditional generation
             dropout_rate: Dropout rate
             learn_sigma: Whether to learn variance
+            normalize_qk: Whether to apply QK LayerNorm inside DiT blocks
             rngs: Random number generators
         """
         super().__init__()
@@ -427,6 +434,7 @@ class DiffusionTransformer(nnx.Module):
                     num_heads=num_heads,
                     mlp_ratio=mlp_ratio,
                     dropout_rate=dropout_rate,
+                    normalize_qk=normalize_qk,
                     rngs=rngs,
                 )
                 for _ in range(depth)

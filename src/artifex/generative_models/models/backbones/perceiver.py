@@ -73,6 +73,7 @@ class PerceiverCrossAttentionConfig(ConfigDocument):
         mlp_ratio: Feed-forward expansion factor.
         dropout_rate: Dropout probability.
         residual_query: Whether to add input queries across attention.
+        normalize_qk: Whether to apply QK LayerNorm inside cross-attention.
     """
 
     query_dim: int
@@ -83,6 +84,7 @@ class PerceiverCrossAttentionConfig(ConfigDocument):
     mlp_ratio: float = 4.0
     dropout_rate: float = 0.0
     residual_query: bool = True
+    normalize_qk: bool = False
 
     def __post_init__(self) -> None:
         """Validate cross-attention hyperparameters."""
@@ -121,8 +123,8 @@ class PerceiverCrossAttentionBlock(nnx.Module):
         self.residual_query = config.residual_query
         attn_dim = config.query_dim if config.qkv_features is None else config.qkv_features
         out_dim = config.query_dim if config.out_features is None else config.out_features
-        self.query_norm = nnx.LayerNorm(config.query_dim, rngs=rngs)
-        self.context_norm = nnx.LayerNorm(config.context_dim, rngs=rngs)
+        self.query_norm = nnx.LayerNorm(config.query_dim, use_fast_variance=False, rngs=rngs)
+        self.context_norm = nnx.LayerNorm(config.context_dim, use_fast_variance=False, rngs=rngs)
         self.cross_attn = nnx.MultiHeadAttention(
             num_heads=config.num_heads,
             in_features=config.query_dim,
@@ -131,6 +133,7 @@ class PerceiverCrossAttentionBlock(nnx.Module):
             out_features=out_dim,
             dropout_rate=config.dropout_rate,
             decode=False,
+            normalize_qk=config.normalize_qk,
             attention_fn=flash_dot_product_attention,
             keep_rngs=False,
             # Fresh block trains, matching nnx.Dropout and TransformerEncoderBlock;
@@ -141,7 +144,7 @@ class PerceiverCrossAttentionBlock(nnx.Module):
         self.dropout: nnx.Dropout | None = (
             nnx.Dropout(rate=config.dropout_rate) if config.dropout_rate > 0 else None
         )
-        self.ffn_norm = nnx.LayerNorm(out_dim, rngs=rngs)
+        self.ffn_norm = nnx.LayerNorm(out_dim, use_fast_variance=False, rngs=rngs)
         self.ffn = FeedForwardNetwork(
             in_features=out_dim,
             hidden_features=int(out_dim * config.mlp_ratio),
@@ -179,12 +182,16 @@ class PerceiverCrossAttentionBlock(nnx.Module):
             has_valid = jnp.any(mask_bool, axis=-1, keepdims=True)
             safe_mask = jnp.where(has_valid, mask_bool, jnp.ones_like(mask_bool))
             attn_mask: jax.Array | None = safe_mask[:, None, None, :]
+            # Pre-norm double-where prevents masked NaN/Inf tokens from poisoning LayerNorm
+            # statistics or leaking non-finite gradients through context_norm.
+            safe_context = jnp.where(mask_bool[..., None], context, jnp.zeros_like(context))
         else:
             has_valid = None
             attn_mask = None
+            safe_context = context
 
         q_norm = self.query_norm(queries)
-        ctx_norm = self.context_norm(context)
+        ctx_norm = self.context_norm(safe_context)
         attn_out = self.cross_attn(
             q_norm,
             ctx_norm,
@@ -217,6 +224,7 @@ class PerceiverResamplerConfig(ConfigDocument):
             along the key/value sequence axis in each layer (Flamingo, Alayrac
             et al. 2022, Algorithm 1). When ``False`` (default), attends to
             ``context`` only.
+        normalize_qk: Whether to apply QK LayerNorm inside cross-attention.
     """
 
     latent_dim: int
@@ -227,6 +235,7 @@ class PerceiverResamplerConfig(ConfigDocument):
     dropout_rate: float = 0.0
     residual_query: bool = True
     attend_to_latents: bool = False
+    normalize_qk: bool = False
 
     def __post_init__(self) -> None:
         """Validate resampler hyperparameters."""
@@ -266,6 +275,7 @@ class PerceiverResampler(nnx.Module):
             mlp_ratio=config.mlp_ratio,
             dropout_rate=config.dropout_rate,
             residual_query=config.residual_query,
+            normalize_qk=config.normalize_qk,
         )
         self.layers = nnx.List(
             [PerceiverCrossAttentionBlock(block_cfg, rngs=rngs) for _ in range(config.depth)]
@@ -290,16 +300,24 @@ class PerceiverResampler(nnx.Module):
         Returns:
             Updated latents of shape ``(B, M, latent_dim)``.
         """
-        ctx = self.context_proj(context) if self.context_proj is not None else context
+        if context_mask is not None:
+            ctx_mask_bool = jnp.asarray(context_mask, dtype=jnp.bool_)
+            # Sanitize masked context slots before context_proj so NaN/Inf padding cannot
+            # leak gradients into context_proj weights.
+            safe_context = jnp.where(ctx_mask_bool[..., None], context, jnp.zeros_like(context))
+        else:
+            ctx_mask_bool = None
+            safe_context = context
+        ctx = self.context_proj(safe_context) if self.context_proj is not None else safe_context
         latent_mask = (
             jnp.ones((latents.shape[0], latents.shape[1]), dtype=jnp.bool_)
-            if (self.config.attend_to_latents and context_mask is not None)
+            if (self.config.attend_to_latents and ctx_mask_bool is not None)
             else None
         )
         full_mask = (
-            jnp.concatenate([jnp.asarray(context_mask, dtype=jnp.bool_), latent_mask], axis=1)
-            if (context_mask is not None and latent_mask is not None)
-            else context_mask
+            jnp.concatenate([ctx_mask_bool, latent_mask], axis=1)
+            if (ctx_mask_bool is not None and latent_mask is not None)
+            else ctx_mask_bool
         )
 
         out = latents
@@ -331,6 +349,8 @@ class PerceiverConfig(ConfigDocument):
             skip from queries. When ``False`` (default), the decoder projects
             attention outputs to ``latent_dim`` before ``output_proj`` to avoid
             narrowing high-dimensional outputs through a small ``query_dim``.
+        normalize_qk: Whether to apply QK LayerNorm across encoder, processor,
+            and decoder attention layers.
     """
 
     input_dim: int
@@ -344,6 +364,7 @@ class PerceiverConfig(ConfigDocument):
     query_dim: int | None = None
     output_dim: int | None = None
     decoder_residual_query: bool = False
+    normalize_qk: bool = False
 
     def __post_init__(self) -> None:
         """Validate Perceiver IO hyperparameters."""
@@ -388,6 +409,7 @@ class Perceiver(nnx.Module):
                 mlp_ratio=config.mlp_ratio,
                 dropout_rate=config.dropout_rate,
                 residual_query=True,
+                normalize_qk=config.normalize_qk,
             ),
             rngs=rngs,
         )
@@ -399,6 +421,7 @@ class Perceiver(nnx.Module):
                 mlp_ratio=config.mlp_ratio,
                 dropout_rate=config.dropout_rate,
                 attention_dropout_rate=config.dropout_rate,
+                normalize_qk=config.normalize_qk,
                 pos_encoding_type="none",
                 rngs=rngs,
             )
@@ -421,6 +444,7 @@ class Perceiver(nnx.Module):
                     mlp_ratio=config.mlp_ratio,
                     dropout_rate=config.dropout_rate,
                     residual_query=config.decoder_residual_query,
+                    normalize_qk=config.normalize_qk,
                 ),
                 rngs=rngs,
             )

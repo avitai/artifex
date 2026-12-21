@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Forwarded Flax NNX's `normalize_qk: bool = False` option on `PerceiverCrossAttentionConfig`,
+  `PerceiverResamplerConfig`, `PerceiverConfig`, `DiTBlock`, and `DiffusionTransformer`.
+
+### Fixed
+
+- `artifex.generative_models.core.sampling.sde` and `ode`: preserved input `dtype` across
+  noise draws, time grids, and PyTree Runge-Kutta coefficients under
+  `jax.numpy_dtype_promotion("strict")`, and migrated `ode_sampling` from a Python loop to
+  `jax.lax.scan`.
+- `artifex.generative_models.core.layers.flash_attention` and `attention_backend`: preserved
+  size-1 broadcast axes when tiling `bias` and `mask` in `chunked_dot_product_attention`
+  (avoiding `O(B * H * Q * S)` expansion for broadcast biases/masks), added an inner
+  pre-addition `double-where` guard so masked `NaN`/`-inf` bias entries yield exact zero
+  gradients, and routed explicit chunked-attention and explicit-`precision` calls to the
+  portable XLA path instead of cuDNN.
+- `artifex.generative_models.models.backbones.perceiver`, `dit`, and
+  `core.layers.transformers`: added pre-norm and pre-`context_proj` masking in
+  `PerceiverCrossAttentionBlock` and `PerceiverResampler` to prevent masked `NaN`/`Inf`
+  gradient leakage, and set `use_fast_variance=False` across transformer, DiT, and Perceiver
+  `nnx.LayerNorm` layers for numerical stability on large-offset inputs.
+
 ## [0.1.24] - 2026-12-20
 
 ### Changed
