@@ -254,6 +254,7 @@ class DDPMModel(DiffusionModel):
     ) -> jax.Array:
         """Execute one singularity-safe DDIM transition using an explicit step PRNG key."""
         t, t_prev = step_pair
+        alpha_t = self._extract_into_tensor(self.alphas_cumprod, t, x_t.shape)
         one_minus_alpha_t = self._extract_into_tensor(self.one_minus_alphas_cumprod, t, x_t.shape)
         alpha_t_prev, one_minus_alpha_t_prev, sqrt_alpha_t_prev = self._prev_step_schedule_terms(
             t_prev, x_t.shape, x_t.dtype
@@ -264,13 +265,22 @@ class DDPMModel(DiffusionModel):
         )
 
         ratio_prev = jnp.maximum(safe_divide(one_minus_alpha_t_prev, one_minus_alpha_t), 0.0)
-        ratio_step = jnp.maximum(
-            safe_divide(one_minus_alpha_t - one_minus_alpha_t_prev, alpha_t_prev, fill_value=0.0),
-            0.0,
+        # Complementary-representation switching avoids catastrophic cancellation at both
+        # ends of the schedule (alpha_t_prev near 1 vs near 0) in pure float32.
+        alpha_delta = jnp.where(
+            alpha_t_prev > 0.5,
+            one_minus_alpha_t - one_minus_alpha_t_prev,
+            alpha_t_prev - alpha_t,
         )
+        ratio_step = jnp.maximum(safe_divide(alpha_delta, alpha_t_prev, fill_value=0.0), 0.0)
         sigma_t = eta * safe_sqrt(ratio_prev * ratio_step)
 
-        dir_radicand = jnp.maximum(one_minus_alpha_t_prev - jnp.square(sigma_t), 0.0)
+        # Exact algebraic factorization of (1 - alpha_t_prev) - sigma_t^2 avoids
+        # total float32 cancellation near t = T - 1 when eta = 1.
+        dir_factor = (1.0 - eta) * (1.0 + eta) + (eta * eta) * safe_divide(
+            alpha_t, alpha_t_prev
+        ) * ratio_prev
+        dir_radicand = jnp.maximum(one_minus_alpha_t_prev * dir_factor, 0.0)
         pred_dir = safe_sqrt(dir_radicand) * pred_eps
 
         if eta > 0.0 and step_key is not None:
