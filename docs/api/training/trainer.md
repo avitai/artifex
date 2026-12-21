@@ -160,13 +160,14 @@ def save_checkpoint(step: int | None = None) -> Path
 ```
 
 The step defaults to the trainer's current step. The checkpoint goes through
-substrax's Orbax store as four named items beside a metadata record that names
+substrax's Orbax store as named items beside a metadata record that names
 artifex as the producer:
 
 - `model`: the model state
 - `optimizer`: the optimizer state
 - `rng`: the RNG key
-- `extensions`: the state of `Trainer(extensions=...)` and of the objective
+- `extensions` (when any trainer extension or objective holds leaves): the state
+  of stateful `Trainer(extensions=...)` entries and of the objective
 
 Returns the directory of the saved checkpoint. If you want best-model
 checkpointing during training, use
@@ -201,10 +202,11 @@ Return the checkpoint items, for storing trainer state beside application state.
 def checkpoint_state() -> dict[str, Any]
 ```
 
-The items are `model`, `optimizer`, `rng` and `extensions`, as `save_checkpoint`
-writes them. The extensions in `model.extensions` are part of `model`. `extensions`
-holds the state of `Trainer(extensions=...)` and, in its entry `objective`, the
-state that only the objective holds. The outer dictionary is
+The items are `model`, `optimizer`, `rng`, and — when any trainer extension or
+objective holds leaves — `extensions`, as `save_checkpoint` writes them. The
+extensions in `model.extensions` are part of `model`. `extensions` holds the
+state of stateful `Trainer(extensions=...)` entries and, in its entry
+`objective`, the state that only the objective holds. The outer dictionary is
 new on every call, but the `model` and `extensions` entries are live `nnx.State`
 views whose Variables belong to the trainer: assigning to a leaf changes the
 trainer. Copy the leaves first when you need a detached snapshot:
@@ -238,9 +240,9 @@ with OrbaxCheckpointStore(directory) as store:
 ```
 
 The payload must come from a restore against `checkpoint_state()` as the
-templates; items beyond the trainer's four are left alone. The method applies
-entries one at a time and is not transactional: a malformed payload can leave
-the trainer partly updated.
+templates; extra application-owned items are left alone. Required top-level and
+extension keys are checked before mutating live state, though structural tree
+mismatches during `nnx.update` are not transactional.
 
 ## Design Notes
 

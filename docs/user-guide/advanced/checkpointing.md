@@ -125,8 +125,9 @@ record alone.
 ### Trainer Checkpoints
 
 `Trainer.save_checkpoint()` writes the model state, the optimizer state, the RNG
-key and every extension's state as the `model`, `optimizer`, `rng` and
-`extensions` items under the current step, and `Trainer.load_checkpoint(step=None)`
+key and (when any extension or objective holds leaves) the stateful extensions
+as the `model`, `optimizer`, `rng`, and optional `extensions` items under the
+current step, and `Trainer.load_checkpoint(step=None)`
 restores the latest (or a given) step into the live trainer. Both go through the
 same store under `checkpoint_dir`, which is the explicit directory, else
 `workdir/checkpoints`. A trainer given neither checkpoints nowhere: `train` saves

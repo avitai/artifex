@@ -14,6 +14,7 @@ from calibrax.metrics.functional.divergence import (
     reverse_kl_divergence as _calibrax_reverse_kl_divergence,
     wasserstein_1d as _calibrax_wasserstein_1d,
 )
+from calibrax.metrics.kernels import GaussianKernel, Kernel, PolynomialKernel
 from distrax import Distribution as DistraxDistribution
 
 
@@ -281,8 +282,9 @@ def maximum_mean_discrepancy(
     """Maximum Mean Discrepancy (MMD) between two distributions.
 
     MMD measures the distance between distributions using kernel methods.
-    For the RBF kernel, delegates to calibrax's unbiased MMD estimator.
-    Linear and polynomial kernels use a local biased estimator.
+    All supported kernels delegate to Calibrax's biased V-statistic MMD
+    estimator via ``calibrax.metrics.kernels`` (``GaussianKernel`` for
+    ``"rbf"`` and ``PolynomialKernel`` for ``"linear"`` and ``"polynomial"``).
 
     Args:
         predictions: Predicted samples [batch, num_samples, features]
@@ -295,36 +297,26 @@ def maximum_mean_discrepancy(
     Returns:
         MMD distance after specified reduction
 
+    Raises:
+        ValueError: If ``kernel_type`` is not one of ``'rbf'``, ``'linear'``,
+            or ``'polynomial'``.
+
     Example:
         >>> pred = jax.random.normal(jax.random.key(0), (2, 100, 5))
         >>> target = jax.random.normal(jax.random.key(1), (2, 100, 5))
         >>> maximum_mean_discrepancy(pred, target)
     """
+    kernel: Kernel
     if kernel_type == "rbf":
-        # Delegate RBF kernel to calibrax's unbiased MMD estimator
-        mmd_batch = jax.vmap(
-            lambda p, t: _calibrax_mmd(p, t, kernel="rbf", bandwidth=kernel_bandwidth)
-        )(predictions, targets)
-        return reduce_values(mmd_batch, weights=weights, reduction=reduction)
+        kernel = GaussianKernel(bandwidth=kernel_bandwidth)
+    elif kernel_type == "linear":
+        kernel = PolynomialKernel(degree=1, gamma=1.0, coef=0.0)
+    elif kernel_type == "polynomial":
+        kernel = PolynomialKernel(degree=2, gamma=1.0, coef=1.0)
+    else:
+        raise ValueError(f"Unknown kernel type: {kernel_type}")
 
-    # Linear and polynomial kernels: local biased estimator
-    def _compute_mmd_single(pred_b: jax.Array, target_b: jax.Array) -> jax.Array:
-        """Compute biased MMD for a single batch element."""
-        if kernel_type == "linear":
-            k_pp = jnp.matmul(pred_b, pred_b.T)
-            k_tt = jnp.matmul(target_b, target_b.T)
-            k_pt = jnp.matmul(pred_b, target_b.T)
-        elif kernel_type == "polynomial":
-            k_pp = (jnp.matmul(pred_b, pred_b.T) + 1) ** 2
-            k_tt = (jnp.matmul(target_b, target_b.T) + 1) ** 2
-            k_pt = (jnp.matmul(pred_b, target_b.T) + 1) ** 2
-        else:
-            raise ValueError(f"Unknown kernel type: {kernel_type}")
-
-        mmd_squared = jnp.mean(k_pp) + jnp.mean(k_tt) - 2 * jnp.mean(k_pt)
-        return jnp.sqrt(jnp.maximum(mmd_squared, 0.0))
-
-    mmd_batch = jax.vmap(_compute_mmd_single)(predictions, targets)
+    mmd_batch = jax.vmap(lambda p, t: _calibrax_mmd(p, t, kernel=kernel))(predictions, targets)
     return reduce_values(mmd_batch, weights=weights, reduction=reduction)
 
 

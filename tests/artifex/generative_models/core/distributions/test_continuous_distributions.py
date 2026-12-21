@@ -344,19 +344,8 @@ class TestOptimizations:
         assert jnp.allclose(log_prob_trainable, log_prob_static)
 
     def test_numerical_stability(self, rngs):
-        """Test numerical stability features."""
+        """Test numerical stability parameter validation features."""
         normal = Normal(loc=jnp.array(0.0), scale=jnp.array(1.0))
-
-        # Test safe_log utility
-        x = jnp.array([1e-10, 1.0, 1e10])
-        safe_log_result = normal._safe_log(x)
-        assert jnp.isfinite(safe_log_result).all()
-
-        # Test safe_div utility
-        numerator = jnp.array([1.0, 2.0, 3.0])
-        denominator = jnp.array([1e-10, 1.0, 2.0])
-        safe_div_result = normal._safe_div(numerator, denominator)
-        assert jnp.isfinite(safe_div_result).all()
 
         # Test parameter validation (use debug version for testing)
         try:

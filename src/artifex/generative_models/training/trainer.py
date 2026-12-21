@@ -75,6 +75,22 @@ def _require_state_only(extensions: dict[str, Extension]) -> None:
             raise ValueError(f"extension {name!r} is a callback: pass it in callbacks=")
 
 
+def _stateful_extension_entries(
+    extensions: dict[str, Extension],
+    loss_fn: Callable[..., Any],
+) -> dict[str, nnx.State]:
+    """Collect extension and objective states that hold at least one pytree leaf."""
+    entries: dict[str, nnx.State] = {}
+    for name, extension in extensions.items():
+        extension_state = nnx.state(extension)
+        if jax.tree.leaves(extension_state):
+            entries[name] = extension_state
+    held_by_objective = objective_state(loss_fn)
+    if jax.tree.leaves(held_by_objective):
+        entries[_OBJECTIVE_ENTRY] = held_by_objective
+    return entries
+
+
 class Trainer:
     """Low-level trainer for NNX-based generative models.
 
@@ -666,8 +682,9 @@ class Trainer:
     def checkpoint_state(self) -> dict[str, Any]:
         """Return the checkpoint items, for storing trainer state beside application state.
 
-        The items are substrax's ``model``, ``optimizer``, ``rng`` and ``extensions``,
-        as :meth:`save_checkpoint` writes them; the step is the record's. State that the
+        The items are substrax's ``model``, ``optimizer``, ``rng``, and — when any
+        trainer extension or objective holds leaves — ``extensions``, as
+        :meth:`save_checkpoint` writes them; the step is the record's. State that the
         objective holds and the model does not is the ``objective`` entry of
         ``extensions``. The outer dictionary is new on every call, but the ``model`` and
         ``extensions`` entries are live ``nnx.State`` views whose Variables belong to the
@@ -679,19 +696,18 @@ class Trainer:
         :meth:`apply_checkpoint_state`.
 
         Returns:
-            The checkpoint items: model, optimizer, RNG and extension state.
+            The checkpoint items: model, optimizer, RNG, and (when non-empty) extension state.
         """
         self._require_optimizer()
-        extensions = {name: nnx.state(ext) for name, ext in self.extensions.items()}
-        held_by_objective = objective_state(self.loss_fn)
-        if held_by_objective:
-            extensions[_OBJECTIVE_ENTRY] = held_by_objective
-        return {
+        extensions = _stateful_extension_entries(self.extensions, self.loss_fn)
+        state: dict[str, Any] = {
             "model": nnx.state(self.model),
             "optimizer": self.opt_state,
             "rng": self.rng,
-            "extensions": extensions,
         }
+        if extensions:
+            state["extensions"] = extensions
+        return state
 
     def _checkpoint_is_due(self) -> bool:
         """Whether the loop saves at this step: a directory is set and the cadence lands."""
@@ -771,13 +787,21 @@ class Trainer:
             payload: Checkpoint items restored against :meth:`checkpoint_state`.
             step: Checkpoint step the restored state belongs to.
         """
-        nnx.update(self.model, payload["model"])
+        model_state = payload["model"]
+        opt_state = payload["optimizer"]
+        rng = payload["rng"]
+        expected_extensions = _stateful_extension_entries(self.extensions, self.loss_fn)
+        restored_extensions: dict[str, Any] = {}
+        if expected_extensions:
+            extension_states = payload["extensions"]
+            restored_extensions = {name: extension_states[name] for name in expected_extensions}
+        nnx.update(self.model, model_state)
         objective = objective_module(self.loss_fn)
-        if objective is not None and objective_state(self.loss_fn):
-            nnx.update(objective, payload["extensions"][_OBJECTIVE_ENTRY])
-        self.opt_state = payload["optimizer"]
-        self.rng = payload["rng"]
-        for name, extension_state in payload["extensions"].items():
-            if name in self.extensions:
+        if _OBJECTIVE_ENTRY in restored_extensions and objective is not None:
+            nnx.update(objective, restored_extensions[_OBJECTIVE_ENTRY])
+        self.opt_state = opt_state
+        self.rng = rng
+        for name, extension_state in restored_extensions.items():
+            if name != _OBJECTIVE_ENTRY:
                 nnx.update(self.extensions[name], extension_state)
         self.step = step

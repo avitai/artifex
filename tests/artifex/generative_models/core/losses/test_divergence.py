@@ -7,10 +7,13 @@ import pytest
 from calibrax.metrics.functional.divergence import (
     js_divergence as calibrax_js_divergence,
     kl_divergence as calibrax_kl_divergence,
+    mmd as calibrax_mmd,
     reverse_kl_divergence as calibrax_reverse_kl_divergence,
     wasserstein_1d as calibrax_wasserstein_1d,
 )
+from calibrax.metrics.kernels import GaussianKernel, PolynomialKernel
 from distrax import Normal
+from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
 from artifex.generative_models.core.losses.divergence import (
     energy_distance,
@@ -257,6 +260,65 @@ class TestMaximumMeanDiscrepancy:
 
         with pytest.raises(ValueError, match="Unknown kernel type"):
             maximum_mean_discrepancy(samples, samples, kernel_type="unknown")
+
+    @pytest.mark.parametrize(
+        ("kernel_type", "kernel"),
+        [
+            ("rbf", GaussianKernel(bandwidth=1.5)),
+            ("linear", PolynomialKernel(degree=1, gamma=1.0, coef=0.0)),
+            ("polynomial", PolynomialKernel(degree=2, gamma=1.0, coef=1.0)),
+        ],
+    )
+    def test_all_kernels_match_calibrax_and_float64_reference(self, kernel_type, kernel):
+        """All MMD kernels should delegate to Calibrax and meet problem-conditioned accuracy."""
+        predictions = jnp.array(
+            [[[0.0, 1.0], [1.0, 0.25], [-0.5, 0.75]], [[2.0, 1.0], [3.0, 0.0], [1.5, -0.5]]],
+            dtype=jnp.float32,
+        )
+        targets = predictions + jnp.asarray(0.5, dtype=jnp.float32)
+
+        with jax.numpy_dtype_promotion("strict"), jax.debug_nans(True):
+            result = maximum_mean_discrepancy(
+                predictions,
+                targets,
+                kernel_type=kernel_type,
+                kernel_bandwidth=1.5,
+                reduction="none",
+            )
+            identical = maximum_mean_discrepancy(
+                predictions,
+                predictions,
+                kernel_type=kernel_type,
+                kernel_bandwidth=1.5,
+                reduction="none",
+            )
+            identical_grad = jax.grad(
+                lambda x: maximum_mean_discrepancy(
+                    x,
+                    predictions,
+                    kernel_type=kernel_type,
+                    kernel_bandwidth=1.5,
+                )
+            )(predictions)
+
+        with jax.enable_x64(True):
+            p64 = predictions.astype(jnp.float64)
+            t64 = targets.astype(jnp.float64)
+            expected = jax.vmap(lambda p, t: calibrax_mmd(p, t, kernel=kernel))(p64, t64)
+            kappa = mixed_condition_number(
+                lambda p, t: jax.vmap(lambda a, b: calibrax_mmd(a, b, kernel=kernel))(p, t),
+                p64,
+                t64,
+            )
+
+        assert_forward_error(
+            result,
+            expected,
+            condition=kappa,
+            what=f"maximum_mean_discrepancy({kernel_type})",
+        )
+        assert jnp.all(identical == 0.0)
+        assert jnp.isfinite(identical_grad).all()
 
 
 class TestEnergyDistance:
