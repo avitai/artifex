@@ -129,6 +129,7 @@ class DiffusionModel(GenerativeModel):
         self.alphas = self.noise_schedule.alphas
         self.alphas_cumprod = self.noise_schedule.alphas_cumprod
         self.alphas_cumprod_prev = self.noise_schedule.alphas_cumprod_prev
+        self.one_minus_alphas_cumprod = self.noise_schedule.one_minus_alphas_cumprod
         self.sqrt_alphas_cumprod = self.noise_schedule.sqrt_alphas_cumprod
         self.sqrt_one_minus_alphas_cumprod = self.noise_schedule.sqrt_one_minus_alphas_cumprod
         self.log_one_minus_alphas_cumprod = self.noise_schedule.log_one_minus_alphas_cumprod

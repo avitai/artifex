@@ -192,18 +192,30 @@ class DDPMModel(DiffusionModel):
             # Default fallback
             return (32, 32, 3)
 
-    def _alpha_cumprod_for_prev_step(
+    def _prev_step_schedule_terms(
         self,
         t_prev: jax.Array,
         broadcast_shape: tuple[int, ...],
         dtype: jnp.dtype,
-    ) -> jax.Array:
-        """Extract ``alphas_cumprod[t_prev]`` with ``t_prev < 0`` mapped to clean ``1.0``."""
+    ) -> tuple[jax.Array, jax.Array, jax.Array]:
+        """Extract ``(alpha, 1 - alpha, sqrt(alpha))`` at ``t_prev`` with ``t_prev < 0`` clean."""
         t_prev_arr = jnp.asarray(t_prev, dtype=jnp.int32)
         clamped = jnp.maximum(t_prev_arr, 0)
-        extracted = self._extract_into_tensor(self.alphas_cumprod, clamped, broadcast_shape)
+        alpha_prev = self._extract_into_tensor(self.alphas_cumprod, clamped, broadcast_shape)
+        one_minus_prev = self._extract_into_tensor(
+            self.one_minus_alphas_cumprod, clamped, broadcast_shape
+        )
+        sqrt_alpha_prev = self._extract_into_tensor(
+            self.sqrt_alphas_cumprod, clamped, broadcast_shape
+        )
         terminal_mask = expand_dims_to_match(t_prev_arr < 0, len(broadcast_shape))
-        return jnp.where(terminal_mask, jnp.ones(broadcast_shape, dtype=dtype), extracted)
+        ones = jnp.ones(broadcast_shape, dtype=dtype)
+        zeros = jnp.zeros(broadcast_shape, dtype=dtype)
+        return (
+            jnp.where(terminal_mask, ones, alpha_prev),
+            jnp.where(terminal_mask, zeros, one_minus_prev),
+            jnp.where(terminal_mask, ones, sqrt_alpha_prev),
+        )
 
     def _ddim_step_from_key(
         self,
@@ -216,16 +228,21 @@ class DDPMModel(DiffusionModel):
     ) -> jax.Array:
         """Execute one singularity-safe DDIM transition using an explicit step PRNG key."""
         t, t_prev = step_pair
-        alpha_t = self._extract_into_tensor(self.alphas_cumprod, t, x_t.shape)
-        alpha_t_prev = self._alpha_cumprod_for_prev_step(t_prev, x_t.shape, x_t.dtype)
+        one_minus_alpha_t = self._extract_into_tensor(self.one_minus_alphas_cumprod, t, x_t.shape)
+        alpha_t_prev, one_minus_alpha_t_prev, sqrt_alpha_t_prev = self._prev_step_schedule_terms(
+            t_prev, x_t.shape, x_t.dtype
+        )
 
         pred_x0, pred_eps = self._sampling_predictions(model_output, x_t, t)
 
-        ratio_prev = jnp.maximum(safe_divide(1.0 - alpha_t_prev, 1.0 - alpha_t), 0.0)
-        ratio_step = jnp.maximum(1.0 - safe_divide(alpha_t, alpha_t_prev, fill_value=1.0), 0.0)
+        ratio_prev = jnp.maximum(safe_divide(one_minus_alpha_t_prev, one_minus_alpha_t), 0.0)
+        ratio_step = jnp.maximum(
+            safe_divide(one_minus_alpha_t - one_minus_alpha_t_prev, alpha_t_prev, fill_value=0.0),
+            0.0,
+        )
         sigma_t = eta * safe_sqrt(ratio_prev * ratio_step)
 
-        dir_radicand = jnp.maximum(1.0 - alpha_t_prev - jnp.square(sigma_t), 0.0)
+        dir_radicand = jnp.maximum(one_minus_alpha_t_prev - jnp.square(sigma_t), 0.0)
         pred_dir = safe_sqrt(dir_radicand) * pred_eps
 
         if eta > 0.0 and step_key is not None:
@@ -234,7 +251,7 @@ class DDPMModel(DiffusionModel):
         else:
             random_noise = jnp.zeros_like(x_t)
 
-        return safe_sqrt(alpha_t_prev) * pred_x0 + pred_dir + random_noise
+        return sqrt_alpha_t_prev * pred_x0 + pred_dir + random_noise
 
     def _ddim_step(
         self,

@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Reformulated `CosineNoiseSchedule._compute_betas` with a cancellation-free pure-`float32`
+  trigonometric identity (`sin(theta_t + theta_{t-1}) * sin(dtheta) / cos^2(theta_{t-1})` with
+  complementary-angle quadrant folding) and aligned beta clipping with Nichol & Dhariwal (2021,
+  Eq. 17) (`<= 0.999`), eliminating `float32` cancellation near `t = 0` without requiring
+  `float64` hardware.
+- Updated `DDPMModel._ddim_step_from_key` and `DDIMModel._ddim_reverse_step` to read precomputed
+  `one_minus_alphas_cumprod`, `sqrt_alphas_cumprod`, and `sqrt_one_minus_alphas_cumprod` instead
+  of recomputing `1.0 - alpha_t` in `float32`.
 - `artifex.generative_models.core.sampling.sde` and `ode`: preserved input `dtype` across
   noise draws, time grids, and PyTree Runge-Kutta coefficients under
   `jax.numpy_dtype_promotion("strict")`, and migrated `ode_sampling` from a Python loop to
