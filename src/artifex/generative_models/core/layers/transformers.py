@@ -285,8 +285,12 @@ class TransformerEncoderBlock(nnx.Module):
         )
 
         # Layer normalization
-        self.norm1 = nnx.LayerNorm(hidden_dim, epsilon=layer_norm_epsilon, rngs=rngs)
-        self.norm2 = nnx.LayerNorm(hidden_dim, epsilon=layer_norm_epsilon, rngs=rngs)
+        self.norm1 = nnx.LayerNorm(
+            hidden_dim, epsilon=layer_norm_epsilon, use_fast_variance=False, rngs=rngs
+        )
+        self.norm2 = nnx.LayerNorm(
+            hidden_dim, epsilon=layer_norm_epsilon, use_fast_variance=False, rngs=rngs
+        )
 
         # See FeedForwardNetwork: the requested rate alone decides whether dropout exists.
         if dropout_rate > 0:
@@ -444,9 +448,9 @@ class TransformerDecoderBlock(nnx.Module):
         )
 
         # Layer normalization
-        self.norm1 = nnx.LayerNorm(num_features=hidden_dim, rngs=rngs)
-        self.norm2 = nnx.LayerNorm(num_features=hidden_dim, rngs=rngs)
-        self.norm3 = nnx.LayerNorm(num_features=hidden_dim, rngs=rngs)
+        self.norm1 = nnx.LayerNorm(num_features=hidden_dim, use_fast_variance=False, rngs=rngs)
+        self.norm2 = nnx.LayerNorm(num_features=hidden_dim, use_fast_variance=False, rngs=rngs)
+        self.norm3 = nnx.LayerNorm(num_features=hidden_dim, use_fast_variance=False, rngs=rngs)
 
         # See FeedForwardNetwork: the requested rate alone decides whether dropout exists.
         if dropout_rate > 0:
@@ -671,7 +675,7 @@ class TransformerEncoder(nnx.Module):
             )
 
         # Final layer normalization
-        self.norm = nnx.LayerNorm(num_features=hidden_dim, rngs=rngs)
+        self.norm = nnx.LayerNorm(num_features=hidden_dim, use_fast_variance=False, rngs=rngs)
 
     def __call__(
         self,
@@ -831,7 +835,7 @@ class TransformerDecoder(nnx.Module):
             )
 
         # Final layer normalization
-        self.norm = nnx.LayerNorm(num_features=hidden_dim, rngs=rngs)
+        self.norm = nnx.LayerNorm(num_features=hidden_dim, use_fast_variance=False, rngs=rngs)
 
     def init_cache(self, input_shape: tuple[int, ...], dtype: DTypeLike = jnp.float32) -> None:
         """Allocate the self-attention cache for every decoder layer.

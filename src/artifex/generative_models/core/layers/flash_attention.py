@@ -327,54 +327,108 @@ def _tile_chunked_qkv(
     return q_seq, k_seq, v_seq
 
 
+@dataclass(frozen=True)
+class _TiledBroadcast:
+    """Tiled bias or mask preserving size-1 broadcast axes without ``O(B*H*Q*S)`` expansion."""
+
+    array: Array
+    scan_q: bool
+    scan_k: bool
+
+
+def _normalize_broadcast_4d(
+    tensor: Array,
+    spec: _ChunkSpec,
+) -> tuple[Array, int, int]:
+    """Validate and normalize a broadcastable bias/mask tensor to 4D ``(B', H', Q', K')``."""
+    target_ndim = len(spec.batch_shape) + 3
+    if tensor.ndim > target_ndim:
+        msg = (
+            f"Attention bias/mask rank {tensor.ndim} exceeds target rank {target_ndim} "
+            f"for batch_shape={spec.batch_shape}"
+        )
+        raise ValueError(msg)
+    padded = tensor.reshape((1,) * (target_ndim - tensor.ndim) + tensor.shape)
+    if all(dim == 1 for dim in padded.shape[:-3]):
+        batch_dim = 1
+        arr = padded.reshape((1, *padded.shape[-3:]))
+    else:
+        arr = jnp.broadcast_to(padded, (*spec.batch_shape, *padded.shape[-3:])).reshape(
+            (spec.flat_batch, *padded.shape[-3:])
+        )
+        batch_dim = spec.flat_batch
+
+    head_dim, q_dim, k_dim = arr.shape[1], arr.shape[2], arr.shape[3]
+    axis_checks = (
+        ("head", head_dim, spec.q_heads),
+        ("query", q_dim, spec.q_len),
+        ("key", k_dim, spec.kv_len),
+    )
+    for label, dim, expected in axis_checks:
+        if dim not in (1, expected):
+            msg = f"Attention bias/mask {label} axis {dim} incompatible with size {expected}"
+            raise ValueError(msg)
+    return arr, batch_dim, head_dim
+
+
+def _tile_broadcast_4d(
+    tensor: Array,
+    spec: _ChunkSpec,
+    *,
+    pad_value: float | bool,
+) -> _TiledBroadcast:
+    """Pad and tile only non-unit query/key axes, keeping broadcast axes at size 1."""
+    arr, batch_dim, head_dim = _normalize_broadcast_4d(tensor, spec)
+    scan_q = arr.shape[2] != 1
+    scan_k = arr.shape[3] != 1
+    pad_q = spec.pad_q if scan_q else 0
+    pad_k = spec.pad_k if scan_k else 0
+    if pad_q or pad_k:
+        arr = jnp.pad(
+            arr,
+            ((0, 0), (0, 0), (0, pad_q), (0, pad_k)),
+            constant_values=pad_value,
+        )
+
+    num_q = (spec.q_len + spec.pad_q) // spec.q_cs
+    num_k = (spec.kv_len + spec.pad_k) // spec.k_cs
+    if scan_q and scan_k:
+        tiled = jnp.transpose(
+            arr.reshape((batch_dim, head_dim, num_q, spec.q_cs, num_k, spec.k_cs)),
+            (2, 4, 0, 1, 3, 5),
+        )
+    elif scan_q:
+        tiled = jnp.transpose(
+            arr.reshape((batch_dim, head_dim, num_q, spec.q_cs, 1)),
+            (2, 0, 1, 3, 4),
+        )
+    elif scan_k:
+        tiled = jnp.transpose(
+            arr.reshape((batch_dim, head_dim, 1, num_k, spec.k_cs)),
+            (3, 0, 1, 2, 4),
+        )
+    else:
+        tiled = arr
+    return _TiledBroadcast(array=tiled, scan_q=scan_q, scan_k=scan_k)
+
+
 def _tile_chunked_bias_and_mask(
     bias: Array | None,
     mask: Array | None,
     spec: _ChunkSpec,
-) -> tuple[Array | None, Array | None]:
-    """Broadcast, pad, and tile optional additive bias and boolean mask for chunked scan."""
-    q_pad_len = spec.q_len + spec.pad_q
-    k_pad_len = spec.kv_len + spec.pad_k
-    num_q = q_pad_len // spec.q_cs
-    num_k = k_pad_len // spec.k_cs
-
-    b_seq: Array | None = None
-    if bias is not None:
-        b_flat = jnp.broadcast_to(
-            jnp.asarray(bias, dtype=spec.acc_dtype),
-            (*spec.batch_shape, spec.q_heads, spec.q_len, spec.kv_len),
-        ).reshape((spec.flat_batch, spec.q_heads, spec.q_len, spec.kv_len))
-        if spec.pad_q or spec.pad_k:
-            b_flat = jnp.pad(b_flat, ((0, 0), (0, 0), (0, spec.pad_q), (0, spec.pad_k)))
-        b_seq = jnp.transpose(
-            b_flat.reshape((spec.flat_batch, spec.q_heads, num_q, spec.q_cs, num_k, spec.k_cs)),
-            (2, 4, 0, 1, 3, 5),
-        )
-
-    valid_k = (jnp.arange(k_pad_len) < spec.kv_len)[None, None, None, :]
-    m_flat: Array | None = None
-    if mask is not None:
-        m_base = jnp.broadcast_to(
-            jnp.asarray(mask, dtype=bool),
-            (*spec.batch_shape, spec.q_heads, spec.q_len, spec.kv_len),
-        ).reshape((spec.flat_batch, spec.q_heads, spec.q_len, spec.kv_len))
-        if spec.pad_q or spec.pad_k:
-            m_base = jnp.pad(
-                m_base,
-                ((0, 0), (0, 0), (0, spec.pad_q), (0, spec.pad_k)),
-                constant_values=False,
-            )
-        m_flat = m_base & valid_k
-    elif spec.pad_k:
-        m_flat = jnp.broadcast_to(valid_k, (1, 1, q_pad_len, k_pad_len))
-
-    m_seq: Array | None = None
-    if m_flat is not None:
-        m_seq = jnp.transpose(
-            m_flat.reshape((m_flat.shape[0], m_flat.shape[1], num_q, spec.q_cs, num_k, spec.k_cs)),
-            (2, 4, 0, 1, 3, 5),
-        )
-    return b_seq, m_seq
+) -> tuple[_TiledBroadcast | None, _TiledBroadcast | None]:
+    """Pad and tile optional additive bias and boolean mask preserving size-1 broadcast axes."""
+    b_tiled = (
+        _tile_broadcast_4d(jnp.asarray(bias, dtype=spec.acc_dtype), spec, pad_value=0.0)
+        if bias is not None
+        else None
+    )
+    m_tiled = (
+        _tile_broadcast_4d(jnp.asarray(mask, dtype=bool), spec, pad_value=False)
+        if mask is not None
+        else None
+    )
+    return b_tiled, m_tiled
 
 
 @dataclass(frozen=True)
@@ -403,10 +457,21 @@ class _KvStepCtx:
 
     q_c: Array
     q_pos: Array
+    kv_len: int
+    has_pad_k: bool
     is_causal: bool
     precision: PrecisionLike
     acc_dtype: Dtype
     neg_large: Array
+
+
+def _combine_active_masks(*masks: Array | None) -> Array | None:
+    """Intersect any present boolean masks while keeping broadcast dimensions intact."""
+    active: Array | None = None
+    for mask in masks:
+        if mask is not None:
+            active = mask if active is None else (active & mask)
+    return active
 
 
 def _chunked_kv_step(
@@ -425,21 +490,23 @@ def _chunked_kv_step(
         precision=ctx.precision,
         preferred_element_type=ctx.acc_dtype,
     )
-    if b_qk is not None:
-        logits = logits + b_qk
     causal_ok = (k_pos[None, :] <= ctx.q_pos[:, None])[None, None, :, :] if ctx.is_causal else None
-    if causal_ok is not None:
-        logits = jnp.where(causal_ok, logits, ctx.neg_large)
-    if m_qk is not None:
-        logits = jnp.where(m_qk, logits, ctx.neg_large)
+    valid_k = (k_pos < ctx.kv_len)[None, None, None, :] if ctx.has_pad_k else None
+    active_mask = _combine_active_masks(causal_ok, valid_k, m_qk)
+
+    zero = jnp.asarray(0.0, dtype=ctx.acc_dtype)
+    if b_qk is not None:
+        # Inner pre-addition double-where keeps masked NaN/-inf bias entries from leaking
+        # into forward logits or backward gradients with respect to bias, Q, or K.
+        safe_b = jnp.where(active_mask, b_qk, zero) if active_mask is not None else b_qk
+        logits = logits + safe_b
+    if active_mask is not None:
+        logits = jnp.where(active_mask, logits, ctx.neg_large)
 
     new_max = jnp.maximum(row_max, jnp.max(logits, axis=-1))
     exp_scores = jnp.exp(logits - new_max[..., None])
-    zero = jnp.asarray(0.0, dtype=ctx.acc_dtype)
-    if m_qk is not None:
-        exp_scores = jnp.where(m_qk, exp_scores, zero)
-    if causal_ok is not None:
-        exp_scores = jnp.where(causal_ok, exp_scores, zero)
+    if active_mask is not None:
+        exp_scores = jnp.where(active_mask, exp_scores, zero)
 
     rescale = jnp.exp(row_max - new_max)
     new_sum = row_sum * rescale + jnp.sum(exp_scores, axis=-1)
@@ -512,7 +579,9 @@ def chunked_dot_product_attention(
     )
 
     q_seq, k_seq, v_seq = _tile_chunked_qkv(q, k, v, spec, cfg.scale)
-    b_seq, m_seq = _tile_chunked_bias_and_mask(bias, mask, spec)
+    b_tiled, m_tiled = _tile_chunked_bias_and_mask(bias, mask, spec)
+    b_q_scan = b_tiled.array if (b_tiled is not None and b_tiled.scan_q) else None
+    m_q_scan = m_tiled.array if (m_tiled is not None and m_tiled.scan_q) else None
     q_idx = jnp.arange(q_len + spec.pad_q).reshape((q_seq.shape[0], q_cs))
     k_idx = jnp.arange(kv_len + spec.pad_k).reshape((k_seq.shape[0], k_cs))
     neg_large = jnp.asarray(-0.7 * float(jnp.finfo(acc_dtype).max), dtype=acc_dtype)
@@ -521,6 +590,20 @@ def chunked_dot_product_attention(
         carry: Array, q_in: tuple[Array, Array, Array | None, Array | None]
     ) -> tuple[Array, Array]:
         q_c, q_pos, b_q, m_q = q_in
+        b_for_q = (
+            b_q
+            if (b_tiled is not None and b_tiled.scan_q)
+            else (b_tiled.array if b_tiled is not None else None)
+        )
+        m_for_q = (
+            m_q
+            if (m_tiled is not None and m_tiled.scan_q)
+            else (m_tiled.array if m_tiled is not None else None)
+        )
+        b_k_scan = b_for_q if (b_tiled is not None and b_tiled.scan_k) else None
+        m_k_scan = m_for_q if (m_tiled is not None and m_tiled.scan_k) else None
+        b_k_const = b_for_q if (b_tiled is not None and not b_tiled.scan_k) else None
+        m_k_const = m_for_q if (m_tiled is not None and not m_tiled.scan_k) else None
         init = (
             jnp.zeros((flat_batch, q_cs, q_heads, val_dim), dtype=acc_dtype),
             jnp.full((flat_batch, q_heads, q_cs), neg_large, dtype=acc_dtype),
@@ -529,17 +612,41 @@ def chunked_dot_product_attention(
         ctx = _KvStepCtx(
             q_c=q_c,
             q_pos=q_pos,
+            kv_len=kv_len,
+            has_pad_k=spec.pad_k > 0,
             is_causal=is_causal,
             precision=cfg.precision,
             acc_dtype=acc_dtype,
             neg_large=neg_large,
         )
-        step = jax.remat(lambda c, kv_in: _chunked_kv_step(c, kv_in, ctx))
-        (acc_out, _, sum_out), _ = jax.lax.scan(step, init, (k_seq, v_seq, k_idx, b_q, m_q))
+
+        def _kv_body(
+            c: tuple[Array, Array, Array],
+            kv_in: tuple[Array, Array, Array, Array | None, Array | None],
+        ) -> tuple[tuple[Array, Array, Array], None]:
+            k_c, v_c, k_pos, b_k, m_k = kv_in
+            return _chunked_kv_step(
+                c,
+                (
+                    k_c,
+                    v_c,
+                    k_pos,
+                    b_k if b_k is not None else b_k_const,
+                    m_k if m_k is not None else m_k_const,
+                ),
+                ctx,
+            )
+
+        step = jax.remat(_kv_body)
+        (acc_out, _, sum_out), _ = jax.lax.scan(
+            step, init, (k_seq, v_seq, k_idx, b_k_scan, m_k_scan)
+        )
         denom = jnp.where(sum_out > 0.0, sum_out, jnp.ones_like(sum_out))
         return carry, (acc_out / jnp.swapaxes(denom, -1, -2)[..., None]).astype(compute_dtype)
 
-    _, out_seq = jax.lax.scan(_scan_q, jnp.zeros((), dtype=jnp.int32), (q_seq, q_idx, b_seq, m_seq))
+    _, out_seq = jax.lax.scan(
+        _scan_q, jnp.zeros((), dtype=jnp.int32), (q_seq, q_idx, b_q_scan, m_q_scan)
+    )
     out_flat = jnp.swapaxes(out_seq, 0, 1).reshape(
         (flat_batch, q_len + spec.pad_q, q_heads, val_dim)
     )
@@ -657,6 +764,8 @@ def flash_dot_product_attention(
         deterministic=deterministic,
         dropout_rate=dropout_rate,
         sow_weights=module is not None,
+        use_chunked=(query_chunk_size is not None or key_chunk_size is not None),
+        has_explicit_precision=precision is not None,
     )
 
     if backend is AttentionBackend.CUDNN:
@@ -838,4 +947,5 @@ class FlashMultiHeadAttention(nnx.MultiHeadAttention):
             deterministic=deterministic,
             dropout_rate=self.dropout_rate,
             sow_weights=sow_weights,
+            has_explicit_precision=self.precision is not None,
         )

@@ -43,17 +43,19 @@ def euler_maruyama_step(
         New state after the Euler-Maruyama step.
     """
     key = require_key(key)
+    dtype = state.dtype
+    dt_arr = jnp.asarray(dt, dtype=dtype)
     # Compute the drift and diffusion at the current state and time
     drift = drift_fn(state, t)
     diffusion = diffusion_fn(state, t)
 
     # Generate Gaussian noise for the diffusion term
-    noise = jax.random.normal(key, state.shape)
+    noise = jax.random.normal(key, state.shape, dtype=dtype)
 
     # Euler-Maruyama step:
     # dx = f(x,t)dt + g(x,t)dW
     # where dW is Brownian motion increment ~ N(0, dt)
-    return state + drift * dt + diffusion * noise * jnp.sqrt(dt)
+    return state + drift * dt_arr + diffusion * noise * jnp.sqrt(dt_arr)
 
 
 def milstein_step(
@@ -88,16 +90,21 @@ def milstein_step(
         New state after the Milstein step.
     """
     key = require_key(key)
+    dtype = state.dtype
+    dt_arr = jnp.asarray(dt, dtype=dtype)
+    half = jnp.asarray(0.5, dtype=dtype)
     drift = drift_fn(state, t)
     diffusion = diffusion_fn(state, t)
-    dw = jax.random.normal(key, state.shape) * jnp.sqrt(dt)
+    dw = jax.random.normal(key, state.shape, dtype=dtype) * jnp.sqrt(dt_arr)
 
     if diffusion_grad_fn is not None:
         diffusion_times_gradient = diffusion * diffusion_grad_fn(state, t)
     else:
         _, diffusion_times_gradient = jax.jvp(lambda x: diffusion_fn(x, t), (state,), (diffusion,))
 
-    return state + drift * dt + diffusion * dw + 0.5 * diffusion_times_gradient * (dw**2 - dt)
+    return (
+        state + drift * dt_arr + diffusion * dw + half * diffusion_times_gradient * (dw**2 - dt_arr)
+    )
 
 
 def sde_sampling(
@@ -141,13 +148,16 @@ def sde_sampling(
 
     # One key per step, all from the run's key, and the time from the step's index: no key and
     # no accumulated time is carried through the loop.
+    dtype = init_state.dtype
+    t_start_arr = jnp.asarray(t_start, dtype=dtype)
+    dt_arr = jnp.asarray(dt, dtype=dtype)
     step_keys = jax.random.split(key, n_steps)
 
     def advance(
         state: jax.Array, step: tuple[jax.Array, jax.Array]
     ) -> tuple[jax.Array, jax.Array | None]:
         index, step_key = step
-        time = t_start + index * dt
+        time = t_start_arr + index.astype(dtype) * dt_arr
         if method == "milstein":
             new_state = milstein_step(
                 state, time, dt, drift_fn, diffusion_fn, diffusion_grad_fn, key=step_key
@@ -160,5 +170,5 @@ def sde_sampling(
 
     if later_states is not None:
         trajectory = jnp.concatenate([init_state[None], later_states])
-        return trajectory, jnp.linspace(t_start, t_end, n_steps + 1)
+        return trajectory, jnp.linspace(t_start, t_end, n_steps + 1, dtype=dtype)
     return final_state

@@ -119,10 +119,12 @@ def select_attention_backend(
     deterministic: bool,
     dropout_rate: float,
     sow_weights: bool,
+    use_chunked: bool = False,
+    has_explicit_precision: bool = False,
 ) -> AttentionBackend:
     """Choose the attention backend for one call.
 
-    Two capabilities force the portable path even on eligible hardware:
+    Four capabilities force the portable path even on eligible hardware:
 
     * **Sown weights.** A fused kernel never materialises the attention matrix,
       so there is nothing to sow.
@@ -131,6 +133,11 @@ def select_attention_backend(
       config, so it is baked into the compiled executable. A jitted training
       step would reuse a single dropout mask for every step, which is silently
       wrong rather than merely slow.
+    * **Explicit chunked attention.** Callers requesting ``query_chunk_size`` or
+      ``key_chunk_size`` opt into the bounded-memory online-softmax XLA scan.
+    * **Explicit matmul precision.** cuDNN ignores ``jax.lax.Precision`` hints
+      (such as ``Precision.HIGHEST``), so explicit precision requests route to
+      the portable path where ``precision`` is honoured.
 
     Args:
         dtype: Computation dtype of the query, key and value arrays.
@@ -140,11 +147,13 @@ def select_attention_backend(
         deterministic: Whether dropout is disabled for this call.
         dropout_rate: Configured attention dropout rate.
         sow_weights: Whether the caller asked for the attention weights.
+        use_chunked: Whether the caller requested chunked online-softmax XLA tiling.
+        has_explicit_precision: Whether the caller supplied a non-``None`` precision.
 
     Returns:
         The backend to dispatch to.
     """
-    if sow_weights:
+    if sow_weights or use_chunked or has_explicit_precision:
         return AttentionBackend.XLA
 
     has_live_dropout = not deterministic and dropout_rate > 0.0
