@@ -234,3 +234,52 @@ class TestDDIM:
             samples = model.sample(1, steps=steps)
             assert samples.shape == (1, 32, 32, 3)
             assert jnp.all(jnp.isfinite(samples))
+
+    def test_ddim_forward_and_reverse_steps_avoid_early_timestep_cancellation(
+        self, ddim_config, rngs
+    ) -> None:
+        """DDIM forward/reverse steps use precomputed complements instead of 1 - alpha_t."""
+        import numpy as np
+        from substrax.testing.accuracy import assert_forward_error
+
+        model = DDIMModel(config=ddim_config, rngs=rngs)
+        x_t = jax.random.normal(jax.random.key(1), (2, 32, 32, 3), dtype=jnp.float32)
+        pred_eps = jax.random.normal(jax.random.key(2), x_t.shape, dtype=jnp.float32)
+        t0 = jnp.zeros((2,), dtype=jnp.int32)
+        t1 = jnp.ones((2,), dtype=jnp.int32)
+
+        step_f32 = model._ddim_step(x_t, t1, t0, pred_eps, eta=0.0)
+        rev_f32 = model._ddim_reverse_step(x_t, t0, t1, pred_eps)
+
+        betas_64 = np.linspace(
+            ddim_config.noise_schedule.beta_start,
+            ddim_config.noise_schedule.beta_end,
+            ddim_config.noise_schedule.num_timesteps,
+            dtype=np.float64,
+        )
+        alphas_cumprod_64 = np.cumprod(1.0 - betas_64)
+        one_minus_64 = 1.0 - alphas_cumprod_64
+        x_64 = np.asarray(x_t, dtype=np.float64)
+        eps_64 = np.asarray(pred_eps, dtype=np.float64)
+
+        x0_from_t1 = (x_64 - np.sqrt(one_minus_64[1]) * eps_64) / np.sqrt(alphas_cumprod_64[1])
+        expected_step = (
+            np.sqrt(alphas_cumprod_64[0]) * x0_from_t1 + np.sqrt(one_minus_64[0]) * eps_64
+        )
+        assert_forward_error(
+            step_f32,
+            expected_step,
+            condition=2.0,
+            what="DDIM deterministic forward step t=1->0",
+        )
+
+        x0_from_t0 = (x_64 - np.sqrt(one_minus_64[0]) * eps_64) / np.sqrt(alphas_cumprod_64[0])
+        expected_rev = (
+            np.sqrt(alphas_cumprod_64[1]) * x0_from_t0 + np.sqrt(one_minus_64[1]) * eps_64
+        )
+        assert_forward_error(
+            rev_f32,
+            expected_rev,
+            condition=2.0,
+            what="DDIM reverse encoding step t=0->1",
+        )

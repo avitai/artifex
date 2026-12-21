@@ -235,6 +235,39 @@ class TestCosineNoiseSchedule:
         # Last alpha_cumprod should be close to 0
         assert schedule.alphas_cumprod[-1] < 0.1
 
+    @pytest.mark.parametrize("num_timesteps", [1, 10, 100, 1000])
+    def test_cosine_betas_float32_match_float64_nichol_dhariwal_reference(
+        self, num_timesteps: int
+    ) -> None:
+        """Pure-float32 trig formula avoids cancellation and matches Nichol & Dhariwal Eq. 17."""
+        from artifex.generative_models.core.configuration import NoiseScheduleConfig
+        from artifex.generative_models.core.noise_schedule import CosineNoiseSchedule
+
+        schedule = CosineNoiseSchedule(
+            NoiseScheduleConfig(
+                name="cosine_ref",
+                schedule_type="cosine",
+                num_timesteps=num_timesteps,
+            )
+        )
+        assert schedule.betas.dtype == jnp.float32
+        assert bool(jnp.all(schedule.betas <= 0.999))
+        assert bool(jnp.all(schedule.betas > 0.0))
+
+        s = 0.008
+        steps64 = np.linspace(0, num_timesteps, num_timesteps + 1, dtype=np.float64)
+        ab64 = np.cos((steps64 / num_timesteps + s) / (1.0 + s) * (np.pi / 2.0)) ** 2
+        betas64 = np.clip(1.0 - ab64[1:] / ab64[:-1], 0.0, 0.999)
+        # Verify elementwise relative accuracy in float32 (no early-step cancellation).
+        rel_err = np.abs(np.asarray(schedule.betas, dtype=np.float64) - betas64) / betas64
+        assert float(np.max(rel_err)) < THRESHOLD * unit_roundoff(jnp.float32)
+        assert_forward_error(
+            schedule.betas,
+            betas64,
+            condition=1.0,
+            what=f"cosine float32 betas at T={num_timesteps}",
+        )
+
 
 class TestQuadraticNoiseSchedule:
     """Tests for QuadraticNoiseSchedule."""

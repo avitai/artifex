@@ -480,15 +480,31 @@ class CosineNoiseSchedule(NoiseSchedule):
         Returns:
             Array of beta values derived from cosine alpha schedule
         """
-        # Small offset to prevent division by zero
+        # Cosine schedule (Nichol & Dhariwal, ICML 2021, Eq. 17):
+        #   beta_t = 1 - cos^2(theta_t) / cos^2(theta_{t-1})
+        #          = sin(theta_t + theta_{t-1}) * sin(dtheta) / cos^2(theta_{t-1})
+        # Using the complementary angle psi_k = pi/2 - theta_k = ((T - k) / T) * scale,
+        # sin(theta_t + theta_{t-1}) == sin(psi_t + psi_{t-1}) and
+        # cos(theta_{t-1}) == sin(psi_{t-1}). Folding both angles into (0, pi/2] avoids
+        # float32 catastrophic cancellation near both t = 0 and t = T without requiring
+        # float64 hardware (e.g. TPUs).
         s = 0.008
-
-        steps = jnp.linspace(0, num_timesteps, num_timesteps + 1)
-        alpha_bar = jnp.cos((steps / num_timesteps + s) / (1 + s) * jnp.pi / 2) ** 2
-        alpha_bar = alpha_bar / alpha_bar[0]
-
-        betas = 1 - (alpha_bar[1:] / alpha_bar[:-1])
-        return jnp.clip(betas, 0.0001, 0.9999)
+        t_f = jnp.float32(num_timesteps)
+        k = jnp.arange(num_timesteps, dtype=jnp.float32)
+        scale = jnp.float32(jnp.pi / (2.0 * (1.0 + s)))
+        dtheta = scale / t_f
+        theta_prev = (k / t_f + jnp.float32(s)) * scale
+        psi_prev = ((t_f - k) / t_f) * scale
+        theta_sum = ((2.0 * k + 1.0) / t_f + jnp.float32(2.0 * s)) * scale
+        psi_sum = ((2.0 * t_f - 2.0 * k - 1.0) / t_f) * scale
+        sin_sum = jnp.sin(jnp.minimum(theta_sum, psi_sum))
+        denom_cos = jnp.where(
+            theta_prev <= jnp.float32(jnp.pi / 4.0),
+            jnp.cos(theta_prev),
+            jnp.sin(psi_prev),
+        )
+        betas = (sin_sum * jnp.sin(dtheta)) / (denom_cos * denom_cos)
+        return jnp.clip(betas, 0.0, 0.999)
 
 
 class QuadraticNoiseSchedule(NoiseSchedule):

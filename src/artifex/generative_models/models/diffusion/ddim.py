@@ -5,7 +5,6 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
-from substrax.math import safe_sqrt
 
 from artifex.generative_models.core.configuration import DDIMConfig
 from artifex.generative_models.core.sampling.guidance import ClassifierFreeGuidance
@@ -181,9 +180,12 @@ class DDIMModel(DDPMModel):
         predicted_noise: jax.Array,
     ) -> jax.Array:
         """Reverse DDIM step for encoding."""
-        alpha_t_next = self._extract_into_tensor(self.alphas_cumprod, t_next, x_t.shape)
+        sqrt_alpha_t_next = self._extract_into_tensor(self.sqrt_alphas_cumprod, t_next, x_t.shape)
+        sqrt_one_minus_alpha_t_next = self._extract_into_tensor(
+            self.sqrt_one_minus_alphas_cumprod, t_next, x_t.shape
+        )
         pred_x0, pred_eps = self._sampling_predictions(predicted_noise, x_t, t)
-        return safe_sqrt(alpha_t_next) * pred_x0 + safe_sqrt(1.0 - alpha_t_next) * pred_eps
+        return sqrt_alpha_t_next * pred_x0 + sqrt_one_minus_alpha_t_next * pred_eps
 
 
 def _encode_with_ddim(model: DDIMModel, x: jax.Array, levels: jax.Array) -> jax.Array:
