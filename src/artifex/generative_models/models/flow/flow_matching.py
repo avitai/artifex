@@ -19,6 +19,7 @@ from artifex.generative_models.core.configuration.flow_config import (
     FlowMatchingConfig,
     VALID_FLOW_MATCHING_SOLVERS,
 )
+from artifex.generative_models.core.configuration.projection_config import CleanEstimateProjection
 from artifex.generative_models.core.model_outputs import (
     extract_model_prediction,
     FLOW_PREDICTION_KEYS,
@@ -31,6 +32,10 @@ from artifex.generative_models.core.sampling.ode import (
     midpoint_step,
     ralston3_step,
     rk4_step,
+)
+from artifex.generative_models.core.sampling.projection import (
+    CleanEstimateProjector,
+    project_clean_estimate,
 )
 
 
@@ -300,6 +305,7 @@ class FlowMatchingModel(nnx.Module):
         num_steps: int | None = None,
         solver: str | None = None,
         reverse: bool = False,
+        x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
         **velocity_kwargs: Any,
     ) -> jax.Array:
         """Integrate the velocity ODE across ``[0, 1]`` in deterministic eval mode.
@@ -309,6 +315,11 @@ class FlowMatchingModel(nnx.Module):
             num_steps: Optional override for ``self.config.num_steps``.
             solver: Optional override for ``self.config.solver`` ('euler', 'midpoint', 'rk4').
             reverse: If ``True``, integrate backward from ``t = 1`` to ``t = 0``.
+            x0_projection: Optional runtime :class:`CleanEstimateProjector` or declarative
+                :data:`CleanEstimateProjection` applied to the clean-endpoint estimate
+                ``x1_hat = x_t + (1 - t) * v_t`` at each ODE stage (and to the terminal
+                state when ``reverse=False``), re-deriving the projected velocity along the
+                linear flow path.
             **velocity_kwargs: Keyword arguments of :meth:`velocity`, such as ``conditioning``
                 and ``guidance``. They are traced, so a new guidance scale compiles nothing.
 
@@ -328,6 +339,7 @@ class FlowMatchingModel(nnx.Module):
             x_init,
             velocity_kwargs,
             grid=_UnitIntervalGrid(steps, solver, reverse),
+            x0_projection=x0_projection,
         )
 
     def sample(
@@ -486,11 +498,46 @@ class FlowMatchingModel(nnx.Module):
 Advance = Callable[[ODEStepperFn, FlowMatchingModel, StateT, jax.Array, jax.Array], StateT]
 
 
+def _resolve_endpoint_singularities(
+    prediction_type: str,
+    *,
+    reverse: bool,
+    force_x_start_singularity: bool,
+) -> tuple[bool, bool]:
+    """Return ``(singular_left, singular_right)`` including optional ``x_start`` projection."""
+    singular_left, singular_right = _endpoint_singularities(prediction_type, reverse=reverse)
+    if force_x_start_singularity:
+        singular_left = singular_left or reverse
+        singular_right = singular_right or not reverse
+    return singular_left, singular_right
+
+
+def _scan_interior_steps(
+    carry_init: tuple[FlowMatchingModel, StateT],
+    advance: Advance[StateT],
+    stepper: ODEStepperFn,
+    times: jax.Array,
+    dt: jax.Array,
+) -> StateT:
+    """Scan ``stepper`` over interior timestamps ``times`` carrying ``(model, state)``."""
+
+    @nnx.scan(in_axes=(nnx.Carry, 0), out_axes=nnx.Carry)
+    def interior(
+        carry: tuple[FlowMatchingModel, StateT], t: jax.Array
+    ) -> tuple[FlowMatchingModel, StateT]:
+        mdl, st = carry
+        return mdl, advance(stepper, mdl, st, t, dt)
+
+    return interior(carry_init, times)[1]
+
+
 def _integrate_over_unit_interval(
     model: FlowMatchingModel,
     state: StateT,
     advance: Advance[StateT],
     grid: _UnitIntervalGrid,
+    *,
+    force_x_start_singularity: bool = False,
 ) -> StateT:
     """Integrate ``state`` over ``grid``, stepping open across a singular endpoint.
 
@@ -502,33 +549,52 @@ def _integrate_over_unit_interval(
     boundary_name = "rk4" if solver_name is None else solver_name
     dt = jnp.asarray(-1.0 / grid.steps if grid.reverse else 1.0 / grid.steps, dtype=dtype)
     t_start = jnp.asarray(1.0 if grid.reverse else 0.0, dtype=dtype)
-    singular_left, singular_right = _endpoint_singularities(
-        model.config.prediction_type, reverse=grid.reverse
+    singular_left, singular_right = _resolve_endpoint_singularities(
+        model.config.prediction_type,
+        reverse=grid.reverse,
+        force_x_start_singularity=force_x_start_singularity,
     )
-    first = 1 if singular_left else 0
-    last = grid.steps - 1 if singular_right else grid.steps
+    if grid.steps == 1 and singular_left and singular_right:
+        # Both endpoints are singular on a single-step grid: take one strictly interior
+        # open-quadrature step instead of stepping twice across the same interval.
+        return advance(partial(_open_left_boundary_step, boundary_name), model, state, t_start, dt)
+
+    first = int(singular_left)
+    last = grid.steps - int(singular_right)
 
     if singular_left:
-        left_step = partial(_open_left_boundary_step, boundary_name)
-        state = advance(left_step, model, state, t_start, dt)
-
+        state = advance(partial(_open_left_boundary_step, boundary_name), model, state, t_start, dt)
     if last > first:
-
-        @nnx.scan(in_axes=(nnx.Carry, 0), out_axes=nnx.Carry)
-        def interior(
-            carry: tuple[FlowMatchingModel, StateT], t: jax.Array
-        ) -> tuple[FlowMatchingModel, StateT]:
-            model, state = carry
-            return model, advance(stepper, model, state, t, dt)
-
         times = t_start + jnp.arange(first, last, dtype=dtype) * dt
-        state = interior((model, state), times)[1]
-
+        state = _scan_interior_steps((model, state), advance, stepper, times, dt)
     if singular_right:
         t_last = t_start + jnp.asarray(grid.steps - 1, dtype=dtype) * dt
-        right_step = partial(_open_right_boundary_step, boundary_name)
-        state = advance(right_step, model, state, t_last, dt)
+        state = advance(partial(_open_right_boundary_step, boundary_name), model, state, t_last, dt)
     return state
+
+
+def _projected_flow_velocity(
+    model: FlowMatchingModel,
+    state: jax.Array,
+    time: jax.Array,
+    velocity_arguments: dict[str, Any],
+    x0_projection: CleanEstimateProjection | CleanEstimateProjector,
+) -> jax.Array:
+    """Project clean endpoint ``x1_hat = x_t + (1 - t) * v_t`` and re-derive velocity."""
+    dtype = state.dtype
+    one = jnp.ones((), dtype=dtype)
+    v_raw = model.velocity(state, time, **velocity_arguments)
+    t_vec = jnp.broadcast_to(jnp.asarray(time, dtype=dtype), (state.shape[0],))
+    t_bcast = expand_dims_to_match(t_vec, state.ndim)
+    x1_hat = state + (one - t_bcast) * v_raw
+    x1_proj = project_clean_estimate(x1_hat, x0_projection, t=t_vec, sigma=one - t_vec)
+    return prediction_to_velocity(
+        x1_proj,
+        state,
+        t_vec,
+        prediction_type="x_start",
+        time_eps=model.config.time_eps,
+    )
 
 
 def _integrate_velocity(
@@ -537,6 +603,7 @@ def _integrate_velocity(
     velocity_arguments: dict[str, Any],
     *,
     grid: _UnitIntervalGrid,
+    x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
 ) -> jax.Array:
     """Integrate ``dx / dt = velocity(x, t)`` from ``x`` over ``grid``."""
 
@@ -544,11 +611,29 @@ def _integrate_velocity(
         step: ODEStepperFn, model: FlowMatchingModel, x: jax.Array, t: jax.Array, dt: jax.Array
     ) -> jax.Array:
         def velocity(state: jax.Array, time: jax.Array) -> jax.Array:
-            return model.velocity(state, time, **velocity_arguments)
+            if x0_projection is None:
+                return model.velocity(state, time, **velocity_arguments)
+            return _projected_flow_velocity(model, state, time, velocity_arguments, x0_projection)
 
         return step(x, t, dt, velocity)
 
-    return _integrate_over_unit_interval(model, x, advance, grid)
+    result = _integrate_over_unit_interval(
+        model,
+        x,
+        advance,
+        grid,
+        force_x_start_singularity=x0_projection is not None,
+    )
+    if x0_projection is not None and not grid.reverse:
+        dtype = result.dtype
+        batch_size = result.shape[0]
+        result = project_clean_estimate(
+            result,
+            x0_projection,
+            t=jnp.ones((batch_size,), dtype=dtype),
+            sigma=jnp.zeros((batch_size,), dtype=dtype),
+        )
+    return result
 
 
 def _integrate_log_density(

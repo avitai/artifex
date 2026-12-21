@@ -31,6 +31,10 @@ from substrax.testing.accuracy import (
 from substrax.testing.compiles import expect_compiles
 from substrax.testing.jax_calls import JAX_CALL_WEIGHTS
 
+from artifex.generative_models.core.configuration.projection_config import (
+    DynamicThresholdConfig,
+    StaticThresholdConfig,
+)
 from artifex.generative_models.core.sampling.sde import (
     euler_maruyama_step,
     milstein_step,
@@ -305,3 +309,126 @@ def test_euler_maruyama_paths_follow_the_schemes_own_law() -> None:
 def test_a_law_a_fifth_too_wide_is_rejected() -> None:
     """Control: the comparison resolves a standard deviation 1.2 times off."""
     assert sup_distance(_final_states(), _scheme_law(scale=1.2)) > 2 * dkw_bound(PATHS)
+
+
+def test_sde_sampling_x0_projection_enforces_constraints_under_strict_and_jit() -> None:
+    """sde_sampling enforces StaticThresholdConfig and callable CleanEstimateProjector."""
+    with jax.enable_x64(True), jax.numpy_dtype_promotion("strict"), jax.debug_nans(True):
+        init = jnp.array([[2.0, -3.0], [-2.5, 1.5]], dtype=jnp.float64)
+        key = jax.random.key(11)
+        box = StaticThresholdConfig(min_value=-0.5, max_value=0.5)
+
+        def drift_strict(x: jax.Array, t: jax.Array) -> jax.Array:
+            return -x * (jnp.ones((), dtype=x.dtype) + t)
+
+        def diff_strict(x: jax.Array, t: jax.Array) -> jax.Array:
+            return (
+                jnp.asarray(0.4, dtype=x.dtype)
+                * (jnp.ones((), dtype=x.dtype) + jnp.abs(x))
+                * (jnp.asarray(2.0, dtype=x.dtype) - t)
+            )
+
+        traj, _times = sde_sampling(
+            drift_strict,
+            diff_strict,
+            init,
+            (0.0, 1.0),
+            key=key,
+            n_steps=8,
+            return_trajectory=True,
+            x0_projection=box,
+        )
+        assert traj.shape == (9, 2, 2)
+        assert bool(jnp.all(traj[1:] >= -0.5 - 1e-12))
+        assert bool(jnp.all(traj[1:] <= 0.5 + 1e-12))
+
+        def nonneg_sum_proj(
+            x0: jax.Array,
+            *,
+            t: jax.Array | None = None,
+            sigma: jax.Array | None = None,
+        ) -> jax.Array:
+            assert t is not None and sigma is not None
+            assert t.shape == (2,) and sigma.shape == (2,)
+            return jnp.maximum(x0, jnp.zeros((), dtype=x0.dtype))
+
+        compiled = jax.jit(
+            lambda k: sde_sampling(
+                drift_strict,
+                diff_strict,
+                init,
+                (0.0, 1.0),
+                key=k,
+                n_steps=6,
+                x0_projection=nonneg_sum_proj,
+                sigma_fn=lambda t: jnp.ones((), dtype=t.dtype) - t,
+            )
+        )
+        out1 = jax.block_until_ready(compiled(key))
+        assert bool(jnp.all(out1 >= 0.0))
+        with expect_compiles(0):
+            out2 = jax.block_until_ready(compiled(jax.random.key(12)))
+        assert bool(jnp.all(out2 >= 0.0))
+
+        grad_init = jax.grad(
+            lambda z: jnp.sum(
+                sde_sampling(
+                    drift_strict,
+                    diff_strict,
+                    z,
+                    (0.0, 1.0),
+                    key=key,
+                    n_steps=6,
+                    x0_projection=nonneg_sum_proj,
+                    sigma_fn=lambda t: jnp.ones((), dtype=t.dtype) - t,
+                )
+                ** 2
+            )
+        )(init)
+        assert bool(jnp.all(jnp.isfinite(grad_init)))
+
+        # Milstein scheme + x0_projection stays feasible under strict + debug_nans.
+        out_milstein = sde_sampling(
+            drift_strict,
+            diff_strict,
+            init,
+            (0.0, 1.0),
+            key=key,
+            n_steps=6,
+            method="milstein",
+            x0_projection=box,
+        )
+        assert bool(jnp.all(out_milstein >= -0.5 - 1e-12))
+        assert bool(jnp.all(out_milstein <= 0.5 + 1e-12))
+
+        # Scalar 0D init_state with DynamicThresholdConfig preserves () shape inside lax.scan.
+        out_scalar = sde_sampling(
+            drift_strict,
+            diff_strict,
+            jnp.asarray(2.0, dtype=jnp.float64),
+            (0.0, 1.0),
+            key=key,
+            n_steps=4,
+            x0_projection=DynamicThresholdConfig(percentile=95.0),
+        )
+        assert out_scalar.shape == ()
+        assert bool(jnp.isfinite(out_scalar))
+        assert abs(float(out_scalar)) <= 1.0 + 1e-12
+
+    # Terminal t_next must never overshoot t_end=1.0 by 1 ULP in float32 (n_steps=7) under
+    # boundary-defined sigma_fn(t) = sqrt(1 - t) with debug_nans(True).
+    with jax.numpy_dtype_promotion("strict"), jax.debug_nans(True):
+        out_f32 = sde_sampling(
+            lambda x, t: -x,
+            lambda x, t: jnp.asarray(0.2, dtype=x.dtype) * jnp.ones_like(x),
+            jnp.array([[1.0, -1.0]], dtype=jnp.float32),
+            (0.0, 1.0),
+            key=jax.random.key(19),
+            n_steps=7,
+            x0_projection=lambda x0, *, t=None, sigma=None: (
+                x0 / (jnp.ones((), dtype=x0.dtype) + sigma[:, None])
+            ),
+            sigma_fn=lambda t: jnp.sqrt(jnp.ones((), dtype=t.dtype) - t),
+        )
+        assert out_f32.dtype == jnp.float32
+        assert bool(jnp.all(jnp.isfinite(out_f32)))
