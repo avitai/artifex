@@ -155,6 +155,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `dropout_rate` outside `[0, 1)`, or live dropout without `dropout_rng`, now raises
   `ValueError` on every backend, with flax's checks and messages. The fused cuDNN and chunked
   paths had accepted them (#142).
+- `run_in_inference_mode`: trace the array leaves of the keyword options and keep every other
+  leaf static. An option holding parameters, such as an `nnx.Module` projector, a registered
+  dataclass or a `jax.tree_util.Partial` with bound arrays, now reads its current values on every
+  call instead of being compiled in as a constant, compiles nothing new for new values, and runs
+  under `jax.grad` and `jax.vmap`; before, an array-holding option was refused as unhashable. A
+  module passed as an option runs in inference mode, as the model does. Python numbers, strings,
+  plain functions and the option structure stay compile-time values.
 
 ## [0.1.26] - 2026-12-21
 

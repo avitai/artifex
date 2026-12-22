@@ -1,5 +1,8 @@
 """Tests of the inference view of a model and of the compiled loop that runs over it."""
 
+import dataclasses
+from collections.abc import Callable
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -128,3 +131,150 @@ def test_a_second_run_compiles_nothing_and_reads_its_own_weights() -> None:
     with expect_compiles(0):
         result = run_in_inference_mode(_halve, other, x)
     np.testing.assert_array_equal(result, other.halve(x))
+
+
+@jax.tree_util.register_dataclass
+@dataclasses.dataclass(frozen=True)
+class _Shift:
+    """A callable that holds per-call data as an array field."""
+
+    offset: jax.Array
+
+    def __call__(self, x: jax.Array) -> jax.Array:
+        return x + self.offset
+
+
+class _Scale(nnx.Module):
+    """A callable module with one parameter."""
+
+    def __init__(self, value: float) -> None:
+        self.scale = nnx.Param(jnp.asarray(value, dtype=jnp.float32))
+
+    def __call__(self, x: jax.Array) -> jax.Array:
+        return self.scale[...] * x
+
+
+class _Noisy(nnx.Module):
+    """A callable module whose output depends on its mode."""
+
+    def __init__(self) -> None:
+        self.dropout = nnx.Dropout(0.5)
+
+    def __call__(self, x: jax.Array) -> jax.Array:
+        return self.dropout(x)
+
+
+def _double(x: jax.Array) -> jax.Array:
+    """A plain function passed as an option."""
+    return 2.0 * x
+
+
+def _shift_by(x: jax.Array, offset: jax.Array) -> jax.Array:
+    """A module-level function whose bound argument is an array."""
+    return x + offset
+
+
+def _apply(
+    model: _Linear, x: jax.Array, *, transform: Callable[[jax.Array], jax.Array]
+) -> jax.Array:
+    """Apply the option to the model's output."""
+    return transform(model(x))
+
+
+def _tile(model: _Linear, x: jax.Array, *, repeats: int) -> jax.Array:
+    """Use an integer option to set the output's shape."""
+    return jnp.tile(model(x), (repeats, 1))
+
+
+def test_an_option_holding_arrays_is_traced() -> None:
+    """New array values in an option give their own result and compile nothing."""
+    model = _Linear(rngs=nnx.Rngs(0))
+    x = jnp.ones((3, 2))
+    run_in_inference_mode(_apply, model, x, transform=_Shift(jnp.zeros(2)))
+    offset = jnp.asarray([1.0, -2.0])
+    with expect_compiles(0):
+        result = run_in_inference_mode(_apply, model, x, transform=_Shift(offset))
+    np.testing.assert_array_equal(result, model(x) + offset)
+
+
+def test_a_module_option_reads_its_current_parameters() -> None:
+    """A parameter changed between two runs changes the result; no program is compiled again."""
+    model = _Linear(rngs=nnx.Rngs(0))
+    x = jnp.ones((3, 2))
+    scale = _Scale(1.0)
+    run_in_inference_mode(_apply, model, x, transform=scale)
+    # A value of the parameter's own type: a weakly typed one is a new abstract type to jit.
+    scale.scale[...] = jnp.asarray(3.0, dtype=jnp.float32)
+    with expect_compiles(0):
+        result = run_in_inference_mode(_apply, model, x, transform=scale)
+        run_in_inference_mode(_apply, model, x, transform=_Scale(5.0))
+    np.testing.assert_array_equal(result, 3.0 * model(x))
+
+
+def test_a_module_option_runs_in_inference_mode() -> None:
+    """A module passed as an option has dropout off, as the model does, and keeps its own mode."""
+    model = _Linear(rngs=nnx.Rngs(0))
+    x = jnp.ones((3, 2))
+    noisy = _Noisy()
+    np.testing.assert_array_equal(
+        run_in_inference_mode(_apply, model, x, transform=noisy), model(x)
+    )
+    assert not noisy.dropout.deterministic
+
+
+def test_a_partial_traces_its_bound_arrays() -> None:
+    """A ``Partial`` of a module-level function compiles once for new bound values."""
+    model = _Linear(rngs=nnx.Rngs(0))
+    x = jnp.ones((3, 2))
+    run_in_inference_mode(
+        _apply, model, x, transform=jax.tree_util.Partial(_shift_by, offset=jnp.zeros(2))
+    )
+    offset = jnp.asarray([0.5, 4.0])
+    with expect_compiles(0):
+        result = run_in_inference_mode(
+            _apply, model, x, transform=jax.tree_util.Partial(_shift_by, offset=offset)
+        )
+    np.testing.assert_array_equal(result, model(x) + offset)
+
+
+def test_a_plain_function_option_is_compiled_in() -> None:
+    """A function without arrays is part of the program; the same function compiles nothing."""
+    model = _Linear(rngs=nnx.Rngs(0))
+    x = jnp.ones((3, 2))
+    run_in_inference_mode(_apply, model, x, transform=_double)
+    with expect_compiles(0):
+        result = run_in_inference_mode(_apply, model, x, transform=_double)
+    np.testing.assert_array_equal(result, 2.0 * model(x))
+
+
+def test_an_integer_option_sets_shapes() -> None:
+    """A Python integer stays a compile-time value, so it can set an output shape."""
+    model = _Linear(rngs=nnx.Rngs(0))
+    x = jnp.ones((3, 2))
+    assert run_in_inference_mode(_tile, model, x, repeats=2).shape == (6, 2)
+    assert run_in_inference_mode(_tile, model, x, repeats=3).shape == (9, 2)
+
+
+def test_grad_flows_through_an_array_option() -> None:
+    """The derivative of the summed output in the offset is the number of rows, exactly."""
+    model = _Linear(rngs=nnx.Rngs(0))
+    x = jnp.ones((3, 2))
+
+    def total(offset: jax.Array) -> jax.Array:
+        return run_in_inference_mode(_apply, model, x, transform=_Shift(offset)).sum()
+
+    np.testing.assert_array_equal(jax.grad(total)(jnp.zeros(2)), jnp.full(2, 3.0))
+
+
+def test_vmap_maps_over_an_array_option() -> None:
+    """Mapping over offsets gives each offset's own run."""
+    model = _Linear(rngs=nnx.Rngs(0))
+    x = jnp.ones((3, 2))
+    offsets = jnp.asarray([[0.0, 1.0], [2.0, -1.0]])
+
+    def run(offset: jax.Array) -> jax.Array:
+        return run_in_inference_mode(_apply, model, x, transform=_Shift(offset))
+
+    mapped = jax.vmap(run)(offsets)
+    for index, offset in enumerate(offsets):
+        np.testing.assert_array_equal(mapped[index], run(offset))
