@@ -141,9 +141,11 @@ def sde_sampling(  # noqa: PLR0913  # standard SDE sampling kwargs + state_proje
         diffusion_grad_fn: For Milstein method, function computing diffusion gradient.
         state_projection: Optional runtime :class:`CleanEstimateProjector` or declarative
             :data:`CleanEstimateProjection` applied directly to the SDE state ``x_t`` after
-            every step. For diffusion/score-SDE models that require projecting a denoised
-            clean-endpoint estimate rather than noisy intermediate states, apply annealed
-            projection inside ``drift_fn`` or at the terminal step.
+            every step, as Projected Diffusion Models do with a fixed Euclidean projection
+            onto the feasible set (Christopher et al., NeurIPS 2024). For diffusion/score-SDE
+            models that require projecting a denoised clean-endpoint estimate rather than
+            noisy intermediate states, apply annealed projection inside ``drift_fn`` or at
+            the terminal step.
         sigma_fn: Optional scalar noise-scale schedule ``t -> sigma`` forwarded to
             callable ``state_projection`` projectors.
 
