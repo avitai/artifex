@@ -2,10 +2,13 @@
 
 Built-in config projections (:class:`StaticThresholdConfig`, :class:`DynamicThresholdConfig`)
 clip or dynamically threshold clean-signal estimates (Saharia et al., NeurIPS 2022). Callers
-needing domain constraints or noise-annealed projections (e.g., Projected Diffusion Models,
-Christopher et al. 2024; Physics-Informed Diffusion Models, Bastek et al. 2025) may pass a
-runtime callable implementing :class:`CleanEstimateProjector` at sampling time without placing
-non-serializable callables inside JSON-pure configuration documents.
+with domain constraints pass a runtime callable implementing :class:`CleanEstimateProjector`
+at sampling time, which keeps non-serializable callables out of JSON-pure configuration
+documents. ECI sampling (Cheng et al., ICLR 2025) projects this estimate in flow-matching
+sampling: it extrapolates to the clean endpoint, corrects it onto the constraint set and
+interpolates back. Projecting the sampler's state itself after every step, as Projected
+Diffusion Models do (Christopher et al., NeurIPS 2024), is ``state_projection`` of
+:func:`~artifex.generative_models.core.sampling.sde.sde_sampling`.
 """
 
 from __future__ import annotations
