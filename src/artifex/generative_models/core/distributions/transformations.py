@@ -40,12 +40,9 @@ class AffineTransform(Distribution):
 
         self.shift = shift if shift is not None else 0.0
         self.scale = scale if scale is not None else 1.0
-        self._dist = nnx.data(True)
 
     def _distribution(self) -> distrax.Transformed:
         """Construct the current affine-transformed Distrax distribution."""
-        if self._dist is None:
-            raise ValueError("Distribution not initialized.")
         bijector = distrax.ScalarAffine(
             shift=self._materialize_array(self.shift),
             scale=self._materialize_array(self.scale),
@@ -79,12 +76,9 @@ class TransformedDistribution(Distribution):
         super().__init__(rng_collection=rng_collection)
         self.base_distribution = base_distribution
         self.bijector = nnx.data(bijector)
-        self._dist = nnx.data(True)
 
     def _distribution(self) -> distrax.Transformed:
         """Construct the current Distrax transformed distribution."""
-        if self._dist is None:
-            raise ValueError("Distribution not initialized.")
         return distrax.Transformed(
             distribution=self.base_distribution._distribution(),
             bijector=self._materialize_leaf(self.bijector),

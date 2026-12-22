@@ -55,9 +55,9 @@ class Normal(Distribution):
         else:
             self.scale = nnx.Param(jnp.ones(()))  # Default to trainable
 
-        # Store trainability flags for optimization
-        self._trainable_loc = nnx.Cache(trainable_loc)
-        self._trainable_scale = nnx.Cache(trainable_scale)
+        # Store trainability flags as static booleans (not NNX state leaves)
+        self._trainable_loc = trainable_loc
+        self._trainable_scale = trainable_scale
 
     def _distribution(self) -> distrax.Normal:
         """Construct the current Distrax Normal from NNX parameters."""

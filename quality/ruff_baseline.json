@@ -181,7 +181,7 @@
       "ANN202": 1,
       "ANN205": 1,
       "B905": 1,
-      "C901": 2
+      "C901": 1
     },
     "src/artifex/generative_models/core/distributions/continuous.py": {
       "ANN204": 2

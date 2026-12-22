@@ -5,7 +5,7 @@ It is intentionally a concrete distribution foundation, not an abstract
 interface layer.
 """
 
-from typing import Any, cast
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -33,11 +33,6 @@ class Distribution(nnx.Module):
         self.rng_collection = rng_collection
         self._dist: Any | None = None
 
-        self._enable_caching = True
-        self._entropy_cache = cast(Any, nnx.Cache(None))
-        self._kl_cache = cast(Any, nnx.Cache({}))
-        self._param_hash_cache = cast(Any, nnx.Cache(None))
-
     def _distribution(self) -> Any:
         """Return the concrete runtime distribution for this module."""
         if self._dist is None:
@@ -61,49 +56,6 @@ class Distribution(nnx.Module):
         key = stream_key(rngs, self.rng_collection)
         return dist.sample(seed=key, sample_shape=sample_shape)
 
-    def _get_param_hash(self) -> int:
-        try:
-            dist = self._distribution()
-        except ValueError:
-            return hash(None)
-
-        try:
-            params = []
-            if hasattr(dist, "concentration"):
-                params.append(dist.concentration)
-            if hasattr(dist, "rate"):
-                params.append(dist.rate)
-            if hasattr(dist, "loc"):
-                params.append(dist.loc)
-            if hasattr(dist, "scale"):
-                params.append(dist.scale)
-            if hasattr(dist, "logits"):
-                params.append(dist.logits)
-            if hasattr(dist, "probs"):
-                params.append(dist.probs)
-            if hasattr(dist, "concentration0"):
-                params.append(dist.concentration0)
-            if hasattr(dist, "concentration1"):
-                params.append(dist.concentration1)
-
-            param_values = []
-            for param in params:
-                raw_param = param.get_value() if hasattr(param, "get_value") else param
-                param_values.append(jnp.asarray(raw_param).tobytes())
-
-            return hash(tuple(param_values))
-        except (AttributeError, TypeError):
-            return id(dist)
-
-    def _should_use_cache(self) -> bool:
-        if not self._enable_caching:
-            return False
-        try:
-            self._distribution()
-        except ValueError:
-            return False
-        return True
-
     def log_prob(self, x: jax.Array) -> jax.Array:
         """Compute log probability for inputs."""
         dist = self._distribution()
@@ -113,53 +65,13 @@ class Distribution(nnx.Module):
         self._check_finite(log_prob_value, "log probability")
         return log_prob_value
 
-    def entropy(self, *, use_cache: bool = True) -> jax.Array:
+    def entropy(self) -> jax.Array:
         """Compute distribution entropy."""
-        dist = self._distribution()
-        if not use_cache or not self._should_use_cache():
-            return dist.entropy()
+        return self._distribution().entropy()
 
-        current_param_hash = self._get_param_hash()
-        cached_param_hash = self._param_hash_cache.get_value()
-        if cached_param_hash != current_param_hash:
-            self._entropy_cache.set_value(None)
-            self._kl_cache.set_value({})
-            self._param_hash_cache.set_value(current_param_hash)
-
-        cached_entropy = self._entropy_cache.get_value()
-        if cached_entropy is not None:
-            return cached_entropy
-
-        entropy_value = dist.entropy()
-        self._entropy_cache.set_value(entropy_value)
-        return entropy_value
-
-    def kl_divergence(self, other: "Distribution", *, use_cache: bool = True) -> jax.Array:
+    def kl_divergence(self, other: "Distribution") -> jax.Array:
         """Compute KL divergence against another distribution."""
-        dist = self._distribution()
-        other_dist = other._distribution()
-
-        if not use_cache or not self._should_use_cache():
-            return dist.kl_divergence(other_dist)
-
-        current_param_hash = self._get_param_hash()
-        cached_param_hash = self._param_hash_cache.get_value()
-        if cached_param_hash != current_param_hash:
-            self._entropy_cache.set_value(None)
-            self._kl_cache.set_value({})
-            self._param_hash_cache.set_value(current_param_hash)
-
-        other_hash = other._get_param_hash()
-        cache_key = f"{type(other).__name__}_{other_hash}"
-        kl_cache = self._kl_cache.get_value()
-        if cache_key in kl_cache:
-            return kl_cache[cache_key]
-
-        kl_value = dist.kl_divergence(other_dist)
-        new_cache = dict(kl_cache)
-        new_cache[cache_key] = kl_value
-        self._kl_cache.set_value(new_cache)
-        return kl_value
+        return self._distribution().kl_divergence(other._distribution())
 
     @staticmethod
     def _materialize_leaf(value: Any) -> Any:
