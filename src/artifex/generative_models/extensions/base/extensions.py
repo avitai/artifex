@@ -315,13 +315,7 @@ class AugmentationExtension(Extension):
 
 
 class SamplingExtension(Extension):
-    """Extension that modifies the sampling/generation process.
-
-    SamplingExtensions can:
-    - Modify score/noise predictions during diffusion
-    - Filter generated samples
-    - Post-process samples
-    """
+    """Extension that filters and post-processes generated samples."""
 
     def __init__(self, config: SamplingExtensionConfig, *, rngs: nnx.Rngs | None = None) -> None:
         """Initialize the sampling extension.
@@ -331,21 +325,6 @@ class SamplingExtension(Extension):
             rngs: Optional random number generator keys.
         """
         super().__init__(config, rngs=rngs)
-
-    def modify_score(
-        self, score: jax.Array, timestep: jax.Array, context: dict[str, Any]
-    ) -> jax.Array:
-        """Modify the score/noise prediction during sampling.
-
-        Args:
-            score: Score or noise prediction from model.
-            timestep: Current timestep in sampling process.
-            context: Additional context (e.g., conditioning, unconditional score).
-
-        Returns:
-            Modified score.
-        """
-        return score
 
     def filter_samples(
         self, samples: jax.Array, context: dict[str, Any]

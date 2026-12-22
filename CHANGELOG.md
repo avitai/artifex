@@ -46,6 +46,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `artifex.generative_models.core.noise_schedule.NoiseSchedule`: `_compute_betas` now returns a
   concrete float64 `numpy.ndarray`, and `_compute_derived_values(betas)` requires the float64
   array directly so derived float32 schedule tables stay within half a ULP.
+- `PotentialGuidanceExtension(config, *, potential, scale=1.0)`: the potential takes the
+  timestep and must return one value per sample; the weight is the `scale` array, a scalar or a
+  `(num_timesteps,)` table, in place of `guidance_scale`. `potential_grad` is split into
+  `gradient` and `clip`. `modify_score`, `SamplingExtension.modify_score` and
+  `SamplingExtensionConfig.guidance_scale` are removed; no sampler called them.
+- `ClassifierGuidance`, `GuidedDiffusionModel`, `ConditionalDiffusionMixin`,
+  `linear_guidance_schedule` and `cosine_guidance_schedule` are removed, with
+  `ConditionalDiffusionConfig`, whose only reader was the mixin. Classifier guidance is a
+  `ClassifierPotential` passed as `potential_guidance`, and a schedule is a weight table.
 
 ### Added
 
@@ -54,6 +63,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/check_conformance_ratchet.py` and `.github/workflows/ci.yml`: added a PR-diff
   monotonic conformance ratchet enforcing that NNX conformance expected failures, inapplicable
   skips, and exemptions never grow relative to the base branch.
+- `DiffusionModel.prediction` and `sample`, and both samplers of `DDPMModel` and `DDIMModel`,
+  take `potential_guidance`, a `PotentialGuidanceExtension`. The epsilon prediction moves by
+  `-sigma_t * w_t * g`, and x0 and v predictions by the amount that gives the same epsilon.
+  `PotentialGuidanceConfig.evaluated_at` selects `"state"` (the gradient of the potential at the
+  noisy state) or `"clean_estimate"` (the gradient in the state of the potential at the clean
+  estimate, one vector-Jacobian product through the denoiser per step). The weight table
+  `zeta * sqrt(alpha_t) / beta_t` gives the diffusion posterior sampling step. Weights, tables
+  and the arrays a potential module holds are traced: new values compile nothing, and the
+  samplers run under `nnx.vmap` and `jax.grad`.
+- `ClassifierPotential(classifier, labels)`, classifier guidance as a potential, and the
+  `Potential` protocol `potential(z, *, t)`.
 
 ### Changed
 
@@ -155,6 +175,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `dropout_rate` outside `[0, 1)`, or live dropout without `dropout_rng`, now raises
   `ValueError` on every backend, with flax's checks and messages. The fused cuDNN and chunked
   paths had accepted them (#142).
+- Classifier guidance differentiates `log softmax(classifier(x_t, t))` at each sample's label,
+  the log-probability of Dhariwal and Nichol (2021, Algorithm 2), and gives the classifier the
+  timestep. `ClassifierGuidance` differentiated the raw logit, rescaled the input by
+  `(x + 1) / 2` and gave the classifier no timestep.
 - `run_in_inference_mode`: trace the array leaves of the keyword options and keep every other
   leaf static. An option holding parameters, such as an `nnx.Module` projector, a registered
   dataclass or a `jax.tree_util.Partial` with bound arrays, now reads its current values on every

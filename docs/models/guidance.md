@@ -1,22 +1,19 @@
 # Guidance
 
 Supported owners: `artifex.generative_models.core.sampling.guidance` for classifier-free
-guidance, `artifex.generative_models.models.diffusion.guidance` for the rest.
+guidance, `artifex.generative_models.extensions.base.constraints` for guidance by a potential,
+and `artifex.generative_models.models.diffusion.guidance` for classifier guidance as a potential.
 
 ## Public Imports
 
 ```python
+from artifex.generative_models.core.configuration import PotentialGuidanceConfig
 from artifex.generative_models.core.sampling import ClassifierFreeGuidance
-from artifex.generative_models.models.diffusion import (
-    ClassifierGuidance,
-    ConditionalDiffusionMixin,
-    GuidedDiffusionModel,
-    cosine_guidance_schedule,
-    linear_guidance_schedule,
-)
+from artifex.generative_models.extensions import Potential, PotentialGuidanceExtension
+from artifex.generative_models.models.diffusion import ClassifierPotential
 ```
 
-## Overview
+## Classifier-free guidance
 
 `ClassifierFreeGuidance(unconditional_conditioning, scale)` is the `guidance` argument of
 `DiffusionModel.prediction` and `sample`, and of `FlowMatchingModel.velocity`, `integrate`
@@ -25,16 +22,43 @@ returns `u + scale * (c - u)` (Ho and Salimans, 2022). Both fields are traced: a
 a new unconditional input reuses the compiled sampler, and the scale may hold one value per
 sample.
 
-`ClassifierGuidance` uses the gradient of a separate classifier, `GuidedDiffusionModel` wraps
-it, `ConditionalDiffusionMixin` adds a conditioning input, and the schedule helpers vary a
-scale over the steps.
+## Guidance by a potential
 
-Family-local closures and per-instance helper methods remain implementation
-details rather than supported module-level API.
+A potential is a callable `potential(z, *, t)` that returns one log-potential per sample. The
+`potential_guidance` argument of `DiffusionModel.prediction` and `sample` (both samplers of
+`DDPMModel` and `DDIMModel`) adds `w_t * grad log p` to the score, written for an epsilon
+prediction as `eps - sigma_t * w_t * g` with `sigma_t = sqrt(1 - alpha_bar_t)` (Dhariwal and
+Nichol, 2021). x0 and v predictions move by the amount that gives the same epsilon.
+
+`PotentialGuidanceConfig.evaluated_at` picks where `g` comes from:
+
+- `"state"`: the gradient of the potential at the noisy state, as in classifier guidance;
+- `"clean_estimate"`: the gradient in the noisy state of the potential at the model's clean
+  estimate, one vector-Jacobian product through the denoiser per step, as in diffusion
+  posterior sampling (Chung et al., 2023).
+
+The weight is a scalar or a `(num_timesteps,)` table. With `"clean_estimate"` and the table
+`zeta * sqrt(alpha_t) / beta_t`, each ancestral step is the unguided step plus `zeta * g`, the
+step of diffusion posterior sampling. Weights, tables and the arrays a potential module holds
+(a measurement, labels) are traced, so changing them reuses the compiled sampler, and the
+sampler runs under `nnx.vmap` over a batch of measurements.
+
+```python
+guidance = PotentialGuidanceExtension(
+    PotentialGuidanceConfig(name="classifier"),
+    potential=ClassifierPotential(classifier, labels),
+    scale=2.0,
+)
+samples = model.sample(labels.shape[0], potential_guidance=guidance)
+```
+
+`ClassifierPotential(classifier, labels)` returns `log softmax(classifier(z, t))` at each
+sample's label. The classifier is noise-aware: it takes the noisy samples and their timesteps.
 
 ## Related Pages
 
 - [Model Implementations](index.md)
 - [Diffusion API Reference](../api/models/diffusion.md)
+- [Base Constraints and Potential Guidance](../extensions/base_constraints.md)
 - [Diffusion with Labels](../user-guide/models/diffusion-labels.md)
 - [Diffusion Guide](../user-guide/models/diffusion-guide.md)

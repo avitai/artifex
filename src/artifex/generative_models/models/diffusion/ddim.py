@@ -13,6 +13,7 @@ from artifex.generative_models.core.configuration.projection_config import (
 from artifex.generative_models.core.sampling.guidance import ClassifierFreeGuidance
 from artifex.generative_models.core.sampling.inference import run_in_inference_mode
 from artifex.generative_models.core.sampling.projection import CleanEstimateProjector
+from artifex.generative_models.extensions.base.constraints import PotentialGuidanceExtension
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel
 
 
@@ -126,6 +127,7 @@ class DDIMModel(DDPMModel):
         eta: float | None = None,
         conditioning: Any | None = None,
         guidance: ClassifierFreeGuidance | None = None,
+        potential_guidance: PotentialGuidanceExtension | None = None,
         x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
     ) -> jax.Array:
         """Draw samples with DDIM (the default) or with DDPM's ancestral sampler.
@@ -143,6 +145,8 @@ class DDIMModel(DDPMModel):
             conditioning: Optional conditioning of every step, one entry per sample
             guidance: Optional classifier-free guidance towards ``conditioning``; traced, so a
                 new scale compiles nothing
+            potential_guidance: Optional guidance by the gradient of a log-potential, in both
+                samplers (see ``DiffusionModel.prediction``)
             x0_projection: Optional runtime :class:`CleanEstimateProjector` or declarative
                 projection config overriding ``self.config.x0_projection`` for this draw
 
@@ -158,6 +162,7 @@ class DDIMModel(DDPMModel):
             eta=self.eta if eta is None else eta,
             conditioning=conditioning,
             guidance=guidance,
+            potential_guidance=potential_guidance,
             x0_projection=x0_projection,
         )
 

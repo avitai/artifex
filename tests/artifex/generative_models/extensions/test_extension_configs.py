@@ -189,10 +189,13 @@ class TestBoxAndFlatBottomConstraintConfigs:
             FlatBottomConstraintConfig(name="bad", power=-1.0)
 
     def test_potential_guidance_defaults_and_validation(self):
-        config = PotentialGuidanceConfig(name="guide", guidance_scale=1.5, gradient_clip=2.0)
-        assert config.guidance_scale == 1.5
+        config = PotentialGuidanceConfig(name="guide", gradient_clip=2.0)
         assert config.gradient_clip == 2.0
         assert config.step_scale == 0.0
+        assert config.evaluated_at == "state"
+        assert PotentialGuidanceConfig(name="g", evaluated_at="clean_estimate").evaluated_at == (
+            "clean_estimate"
+        )
 
         with pytest.raises(ValueError, match="gradient_clip must be positive"):
             PotentialGuidanceConfig(name="bad", gradient_clip=0.0)
@@ -244,13 +247,7 @@ class TestSamplingExtensionConfig:
         """Test creating SamplingExtensionConfig with default values."""
         config = SamplingExtensionConfig(name="sampling")
 
-        assert config.guidance_scale == 1.0
         assert config.temperature == 1.0
-
-    def test_negative_guidance_scale_raises_error(self):
-        """Test that negative guidance_scale raises ValueError."""
-        with pytest.raises(ValueError, match="guidance_scale must be non-negative"):
-            SamplingExtensionConfig(name="test", guidance_scale=-1.0)
 
     def test_negative_temperature_raises_error(self):
         """Test that negative temperature raises ValueError."""

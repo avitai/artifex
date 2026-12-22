@@ -15,6 +15,7 @@ from artifex.generative_models.core.configuration.projection_config import (
 from artifex.generative_models.core.sampling.guidance import ClassifierFreeGuidance
 from artifex.generative_models.core.sampling.inference import run_in_inference_mode
 from artifex.generative_models.core.sampling.projection import CleanEstimateProjector
+from artifex.generative_models.extensions.base.constraints import PotentialGuidanceExtension
 from artifex.generative_models.models.diffusion.base import DiffusionModel
 
 
@@ -144,6 +145,7 @@ class DDPMModel(DiffusionModel):
         eta: float = 0.0,
         conditioning: Any | None = None,
         guidance: ClassifierFreeGuidance | None = None,
+        potential_guidance: PotentialGuidanceExtension | None = None,
         x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
     ) -> jax.Array:
         """Draw samples with DDPM's ancestral sampler or with strided DDIM.
@@ -161,6 +163,8 @@ class DDPMModel(DiffusionModel):
             conditioning: Optional conditioning of every step, one entry per sample
             guidance: Optional classifier-free guidance towards ``conditioning``; traced, so a
                 new scale compiles nothing
+            potential_guidance: Optional guidance by the gradient of a log-potential, in both
+                samplers (see ``DiffusionModel.prediction``)
             x0_projection: Optional runtime :class:`CleanEstimateProjector` or declarative
                 projection config overriding ``self.config.x0_projection`` for this draw
 
@@ -177,6 +181,7 @@ class DDPMModel(DiffusionModel):
                 shape=shape,
                 conditioning=conditioning,
                 guidance=guidance,
+                potential_guidance=potential_guidance,
                 x0_projection=x0_projection,
             )
         if scheduler != "ddim":
@@ -194,6 +199,7 @@ class DDPMModel(DiffusionModel):
             key,
             levels,
             prediction_arguments,
+            potential_guidance=potential_guidance,
             eta=eta,
             x0_projection=x0_projection,
         )
@@ -342,12 +348,14 @@ class DDPMModel(DiffusionModel):
         return super().__call__(x, timesteps, conditioning=conditioning, **kwargs)
 
 
-def draw_with_ddim(
+def draw_with_ddim(  # noqa: PLR0913  # the traced arrays of sample, then its options
     model: DDPMModel,
     x: jax.Array,
     key: jax.Array,
     levels: jax.Array,
     prediction_arguments: dict[str, Any],
+    *,
+    potential_guidance: PotentialGuidanceExtension | None = None,
     **step_options: Any,
 ) -> jax.Array:
     """Take ``x`` through the decreasing noise ``levels`` with DDIM steps, then to clean samples.
@@ -362,6 +370,8 @@ def draw_with_ddim(
         levels: The noise levels to visit, decreasing
         prediction_arguments: The keyword arguments of every step's ``model.prediction``:
             ``conditioning`` and ``guidance``
+        potential_guidance: Optional guidance by the gradient of a log-potential, applied in
+            every step's ``model.prediction``
         **step_options: Those of ``_ddim_step_from_key`` but its key: ``eta``
 
     Returns:
@@ -377,7 +387,9 @@ def draw_with_ddim(
         model, x, key = carry
         key, step_key = jax.random.split(key)
         timesteps, earlier = (jnp.full((n_samples,), level, dtype=jnp.int32) for level in pair)
-        prediction = model.prediction(x, timesteps, **prediction_arguments)
+        prediction = model.prediction(
+            x, timesteps, potential_guidance=potential_guidance, **prediction_arguments
+        )
         x = model._ddim_step_from_key(
             x, (timesteps, earlier), prediction, step_key=step_key, **step_options
         )

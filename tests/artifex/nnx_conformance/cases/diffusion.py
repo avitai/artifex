@@ -104,6 +104,24 @@ def _pipeline_round_trip(module: nnx.Module, images: jax.Array, t: jax.Array) ->
     return latents, module.model(latents, t), module.decode_latents(latents)
 
 
+_FEATURES, _CLASSES = 4, 3
+
+
+class _TimeClassifier(nnx.Module):
+    """Noise-aware classifier: logits from the features and the scaled timestep."""
+
+    def __init__(self, *, rngs: nnx.Rngs) -> None:
+        self.linear = nnx.Linear(_FEATURES + 1, _CLASSES, rngs=rngs)
+
+    def __call__(self, z: jax.Array, t: jax.Array) -> jax.Array:
+        return self.linear(jnp.concatenate([z, (t / _STEPS)[:, None]], axis=-1))
+
+
+def _features_and_steps(key: jax.Array) -> tuple[jax.Array, ...]:
+    k1, k2 = jax.random.split(key)
+    return jax.random.normal(k1, (BATCH, _FEATURES)), jax.random.randint(k2, (BATCH,), 0, _STEPS)
+
+
 class _ConsistencyBackbone(nnx.Module):
     """Minimal clean time-conditioned MLP backbone for ConsistencyModel conformance."""
 
@@ -187,15 +205,16 @@ def cases() -> dict[str, Case]:
             call=_denoise_and_posterior,
             expectations=stored_rngs_view(),
         ),
-        f"{_DIFFUSION}.guidance.GuidedDiffusionModel": Case(
-            build=lambda r: guidance.GuidedDiffusionModel(
-                _diffusion_config(DiffusionConfig),
-                rngs=r,
-                guidance_method=None,
+        # The labels are per-row state, so a module mapped over single rows still holds every
+        # row's label: the row check cannot express that row i reads label i alone, which
+        # TestClassifierPotential checks through the rows of its gradient.
+        f"{_DIFFUSION}.guidance.ClassifierPotential": Case(
+            build=lambda r: guidance.ClassifierPotential(
+                _TimeClassifier(rngs=r), jnp.arange(BATCH) % _CLASSES
             ),
-            inputs=_signal_and_steps,
-            call=lambda module, x, t: module.guided_sample_step(x, t),
-            expectations=stored_rngs_view(),
+            inputs=_features_and_steps,
+            call=lambda module, z, t: module(z, t=t),
+            is_rowwise=False,
         ),
         f"{_DIFFUSION}.score.ScoreDiffusionModel": Case(
             build=lambda r: score.ScoreDiffusionModel(

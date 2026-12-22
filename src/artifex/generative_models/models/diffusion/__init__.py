@@ -26,14 +26,8 @@ from artifex.generative_models.models.diffusion.dit import DiTModel
 
 # Factory functions have been moved to the centralized factory
 # Use: from artifex.generative_models.factory import create_model
-# Guidance techniques
-from artifex.generative_models.models.diffusion.guidance import (
-    ClassifierGuidance,
-    ConditionalDiffusionMixin,
-    cosine_guidance_schedule,
-    GuidedDiffusionModel,
-    linear_guidance_schedule,
-)
+# Classifier guidance as a log-potential
+from artifex.generative_models.models.diffusion.guidance import ClassifierPotential
 
 # Latent diffusion models
 from artifex.generative_models.models.diffusion.latent import LDMModel
@@ -57,9 +51,5 @@ __all__ = [
     "consistency_scalings",
     "karras_sigmas",
     # Guidance
-    "ClassifierGuidance",
-    "ConditionalDiffusionMixin",
-    "GuidedDiffusionModel",
-    "linear_guidance_schedule",
-    "cosine_guidance_schedule",
+    "ClassifierPotential",
 ]

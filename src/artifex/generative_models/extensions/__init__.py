@@ -22,6 +22,7 @@ from artifex.generative_models.extensions.base import (
     ModalityExtension,
     model_extensions,
     ModelExtension,
+    Potential,
     PotentialGuidanceExtension,
     SamplingExtension,
 )
@@ -33,6 +34,7 @@ __all__ = [
     "ConstraintExtension",
     "BoxConstraintExtension",
     "FlatBottomConstraintExtension",
+    "Potential",
     "PotentialGuidanceExtension",
     "box_project",
     "flat_bottom_excess",

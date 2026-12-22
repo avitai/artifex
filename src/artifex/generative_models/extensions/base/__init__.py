@@ -6,6 +6,7 @@ from artifex.generative_models.extensions.base.constraints import (
     flat_bottom_excess,
     flat_bottom_penalty,
     FlatBottomConstraintExtension,
+    Potential,
     PotentialGuidanceExtension,
 )
 from artifex.generative_models.extensions.base.extensions import (
@@ -32,6 +33,7 @@ __all__ = [
     "ConstraintExtension",
     "BoxConstraintExtension",
     "FlatBottomConstraintExtension",
+    "Potential",
     "PotentialGuidanceExtension",
     "box_project",
     "flat_bottom_excess",

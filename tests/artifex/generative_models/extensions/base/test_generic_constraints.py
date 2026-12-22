@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from flax import nnx
+from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
+from substrax.testing.compiles import expect_compiles
 
 from artifex.configs import (
     BoxConstraintConfig,
@@ -207,117 +210,208 @@ class TestIntervalConstraints:
         assert jnp.array_equal(flat.project(values), jnp.array([-0.25, 1.25]))
 
 
-class TestPotentialGuidanceExtension:
-    """Tests for PotentialGuidanceExtension in Tree Mode, JIT, and grad."""
+def _target_potential(target: jax.Array):
+    """``-|z - target|^2 / 2`` per sample."""
 
-    def test_modify_score_post_process_and_filter(self) -> None:
-        """Score guidance, gradient clipping, post-processing, and filtering work under JIT."""
+    def potential(z: jax.Array, *, t: jax.Array) -> jax.Array:
+        del t
+        return -0.5 * jnp.sum(jnp.square(z - target), axis=-1)
 
-        def quadratic_potential(x: jax.Array, context: dict) -> jax.Array:
-            target = context.get("target", jnp.zeros_like(x))
-            return -0.5 * jnp.sum(jnp.square(x - target))
+    return potential
 
-        config = PotentialGuidanceConfig(
-            name="target_guidance",
-            guidance_scale=2.0,
-            gradient_clip=1.0,
-            step_scale=0.1,
+
+class _TargetPotential(nnx.Module):
+    """``-|z - target|^2 / 2`` per sample, with the target an array field, so it is traced."""
+
+    def __init__(self, target: jax.Array) -> None:
+        self.target = nnx.Variable(target)
+
+    def __call__(self, z: jax.Array, *, t: jax.Array) -> jax.Array:
+        del t
+        return -0.5 * jnp.sum(jnp.square(z - self.target[...]), axis=-1)
+
+
+def _ascent_step_64(sample: jax.Array, target: jax.Array) -> tuple[np.ndarray, float]:
+    """``z + 0.1 * 2 * clip(target - z)`` with clip bound 1, in float64, and its condition."""
+    with jax.enable_x64(True):
+
+        def expected_of(z: jax.Array, goal: jax.Array) -> jax.Array:
+            gradient = goal - z
+            norm = jnp.linalg.norm(gradient, axis=-1, keepdims=True)
+            return z + 0.1 * 2.0 * gradient * jnp.minimum(1.0, 1.0 / norm)
+
+        inputs = (
+            jnp.asarray(np.asarray(sample, dtype=np.float64)),
+            jnp.asarray(np.asarray(target, dtype=np.float64)),
         )
-        ext = PotentialGuidanceExtension(config, potential_fn=quadratic_potential)
+        return np.asarray(expected_of(*inputs)), mixed_condition_number(expected_of, *inputs)
 
-        score = jnp.zeros((2, 3))
-        sample = jnp.array([[3.0, 4.0, 0.0], [0.3, 0.4, 0.0]])
-        t = jnp.array([0.5, 0.5])
-        ctx = {"sample": sample, "target": jnp.zeros((2, 3)), "min_potential": -1.0}
+
+def _guidance(potential, **config_fields) -> PotentialGuidanceExtension:
+    scale = config_fields.pop("scale", 1.0)
+    config = PotentialGuidanceConfig(name="guidance", **config_fields)
+    return PotentialGuidanceExtension(config, potential=potential, scale=scale)
+
+
+_SAMPLE = jnp.array([[3.0, 4.0, 0.0], [0.3, 0.4, 0.0]])
+_ZERO_T = jnp.zeros((2,), dtype=jnp.int32)
+
+
+class TestPotentialGuidanceExtension:
+    """The gradient, clipping, weights, filter and post-processing of a log-potential."""
+
+    def test_gradient_is_each_samples_gradient_of_the_potential(self) -> None:
+        """``gradient`` is the per-sample gradient, ``target - z`` for the target potential."""
+        target = jnp.array([[1.0, -2.0, 0.5], [0.0, 1.0, -1.0]])
+        guidance = _guidance(_target_potential(target))
+
+        gradient = guidance.gradient(_SAMPLE, t=_ZERO_T)
+
+        with jax.enable_x64(True):
+            difference = lambda target, z: target - z
+            inputs = (
+                jnp.asarray(np.asarray(target, dtype=np.float64)),
+                jnp.asarray(np.asarray(_SAMPLE, dtype=np.float64)),
+            )
+            expected = np.asarray(difference(*inputs))
+            condition = mixed_condition_number(difference, *inputs)
+        assert_forward_error(gradient, expected, condition=condition, what="potential gradient")
+
+    def test_a_potential_returns_one_value_per_sample(self) -> None:
+        """A potential summed over the batch is refused."""
+        guidance = _guidance(lambda z, *, t: jnp.sum(z))
+        with pytest.raises(ValueError, match="one value per sample"):
+            guidance.gradient(_SAMPLE, t=_ZERO_T)
+
+    @pytest.mark.parametrize("clip_mode", ["per_element", "global"])
+    def test_clip_caps_the_norm_and_leaves_smaller_gradients(self, clip_mode: str) -> None:
+        """A row (or the whole gradient) over ``gradient_clip`` is scaled onto it."""
+        guidance = _guidance(
+            _target_potential(jnp.zeros((2, 3))), gradient_clip=1.0, clip_mode=clip_mode
+        )
+        gradient = -_SAMPLE
+
+        clipped = guidance.clip(gradient)
+
+        with jax.enable_x64(True):
+
+            def expected_of(g):
+                if clip_mode == "global":
+                    norm = jnp.linalg.norm(g)
+                else:
+                    norm = jnp.linalg.norm(g, axis=-1, keepdims=True)
+                return g * jnp.minimum(1.0, 1.0 / norm)
+
+            reference = jnp.asarray(np.asarray(gradient, dtype=np.float64))
+            expected = np.asarray(expected_of(reference))
+            condition = mixed_condition_number(expected_of, reference)
+        assert_forward_error(clipped, expected, condition=condition, what=f"{clip_mode} clip")
+        if clip_mode == "per_element":
+            assert jnp.array_equal(clipped[1], gradient[1])
+
+    @pytest.mark.parametrize("clip_mode", ["per_element", "global"])
+    def test_second_order_derivative_through_the_clip_is_exact_at_zero(
+        self, clip_mode: str
+    ) -> None:
+        """At a zero gradient the clip is the identity, so the Hessian of the target is -I."""
+        guidance = _guidance(
+            _target_potential(jnp.zeros((2, 3))), gradient_clip=1.0, clip_mode=clip_mode
+        )
+        jacobian = jax.jacobian(lambda z: guidance.clip(guidance.gradient(z, t=_ZERO_T)))(
+            jnp.zeros((2, 3))
+        )
+        assert jnp.array_equal(jacobian.reshape(6, 6), -jnp.eye(6))
+
+    def test_a_scalar_weight_applies_at_every_timestep(self) -> None:
+        """``scale_at`` broadcasts a scalar to one weight per sample."""
+        guidance = _guidance(_target_potential(jnp.zeros((2, 3))), scale=2.5)
+        weights = guidance.scale_at(jnp.array([0, 7], dtype=jnp.int32))
+        assert jnp.array_equal(weights, jnp.full((2,), 2.5))
+
+    def test_a_weight_table_is_read_at_each_timestep(self) -> None:
+        """``scale_at`` reads a ``(num_timesteps,)`` table at each sample's timestep."""
+        table = jnp.arange(10, dtype=jnp.float32) / 4.0
+        guidance = _guidance(_target_potential(jnp.zeros((2, 3))), scale=table)
+        weights = guidance.scale_at(jnp.array([3, 9], dtype=jnp.int32))
+        assert jnp.array_equal(weights, table[jnp.array([3, 9])])
+
+    def test_a_weight_is_a_scalar_or_a_table(self) -> None:
+        """A weight of two or more dimensions is refused."""
+        with pytest.raises(ValueError, match="scalar or a"):
+            _guidance(_target_potential(jnp.zeros((2, 3))), scale=jnp.ones((2, 3)))
+
+    def test_a_python_weight_is_stored_strongly_typed(self) -> None:
+        """A Python number becomes a strongly typed array, so a new value compiles nothing."""
+        guidance = _guidance(_target_potential(jnp.zeros((2, 3))), scale=2.5)
+        assert not guidance.scale[...].weak_type
+
+    def test_filter_marks_non_finite_and_low_potentials_invalid(self) -> None:
+        """The mask is one where the potential is finite and at least ``min_potential``."""
+        samples = jnp.array([[3.0, 4.0, 0.0], [0.3, 0.4, 0.0], [jnp.inf, 0.0, 0.0]])
+        guidance = _guidance(_target_potential(jnp.zeros_like(samples)))
+
+        kept, mask = guidance.filter_samples(samples, {"min_potential": -1.0})
+
+        assert jnp.array_equal(kept, samples)
+        assert jnp.array_equal(mask, jnp.array([0.0, 1.0, 0.0]))
+
+    def test_post_processing_takes_one_clipped_ascent_step(self) -> None:
+        """``post_process_sample`` adds ``step_scale * w * clip(g)``."""
+        guidance = _guidance(
+            _target_potential(jnp.zeros((2, 3))), scale=2.0, gradient_clip=1.0, step_scale=0.1
+        )
+
+        processed = guidance.post_process_sample(_SAMPLE, {})
+
+        expected, condition = _ascent_step_64(_SAMPLE, jnp.zeros((2, 3)))
+        assert_forward_error(processed, expected, condition=condition, what="ascent step")
+
+    def test_a_disabled_extension_keeps_every_sample(self) -> None:
+        """Disabled, the filter keeps all samples and post-processing returns them unchanged."""
+        guidance = _guidance(_target_potential(jnp.zeros((2, 3))), step_scale=0.1)
+        guidance.enabled = False
+
+        _, mask = guidance.filter_samples(_SAMPLE, {"min_potential": 0.0})
+
+        assert jnp.array_equal(mask, jnp.ones(2))
+        assert jnp.array_equal(guidance.post_process_sample(_SAMPLE, {}), _SAMPLE)
+
+    def test_the_extension_runs_under_jit_with_a_traced_target(self) -> None:
+        """Under ``nnx.jit`` the target is traced: a new target compiles nothing.
+
+        The compiled step is compared with a float64 reference, not with the eager step: XLA
+        may fuse the jitted arithmetic and round differently.
+        """
+
+        def guidance_for(target: jax.Array) -> PotentialGuidanceExtension:
+            return _guidance(_TargetPotential(target), scale=2.0, gradient_clip=1.0, step_scale=0.1)
 
         @nnx.jit(graph=False)
-        def step(module: PotentialGuidanceExtension, s: jax.Array, x: jax.Array) -> tuple:
-            guided = module.modify_score(s, t, {"sample": x, "target": ctx["target"]})
-            post = module.post_process_sample(x, {"target": ctx["target"]})
-            return guided, post
+        def step(module: PotentialGuidanceExtension, z: jax.Array) -> jax.Array:
+            return module.post_process_sample(z, {})
 
-        guided, post = step(ext, score, sample)
-        # First row grad is [-3, -4, 0] (norm 5) -> clipped to [-0.6, -0.8, 0] * scale 2.0
-        assert jnp.allclose(guided[0], jnp.array([-1.2, -1.6, 0.0]), atol=1e-6)
-        # Second row grad is [-0.3, -0.4, 0] (norm 0.5 <= 1.0) -> unclipped * scale 2.0
-        assert jnp.allclose(guided[1], jnp.array([-0.6, -0.8, 0.0]), atol=1e-6)
-        # Post-processing moves samples toward target (0)
-        assert jnp.linalg.norm(post[0]) < jnp.linalg.norm(sample[0])
-        assert jnp.linalg.norm(post[1]) < jnp.linalg.norm(sample[1])
+        step(guidance_for(jnp.zeros(3)), _SAMPLE)
+        target = jnp.array([1.0, -2.0, 0.5])
+        guidance = guidance_for(target)
+        with expect_compiles(0):
+            moved = step(guidance, _SAMPLE)
 
-        _, mask = ext.filter_samples(sample, ctx)
-        assert jnp.allclose(mask, jnp.array([0.0, 1.0]))
-
-    def test_modify_score_needs_the_sample(self) -> None:
-        """The potential is a function of the sample, so a context without one raises."""
-        ext = PotentialGuidanceExtension(
-            PotentialGuidanceConfig(name="guidance"), potential_fn=lambda x, _: jnp.sum(x)
-        )
-
-        with pytest.raises(KeyError, match="sample"):
-            ext.modify_score(jnp.zeros(3), jnp.array(0.5), {})
-
-    def test_gradient_through_clipping_at_zero_is_finite_and_exact(self) -> None:
-        """Second-order differentiation through clipped guidance stays finite at zero grad."""
-
-        def quadratic_potential(x: jax.Array, context: dict) -> jax.Array:
-            del context
-            return -0.5 * jnp.sum(jnp.square(x))
-
-        config = PotentialGuidanceConfig(
-            name="clipped_guidance",
-            guidance_scale=1.0,
-            gradient_clip=1.0,
-        )
-        ext = PotentialGuidanceExtension(config, potential_fn=quadratic_potential)
-        jac = jax.jacobian(lambda x: ext.potential_grad(x, {}))(jnp.zeros(3))
-        assert jnp.all(jnp.isfinite(jac))
-        assert jnp.allclose(jac, -jnp.eye(3), atol=1e-6)
+        expected, condition = _ascent_step_64(_SAMPLE, target)
+        assert_forward_error(moved, expected, condition=condition, what="jitted ascent step")
 
     def test_validation_errors(self) -> None:
-        """Invalid config or non-callable potential_fn fails fast with TypeError."""
+        """A wrong config, a potential that is not callable or an unknown evaluation point fail."""
         with pytest.raises(TypeError, match="PotentialGuidanceConfig"):
             PotentialGuidanceExtension(
                 BoxConstraintConfig(name="bad"),  # type: ignore[arg-type]
-                potential_fn=lambda x, ctx: jnp.sum(x),
+                potential=lambda z, *, t: jnp.sum(z, axis=-1),
             )
-        with pytest.raises(TypeError, match="potential_fn must be callable"):
+        with pytest.raises(TypeError, match="potential must be callable"):
             PotentialGuidanceExtension(
                 PotentialGuidanceConfig(name="ok"),
-                potential_fn="not_callable",  # type: ignore[arg-type]
+                potential="not_callable",  # type: ignore[arg-type]
             )
         with pytest.raises(ValueError, match="clip_mode"):
-            PotentialGuidanceConfig(
-                name="bad_mode",
-                clip_mode="invalid",  # type: ignore[arg-type]
-            )
-
-    def test_global_clip_mode_scales_full_tensor_and_supports_second_order_ad(self) -> None:
-        """Global clip mode caps the flattened L2 norm and keeps second-order AD finite."""
-
-        def quadratic_potential(x: jax.Array, context: dict) -> jax.Array:
-            del context
-            return -0.5 * jnp.sum(jnp.square(x))
-
-        config = PotentialGuidanceConfig(
-            name="global_clipped_guidance",
-            guidance_scale=1.0,
-            gradient_clip=1.3,
-            clip_mode="global",
-        )
-        ext = PotentialGuidanceExtension(config, potential_fn=quadratic_potential)
-        # Grad is [[-3, -4, 0], [0, 0, -12]], global L2 norm = 13.0 -> scale = 1.3 / 13.0 = 0.1
-        sample = jnp.array([[3.0, 4.0, 0.0], [0.0, 0.0, 12.0]])
-        grad = nnx.jit(lambda m, x: m.potential_grad(x, {}), graph=False)(ext, sample)
-        assert jnp.allclose(grad, -0.1 * sample, atol=1e-6)
-        assert jnp.allclose(jnp.linalg.norm(grad), 1.3, atol=1e-6)
-
-        # Below threshold: unclipped
-        small = jnp.array([[0.3, 0.4, 0.0], [0.0, 0.0, 0.0]])
-        grad_small = ext.potential_grad(small, {})
-        assert jnp.allclose(grad_small, -small, atol=1e-6)
-
-        # Second-order AD at zero stays finite and exact
-        jac = jax.jacobian(lambda x: ext.potential_grad(x, {}))(jnp.zeros((2, 3)))
-        assert jnp.all(jnp.isfinite(jac))
-        assert jnp.allclose(jac.reshape(6, 6), -jnp.eye(6), atol=1e-6)
+            PotentialGuidanceConfig(name="bad_mode", clip_mode="invalid")  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="evaluated_at"):
+            PotentialGuidanceConfig(name="bad_point", evaluated_at="x0")  # type: ignore[arg-type]

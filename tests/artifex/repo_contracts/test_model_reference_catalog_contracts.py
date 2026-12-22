@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from tests.utils.fresh_interpreter import run_repo_json
+from tests.utils.markdown import imports, python_blocks
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -79,15 +80,17 @@ def test_curated_model_pages_match_live_owner_surfaces() -> None:
     assert "from artifex.generative_models.core.sampling import ClassifierFreeGuidance" in (
         guidance_docs
     )
-    for required in [
-        "ClassifierGuidance",
-        "ConditionalDiffusionMixin",
-        "GuidedDiffusionModel",
-        "linear_guidance_schedule",
-        "cosine_guidance_schedule",
-    ]:
-        assert required in guidance_docs
-        assert required in payload["diffusion_exports"]
+    assert "ClassifierPotential" in guidance_docs
+    assert "ClassifierPotential" in payload["diffusion_exports"]
+    guidance_imports = {
+        statement
+        for block in python_blocks(REPO_ROOT / "docs/models/guidance.md")
+        for statement in imports(block)
+    }
+    assert (
+        "from artifex.generative_models.extensions import PotentialGuidanceExtension"
+        in guidance_imports
+    )
     for banned in [
         "apply_guidance",
         "classifier_fn",
