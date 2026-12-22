@@ -648,20 +648,8 @@ class TestCrossModalAttentionDimensions:
             )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=jax.errors.TracerBoolConversionError,
-    reason=(
-        "R307 ModalityDropout branches in Python on a traced keep decision (if keep:)"
-        " (multi_modal/representations.py:660), so a training-mode call cannot be traced"
-    ),
-)
 def test_modality_dropout_trains_under_jit() -> None:
-    """A training-mode ``ModalityDropout`` call compiles.
-
-    In ``.eval()`` the module returns its inputs before the branch, so only a training-mode call
-    reaches it.
-    """
+    """A training-mode ``ModalityDropout`` call compiles and keeps static keys."""
     from artifex.generative_models.modalities.multi_modal.representations import ModalityDropout
 
     dropout = ModalityDropout(["image", "text"], rngs=nnx.Rngs(0))
@@ -675,4 +663,23 @@ def test_modality_dropout_trains_under_jit() -> None:
 
     outputs = forward(dropout, inputs, nnx.Rngs(dropout=jax.random.key(0)))
 
-    assert outputs
+    assert set(outputs.keys()) == {"image", "text"}
+    assert any(bool(jnp.any(v != 0)) for v in outputs.values())
+    assert all(bool(jnp.all(jnp.isfinite(v))) for v in outputs.values())
+
+    # Full dropout_rate=1.0 still keeps the first modality unscaled without dividing by zero,
+    # and works under strict dtype promotion + debug_nans + debug_infs.
+    with (
+        jax.enable_x64(True),
+        jax.numpy_dtype_promotion("strict"),
+        jax.debug_nans(True),
+        jax.debug_infs(True),
+    ):
+        all_drop = ModalityDropout(["image", "text"], dropout_rate=1.0, rngs=nnx.Rngs(1))
+        for dt in (jnp.bfloat16, jnp.float32, jnp.float64):
+            typed_in = {"image": jnp.ones((2, 4), dtype=dt), "text": jnp.ones((2, 4), dtype=dt)}
+            out_all = forward(all_drop, typed_in, nnx.Rngs(dropout=jax.random.key(2)))
+            assert out_all["image"].dtype == dt
+            assert out_all["text"].dtype == dt
+            assert bool(jnp.array_equal(out_all["image"], typed_in["image"]))
+            assert bool(jnp.array_equal(out_all["text"], jnp.zeros_like(typed_in["text"])))

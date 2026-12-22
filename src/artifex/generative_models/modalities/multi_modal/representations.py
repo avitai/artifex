@@ -657,6 +657,11 @@ class ModalityDropout(nnx.Module):
         if deterministic is not None:
             self.deterministic = deterministic
 
+    def _dropout_key(self, rngs: nnx.Rngs | None) -> jax.Array:
+        """Draw the per-call dropout key from explicit or stored RNG streams."""
+        stream = rngs if rngs is not None else self.rngs
+        return stream.dropout() if "dropout" in stream else jax.random.key(0)
+
     def __call__(
         self,
         inputs: dict[str, jax.Array],
@@ -665,38 +670,46 @@ class ModalityDropout(nnx.Module):
     ) -> dict[str, jax.Array]:
         """Apply modality dropout.
 
+        Dropped modalities are zeroed rather than omitted from the output
+        dictionary so the output pytree structure stays static under
+        ``jax.jit`` / ``nnx.jit``. Kept modalities are scaled by
+        ``1 / (1 - dropout_rate)`` unless every draw drops, in which case the
+        first present modality is kept unscaled so at least one modality stays
+        active.
+
         Args:
-            inputs: Dictionary of modality features
-            rngs: Dropout keys for this call; ``None`` draws from the module's own ``nnx.Rngs``.
+            inputs: Dictionary of modality features.
+            rngs: Dropout keys for this call; ``None`` draws from the module's
+                own ``nnx.Rngs``.
 
         Returns:
-            Dictionary with some modalities potentially dropped
+            Dictionary with dropped modalities zeroed and active modalities
+            scaled.
         """
         if self.deterministic or self.dropout_rate == 0:
             return inputs
 
-        # Generate dropout mask for each modality
-        outputs: dict[str, jax.Array] = {}
-        for modality in self.modalities:
-            if modality in inputs:
-                # Randomly decide whether to keep this modality
-                keep_prob = 1.0 - self.dropout_rate
-                stream = rngs if rngs is not None else self.rngs
-                if "dropout" in stream:
-                    key = stream.dropout()
-                else:
-                    key = jax.random.key(0)
+        present = [modality for modality in self.modalities if modality in inputs]
+        if not present:
+            return {next(iter(inputs)): inputs[next(iter(inputs))]} if inputs else {}
 
-                keep = jax.random.bernoulli(key, keep_prob)
+        keep_prob = 1.0 - self.dropout_rate
+        keep_mask = jax.random.bernoulli(self._dropout_key(rngs), keep_prob, shape=(len(present),))
+        any_kept = jnp.any(keep_mask)
+        effective_keep = jnp.where(any_kept, keep_mask, jnp.arange(len(present)) == 0)
+        inv_keep_prob = 1.0 / keep_prob if keep_prob > 0.0 else 1.0
 
-                if keep:
-                    # Scale by 1/keep_prob to maintain expected value
-                    outputs[modality] = inputs[modality] / keep_prob
-
-        # Ensure at least one modality is kept
-        if not outputs and inputs:
-            # Keep a random modality
-            modality = list(inputs.keys())[0]
-            outputs[modality] = inputs[modality]
-
-        return outputs
+        return {
+            modality: jnp.where(
+                effective_keep[idx],
+                value
+                * jnp.where(
+                    any_kept,
+                    jnp.asarray(inv_keep_prob, dtype=value.dtype),
+                    jnp.asarray(1.0, dtype=value.dtype),
+                ),
+                jnp.zeros_like(value),
+            )
+            for idx, modality in enumerate(present)
+            for value in (inputs[modality],)
+        }

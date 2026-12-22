@@ -344,7 +344,7 @@
       "PLR0913": 1
     },
     "src/artifex/generative_models/core/sampling/sde.py": {
-      "PLR0913": 3
+      "PLR0913": 2
     },
     "src/artifex/generative_models/extensions/base/extensions.py": {
       "ARG002": 4
@@ -774,9 +774,7 @@
       "PLR0402": 1
     },
     "src/artifex/generative_models/models/gan/cyclegan.py": {
-      "ANN003": 1,
       "ANN204": 3,
-      "ARG002": 1,
       "B007": 3,
       "B905": 3,
       "C901": 1,
