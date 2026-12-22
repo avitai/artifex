@@ -96,6 +96,7 @@ nav:
           - VAE Guide: user-guide/models/vae-guide.md
           - GAN Guide: user-guide/models/gan-guide.md
           - Diffusion Guide: user-guide/models/diffusion-guide.md
+          - Editing with Diffusion: user-guide/models/diffusion-editing.md
           - Diffusion with Labels: user-guide/models/diffusion-labels.md
           - Flow Guide: user-guide/models/flow-guide.md
           - EBM Guide: user-guide/models/ebm-guide.md

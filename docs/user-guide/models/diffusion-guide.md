@@ -1,6 +1,6 @@
 # Diffusion Models User Guide
 
-A diffusion model learns to remove noise. To generate, it starts from pure noise and removes a little of it at each step. This guide trains small models on synthetic images, samples from them, and uses them for inversion, interpolation and inpainting. The blocks run in order as one program.
+A diffusion model learns to remove noise. To generate, it starts from pure noise and removes a little of it at each step. This guide trains a small model on synthetic images and samples from it. The blocks run in order as one program. [Editing with Diffusion](diffusion-editing.md) uses the same model for inversion, interpolation and inpainting.
 
 [Diffusion Models Explained](../concepts/diffusion-explained.md) has the theory.
 
@@ -23,6 +23,7 @@ from artifex.generative_models.core.configuration import (
 )
 from artifex.generative_models.models.diffusion import DDIMModel
 from artifex.generative_models.training import Trainer
+from artifex.generative_models.training.callbacks import BaseCallback, CallbackList
 from artifex.generative_models.training.trainers import DiffusionTrainer, DiffusionTrainingConfig
 
 
@@ -71,17 +72,40 @@ diffusion = DiffusionTrainer(
 training_config = TrainingConfig(
     name="squares_training",
     batch_size=32,
-    num_epochs=6,
+    num_epochs=9,
     optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=4e-3),
 )
-trainer = Trainer(model, training_config, loss_fn=diffusion.create_loss_fn())
-metrics = trainer.train(train_data, num_epochs=6, batch_size=32)
+average = nnx.EMA(model, decay=0.98, only=nnx.Param)
 
-samples = model.sample(256, rngs=nnx.Rngs(sample=1))
+
+@nnx.jit
+def update_average(average, model):
+    """Move the average towards the model."""
+    average.update(model)
+
+
+class AverageWeights(BaseCallback):
+    """Update the moving average after every training step."""
+
+    def on_batch_end(self, trainer, batch, logs=None):
+        """Add the new parameters to the average."""
+        update_average(average, trainer.model)
+
+
+trainer = Trainer(
+    model,
+    training_config,
+    loss_fn=diffusion.create_loss_fn(),
+    callbacks=CallbackList([AverageWeights()]),
+)
+metrics = trainer.train(train_data, num_epochs=9, batch_size=32)
+averaged = average.apply_to(model)
+
+samples = averaged.sample(256, rngs=nnx.Rngs(sample=1))
 print(f"loss {metrics['loss']:.2f}, right images {is_one_of(samples, squares).mean():.2f}")
 ```
 
-About nine in ten of the generated images are one of the 36.
+Nearly all of the generated images are one of the 36. The model is sampled with an average of its recent parameters, which [Averaged Weights](#averaged-weights) explains.
 
 Images are `(height, width, channels)` with values in [-1, 1]. `x0_projection` clips the model's estimate of the clean image to that range at each sampling step, and the noise estimate is recomputed from the clipped image. Leave it out (the default, `None`) for data with no fixed range, such as latents or physical quantities. `DynamicThresholdConfig(percentile=...)` rescales each sample by a percentile of its absolute values instead (Saharia et al., 2022).
 
@@ -121,42 +145,9 @@ A linear schedule with the default `beta_start` and `beta_end` is made for 1,000
 
 ### Averaged Weights
 
-The parameters move with the noise of each batch, so the quality of the samples changes from step to step. Diffusion models are usually sampled with an average of the recent parameters, which is steadier. `nnx.EMA` keeps the average. Update it after each step, here from a callback:
+The parameters move with the noise of each batch, so the quality of the samples changes from step to step. Diffusion models are usually sampled with an average of the recent parameters, which is steadier. In the Quick Start, `nnx.EMA` keeps that average, and the `AverageWeights` callback updates it after each training step.
 
-```python
-from artifex.generative_models.training.callbacks import BaseCallback, CallbackList
-
-average = nnx.EMA(model, decay=0.99, only=nnx.Param)
-
-
-@nnx.jit
-def update_average(average, model):
-    """Move the average towards the model."""
-    average.update(model)
-
-
-class AverageWeights(BaseCallback):
-    """Update the moving average after every training step."""
-
-    def on_batch_end(self, trainer, batch, logs=None):
-        """Add the new parameters to the average."""
-        update_average(average, trainer.model)
-
-
-trainer = Trainer(
-    model,
-    training_config,
-    loss_fn=diffusion.create_loss_fn(),
-    callbacks=CallbackList([AverageWeights()]),
-)
-trainer.train(train_data, num_epochs=3, batch_size=32)
-
-averaged = average.apply_to(model)
-samples = averaged.sample(256, rngs=nnx.Rngs(sample=2))
-print(f"averaged weights: right images {is_one_of(samples, squares).mean():.2f}")
-```
-
-The decay sets how far back the average reaches: 0.99 is about the last 100 updates, 0.999 the last 1,000. The average starts at the model's parameters when it is created, so keep that reach well below the number of steps. A checkpoint of the `Trainer` does not hold the average.
+The decay sets how far back the average reaches: 0.98 is about the last 50 updates, 0.999 the last 1,000. The average starts at the model's parameters when it is created, so keep that reach well below the number of steps. The Quick Start takes 288 steps, after which the starting parameters keep a weight of 0.98^288, about 0.003. A checkpoint of the `Trainer` does not hold the average.
 
 ## Sampling
 
@@ -209,66 +200,9 @@ for n_steps in (3, 5, 10, 20, 50):
 
 Three steps are too few. From 10 on, more steps change little. How many a model needs depends on the data and the schedule, so measure it.
 
-### Inversion
+## Editing Images
 
-Without added noise, the steps can be run backwards. `ddim_reverse` turns an image into the noise that generates it, and `denoise` brings the image back:
-
-```python
-originals = squares
-for n_steps in (20, 100):
-    encoded = sampler.ddim_reverse(originals, n_steps)
-    restored = denoise(encoded, n_steps)
-    is_restored = jnp.all((restored > 0) == (originals > 0), axis=(1, 2, 3))
-    print(f"{n_steps} steps: restored {is_restored.mean():.2f}")
-```
-
-Both directions are approximations, so too few steps lose some of the images.
-
-### Interpolation
-
-Two images can be blended through their noise. Mixing with a sine and a cosine keeps the variance at one, which the model expects. A plain average would lower it:
-
-```python
-first, second = jax.random.normal(jax.random.key(5), (2, 128, 8, 8, 1))
-for share in (0.0, 0.25, 0.5, 0.75, 1.0):
-    mixed = jnp.cos(share * jnp.pi / 2) * first + jnp.sin(share * jnp.pi / 2) * second
-    print(f"share {share}: right images {is_one_of(denoise(mixed), squares).mean():.2f}")
-```
-
-The images in between are squares too, not two squares faded into each other.
-
-### Inpainting
-
-To fill in a missing part, keep the known pixels in place: after each step, replace them with the original at the same noise level. The new part is then often wrong where it meets the known one, because it was made before the known pixels were put back. RePaint repairs this by adding the noise of the step again and repeating the step a few times:
-
-```python
-known = jnp.zeros((8, 8, 1), dtype=bool).at[:, :4].set(True)  # the left half
-
-
-def inpaint(originals, key, repeats):
-    """Generate the unknown pixels so that they fit the known ones."""
-    key, start_key = jax.random.split(key)
-    images = jax.random.normal(start_key, originals.shape)
-    for timestep, next_timestep in step_pairs(50):
-        for repeat in range(repeats):
-            key, known_key, again_key = jax.random.split(key, 3)
-            images = ddim_step(sampler, images, timestep, next_timestep)
-            if next_timestep < 0:
-                return jnp.where(known, originals, images)
-            level = jnp.full((len(originals),), next_timestep)
-            known_noise = jax.random.normal(known_key, originals.shape)
-            images = jnp.where(known, sampler.q_sample(originals, level, known_noise), images)
-            if repeat < repeats - 1:
-                kept = sampler.alphas_cumprod[timestep] / sampler.alphas_cumprod[next_timestep]
-                again = jax.random.normal(again_key, originals.shape)
-                images = jnp.sqrt(kept) * images + jnp.sqrt(1 - kept) * again
-    return images
-
-
-for repeats in (1, 5):
-    completed = inpaint(squares, jax.random.key(6), repeats)
-    print(f"{repeats} per step: right images {is_one_of(completed, squares).mean():.2f}")
-```
+[Editing with Diffusion](diffusion-editing.md) trains the same model and runs the loop above backwards to turn images into noise, blends two images through their noise, and fills in a missing half of an image.
 
 ## Generating from a Label
 
@@ -303,5 +237,4 @@ These models have samplers of their own, which do not yet offer the settings des
 - Song et al. (2021), [Denoising Diffusion Implicit Models](https://arxiv.org/abs/2010.02502)
 - Nichol and Dhariwal (2021), [Improved Denoising Diffusion Probabilistic Models](https://arxiv.org/abs/2102.09672): the cosine schedule
 - Salimans and Ho (2022), [Progressive Distillation for Fast Sampling of Diffusion Models](https://arxiv.org/abs/2202.00512): v-prediction
-- Lugmayr et al. (2022), [RePaint](https://arxiv.org/abs/2201.09865): inpainting
 - Hang et al. (2023), [Efficient Diffusion Training via Min-SNR Weighting Strategy](https://arxiv.org/abs/2303.09556)
