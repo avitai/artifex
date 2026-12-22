@@ -435,7 +435,7 @@ class CNN(nnx.Module):
 
             # Batch normalization if requested
             if use_batch_norm:
-                bn = nnx.BatchNorm(num_features=dim, rngs=rngs)
+                bn = nnx.BatchNorm(num_features=dim, rngs=rngs, use_fast_variance=False)
                 if self.batch_norms is not None:  # Add check before appending
                     self.batch_norms.append(bn)
 

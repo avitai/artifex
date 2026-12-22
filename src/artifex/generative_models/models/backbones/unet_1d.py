@@ -54,7 +54,10 @@ class ConvBlock1D(nnx.Module):
         super().__init__()
 
         self.norm = nnx.GroupNorm(
-            num_features=in_channels, num_groups=_get_num_groups(in_channels), rngs=rngs
+            num_features=in_channels,
+            num_groups=_get_num_groups(in_channels),
+            rngs=rngs,
+            use_fast_variance=False,
         )
         self.conv = nnx.Conv(
             in_features=in_channels,
@@ -324,7 +327,10 @@ class UNet1D(nnx.Module):
 
         # Final projection
         self.out_norm = nnx.GroupNorm(
-            num_features=hidden_dims[0], num_groups=_get_num_groups(hidden_dims[0]), rngs=rngs
+            num_features=hidden_dims[0],
+            num_groups=_get_num_groups(hidden_dims[0]),
+            rngs=rngs,
+            use_fast_variance=False,
         )
         self.out_conv = nnx.Conv(
             in_features=hidden_dims[0],

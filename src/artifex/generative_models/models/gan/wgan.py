@@ -82,6 +82,7 @@ class WGANGenerator(Generator):
                 use_running_average=batch_norm_use_running_avg,
                 momentum=batch_norm_momentum,
                 rngs=rngs,
+                use_fast_variance=False,
             )
 
         # Transposed convolutions: 1024->512->256->channels
@@ -110,6 +111,7 @@ class WGANGenerator(Generator):
                         use_running_average=batch_norm_use_running_avg,
                         momentum=batch_norm_momentum,
                         rngs=rngs,
+                        use_fast_variance=False,
                     )
                 )
 
@@ -248,6 +250,7 @@ class WGANDiscriminator(Discriminator):
                         num_features=out_features,  # Total number of features
                         num_groups=out_features,  # One group per channel = InstanceNorm
                         rngs=rngs,
+                        use_fast_variance=False,
                     )
                 )
 

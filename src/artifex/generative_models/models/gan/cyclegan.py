@@ -94,7 +94,9 @@ class CycleGANGenerator(nnx.Module):
 
         # Only create batch norm if needed (don't initialize to None)
         if self.batch_norm:
-            self.initial_norm = nnx.BatchNorm(num_features=self.hidden_dims[0], rngs=rngs)
+            self.initial_norm = nnx.BatchNorm(
+                num_features=self.hidden_dims[0], rngs=rngs, use_fast_variance=False
+            )
 
         # Downsampling layers
         self.downsample_layers = nnx.List([])
@@ -114,7 +116,7 @@ class CycleGANGenerator(nnx.Module):
 
             norm = None
             if self.batch_norm:
-                norm = nnx.BatchNorm(num_features=out_channels, rngs=rngs)
+                norm = nnx.BatchNorm(num_features=out_channels, rngs=rngs, use_fast_variance=False)
             self.downsample_norms.append(norm)
 
             in_channels = out_channels
@@ -150,7 +152,7 @@ class CycleGANGenerator(nnx.Module):
 
             norm = None
             if self.batch_norm:
-                norm = nnx.BatchNorm(num_features=out_channels, rngs=rngs)
+                norm = nnx.BatchNorm(num_features=out_channels, rngs=rngs, use_fast_variance=False)
             self.upsample_norms.append(norm)
 
         # Final output layer
@@ -286,7 +288,7 @@ class CycleGANDiscriminator(nnx.Module):
             # Batch normalization (skip for first layer)
             norm = None
             if self.batch_norm and i > 0:
-                norm = nnx.BatchNorm(num_features=out_channels, rngs=rngs)
+                norm = nnx.BatchNorm(num_features=out_channels, rngs=rngs, use_fast_variance=False)
             self.norm_layers.append(norm)
 
             in_channels = out_channels

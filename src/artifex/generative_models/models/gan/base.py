@@ -78,7 +78,9 @@ class Generator(nnx.Module):
 
         # Batch norm layers if needed using nnx.List
         if self.batch_norm:
-            self.bn_layers = nnx.List([nnx.BatchNorm(dim, rngs=rngs) for dim in hidden_dims])
+            self.bn_layers = nnx.List(
+                [nnx.BatchNorm(dim, rngs=rngs, use_fast_variance=False) for dim in hidden_dims]
+            )
         else:
             self.bn_layers = None
 
@@ -193,7 +195,9 @@ class Discriminator(nnx.Module):
 
         # Batch norm layers if needed using nnx.List
         if self.batch_norm:
-            self.bn_layers = nnx.List([nnx.BatchNorm(dim, rngs=rngs) for dim in hidden_dims])
+            self.bn_layers = nnx.List(
+                [nnx.BatchNorm(dim, rngs=rngs, use_fast_variance=False) for dim in hidden_dims]
+            )
         else:
             self.bn_layers = None
 

@@ -96,16 +96,23 @@ def create_norm_layer(
         ValueError: If norm_type is unknown or features are incompatible with group norm.
     """
     if norm_type == "batch":
-        return nnx.BatchNorm(num_features=num_features, use_running_average=True, rngs=rngs)
+        return nnx.BatchNorm(
+            num_features=num_features, use_running_average=True, rngs=rngs, use_fast_variance=False
+        )
     if norm_type == "layer":
-        return nnx.LayerNorm(num_features=num_features, rngs=rngs)
+        return nnx.LayerNorm(num_features=num_features, rngs=rngs, use_fast_variance=False)
     if norm_type == "group":
         if num_features % group_norm_num_groups != 0:
             raise ValueError(
                 f"Features ({num_features}) must be divisible by "
                 f"group_norm_num_groups ({group_norm_num_groups})"
             )
-        return nnx.GroupNorm(num_groups=group_norm_num_groups, num_features=num_features, rngs=rngs)
+        return nnx.GroupNorm(
+            num_groups=group_norm_num_groups,
+            num_features=num_features,
+            rngs=rngs,
+            use_fast_variance=False,
+        )
     raise ValueError(f"Unknown norm_type: {norm_type}")
 
 

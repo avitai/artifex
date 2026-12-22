@@ -101,6 +101,7 @@ class VoxelModel(GeometricModel):
                             num_features=out_channels,
                             use_running_average=False,
                             rngs=rngs or nnx.Rngs(),
+                            use_fast_variance=False,
                         )
                     )
                 else:

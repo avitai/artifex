@@ -43,7 +43,7 @@ class CrossAttentionBlock(GenerativeModule):
         self.num_heads = num_heads
 
         # Layer norm before attention
-        self.norm = nnx.LayerNorm(num_features=channels, rngs=rngs)
+        self.norm = nnx.LayerNorm(num_features=channels, rngs=rngs, use_fast_variance=False)
 
         # Cross-attention
         self.attention = nnx.MultiHeadAttention(
@@ -421,6 +421,7 @@ class UNet2DCondition(GenerativeModule):
             num_features=hidden_dims[0],
             num_groups=get_num_groups(hidden_dims[0]),
             rngs=rngs,
+            use_fast_variance=False,
         )
         self.out_conv = nnx.Conv(
             in_features=hidden_dims[0],

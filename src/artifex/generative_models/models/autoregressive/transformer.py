@@ -132,7 +132,9 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
             self.transformer_layers.append(layer)
 
         # Layer normalization before output
-        self.layer_norm = nnx.LayerNorm(self.embed_dim, epsilon=network.layer_norm_eps, rngs=rngs)
+        self.layer_norm = nnx.LayerNorm(
+            self.embed_dim, epsilon=network.layer_norm_eps, rngs=rngs, use_fast_variance=False
+        )
 
         # Output projection to vocabulary
         self.output_projection = nnx.Linear(

@@ -121,6 +121,7 @@ class PatchGANDiscriminator(Discriminator):
                     use_running_average=False,
                     momentum=0.9,
                     rngs=rngs,
+                    use_fast_variance=False,
                 )
                 self.patchgan_batch_norm_layers.append(bn)
 

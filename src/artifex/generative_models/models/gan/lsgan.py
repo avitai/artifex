@@ -84,6 +84,7 @@ class LSGANGenerator(Generator):
                 use_running_average=batch_norm_use_running_avg,
                 momentum=batch_norm_momentum,
                 rngs=rngs,
+                use_fast_variance=False,
             )
 
         # Transposed convolution layers
@@ -109,6 +110,7 @@ class LSGANGenerator(Generator):
                         use_running_average=batch_norm_use_running_avg,
                         momentum=batch_norm_momentum,
                         rngs=rngs,
+                        use_fast_variance=False,
                     )
                 )
 
@@ -258,6 +260,7 @@ class LSGANDiscriminator(Discriminator):
                         use_running_average=batch_norm_use_running_avg,
                         momentum=batch_norm_momentum,
                         rngs=rngs,
+                        use_fast_variance=False,
                     )
                 )
 
