@@ -407,14 +407,20 @@ class ConsistencyModel(nnx.Module):
         self,
         denoised: jax.Array,
         *,
-        sigma: jax.Array | None = None,
+        sigma: jax.Array,
         x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
     ) -> jax.Array:
-        """Apply the active ``x0_projection`` to a denoised sampling output."""
+        """Apply the active ``x0_projection`` to a denoised sampling output.
+
+        The process is variance-exploding, ``x = x0 + sigma * eps``, so the projector gets
+        ``alpha = 1`` with the step's ``sigma``.
+        """
         active_projection = self.config.x0_projection if x0_projection is None else x0_projection
         if active_projection is None:
             return denoised
-        return project_clean_estimate(denoised, active_projection, sigma=sigma)
+        return project_clean_estimate(
+            denoised, active_projection, alpha=jnp.ones_like(sigma), sigma=sigma
+        )
 
     def _resolve_sample_init(
         self,

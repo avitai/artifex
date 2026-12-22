@@ -587,7 +587,7 @@ def _projected_flow_velocity(
     t_vec = jnp.broadcast_to(jnp.asarray(time, dtype=dtype), (state.shape[0],))
     t_bcast = expand_dims_to_match(t_vec, state.ndim)
     x1_hat = state + (one - t_bcast) * v_raw
-    x1_proj = project_clean_estimate(x1_hat, x0_projection, t=t_vec, sigma=one - t_vec)
+    x1_proj = project_clean_estimate(x1_hat, x0_projection, t=t_vec, alpha=t_vec, sigma=one - t_vec)
     return prediction_to_velocity(
         x1_proj,
         state,
@@ -631,6 +631,7 @@ def _integrate_velocity(
             result,
             x0_projection,
             t=jnp.ones((batch_size,), dtype=dtype),
+            alpha=jnp.ones((batch_size,), dtype=dtype),
             sigma=jnp.zeros((batch_size,), dtype=dtype),
         )
     return result

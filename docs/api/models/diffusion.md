@@ -27,9 +27,9 @@ mode management.
 - `DiffusionModel.prediction(x, timesteps, *, conditioning=None, guidance=None, potential_guidance=None)`
   is the backbone's prediction in the model's `prediction_type` space, guided when `guidance` or
   `potential_guidance` is set
-- `DiffusionModel.sample(n_samples=1, *, rngs=None, shape=None, conditioning=None, guidance=None, potential_guidance=None)`
-  runs the ancestral sampler and projects the predicted clean signal with
-  `DiffusionConfig.x0_projection` when it is set
+- `DiffusionModel.sample(n_samples=1, *, rngs=None, shape=None, conditioning=None, guidance=None, potential_guidance=None, x0_projection=None)`
+  runs the ancestral sampler and projects the predicted clean signal with the call-time
+  `x0_projection`, or `DiffusionConfig.x0_projection` when that is `None`
 - `guidance=ClassifierFreeGuidance(unconditional_conditioning=..., scale=...)` runs the
   backbone once per step on the conditional and unconditional batch together and returns
   `u + scale * (c - u)`; the scale is traced, so a new scale reuses the compiled sampler
@@ -45,13 +45,21 @@ mode management.
 `DDPMModel` is the canonical denoising diffusion implementation currently
 exported from the top-level package.
 
-- `DDPMModel.sample(n_samples=1, *, rngs=None, shape=None, scheduler="ddpm", steps=None, eta=0.0, conditioning=None, guidance=None, potential_guidance=None)`
+- `DDPMModel.sample(n_samples=1, *, rngs=None, shape=None, scheduler="ddpm", steps=None, eta=0.0, conditioning=None, guidance=None, potential_guidance=None, x0_projection=None)`
 - `DDPMConfig.input_shape` uses the public HWC convention and must match the
   configured backbone channel count
 - `DiffusionConfig.x0_projection` (default `None`) maps the clean-signal estimate at
   each sampling step: `StaticThresholdConfig(min_value, max_value)` clips it,
   `DynamicThresholdConfig(percentile)` rescales each sample by that percentile of its
   absolute values; the noise estimate is recomputed from the projected estimate
+- A call-time `x0_projection` may also be a `CleanEstimateProjector`, called as
+  `projector(x0, *, t, alpha, sigma)` with the step's timestep and the two scales of
+  `x_t = alpha * x0 + sigma * eps`, each `(batch,)`. The ancestral and DDIM samplers pass
+  `alpha = sqrt_alphas_cumprod[t]` and `sigma = sqrt_one_minus_alphas_cumprod[t]`, each read
+  from its own table; the variance-exploding samplers (`ScoreDiffusionModel`,
+  `ConsistencyModel`) pass `alpha = 1`, and `FlowMatchingModel` passes `alpha = t` and
+  `sigma = 1 - t`. `ConsistencyModel` has no timestep and passes `t=None`. The projector's
+  arrays are traced, so a new projector of the same structure compiles nothing
 
 ## Other Live Exports
 

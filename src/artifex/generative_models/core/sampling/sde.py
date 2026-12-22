@@ -125,6 +125,7 @@ def sde_sampling(  # noqa: PLR0913  # standard SDE sampling kwargs + state_proje
     return_trajectory: bool = False,
     diffusion_grad_fn: Coefficient | None = None,
     state_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
+    alpha_fn: Callable[[jax.Array], jax.Array] | None = None,
     sigma_fn: Callable[[jax.Array], jax.Array] | None = None,
 ) -> jax.Array | tuple[jax.Array, jax.Array]:
     """Sample from an SDE using the specified numerical method.
@@ -146,6 +147,9 @@ def sde_sampling(  # noqa: PLR0913  # standard SDE sampling kwargs + state_proje
             models that require projecting a denoised clean-endpoint estimate rather than
             noisy intermediate states, apply annealed projection inside ``drift_fn`` or at
             the terminal step.
+        alpha_fn: Optional scalar signal-scale schedule ``t -> alpha`` forwarded to
+            callable ``state_projection`` projectors, ``alpha`` of
+            ``x_t = alpha * x0 + sigma * eps``.
         sigma_fn: Optional scalar noise-scale schedule ``t -> sigma`` forwarded to
             callable ``state_projection`` projectors.
 
@@ -191,13 +195,18 @@ def sde_sampling(  # noqa: PLR0913  # standard SDE sampling kwargs + state_proje
             t_arg = (
                 jnp.broadcast_to(t_next, (new_state.shape[0],)) if new_state.ndim >= 1 else t_next
             )
-            sigma_arg = (
-                None
-                if sigma_fn is None
-                else jnp.broadcast_to(jnp.asarray(sigma_fn(t_next), dtype=dtype), t_arg.shape)
-            )
+
+            def scale_at(scale_fn: Callable[[jax.Array], jax.Array] | None) -> jax.Array | None:
+                if scale_fn is None:
+                    return None
+                return jnp.broadcast_to(jnp.asarray(scale_fn(t_next), dtype=dtype), t_arg.shape)
+
             new_state = project_clean_estimate(
-                new_state, state_projection, t=t_arg, sigma=sigma_arg
+                new_state,
+                state_projection,
+                t=t_arg,
+                alpha=scale_at(alpha_fn),
+                sigma=scale_at(sigma_fn),
             )
         return new_state, (new_state if return_trajectory else None)
 

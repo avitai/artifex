@@ -141,6 +141,7 @@ class DDPMScheduler:
                 pred_original_sample,
                 active_projection,
                 t=jnp.asarray(t, dtype=jnp.int32),
+                alpha=jnp.sqrt(alpha_prod_t),
                 sigma=jnp.sqrt(beta_prod_t),
             )
 

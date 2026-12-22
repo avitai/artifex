@@ -311,6 +311,53 @@ def test_a_law_a_fifth_too_wide_is_rejected() -> None:
     assert sup_distance(_final_states(), _scheme_law(scale=1.2)) > 2 * dkw_bound(PATHS)
 
 
+def test_sde_sampling_gives_the_projector_both_scales_at_the_end_of_each_step() -> None:
+    """``alpha_fn`` and ``sigma_fn`` are read at each step's end time, one value per row."""
+    seen: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+
+    def record(
+        x: jax.Array,
+        *,
+        t: jax.Array | None = None,
+        alpha: jax.Array | None = None,
+        sigma: jax.Array | None = None,
+    ) -> jax.Array:
+        jax.debug.callback(
+            lambda tt, aa, ss: seen.append((np.asarray(tt), np.asarray(aa), np.asarray(ss))),
+            t,
+            alpha,
+            sigma,
+        )
+        return x
+
+    def signal(time: jax.Array) -> jax.Array:
+        return jnp.exp(-time)
+
+    def noise(time: jax.Array) -> jax.Array:
+        return -jnp.expm1(-time)
+
+    jax.block_until_ready(
+        jax.jit(
+            lambda key: sde_sampling(
+                lambda x, t: -x,
+                lambda x, t: jnp.full_like(x, 0.1),
+                jnp.zeros((3, 2), dtype=jnp.float32),
+                (0.0, 1.0),
+                key=key,
+                n_steps=4,
+                state_projection=record,
+                alpha_fn=signal,
+                sigma_fn=noise,
+            )
+        )(jax.random.key(3))
+    )
+    assert [float(t[0]) for t, _, _ in seen] == [0.25, 0.5, 0.75, 1.0]
+    for t, alpha, sigma in seen:
+        assert t.shape == alpha.shape == sigma.shape == (3,)
+        np.testing.assert_array_equal(alpha, signal(jnp.asarray(t[0])))
+        np.testing.assert_array_equal(sigma, noise(jnp.asarray(t[0])))
+
+
 def test_sde_sampling_state_projection_enforces_constraints_under_strict_and_jit() -> None:
     """sde_sampling enforces StaticThresholdConfig and callable state_projection."""
     with jax.enable_x64(True), jax.numpy_dtype_promotion("strict"), jax.debug_nans(True):
@@ -346,9 +393,10 @@ def test_sde_sampling_state_projection_enforces_constraints_under_strict_and_jit
             x: jax.Array,
             *,
             t: jax.Array | None = None,
+            alpha: jax.Array | None = None,
             sigma: jax.Array | None = None,
         ) -> jax.Array:
-            assert t is not None and sigma is not None
+            assert t is not None and alpha is None and sigma is not None
             assert t.shape == (2,) and sigma.shape == (2,)
             return jnp.maximum(x, jnp.zeros((), dtype=x.dtype))
 
@@ -425,7 +473,7 @@ def test_sde_sampling_state_projection_enforces_constraints_under_strict_and_jit
             (0.0, 1.0),
             key=jax.random.key(19),
             n_steps=7,
-            state_projection=lambda x, *, t=None, sigma=None: (
+            state_projection=lambda x, *, t=None, alpha=None, sigma=None: (
                 x / (jnp.ones((), dtype=x.dtype) + sigma[:, None])
             ),
             sigma_fn=lambda t: jnp.sqrt(jnp.ones((), dtype=t.dtype) - t),

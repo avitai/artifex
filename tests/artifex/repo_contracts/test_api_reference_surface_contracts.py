@@ -70,9 +70,9 @@ def test_diffusion_api_docs_match_live_exports_and_signatures() -> None:
         "DiffusionModel.prediction(x, timesteps, *, conditioning=None, guidance=None, "
         "potential_guidance=None)",
         "DiffusionModel.sample(n_samples=1, *, rngs=None, shape=None, conditioning=None, "
-        "guidance=None, potential_guidance=None)",
+        "guidance=None, potential_guidance=None, x0_projection=None)",
         'DDPMModel.sample(n_samples=1, *, rngs=None, shape=None, scheduler="ddpm", steps=None, '
-        "eta=0.0, conditioning=None, guidance=None, potential_guidance=None)",
+        "eta=0.0, conditioning=None, guidance=None, potential_guidance=None, x0_projection=None)",
         "from artifex.generative_models.extensions import PotentialGuidanceExtension",
         "from artifex.generative_models.core.sampling import ClassifierFreeGuidance",
         "model.train()",

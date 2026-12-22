@@ -55,6 +55,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `linear_guidance_schedule` and `cosine_guidance_schedule` are removed, with
   `ConditionalDiffusionConfig`, whose only reader was the mixin. Classifier guidance is a
   `ClassifierPotential` passed as `potential_guidance`, and a schedule is a weight table.
+- `CleanEstimateProjector` is called as `projector(x0, *, t, alpha, sigma)`: every sampler now
+  passes the signal scale `alpha` of `x_t = alpha * x0 + sigma * eps` beside `sigma`, each read
+  from its own table (`sqrt_alphas_cumprod[t]` on the DDPM and DDIM samplers and the Stable
+  Diffusion scheduler, `1` on the variance-exploding score and consistency samplers, `t` in
+  flow matching), so a projector never recomputes it as `sqrt(1 - sigma**2)`, which cancels as
+  `alpha` goes to 0. A callable projector must accept `alpha`. `sde_sampling` takes `alpha_fn`
+  beside `sigma_fn`.
 
 ### Added
 

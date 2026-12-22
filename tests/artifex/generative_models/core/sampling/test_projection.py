@@ -147,8 +147,8 @@ def test_the_gradient_of_a_static_threshold_is_its_indicator() -> None:
     np.testing.assert_array_equal(gradient, (jnp.abs(x0) < 1.0).astype(x0.dtype))
 
 
-def test_clean_estimate_projector_protocol_forwards_t_and_sigma_under_transforms() -> None:
-    """Callable projectors satisfy CleanEstimateProjector and compose with jit, vmap, and grad."""
+def test_clean_estimate_projector_protocol_forwards_the_step_context_under_transforms() -> None:
+    """Callable projectors get ``t``, ``alpha`` and ``sigma`` and compose with jit, vmap and grad."""
 
     class _AnnealedScaleProjector:
         def __call__(
@@ -156,10 +156,11 @@ def test_clean_estimate_projector_protocol_forwards_t_and_sigma_under_transforms
             x0: jax.Array,
             *,
             t: jax.Array | None = None,
+            alpha: jax.Array | None = None,
             sigma: jax.Array | None = None,
         ) -> jax.Array:
-            assert t is not None and sigma is not None
-            weight = (1.0 / (1.0 + sigma + 0.5 * t)).astype(x0.dtype)
+            assert t is not None and alpha is not None and sigma is not None
+            weight = (alpha / (1.0 + sigma + 0.5 * t)).astype(x0.dtype)
             while weight.ndim < x0.ndim:
                 weight = weight[..., None]
             return x0 * weight
@@ -169,45 +170,49 @@ def test_clean_estimate_projector_protocol_forwards_t_and_sigma_under_transforms
 
     x0 = _estimates()
     t = jnp.array([0.25, 0.75], dtype=jnp.float32)
+    alpha = jnp.array([0.875, 0.375], dtype=jnp.float32)
     sigma = jnp.array([0.5, 1.5], dtype=jnp.float32)
 
     with jax.enable_x64(True):
-        x0_64 = x0.astype(jnp.float64)
-        t_64 = t.astype(jnp.float64)
-        sigma_64 = sigma.astype(jnp.float64)
-
-        def _project_64(x_in: jax.Array, t_in: jax.Array, s_in: jax.Array) -> jax.Array:
-            return x_in * (1.0 / (1.0 + s_in + 0.5 * t_in))[:, None, None]
-
-        expected_64 = _project_64(x0_64, t_64, sigma_64)
-        kappa = mixed_condition_number(_project_64, x0_64, t_64, sigma_64)
-        expected_grad_64 = jnp.broadcast_to(
-            (1.0 / (1.0 + sigma_64 + 0.5 * t_64))[:, None, None], x0.shape
+        x0_64, t_64, alpha_64, sigma_64 = (
+            value.astype(jnp.float64) for value in (x0, t, alpha, sigma)
         )
 
-    eager = project_clean_estimate(x0, projector, t=t, sigma=sigma)
-    compiled = jax.jit(project_clean_estimate, static_argnums=1)(x0, projector, t=t, sigma=sigma)
+        def _project_64(
+            x_in: jax.Array, t_in: jax.Array, a_in: jax.Array, s_in: jax.Array
+        ) -> jax.Array:
+            return x_in * (a_in / (1.0 + s_in + 0.5 * t_in))[:, None, None]
+
+        expected_64 = _project_64(x0_64, t_64, alpha_64, sigma_64)
+        doubled_64 = _project_64(2.0 * x0_64, t_64, alpha_64, sigma_64)
+        kappa = mixed_condition_number(_project_64, x0_64, t_64, alpha_64, sigma_64)
+        expected_grad_64 = jnp.broadcast_to(
+            (alpha_64 / (1.0 + sigma_64 + 0.5 * t_64))[:, None, None], x0.shape
+        )
+
+    def project(x: jax.Array, tt: jax.Array, aa: jax.Array, ss: jax.Array) -> jax.Array:
+        return project_clean_estimate(x, projector, t=tt, alpha=aa, sigma=ss)
+
+    eager = project(x0, t, alpha, sigma)
+    compiled = jax.jit(project)(x0, t, alpha, sigma)
     assert_forward_error(eager, expected_64, condition=kappa, what="callable projector eager")
     assert_forward_error(compiled, expected_64, condition=kappa, what="callable projector jit")
 
     # Analytical gradient wrt x0 equals the broadcast weight factor.
-    grad_x0 = jax.grad(lambda x: jnp.sum(project_clean_estimate(x, projector, t=t, sigma=sigma)))(
-        x0
-    )
+    grad_x0 = jax.grad(lambda x: jnp.sum(project(x, t, alpha, sigma)))(x0)
     assert_forward_error(
         grad_x0, expected_grad_64, condition=kappa, what="callable projector gradient"
     )
 
-    # vmap over leading batch of (x0, t, sigma).
-    mapped = jax.vmap(lambda x, tt, ss: project_clean_estimate(x, projector, t=tt, sigma=ss))(
+    # vmap over a leading batch of (x0, t, alpha, sigma).
+    mapped = jax.vmap(project)(
         jnp.stack([x0, 2.0 * x0]),
         jnp.stack([t, t]),
+        jnp.stack([alpha, alpha]),
         jnp.stack([sigma, sigma]),
     )
     assert_forward_error(mapped[0], expected_64, condition=kappa, what="callable projector vmap[0]")
-    assert_forward_error(
-        mapped[1], 2.0 * expected_64, condition=kappa, what="callable projector vmap[1]"
-    )
+    assert_forward_error(mapped[1], doubled_64, condition=kappa, what="callable projector vmap[1]")
 
 
 @pytest.mark.parametrize("dtype", [jnp.float16, jnp.bfloat16, jnp.float32])
