@@ -110,10 +110,7 @@ class TestModelPerformance:
 
     def test_vae_inference_performance(self, benchmark):
         """Benchmark VAE inference latency."""
-        try:
-            from artifex.generative_models.factory import create_model
-        except ImportError:
-            pytest.skip("VAE model not available")
+        from artifex.generative_models.factory import create_model
 
         # Setup
         rng = jax.random.key(42)
@@ -137,10 +134,7 @@ class TestModelPerformance:
 
     def test_vae_sampling_performance(self, benchmark):
         """Benchmark VAE sampling performance."""
-        try:
-            from artifex.generative_models.factory import create_model
-        except ImportError:
-            pytest.skip("VAE model not available")
+        from artifex.generative_models.factory import create_model
 
         # Setup
         rng = jax.random.key(42)
@@ -164,15 +158,12 @@ class TestModelPerformance:
 
     def test_diffusion_inference_performance(self, benchmark):
         """Benchmark diffusion model inference performance."""
-        try:
-            from artifex.generative_models.core.configuration import (
-                DDPMConfig,
-                NoiseScheduleConfig,
-                UNetBackboneConfig,
-            )
-            from artifex.generative_models.factory import create_model
-        except ImportError:
-            pytest.skip("Diffusion model not available")
+        from artifex.generative_models.core.configuration import (
+            DDPMConfig,
+            NoiseScheduleConfig,
+            UNetBackboneConfig,
+        )
+        from artifex.generative_models.factory import create_model
 
         # Setup
         rng = jax.random.key(42)
@@ -221,15 +212,12 @@ class TestModelPerformance:
 
     def test_gan_generator_performance(self, benchmark):
         """Benchmark GAN generator performance."""
-        try:
-            from artifex.generative_models.core.configuration import (
-                ConvDiscriminatorConfig,
-                ConvGeneratorConfig,
-                DCGANConfig,
-            )
-            from artifex.generative_models.factory import create_model
-        except ImportError:
-            pytest.skip("GAN model not available")
+        from artifex.generative_models.core.configuration import (
+            ConvDiscriminatorConfig,
+            ConvGeneratorConfig,
+            DCGANConfig,
+        )
+        from artifex.generative_models.factory import create_model
 
         # Setup
         rng = jax.random.key(42)
@@ -278,14 +266,11 @@ class TestModelPerformance:
 
     def test_flow_forward_performance(self, benchmark):
         """Benchmark normalizing flow forward pass performance."""
-        try:
-            from artifex.generative_models.core.configuration import (
-                CouplingNetworkConfig,
-                RealNVPConfig,
-            )
-            from artifex.generative_models.factory import create_model
-        except ImportError:
-            pytest.skip("Flow model not available")
+        from artifex.generative_models.core.configuration import (
+            CouplingNetworkConfig,
+            RealNVPConfig,
+        )
+        from artifex.generative_models.factory import create_model
 
         # Setup
         rng = jax.random.key(42)
@@ -362,10 +347,7 @@ class TestMemoryUsage:
 
     def test_vae_memory_footprint(self):
         """Test VAE model memory usage doesn't exceed thresholds."""
-        try:
-            from artifex.generative_models.factory import create_model
-        except ImportError:
-            pytest.skip("VAE model not available")
+        from artifex.generative_models.factory import create_model
 
         # Setup
         rng = jax.random.key(42)
@@ -446,14 +428,11 @@ class TestRegressionBenchmarks:
         is compiled before the benchmark, and each round waits for the step's whole result; the
         parameter update belongs to the same compiled program, so it is finished when the loss is.
         """
-        try:
-            from artifex.generative_models.factory import create_model
-            from artifex.generative_models.training.trainers import (
-                VAETrainer,
-                VAETrainingConfig,
-            )
-        except ImportError:
-            pytest.skip("VAE model not available")
+        from artifex.generative_models.factory import create_model
+        from artifex.generative_models.training.trainers import (
+            VAETrainer,
+            VAETrainingConfig,
+        )
 
         rng = jax.random.key(42)
         config = _create_vae_config(
