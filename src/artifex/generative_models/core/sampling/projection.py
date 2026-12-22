@@ -17,6 +17,7 @@ from typing import Protocol, runtime_checkable
 
 import jax
 import jax.numpy as jnp
+from substrax.math import working_float_dtype
 
 from artifex.generative_models.core.configuration.projection_config import (
     CleanEstimateProjection,
@@ -81,8 +82,7 @@ def project_clean_estimate(
         hi = jnp.asarray(projection.max_value, dtype=x0.dtype)
         return jnp.clip(x0, lo, hi)
     sample_axes = tuple(range(1, x0.ndim))
-    with jax.numpy_dtype_promotion("standard"):
-        work_dtype = jnp.promote_types(x0.dtype, jnp.float32)
+    work_dtype = working_float_dtype(x0.dtype)
     working = x0.astype(work_dtype)
     if not sample_axes:
         threshold = jnp.abs(working)
