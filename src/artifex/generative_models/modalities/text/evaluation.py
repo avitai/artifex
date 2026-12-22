@@ -31,7 +31,7 @@ class TextMetrics:
     repetition_rate: float
 
 
-class TextEvaluationSuite(nnx.Module):
+class TextEvaluationSuite:
     """Complete text evaluation suite."""
 
     def __init__(

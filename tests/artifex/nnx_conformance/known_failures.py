@@ -138,55 +138,10 @@ _EXTENSION_TYPE_LINES = {
     "protein.constraints.ProteinDihedralConstraint": "protein/constraints.py:870",
     "protein.mixin.ProteinMixinExtension": "protein/mixin.py:70",
 }
-HOST_VALUES = (
-    "{row} {name} returns host values ({what}, {where}), not arrays, so it cannot run under"
-    " nnx.jit, nnx.vmap or jax.grad"
-)
-_HOST_VALUE_CHECKS = (
-    "eval_deterministic",
-    "jit_matches_eager",
-    "state_structure",
-    "tree_mode_split",
-    "view_matches_modes",
-)
-_HOST_VALUE_SITES = {
-    "image.evaluation.MSEMetric": ("float(...)", "image/evaluation.py:78"),
-    "image.evaluation.PSNRMetric": ("float(...)", "image/evaluation.py:105"),
-    "image.evaluation.SSIMMetric": ("float(...)", "image/evaluation.py:164"),
-    "image.evaluation.MSSSIMMetric": ("float(...)", "image/evaluation.py:191"),
-    "image.evaluation.VendiScoreMetric": ("float(...)", "image/evaluation.py:219"),
-    "image.evaluation.PerceptualDistanceMetric": ("float(...)", "image/evaluation.py:298"),
-    "image.evaluation.ImageEvaluationSuite": ("its metrics' floats", "image/evaluation.py:364"),
-    "tabular.evaluation.TabularEvaluationSuite": ("float(...)", "tabular/evaluation.py:176, 321"),
-    "timeseries.evaluation.TimeseriesEvaluationSuite": (
-        "Python floats",
-        "timeseries/evaluation.py:274",
-    ),
-    "multi_modal.evaluation.MultiModalEvaluationSuite": (
-        "Python floats",
-        "multi_modal/evaluation.py:182-183",
-    ),
-    "text.evaluation.TextEvaluationSuite": ("a TextMetrics dataclass", "text/evaluation.py:371"),
-}
 BATCH_OF_ONE = (
     "{row} {name} drops the batch axis for a batch of one ({where}), so a row mapped alone has"
     " another rank than the batched output{extra}"
 )
-_BENCHMARK_HOST_VALUE_METRICS = {
-    "audio.SpectralMetric": "audio.py:67-69",
-    "audio.MelCepstralMetric": "audio.py:151",
-    "disentanglement.MutualInformationGapMetric": "disentanglement.py:103",
-    "disentanglement.SeparationMetric": "disentanglement.py:231",
-    "disentanglement.DisentanglementMetric": "disentanglement.py:329-334",
-    "geometric.PointCloudMetrics": "geometric.py:121-138",
-    "image.FIDMetric": "image.py:230-234",
-    "image.ISMetric": "image.py:595-598",
-    "image.LPIPSMetric": "image.py:381-382",
-    "image.SSIMMetric": "image.py:496-497",
-    "precision_recall.PrecisionRecallMetric": "precision_recall.py:204-208",
-    "style_metrics.StyleGANMetrics": "style_metrics.py:560",
-    "text.PerplexityMetric": "text.py:345",
-}
 
 VIEW_STORED_RNGS = (
     "R529 an nnx.Rngs is stored at .{path}, and nnx.view calls set_view on every node answering"
@@ -475,12 +430,6 @@ def _extensions() -> dict[tuple[str, str], str]:
 
 def _modalities() -> dict[tuple[str, str], str]:
     failures: dict[tuple[str, str], str] = {}
-    for name, (what, where) in _HOST_VALUE_SITES.items():
-        defect = HOST_VALUES.format(
-            row="R542", name=name.rsplit(".", 1)[1], what=what, where=f"modalities/{where}"
-        )
-        failures |= {(f"{_MODALITIES}.{name}", check): defect for check in _HOST_VALUE_CHECKS}
-
     failures[(f"{_MODALITIES}.image.base.ImageModality", "rows_independent")] = BATCH_OF_ONE.format(
         row="R430", name="ImageModality.process", where="image/base.py:255-257", extra=""
     )
@@ -516,18 +465,7 @@ def _modalities() -> dict[tuple[str, str], str]:
 
 
 def _benchmarks() -> dict[tuple[str, str], str]:
-    failures: dict[tuple[str, str], str] = {}
-    for name, where in _BENCHMARK_HOST_VALUE_METRICS.items():
-        defect = HOST_VALUES.format(
-            row="R545",
-            name=f"{name.rsplit('.', 1)[1]}.compute",
-            what="Python floats",
-            where=f"benchmarks/metrics/{where}",
-        )
-        failures |= {
-            (f"{_BENCHMARK_METRICS}.{name}", check): defect for check in _HOST_VALUE_CHECKS
-        }
-    return failures
+    return {}
 
 
 def _views() -> dict[tuple[str, str], str]:

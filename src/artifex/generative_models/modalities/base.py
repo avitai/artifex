@@ -110,7 +110,7 @@ class BaseGenerationProtocol(Protocol):
         ...
 
 
-class BaseEvaluationSuite(nnx.Module, ABC):
+class BaseEvaluationSuite(ABC):
     """Abstract base class for modality evaluation suites."""
 
     def __init__(

@@ -21,8 +21,6 @@ _SIDE, _CHANNELS = 32, 3
 
 _IMAGE_SHAPE = (_SIDE, _SIDE, _CHANNELS)
 _images = uniform(_IMAGE_SHAPE)
-_image_pairs = uniform(_IMAGE_SHAPE, _IMAGE_SHAPE)
-"""Generated and reference images in [0, 1]."""
 
 
 def _processed(module: nnx.Module, images: jax.Array) -> PyTree:
@@ -40,44 +38,16 @@ def cases() -> dict[str, Case]:
 
     from artifex.generative_models.modalities.image import (  # noqa: PLC0415
         base,
-        evaluation,
         representations,
     )
 
     config = base.ImageModalityConfig(height=_SIDE, width=_SIDE, channels=_CHANNELS)
-    metrics = {
-        "MSEMetric": evaluation.MSEMetric,
-        "PSNRMetric": evaluation.PSNRMetric,
-        "SSIMMetric": evaluation.SSIMMetric,
-        "MSSSIMMetric": evaluation.MSSSIMMetric,
-        "VendiScoreMetric": evaluation.VendiScoreMetric,
-        "PerceptualDistanceMetric": evaluation.PerceptualDistanceMetric,
-    }
     return {
         f"{_IMAGE}.base.ImageModality": Case(
             build=lambda r: base.ImageModality(config, rngs=r),
             inputs=_images,
             call=lambda module, images: module.process(images),
             is_differentiable=False,
-        ),
-        **{
-            f"{_IMAGE}.evaluation.{name}": Case(
-                build=lambda r, metric=metric: metric(config, rngs=r),
-                inputs=_image_pairs,
-                call=lambda module, generated, reference: module.compute_metric(
-                    generated, reference
-                ),
-                is_differentiable=False,
-                is_rowwise=False,
-            )
-            for name, metric in metrics.items()
-        },
-        f"{_IMAGE}.evaluation.ImageEvaluationSuite": Case(
-            build=lambda r: evaluation.ImageEvaluationSuite(config, rngs=r),
-            inputs=_image_pairs,
-            call=lambda module, generated, reference: module.evaluate(generated, reference),
-            is_differentiable=False,
-            is_rowwise=False,
         ),
         f"{_IMAGE}.representations.ImageProcessor": Case(
             build=lambda r: representations.ImageProcessor(config, rngs=r),
@@ -100,8 +70,4 @@ def cases() -> dict[str, Case]:
     }
 
 
-EXEMPT: dict[str, str] = {
-    f"{_IMAGE}.evaluation.ImageMetrics": (
-        "base class whose compute_metric raises NotImplementedError; each metric's case runs it"
-    ),
-}
+EXEMPT: dict[str, str] = {}

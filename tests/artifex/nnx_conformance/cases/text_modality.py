@@ -19,11 +19,6 @@ def _tokens(key: jax.Array) -> tuple[jax.Array, ...]:
     return (jax.random.randint(key, (BATCH, _LENGTH), 4, _VOCAB),)
 
 
-def _token_pairs(key: jax.Array) -> tuple[jax.Array, ...]:
-    k1, k2 = jax.random.split(key)
-    return _tokens(k1)[0], _tokens(k2)[0]
-
-
 def _config() -> object:
     from artifex.generative_models.core.configuration.modality_config import (  # noqa: PLC0415
         ModalityConfig,
@@ -45,7 +40,6 @@ def cases() -> dict[str, Case]:
 
     from artifex.generative_models.modalities.text import (  # noqa: PLC0415
         base,
-        evaluation,
         representations,
     )
 
@@ -79,13 +73,6 @@ def cases() -> dict[str, Case]:
             is_differentiable=False,
             has_dropout=True,
             rng_streams=("dropout",),
-        ),
-        f"{_TEXT}.evaluation.TextEvaluationSuite": Case(
-            build=lambda r: evaluation.TextEvaluationSuite(config, rngs=r),
-            inputs=_token_pairs,
-            call=lambda module, generated, reference: module.evaluate_batch(generated, reference),
-            is_differentiable=False,
-            is_rowwise=False,
         ),
     }
 

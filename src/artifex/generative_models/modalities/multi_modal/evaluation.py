@@ -22,10 +22,10 @@ from artifex.generative_models.modalities.text.base import create_default_text_p
 from artifex.generative_models.modalities.text.evaluation import TextEvaluationSuite
 
 
-class MultiModalEvaluationSuite(nnx.Module):
+class MultiModalEvaluationSuite:
     """Evaluation suite for multi-modal models."""
 
-    modality_evaluators: dict[str, Any] = nnx.data()
+    modality_evaluators: dict[str, Any]
 
     def __init__(
         self,
@@ -54,11 +54,11 @@ class MultiModalEvaluationSuite(nnx.Module):
             metrics = ["alignment", "consistency", "quality"]
         self.metrics = metrics
 
-        # Initialize alignment projectors for each modality using nnx.Dict
+        # Initialize alignment projectors for each modality
         if rngs is not None:
             self._init_alignment_projectors(rngs)
         else:
-            self.alignment_projectors = nnx.Dict({})
+            self.alignment_projectors: dict[str, nnx.Module] = {}
 
         # Initialize modality-specific evaluators
         self._init_modality_evaluators(rngs)
@@ -102,9 +102,8 @@ class MultiModalEvaluationSuite(nnx.Module):
                 ),
             )
 
-        # Store as nnx.Dict for proper parameter tracking
-        self.alignment_projectors = nnx.Dict(projectors)
-        self.projection_key = nnx.Variable(stream_key(rngs, "params"))
+        self.alignment_projectors = projectors
+        self.projection_key = stream_key(rngs, "params")
 
     def _init_modality_evaluators(self, rngs: nnx.Rngs | None):
         """Initialize evaluators for individual modalities.
@@ -281,7 +280,7 @@ class MultiModalEvaluationSuite(nnx.Module):
         width = features.shape[-1]
         if width == self.alignment_dim:
             return features
-        key = fold_in_name(self.projection_key[...], modality)
+        key = fold_in_name(self.projection_key, modality)
         return features @ (jax.random.normal(key, (width, self.alignment_dim)) * 0.02)
 
     def _compute_pairwise_alignment(

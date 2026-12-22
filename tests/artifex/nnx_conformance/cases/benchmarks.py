@@ -1,64 +1,21 @@
-"""Cases for the benchmark modules (``artifex.benchmarks``) and the protein dataset.
-
-Each metric is built as its tests build it, an ``EvaluationConfig`` whose ``metric_params``
-are keyed by the metric (benchmarks/metrics/core.py:30-61), and called through ``compute`` with
-the arrays its tests and suites pass. A metric is a reduction over its inputs, so no metric case
-claims independent rows. Where a metric needs a model, it gets the callable its tests use.
-"""
+"""Cases for the benchmark ``nnx.Module`` helpers and the protein dataset."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
-
 import jax
-import jax.numpy as jnp
 from datarax.core.index_words import to_words
 from flax import nnx
 from substrax.testing.nnx_conformance import Case
 
-from tests.artifex.nnx_conformance.cases.inputs import arrays, BATCH, integers, normal, uniform
+from tests.artifex.nnx_conformance.cases.inputs import BATCH, normal, uniform
 
 
 _BENCHMARKS = "artifex.benchmarks"
 _METRICS = f"{_BENCHMARKS}.metrics"
-_SAMPLES, _FACTORS, _LATENTS = 40, 3, 6
 _IMAGE = (16, 16, 3)
-
-
-def _config(key: str, *, demo_mode: bool = False, **params: object) -> object:
-    from artifex.generative_models.core.configuration import EvaluationConfig  # noqa: PLC0415
-
-    return EvaluationConfig(
-        name=key,
-        metrics=(key,),
-        metric_params={key: {"demo_mode": demo_mode, **params}},
-        metadata={"demo_mode": demo_mode},
-    )
-
-
-def _compute(module: nnx.Module, *inputs: jax.Array) -> object:
-    return module.compute(*inputs)
-
 
 _images = uniform(_IMAGE, _IMAGE)
 """Real and generated images in [0, 1]."""
-
-
-def _factors_and_latents(key: jax.Array) -> tuple[jax.Array, ...]:
-    """Ground-truth factors (one binary, the rest continuous) and latents, one sample per row."""
-    k1, k2, k3 = jax.random.split(key, 3)
-    binary = jax.random.bernoulli(k1, shape=(_SAMPLES, 1)).astype(jnp.float32)
-    continuous = jax.random.normal(k2, (_SAMPLES, _FACTORS - 1))
-    return jnp.concatenate([binary, continuous], axis=1), jax.random.normal(
-        k3, (_SAMPLES, _LATENTS)
-    )
-
-
-def _flatten_features(width: int) -> Callable[[jax.Array], jax.Array]:
-    """A stand-in feature extractor or classifier: the first ``width`` pixel values of each image,
-    as the metrics' tests pass (tests/artifex/benchmarks/metrics/test_calibrax_delegation.py:41-50).
-    """
-    return lambda images: images.reshape(images.shape[0], -1)[:, :width]
 
 
 class _Predictor(nnx.Module):
@@ -86,102 +43,15 @@ class _PointCloudModel(nnx.Module):
 def cases() -> dict[str, Case]:
     """Return the benchmark cases, by the qualified name of the class each builds."""
 
-    from artifex.benchmarks.metrics import (  # noqa: PLC0415
-        audio,
-        disentanglement,
-        geometric,
-        image,
-        precision_recall,
-        style_metrics,
-        text,
-    )
+    from artifex.benchmarks.metrics import style_metrics  # noqa: PLC0415
     from artifex.benchmarks.model_adapters import (  # noqa: PLC0415
         generative,
         protein_adapters,
     )
     from artifex.data.protein import dataset  # noqa: PLC0415
 
-    def metric(cls: type, key: str, **params: object) -> Callable[[nnx.Rngs], nnx.Module]:
-        return lambda r: cls(config=_config(key, **params), rngs=r)
-
-    def statistic(**claims: bool) -> dict[str, bool]:
-        return {"is_differentiable": False, "is_rowwise": False, **claims}
-
-    def log_probabilities(tokens: jax.Array) -> jax.Array:
-        # The test's model (test_calibrax_delegation.py:52-53).
-        return -0.5 * jnp.ones(tokens.shape) - 0.1 * tokens
-
     synthetic_proteins = 8
     return {
-        f"{_METRICS}.audio.SpectralMetric": Case(
-            build=metric(audio.SpectralMetric, "spectral", n_fft=32, hop_length=16),
-            inputs=arrays((128,), (128,)),
-            call=_compute,
-            **statistic(),
-        ),
-        f"{_METRICS}.audio.MelCepstralMetric": Case(
-            build=metric(audio.MelCepstralMetric, "mcd", n_mels=8, n_fft=32),
-            inputs=arrays((128,), (128,)),
-            call=_compute,
-            **statistic(),
-        ),
-        f"{_METRICS}.disentanglement.MutualInformationGapMetric": Case(
-            build=metric(disentanglement.MutualInformationGapMetric, "mig"),
-            inputs=_factors_and_latents,
-            call=_compute,
-            **statistic(),
-        ),
-        f"{_METRICS}.disentanglement.SeparationMetric": Case(
-            build=metric(disentanglement.SeparationMetric, "sap"),
-            inputs=_factors_and_latents,
-            call=_compute,
-            **statistic(),
-        ),
-        f"{_METRICS}.disentanglement.DisentanglementMetric": Case(
-            build=metric(disentanglement.DisentanglementMetric, "dci"),
-            inputs=_factors_and_latents,
-            call=_compute,
-            **statistic(),
-        ),
-        f"{_METRICS}.geometric.PointCloudMetrics": Case(
-            build=metric(geometric.PointCloudMetrics, "point_cloud"),
-            inputs=arrays((16, 3), (16, 3)),
-            call=_compute,
-            **statistic(),
-        ),
-        f"{_METRICS}.image.FIDMetric": Case(
-            build=metric(image.FIDMetric, "fid", feature_extractor=_flatten_features(8)),
-            inputs=_images,
-            call=_compute,
-            **statistic(),
-        ),
-        f"{_METRICS}.image.ISMetric": Case(
-            build=metric(
-                image.ISMetric, "inception_score", classifier=_flatten_features(5), splits=2
-            ),
-            inputs=_images,
-            call=_compute,
-            **statistic(),
-        ),
-        f"{_METRICS}.image.LPIPSMetric": Case(
-            # Its only path: without the demo flags it raises (image.py:356-365).
-            build=metric(image.LPIPSMetric, "lpips", mock_implementation=True, demo_mode=True),
-            inputs=_images,
-            call=_compute,
-            **statistic(),
-        ),
-        f"{_METRICS}.image.SSIMMetric": Case(
-            build=metric(image.SSIMMetric, "ssim", window_size=11),
-            inputs=_images,
-            call=_compute,
-            **statistic(),
-        ),
-        f"{_METRICS}.precision_recall.PrecisionRecallMetric": Case(
-            build=metric(precision_recall.PrecisionRecallMetric, "precision_recall", k=2),
-            inputs=arrays((2,), (2,)),
-            call=_compute,
-            **statistic(),
-        ),
         f"{_METRICS}.style_metrics.InceptionV3Feature": Case(
             build=lambda r: style_metrics.InceptionV3Feature(rngs=r),
             inputs=uniform(_IMAGE, minval=-1.0),
@@ -190,22 +60,6 @@ def cases() -> dict[str, Case]:
             build=lambda r: style_metrics._StyleLPIPS(rngs=r),  # noqa: SLF001
             inputs=_images,
             call=lambda module, first, second: module.compute_distance(first, second),
-        ),
-        f"{_METRICS}.style_metrics.StyleGANMetrics": Case(
-            # As test_stylegan3_suite.py's test_complete_metrics builds it, called through compute
-            # on real and generated images, which runs its FID features.
-            build=lambda r: style_metrics.StyleGANMetrics(
-                config=_config("fid", demo_mode=True), rngs=r
-            ),
-            inputs=_images,
-            call=_compute,
-            **statistic(),
-        ),
-        f"{_METRICS}.text.PerplexityMetric": Case(
-            build=metric(text.PerplexityMetric, "perplexity", model=log_probabilities),
-            inputs=integers(0, 20, 5),
-            call=lambda module, tokens: module.compute(None, tokens),
-            **statistic(),
         ),
         f"{_BENCHMARKS}.model_adapters.generative.NNXGenerativeModelAdapter": Case(
             build=lambda r: generative.NNXGenerativeModelAdapter(_Predictor(rngs=r)),
@@ -235,35 +89,7 @@ def cases() -> dict[str, Case]:
     }
 
 
-_STRINGS = (
-    "its compute takes Python lists of strings and returns host floats, with no array"
-    " computation for a check to run ({tests}); its defects are {rows}"
-)
-_NEEDS_GENERATOR = (
-    "its computation samples a StyleGAN3 generator passed per call ({where}), and its plain"
-    " compute without one returns constant zeros ({row}); the generator's own computation is"
-    " checked by the StyleGAN3Generator case, its feature networks by the InceptionV3Feature"
-    " and _StyleLPIPS cases"
-)
 EXEMPT: dict[str, str] = {
-    f"{_METRICS}.text.BLEUMetric": _STRINGS.format(
-        tests="test_text_metrics_unified_config.py:20-33", rows="R407, R408"
-    ),
-    f"{_METRICS}.text.ROUGEMetric": _STRINGS.format(
-        tests="test_text_metrics_calibrax_semantics.py:35-43", rows="R407"
-    ),
-    f"{_METRICS}.text.DiversityMetric": _STRINGS.format(
-        tests="test_text_metrics_calibrax_semantics.py:124-130", rows="R325"
-    ),
-    f"{_METRICS}.style_metrics.StyleMixingMetric": _NEEDS_GENERATOR.format(
-        where="style_metrics.py:169-186", row="R546"
-    ),
-    f"{_METRICS}.style_metrics.EquivarianceMetric": _NEEDS_GENERATOR.format(
-        where="style_metrics.py:446-447", row="R546"
-    ),
-    f"{_METRICS}.style_metrics.FewShotAdaptationMetric": _NEEDS_GENERATOR.format(
-        where="two generators and a dataset, style_metrics.py:320-336", row="R406"
-    ),
     f"{_BENCHMARKS}.suites.stylegan3_suite.StyleGAN3Benchmark": (
         "a demo-only benchmark runner (RuntimeError without demo_mode, stylegan3_suite.py:142-149)"
         " that builds a full StyleGAN3 generator, discriminator and two datasets and whose"
