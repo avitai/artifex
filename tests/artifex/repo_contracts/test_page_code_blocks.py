@@ -33,6 +33,7 @@ PAGES = (
     DOCS / "user-guide" / "integrations" / "tensorboard.md",
     DOCS / "user-guide" / "integrations" / "wandb.md",
     DOCS / "user-guide" / "models" / "autoregressive-guide.md",
+    DOCS / "user-guide" / "models" / "diffusion-editing.md",
     DOCS / "user-guide" / "models" / "diffusion-guide.md",
     DOCS / "user-guide" / "models" / "diffusion-labels.md",
     DOCS / "user-guide" / "models" / "ebm-guide.md",
