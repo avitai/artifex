@@ -137,3 +137,99 @@ class TestSwiGLU:
         assert y.shape == (2, 4, 8)
         grads = nnx.grad(lambda m, a: jnp.sum(m(a) ** 2))(ffn, x)
         assert all(bool(jnp.isfinite(leaf).all()) for leaf in jax.tree.leaves(grads))
+
+
+class TestConditioningStrictDtypePromotion:
+    """Strict dtype promotion, mixed input/param dtypes, and AD checks."""
+
+    def test_conditioning_layers_under_strict_promotion_and_mixed_dtypes(self) -> None:
+        """modulate, AdaptiveLayerNormModulation, AdaLN, and SwiGLU work under strict mode."""
+        from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
+
+        with (
+            jax.enable_x64(True),
+            jax.numpy_dtype_promotion("strict"),
+            jax.debug_nans(True),
+            jax.debug_infs(True),
+        ):
+            # 1. modulate: bf16/fp32/fp64 and mixed (bf16, fp32) inputs.
+            keys = jax.random.split(jax.random.key(31), 3)
+            x64 = jax.random.normal(keys[0], (2, 4, 6), dtype=jnp.float64)
+            s64 = jax.random.normal(keys[1], (2, 1, 6), dtype=jnp.float64)
+            sc64 = jax.random.normal(keys[2], (2, 1, 6), dtype=jnp.float64)
+            ref_mod = x64 * (jnp.asarray(1.0, dtype=jnp.float64) + sc64) + s64
+            kappa_mod = mixed_condition_number(
+                lambda a, b, c: a * (jnp.asarray(1.0, dtype=jnp.float64) + c) + b,
+                x64,
+                s64,
+                sc64,
+            )
+            for dt in (jnp.bfloat16, jnp.float32, jnp.float64):
+                out_m = modulate(x64.astype(dt), s64.astype(dt), sc64.astype(dt))
+                assert out_m.dtype == dt
+                assert_forward_error(out_m, ref_mod, condition=kappa_mod, what=f"modulate {dt}")
+            x_bf = x64.astype(jnp.bfloat16)
+            s_f32 = s64.astype(jnp.float32)
+            sc_bf = sc64.astype(jnp.bfloat16)
+            mixed_m = modulate(x_bf, s_f32, sc_bf)
+            ref_mixed = x_bf.astype(jnp.float64) * (
+                jnp.asarray(1.0, dtype=jnp.float64) + sc_bf.astype(jnp.float64)
+            ) + s_f32.astype(jnp.float64)
+            assert mixed_m.dtype == jnp.float32
+            assert_forward_error(
+                mixed_m, ref_mixed, condition=kappa_mod, what="modulate mixed bf16/fp32"
+            )
+
+            # 2. AdaptiveLayerNormModulation, AdaLN, and SwiGLU with bf16/fp64 inputs & fp32 params.
+            for dt in (jnp.bfloat16, jnp.float32, jnp.float64):
+                x = jax.random.normal(jax.random.key(32), (2, 4, 8), dtype=dt)
+                c = jax.random.normal(jax.random.key(33), (2, 4, 6), dtype=dt)
+
+                mod = AdaptiveLayerNormModulation(
+                    AdaptiveLayerNormModulationConfig(
+                        cond_dim=6,
+                        feature_dim=8,
+                        num_chunks=6,
+                        zero_init=False,
+                        dtype=dt,
+                        param_dtype=jnp.float32,
+                    ),
+                    rngs=nnx.Rngs(1),
+                )
+                chunks_e = mod(c)
+                chunks_j = nnx.jit(lambda m, inp: m(inp))(mod, c)
+                assert all(ch.dtype == dt and bool(jnp.all(jnp.isfinite(ch))) for ch in chunks_e)
+                assert all(ch.dtype == dt and bool(jnp.all(jnp.isfinite(ch))) for ch in chunks_j)
+                g_mod = nnx.grad(
+                    lambda m, inp: sum((jnp.sum(ch * ch) for ch in m(inp)), jnp.zeros((), dtype=dt))
+                )(mod, c)
+                assert all(bool(jnp.all(jnp.isfinite(leaf))) for leaf in jax.tree.leaves(g_mod))
+
+                adaln = AdaLN(
+                    AdaLNConfig(feature_dim=8, cond_dim=6, dtype=dt, param_dtype=jnp.float32),
+                    rngs=nnx.Rngs(2),
+                )
+                y_e = adaln(x, c)
+                y_j = nnx.jit(lambda m, a, b: m(a, b))(adaln, x, c)
+                assert y_e.dtype == dt and y_j.dtype == dt
+                assert bool(jnp.all(jnp.isfinite(y_e))) and bool(jnp.all(jnp.isfinite(y_j)))
+                g_ada = nnx.grad(lambda m, a, b: jnp.sum(m(a, b) ** 2))(adaln, x, c)
+                assert all(bool(jnp.all(jnp.isfinite(leaf))) for leaf in jax.tree.leaves(g_ada))
+
+                for use_pre_norm in (True, False):
+                    ffn = SwiGLU(
+                        SwiGLUConfig(
+                            in_features=8,
+                            hidden_features=12,
+                            use_pre_norm=use_pre_norm,
+                            dtype=dt,
+                            param_dtype=jnp.float32,
+                        ),
+                        rngs=nnx.Rngs(3),
+                    )
+                    z_e = ffn(x)
+                    z_j = nnx.jit(lambda m, a: m(a))(ffn, x)
+                    assert z_e.dtype == dt and z_j.dtype == dt
+                    assert bool(jnp.all(jnp.isfinite(z_e))) and bool(jnp.all(jnp.isfinite(z_j)))
+                    g_ffn = nnx.grad(lambda m, a: jnp.sum(m(a) ** 2))(ffn, x)
+                    assert all(bool(jnp.all(jnp.isfinite(leaf))) for leaf in jax.tree.leaves(g_ffn))

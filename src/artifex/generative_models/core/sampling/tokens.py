@@ -4,6 +4,7 @@ from collections.abc import Callable
 
 import jax
 import jax.numpy as jnp
+from substrax.math import working_float_dtype
 
 
 def sample_token(
@@ -36,8 +37,7 @@ def sample_token(
     kept = vocabulary if top_k is None else min(top_k, vocabulary)
     probability = 1.0 if top_p is None else top_p
     # Half precision cannot accumulate a large vocabulary's probabilities.
-    with jax.numpy_dtype_promotion("standard"):
-        work_dtype = jnp.promote_types(logits.dtype, jnp.float32)
+    work_dtype = working_float_dtype(logits.dtype)
     scaled = logits.astype(work_dtype) / jnp.asarray(temperature, dtype=work_dtype)
     if kept == vocabulary and probability == 1.0:
         return jax.random.categorical(key, scaled)

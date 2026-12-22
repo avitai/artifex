@@ -19,6 +19,7 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 from flax.typing import Dtype, PrecisionLike
+from substrax.math import promote_dtype
 
 
 def modulate(x: jax.Array, shift: jax.Array, scale: jax.Array) -> jax.Array:
@@ -32,7 +33,9 @@ def modulate(x: jax.Array, shift: jax.Array, scale: jax.Array) -> jax.Array:
     Returns:
         Modulated tensor with the same shape as ``x``.
     """
-    return x * (1.0 + scale) + shift
+    x_p, shift_p, scale_p = promote_dtype((x, shift, scale))
+    one = jnp.asarray(1.0, dtype=scale_p.dtype)
+    return x_p * (one + scale_p) + shift_p
 
 
 @dataclass(frozen=True)
@@ -98,6 +101,7 @@ class AdaptiveLayerNormModulation(nnx.Module):
             dtype=config.dtype,
             param_dtype=config.param_dtype,
             precision=config.precision,
+            promote_dtype=promote_dtype,
             rngs=rngs,
         )
 
@@ -169,6 +173,7 @@ class AdaLN(nnx.Module):
             use_fast_variance=False,
             dtype=config.dtype,
             param_dtype=config.param_dtype,
+            promote_dtype=promote_dtype,
             rngs=rngs,
         )
         self.norm_c = nnx.LayerNorm(
@@ -179,6 +184,7 @@ class AdaLN(nnx.Module):
             use_fast_variance=False,
             dtype=config.dtype,
             param_dtype=config.param_dtype,
+            promote_dtype=promote_dtype,
             rngs=rngs,
         )
         self.scale_proj = nnx.Linear(
@@ -188,6 +194,7 @@ class AdaLN(nnx.Module):
             dtype=config.dtype,
             param_dtype=config.param_dtype,
             precision=config.precision,
+            promote_dtype=promote_dtype,
             rngs=rngs,
         )
         self.shift_proj = nnx.Linear(
@@ -197,6 +204,7 @@ class AdaLN(nnx.Module):
             dtype=config.dtype,
             param_dtype=config.param_dtype,
             precision=config.precision,
+            promote_dtype=promote_dtype,
             rngs=rngs,
         )
 
@@ -210,11 +218,15 @@ class AdaLN(nnx.Module):
         Returns:
             Conditioned tensor of shape ``(..., feature_dim)``.
         """
-        x_norm = self.norm_x(x)
-        c_norm = self.norm_c(c)
+        # Upstream flax 0.12.12 nnx.LayerNorm._compute_stats calls unguarded
+        # jnp.promote_types(dtype, jnp.float32) for non-float32 inputs.
+        with jax.numpy_dtype_promotion("standard"):
+            x_norm = self.norm_x(x)
+            c_norm = self.norm_c(c)
         scale = jax.nn.sigmoid(self.scale_proj(c_norm))
         shift = self.shift_proj(c_norm)
-        return scale * x_norm + shift
+        scale_p, x_norm_p, shift_p = promote_dtype((scale, x_norm, shift))
+        return scale_p * x_norm_p + shift_p
 
 
 @dataclass(frozen=True)
@@ -273,6 +285,7 @@ class SwiGLU(nnx.Module):
                 use_fast_variance=False,
                 dtype=config.dtype,
                 param_dtype=config.param_dtype,
+                promote_dtype=promote_dtype,
                 rngs=rngs,
             )
             if config.use_pre_norm
@@ -285,6 +298,7 @@ class SwiGLU(nnx.Module):
             dtype=config.dtype,
             param_dtype=config.param_dtype,
             precision=config.precision,
+            promote_dtype=promote_dtype,
             rngs=rngs,
         )
         self.proj_value = nnx.Linear(
@@ -294,6 +308,7 @@ class SwiGLU(nnx.Module):
             dtype=config.dtype,
             param_dtype=config.param_dtype,
             precision=config.precision,
+            promote_dtype=promote_dtype,
             rngs=rngs,
         )
         out_kernel_init = (
@@ -307,6 +322,7 @@ class SwiGLU(nnx.Module):
             dtype=config.dtype,
             param_dtype=config.param_dtype,
             precision=config.precision,
+            promote_dtype=promote_dtype,
             rngs=rngs,
         )
 
@@ -319,5 +335,11 @@ class SwiGLU(nnx.Module):
         Returns:
             Output tensor of shape ``(..., in_features)``.
         """
-        h = self.norm(x) if self.norm is not None else x
+        if self.norm is not None:
+            # Upstream flax 0.12.12 nnx.LayerNorm._compute_stats calls unguarded
+            # jnp.promote_types(dtype, jnp.float32) for non-float32 inputs.
+            with jax.numpy_dtype_promotion("standard"):
+                h = self.norm(x)
+        else:
+            h = x
         return self.proj_out(nnx.silu(self.proj_gate(h)) * self.proj_value(h))
