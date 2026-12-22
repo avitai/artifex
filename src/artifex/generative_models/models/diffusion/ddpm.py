@@ -254,16 +254,33 @@ class DDPMModel(DiffusionModel):
     ) -> jax.Array:
         """Execute one singularity-safe DDIM transition using an explicit step PRNG key."""
         t, t_prev = step_pair
-        alpha_t = self._extract_into_tensor(self.alphas_cumprod, t, x_t.shape)
-        one_minus_alpha_t = self._extract_into_tensor(self.one_minus_alphas_cumprod, t, x_t.shape)
-        alpha_t_prev, one_minus_alpha_t_prev, sqrt_alpha_t_prev = self._prev_step_schedule_terms(
-            t_prev, x_t.shape, x_t.dtype
-        )
-
         pred_x0, pred_eps = self._sampling_predictions(
             model_output, x_t, t, x0_projection=x0_projection
         )
 
+        if eta == 0.0:
+            t_prev_arr = jnp.asarray(t_prev, dtype=jnp.int32)
+            clamped = jnp.maximum(t_prev_arr, 0)
+            sqrt_alpha_prev = self._extract_into_tensor(
+                self.sqrt_alphas_cumprod, clamped, x_t.shape
+            )
+            sqrt_one_minus_prev = self._extract_into_tensor(
+                self.sqrt_one_minus_alphas_cumprod, clamped, x_t.shape
+            )
+            terminal_mask = expand_dims_to_match(t_prev_arr < 0, len(x_t.shape))
+            sqrt_alpha_t_prev = jnp.where(
+                terminal_mask, jnp.ones(x_t.shape, dtype=x_t.dtype), sqrt_alpha_prev
+            )
+            sqrt_one_minus_alpha_t_prev = jnp.where(
+                terminal_mask, jnp.zeros(x_t.shape, dtype=x_t.dtype), sqrt_one_minus_prev
+            )
+            return sqrt_alpha_t_prev * pred_x0 + sqrt_one_minus_alpha_t_prev * pred_eps
+
+        alpha_t_prev, one_minus_alpha_t_prev, sqrt_alpha_t_prev = self._prev_step_schedule_terms(
+            t_prev, x_t.shape, x_t.dtype
+        )
+        alpha_t = self._extract_into_tensor(self.alphas_cumprod, t, x_t.shape)
+        one_minus_alpha_t = self._extract_into_tensor(self.one_minus_alphas_cumprod, t, x_t.shape)
         ratio_prev = jnp.maximum(safe_divide(one_minus_alpha_t_prev, one_minus_alpha_t), 0.0)
         # Complementary-representation switching avoids catastrophic cancellation at both
         # ends of the schedule (alpha_t_prev near 1 vs near 0) in pure float32.
@@ -285,11 +302,8 @@ class DDPMModel(DiffusionModel):
 
         if eta > 0.0 and step_key is not None:
             noise = jax.random.normal(step_key, x_t.shape, dtype=x_t.dtype)
-            random_noise = sigma_t * noise
-        else:
-            random_noise = jnp.zeros_like(x_t)
-
-        return sqrt_alpha_t_prev * pred_x0 + pred_dir + random_noise
+            return sqrt_alpha_t_prev * pred_x0 + pred_dir + sigma_t * noise
+        return sqrt_alpha_t_prev * pred_x0 + pred_dir
 
     def _ddim_step(
         self,

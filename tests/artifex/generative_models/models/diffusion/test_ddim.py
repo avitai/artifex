@@ -376,3 +376,77 @@ class TestDDIM:
             condition=2.0,
             what="DDIM high-timestep noise scale sigma_t * z (cosine, eta=1.0, t=999->998)",
         )
+
+        # Deterministic fast path (eta=0.0) matches float64 ODE transition including terminal
+        # t_prev=-1, ignores live step_key, and yields exact reverse-mode grads w.r.t. (x_t, eps).
+        with jax.numpy_dtype_promotion("strict"), jax.debug_nans(True):
+            ode_f32 = model._ddim_step_from_key(
+                x_t, (t_cur, t_prev), pred_eps, eta=0.0, step_key=step_key
+            )
+            t_zero = jnp.zeros((2,), dtype=jnp.int32)
+            t_term = jnp.full((2,), -1, dtype=jnp.int32)
+            term_f32 = model._ddim_step_from_key(
+                x_t, (t_zero, t_term), pred_eps, eta=0.0, step_key=step_key
+            )
+            grad_term_x, grad_term_eps = jax.grad(
+                lambda x, eps: jnp.sum(
+                    model._ddim_step_from_key(x, (t_zero, t_term), eps, eta=0.0, step_key=None)
+                ),
+                argnums=(0, 1),
+            )(x_t, pred_eps)
+            grad_stoch_x, grad_stoch_eps = jax.grad(
+                lambda x, eps: jnp.sum(
+                    model._ddim_step_from_key(x, (t_cur, t_prev), eps, eta=1.0, step_key=step_key)
+                ),
+                argnums=(0, 1),
+            )(x_t, pred_eps)
+        expected_ode = np.sqrt(alphas_64[998]) * x0_64 + np.sqrt(oma_64[998]) * eps_64
+        assert_forward_error(
+            ode_f32,
+            expected_ode,
+            condition=2.0,
+            what="DDIM deterministic ODE fast path (cosine, eta=0.0, t=999->998)",
+        )
+        expected_term = (x_64 - np.sqrt(oma_64[0]) * eps_64) / np.sqrt(alphas_64[0])
+        assert_forward_error(
+            term_f32,
+            expected_term,
+            condition=2.0,
+            what="DDIM deterministic terminal transition (cosine, eta=0.0, t=0->-1)",
+        )
+        expected_grad_term_x = np.full(x_t.shape, 1.0 / np.sqrt(alphas_64[0]), dtype=np.float64)
+        expected_grad_term_eps = np.full(
+            x_t.shape, -np.sqrt(oma_64[0] / alphas_64[0]), dtype=np.float64
+        )
+        assert_forward_error(
+            grad_term_x,
+            expected_grad_term_x,
+            condition=2.0,
+            what="DDIM deterministic terminal d/dx_t (eta=0.0, t=0->-1)",
+        )
+        assert_forward_error(
+            grad_term_eps,
+            expected_grad_term_eps,
+            condition=2.0,
+            what="DDIM deterministic terminal d/dpred_eps (eta=0.0, t=0->-1)",
+        )
+        expected_grad_stoch_x = np.full(
+            x_t.shape, np.sqrt(alphas_64[998] / alphas_64[999]), dtype=np.float64
+        )
+        expected_grad_stoch_eps = np.full(
+            x_t.shape,
+            dir_64 - np.sqrt(alphas_64[998] * oma_64[999] / alphas_64[999]),
+            dtype=np.float64,
+        )
+        assert_forward_error(
+            grad_stoch_x,
+            expected_grad_stoch_x,
+            condition=2.0,
+            what="DDIM stochastic d/dx_t (eta=1.0, t=999->998)",
+        )
+        assert_forward_error(
+            grad_stoch_eps,
+            expected_grad_stoch_eps,
+            condition=4.0,
+            what="DDIM stochastic d/dpred_eps (eta=1.0, t=999->998)",
+        )
