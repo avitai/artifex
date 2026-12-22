@@ -166,6 +166,7 @@ class Conv2DResidualBlock(BaseResidualBlock):
         kernel_size: int | tuple[int, int] = 3,
         activation: Callable = nnx.relu,
         *,
+        dropout_rate: float = 0.0,
         rngs: nnx.Rngs,
     ):
         """Initialize 2D residual block.
@@ -174,21 +175,33 @@ class Conv2DResidualBlock(BaseResidualBlock):
             channels: Number of channels
             kernel_size: Convolution kernel size
             activation: Activation function
+            dropout_rate: Optional dropout rate in ``[0.0, 1.0)`` applied inside the
+                residual branch between the two convolutions.
             rngs: Random number generators
+
+        Raises:
+            ValueError: If ``dropout_rate`` is outside ``[0.0, 1.0)``.
         """
         super().__init__(channels, rngs=rngs)
+
+        if not 0.0 <= dropout_rate < 1.0:
+            raise ValueError(f"dropout_rate must be in [0.0, 1.0), got {dropout_rate!r}")
 
         if isinstance(kernel_size, int):
             kernel_size = (kernel_size, kernel_size)
 
         self.kernel_size = kernel_size
         self.activation = activation
+        self.dropout_rate = dropout_rate
         self.conv1 = nnx.Conv(
             in_features=channels,
             out_features=channels,
             kernel_size=kernel_size,
             padding="SAME",
             rngs=rngs,
+        )
+        self.dropout: nnx.Dropout | None = (
+            nnx.Dropout(rate=dropout_rate) if dropout_rate > 0 else None
         )
         self.conv2 = nnx.Conv(
             in_features=channels,
@@ -198,11 +211,12 @@ class Conv2DResidualBlock(BaseResidualBlock):
             rngs=rngs,
         )
 
-    def __call__(self, x: jax.Array, **kwargs) -> jax.Array:
+    def __call__(self, x: jax.Array, *, rngs: nnx.Rngs | None = None, **kwargs) -> jax.Array:
         """Apply 2D residual block.
 
         Args:
             x: Input tensor [batch, height, width, channels]
+            rngs: Optional dropout keys for this call when ``dropout_rate > 0``.
             **kwargs: Additional keyword arguments
 
         Returns:
@@ -211,6 +225,8 @@ class Conv2DResidualBlock(BaseResidualBlock):
         residual = x
         x = self.conv1(x)
         x = self.activation(x)
+        if self.dropout is not None:
+            x = self.dropout(x, rngs=rngs)
         x = self.conv2(x)
         return x + residual
 

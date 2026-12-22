@@ -662,6 +662,21 @@ class ModalityDropout(nnx.Module):
         stream = rngs if rngs is not None else self.rngs
         return stream.dropout()
 
+    @staticmethod
+    def _mask_modality(
+        value: jax.Array,
+        keep: jax.Array,
+        any_kept: jax.Array,
+        inv_keep_prob: float,
+    ) -> jax.Array:
+        """Zero a dropped modality or scale an active modality in its own dtype."""
+        scale = jnp.where(
+            any_kept,
+            jnp.asarray(inv_keep_prob, dtype=value.dtype),
+            jnp.asarray(1.0, dtype=value.dtype),
+        )
+        return jnp.where(keep, value * scale, jnp.zeros_like(value))
+
     def __call__(
         self,
         inputs: dict[str, jax.Array],
@@ -699,17 +714,9 @@ class ModalityDropout(nnx.Module):
         effective_keep = jnp.where(any_kept, keep_mask, jnp.arange(len(present)) == 0)
         inv_keep_prob = 1.0 / keep_prob if keep_prob > 0.0 else 1.0
 
-        return {
-            modality: jnp.where(
-                effective_keep[idx],
-                value
-                * jnp.where(
-                    any_kept,
-                    jnp.asarray(inv_keep_prob, dtype=value.dtype),
-                    jnp.asarray(1.0, dtype=value.dtype),
-                ),
-                jnp.zeros_like(value),
+        outputs: dict[str, jax.Array] = {}
+        for idx, modality in enumerate(present):
+            outputs[modality] = self._mask_modality(
+                inputs[modality], effective_keep[idx], any_kept, inv_keep_prob
             )
-            for idx, modality in enumerate(present)
-            for value in (inputs[modality],)
-        }
+        return outputs

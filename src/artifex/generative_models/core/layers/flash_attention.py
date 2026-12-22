@@ -26,6 +26,8 @@ Based on:
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -137,13 +139,19 @@ def _resolve_causal(is_causal: bool, query_length: int, key_length: int) -> bool
     )
 
 
+#: Propagates outer strict promotion across ``FlashMultiHeadAttention(normalize_qk=True)``.
+_STRICT_PROMOTION_OVERRIDE: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "_strict_promotion_override", default=False
+)
+
+
 def _is_wider_than_float32(dtype: Dtype) -> bool:
     """Whether ``jax.nn.dot_product_attention``'s float32 softmax would lose precision."""
     return working_float_dtype(dtype) != jnp.float32
 
 
 def _uses_flax_weights_path(compute_dtype: Dtype) -> bool:
-    """Whether XLA attention must bypass ``jax.nn.dot_product_attention`` via Flax weights.
+    """Whether XLA attention must bypass ``jax.nn.dot_product_attention``.
 
     Required for dtypes wider than ``float32`` (to keep ``float64`` softmax) and for narrow
     dtypes (``bfloat16``/``float16``) under ``jax_numpy_dtype_promotion="strict"``, where
@@ -152,7 +160,8 @@ def _uses_flax_weights_path(compute_dtype: Dtype) -> bool:
     """
     if _is_wider_than_float32(compute_dtype):
         return True
-    return jax.config.jax_numpy_dtype_promotion == "strict" and compute_dtype != jnp.float32
+    in_strict = jax.config.jax_numpy_dtype_promotion == "strict" or _STRICT_PROMOTION_OVERRIDE.get()
+    return in_strict and compute_dtype != jnp.float32
 
 
 def _pad_leading_to_batch(tensor: Array, batch_ndim: int) -> Array:
@@ -332,17 +341,20 @@ def _dispatch_with_factored_batch(
     bias: Array | None,
     mask: Array | None,
     fn: Callable[[tuple[Array, Array, Array], Array | None, Array | None], Array],
+    *,
+    use_lax_map: bool = False,
 ) -> Array:
-    """Squeeze unit batch axes and peel factored batch axes sequentially via ``jax.lax.map``.
+    """Squeeze unit batch axes and peel factored batch axes without tiling bias/mask.
 
-    Eliminates ``O(B * H * N^3)`` bias/mask broadcast materialization across all stateless
-    attention backends (cuDNN, chunked XLA, Flax weights, and standard XLA), including unit
-    outer batch shapes such as ``B=(1,)`` and ``B=(1, 2)``. Sequential ``jax.lax.map`` keeps
-    peak intermediate attention/tile memory independent of the peeled outer batch size ``B``.
+    Eliminates ``O(B_0 * B_1 * H * T * S)`` bias/mask broadcast materialization across all
+    stateless attention backends (cuDNN, chunked XLA, Flax weights, and standard XLA),
+    including unit outer batch shapes such as ``B=(1,)`` and ``B=(1, 2)``. Uses ``jax.vmap``
+    on XLA and chunked paths to preserve batch parallelism, and ``jax.lax.map`` on cuDNN where
+    JAX's cuDNN batcher rejects a batched broadcast bias.
     """
     qkv_s, bias_s, mask_s, orig_batch = _squeeze_unit_batch_axes(qkv, bias, mask)
     if orig_batch is not None:
-        out = _dispatch_with_factored_batch(qkv_s, bias_s, mask_s, fn)
+        out = _dispatch_with_factored_batch(qkv_s, bias_s, mask_s, fn, use_lax_map=use_lax_map)
         return out.reshape((*orig_batch, *out.shape[-3:]))
 
     factored_axis = _peelable_factored_axis(qkv, bias, mask)
@@ -351,8 +363,20 @@ def _dispatch_with_factored_batch(
 
     query, key, value = qkv
     batch_shape = query.shape[:-3]
-    b_m, b_const = _move_optional_axis(*_prepare_factored_operand(bias, batch_shape, factored_axis))
-    m_m, m_const = _move_optional_axis(*_prepare_factored_operand(mask, batch_shape, factored_axis))
+    b_op, b_axis = _prepare_factored_operand(bias, batch_shape, factored_axis)
+    m_op, m_axis = _prepare_factored_operand(mask, batch_shape, factored_axis)
+
+    if not use_lax_map:
+        return jax.vmap(
+            lambda qi, ki, vi, bi, mi: _dispatch_with_factored_batch(
+                (qi, ki, vi), bi, mi, fn, use_lax_map=False
+            ),
+            in_axes=(factored_axis, factored_axis, factored_axis, b_axis, m_axis),
+            out_axes=factored_axis,
+        )(query, key, value, b_op, m_op)
+
+    b_m, b_const = _move_optional_axis(b_op, b_axis)
+    m_m, m_const = _move_optional_axis(m_op, m_axis)
 
     def _slice_fn(
         item: tuple[Array, Array, Array, Array | None, Array | None],
@@ -363,6 +387,7 @@ def _dispatch_with_factored_batch(
             bi if bi is not None else b_const,
             mi if mi is not None else m_const,
             fn,
+            use_lax_map=True,
         )
 
     mapped = jax.lax.map(
@@ -378,7 +403,13 @@ def _dispatch_with_factored_batch(
     return jnp.moveaxis(mapped, 0, factored_axis)
 
 
-def _contract_with_values(weights: Array, value: Array, precision: PrecisionLike) -> Array:
+def _contract_with_values(
+    weights: Array,
+    value: Array,
+    precision: PrecisionLike,
+    *,
+    preferred_element_type: Dtype | None = None,
+) -> Array:
     """Weight the values by attention weights, as flax's ``dot_product_attention`` does.
 
     A port of the contraction flax uses when dropout is on or weights are sown
@@ -387,7 +418,13 @@ def _contract_with_values(weights: Array, value: Array, precision: PrecisionLike
     """
     query_heads, value_heads = weights.shape[-3], value.shape[-2]
     if query_heads == value_heads:
-        return jnp.einsum("...hqk,...khd->...qhd", weights, value, precision=precision)
+        return jnp.einsum(
+            "...hqk,...khd->...qhd",
+            weights,
+            value,
+            precision=precision,
+            preferred_element_type=preferred_element_type,
+        )
     if query_heads % value_heads != 0:
         raise ValueError(
             f"Query heads ({query_heads}) must be multiple of Value heads ({value_heads})"
@@ -395,7 +432,11 @@ def _contract_with_values(weights: Array, value: Array, precision: PrecisionLike
     repeats = query_heads // value_heads
     weights = weights.reshape((*weights.shape[:-3], value_heads, repeats, *weights.shape[-2:]))
     out = jnp.einsum(
-        "...hgqk,...kh1d->...qhgd", weights, jnp.expand_dims(value, -2), precision=precision
+        "...hgqk,...khd->...qhgd",
+        weights,
+        value,
+        precision=precision,
+        preferred_element_type=preferred_element_type,
     )
     return out.reshape((*out.shape[:-3], query_heads, out.shape[-1]))
 
@@ -978,7 +1019,141 @@ def _dispatch_cudnn_attention(
         lambda sub_qkv, sub_b, sub_m: _run_cudnn_attention_leaf(
             sub_qkv, sub_b, sub_m, kwargs=kwargs
         ),
+        use_lax_map=True,
     )
+
+
+def _compute_qk_logits(
+    query: Array,
+    key: Array,
+    *,
+    precision: PrecisionLike,
+    acc_dtype: Dtype,
+) -> Array:
+    """Compute scaled ``Q @ K^T`` logits in ``acc_dtype`` while keeping operands in native dtype."""
+    q_scaled = query * jnp.asarray(1.0 / (query.shape[-1] ** 0.5), dtype=query.dtype)
+    q_heads, kv_heads = query.shape[-2], key.shape[-2]
+    if q_heads == kv_heads:
+        return jnp.einsum(
+            "...qhd,...khd->...hqk",
+            q_scaled,
+            key,
+            precision=precision,
+            preferred_element_type=acc_dtype,
+        )
+    if q_heads % kv_heads != 0:
+        raise ValueError(
+            f"Query heads ({q_heads}) must be multiple of Key heads ({kv_heads}) "
+            "for Grouped Query Attention."
+        )
+    repeats = q_heads // kv_heads
+    q_gqa = q_scaled.reshape((*q_scaled.shape[:-2], kv_heads, repeats, q_scaled.shape[-1]))
+    logits = jnp.einsum(
+        "...qhgd,...khd->...hgqk",
+        q_gqa,
+        key,
+        precision=precision,
+        preferred_element_type=acc_dtype,
+    )
+    return logits.reshape((*logits.shape[:-4], q_heads, logits.shape[-2], logits.shape[-1]))
+
+
+def _apply_narrow_attention_dropout(
+    weights: Array,
+    *,
+    kwargs: dict[str, Any],
+    acc_dtype: Dtype,
+) -> Array:
+    """Validate dropout arguments and apply inverted dropout to narrow-dtype weights."""
+    dropout_rate = kwargs["dropout_rate"]
+    deterministic = kwargs["deterministic"]
+    dropout_rng = kwargs["dropout_rng"]
+    if not 0.0 <= dropout_rate < 1.0:
+        raise ValueError(f"dropout_rate must be in the range [0, 1), got {dropout_rate!r}.")
+    if deterministic or dropout_rate == 0.0:
+        return weights
+    if dropout_rng is None:
+        raise ValueError("dropout_rng is required when dropout_rate > 0 and deterministic=False.")
+    keep_prob = 1.0 - dropout_rate
+    dropout_shape = (
+        (*((1,) * (weights.ndim - 2)), *weights.shape[-2:])
+        if kwargs["broadcast_dropout"]
+        else weights.shape
+    )
+    keep = jax.random.bernoulli(dropout_rng, keep_prob, dropout_shape)
+    scale_factor = jnp.asarray(1.0 / keep_prob, dtype=acc_dtype)
+    multiplier = jnp.where(keep, scale_factor, jnp.zeros((), dtype=acc_dtype)).astype(
+        kwargs["dtype"]
+    )
+    return weights * multiplier
+
+
+def _bias_live_mask(active_mask: Array, bias_shape: tuple[int, ...]) -> Array:
+    """Reduce ``active_mask`` over axes ``bias`` broadcasts so masking never expands ``bias``."""
+    ndim = max(active_mask.ndim, len(bias_shape))
+    m_shape = (1,) * (ndim - active_mask.ndim) + active_mask.shape
+    b_shape = (1,) * (ndim - len(bias_shape)) + bias_shape
+    reduce_axes = tuple(
+        ax - (ndim - active_mask.ndim) for ax in range(ndim) if m_shape[ax] > 1 and b_shape[ax] == 1
+    )
+    live = jnp.any(active_mask, axis=reduce_axes, keepdims=True) if reduce_axes else active_mask
+    if live.ndim > len(bias_shape):
+        live = live.reshape(live.shape[live.ndim - len(bias_shape) :])
+    return live
+
+
+def _run_strict_narrow_attention_leaf(
+    qkv: tuple[Array, Array, Array],
+    bias: Array | None,
+    mask: Array | None,
+    *,
+    kwargs: dict[str, Any],
+    acc_dtype: Dtype,
+) -> Array:
+    """Run narrow-dtype attention keeping operands in input dtype with float32+ accumulation.
+
+    Matches ``jax._src.nn.functions._dot_product_attention_core`` by keeping ``query``,
+    ``key``, ``value``, and contracted/sown softmax probabilities in the input dtype while
+    accumulating logits and softmax in ``acc_dtype``, without triggering XLA's mixed-dtype
+    transpose error under ``jax.numpy_dtype_promotion("strict")`` or float16 softmax
+    overflow under ``jax.debug_infs(True)``.
+    """
+    sub_q, sub_k, sub_v = qkv
+    compute_dtype = kwargs["dtype"]
+    precision = kwargs["precision"]
+    logits = _compute_qk_logits(sub_q, sub_k, precision=precision, acc_dtype=acc_dtype)
+    causal_mask = (
+        jnp.arange(sub_k.shape[-3])[None, :] <= jnp.arange(sub_q.shape[-3])[:, None]
+        if kwargs["is_causal"]
+        else None
+    )
+    explicit_mask = None if mask is None else jnp.asarray(mask, dtype=bool)
+    active_mask = _combine_active_masks(causal_mask, explicit_mask)
+    if bias is not None:
+        b_safe = (
+            jnp.where(
+                _bias_live_mask(active_mask, bias.shape),
+                bias,
+                jnp.zeros((), dtype=bias.dtype),
+            )
+            if active_mask is not None
+            else bias
+        )
+        b_acc = b_safe if b_safe.dtype == acc_dtype else b_safe.astype(acc_dtype)
+        logits = logits + b_acc
+    if active_mask is not None:
+        neg_large = jnp.asarray(-0.7 * float(jnp.finfo(acc_dtype).max), dtype=acc_dtype)
+        logits = jnp.where(active_mask, logits, neg_large)
+    weights_acc = jax.nn.softmax(logits, axis=-1)
+    if active_mask is not None:
+        weights_acc = jnp.where(active_mask, weights_acc, jnp.zeros((), dtype=acc_dtype))
+    weights = weights_acc.astype(compute_dtype)
+    module = kwargs["module"]
+    if module is not None:
+        module.sow(nnx.Intermediate, "attention_weights", weights)
+    weights = _apply_narrow_attention_dropout(weights, kwargs=kwargs, acc_dtype=acc_dtype)
+    out = _contract_with_values(weights, sub_v, precision, preferred_element_type=acc_dtype)
+    return out if out.dtype == compute_dtype else out.astype(compute_dtype)
 
 
 def _dispatch_flax_weights_attention(
@@ -988,19 +1163,27 @@ def _dispatch_flax_weights_attention(
     *,
     kwargs: dict[str, Any],
 ) -> Array:
-    """Run Flax's explicit weights path without tiling factored leading bias axes.
-
-    Computes logits and softmax in ``working_float_dtype(compute_dtype)`` (``float32`` for
-    ``bfloat16``/``float16``; ``float64`` for ``float64``) and casts the output back to
-    ``compute_dtype``. This matches the float32+ softmax accumulation contract of XLA and
-    chunked attention while also avoiding XLA:CPU LLVM ``v8bf16`` codegen failures inside
-    ``jax.lax.map``.
-    """
+    """Run explicit-weights attention without tiling factored leading bias axes."""
     stateless = kwargs["module"] is None and (
         kwargs["deterministic"] or kwargs["dropout_rate"] == 0.0
     )
     compute_dtype = kwargs["dtype"]
     acc_dtype = working_float_dtype(compute_dtype)
+
+    if compute_dtype != acc_dtype:
+
+        def _narrow_leaf(
+            sub_qkv: tuple[Array, Array, Array],
+            sub_b: Array | None,
+            sub_m: Array | None,
+        ) -> Array:
+            return _run_strict_narrow_attention_leaf(
+                sub_qkv, sub_b, sub_m, kwargs=kwargs, acc_dtype=acc_dtype
+            )
+
+        if not stateless:
+            return _narrow_leaf(qkv, bias, mask)
+        return _dispatch_with_factored_batch(qkv, bias, mask, _narrow_leaf)
 
     def _leaf(
         sub_qkv: tuple[Array, Array, Array],
@@ -1008,76 +1191,27 @@ def _dispatch_flax_weights_attention(
         sub_m: Array | None,
     ) -> Array:
         sub_q, sub_k, sub_v = sub_qkv
-        q_acc = sub_q if sub_q.dtype == acc_dtype else sub_q.astype(acc_dtype)
-        k_acc = sub_k if sub_k.dtype == acc_dtype else sub_k.astype(acc_dtype)
-        v_acc = sub_v if sub_v.dtype == acc_dtype else sub_v.astype(acc_dtype)
-        b_acc = (
-            None
-            if sub_b is None
-            else (sub_b if sub_b.dtype == acc_dtype else sub_b.astype(acc_dtype))
-        )
         with jax.numpy_dtype_promotion("standard"):
             weights = dot_product_attention_weights(
-                q_acc,
-                k_acc,
-                b_acc,
+                sub_q,
+                sub_k,
+                sub_b,
                 sub_m,
                 kwargs["broadcast_dropout"],
                 kwargs["dropout_rng"],
                 kwargs["dropout_rate"],
                 kwargs["deterministic"],
-                acc_dtype,
+                compute_dtype,
                 kwargs["precision"],
                 kwargs["module"],
                 kwargs["promote_dtype"],
                 is_causal=kwargs["is_causal"],
             )
-        out = _contract_with_values(weights, v_acc, kwargs["precision"])
-        return out if out.dtype == compute_dtype else out.astype(compute_dtype)
+        return _contract_with_values(weights, sub_v, kwargs["precision"])
 
     if not stateless:
         return _leaf(qkv, bias, mask)
     return _dispatch_with_factored_batch(qkv, bias, mask, _leaf)
-
-
-def _run_xla_nnx_attention_leaf(
-    qkv: tuple[Array, Array, Array],
-    bias: Array | None,
-    mask: Array | None,
-    *,
-    kwargs: dict[str, Any],
-    promote_cpu_bf16: bool,
-) -> Array:
-    """Execute XLA ``nnx.dot_product_attention`` after factored-batch reduction."""
-    sub_q, sub_k, sub_v = qkv
-    batch_shape = sub_q.shape[:-3]
-    b_aligned = _align_leading_batch(bias, batch_shape)
-    m_aligned = _align_leading_batch(mask, batch_shape)
-    # Upstream jax._src.nn.functions._dot_product_attention_core calls unguarded
-    # jnp.promote_types(query.dtype, np.float32) (jax 0.12.1); inputs are already
-    # explicitly promoted above, so scope standard promotion around the upstream call.
-    # On CPU, jaxlib 0.12.1 XLA:CPU LLVM codegen crashes (SIGABRT on v8bf16 VBROADCAST)
-    # for certain bfloat16 shapes inside jax.lax.map, so compute peeled slices in float32.
-    with jax.numpy_dtype_promotion("standard"):
-        if promote_cpu_bf16:
-            f32_kwargs = {**kwargs, "dtype": jnp.float32}
-            out = _nnx_attention(
-                sub_q.astype(jnp.float32),
-                sub_k.astype(jnp.float32),
-                sub_v.astype(jnp.float32),
-                None if b_aligned is None else b_aligned.astype(jnp.float32),
-                m_aligned,
-                **f32_kwargs,
-            )
-            return out.astype(kwargs["dtype"])
-        return _nnx_attention(
-            sub_q,
-            sub_k,
-            sub_v,
-            b_aligned,
-            m_aligned,
-            **kwargs,
-        )
 
 
 def _dispatch_xla_nnx_attention(
@@ -1091,27 +1225,37 @@ def _dispatch_xla_nnx_attention(
     stateless = kwargs["module"] is None and (
         kwargs["deterministic"] or kwargs["dropout_rate"] == 0.0
     )
-    if not stateless:
-        return _run_xla_nnx_attention_leaf(qkv, bias, mask, kwargs=kwargs, promote_cpu_bf16=False)
 
-    qkv_s, bias_s, mask_s, orig_batch = _squeeze_unit_batch_axes(qkv, bias, mask)
-    will_peel = _peelable_factored_axis(qkv_s, bias_s, mask_s) is not None
-    promote_cpu_bf16 = (
-        will_peel and kwargs["dtype"] == jnp.bfloat16 and local_device_profile()[0] == "cpu"
-    )
-    out = _dispatch_with_factored_batch(
-        qkv_s,
-        bias_s,
-        mask_s,
-        lambda sub_qkv, sub_b, sub_m: _run_xla_nnx_attention_leaf(
-            sub_qkv,
-            sub_b,
-            sub_m,
-            kwargs=kwargs,
-            promote_cpu_bf16=promote_cpu_bf16,
-        ),
-    )
-    return out.reshape((*orig_batch, *out.shape[-3:])) if orig_batch is not None else out
+    def _leaf(
+        sub_qkv: tuple[Array, Array, Array],
+        sub_b: Array | None,
+        sub_m: Array | None,
+    ) -> Array:
+        sub_q, sub_k, sub_v = sub_qkv
+        batch_shape = sub_q.shape[:-3]
+        # Upstream jax._src.nn.functions._dot_product_attention_core calls unguarded
+        # jnp.promote_types(query.dtype, np.float32) (jax 0.12.1); inputs are already
+        # explicitly promoted above, so scope standard promotion around the upstream call.
+        with jax.numpy_dtype_promotion("standard"):
+            return _nnx_attention(
+                sub_q,
+                sub_k,
+                sub_v,
+                _align_leading_batch(sub_b, batch_shape),
+                _align_leading_batch(sub_m, batch_shape),
+                **kwargs,
+            )
+
+    if not stateless:
+        return _leaf(qkv, bias, mask)
+    return _dispatch_with_factored_batch(qkv, bias, mask, _leaf)
+
+
+def _strict_promotion_context() -> contextlib.AbstractContextManager[Any]:
+    """Re-enter strict dtype promotion when invoked under FlashMultiHeadAttention's override."""
+    if _STRICT_PROMOTION_OVERRIDE.get():
+        return jax.numpy_dtype_promotion("strict")
+    return contextlib.nullcontext()
 
 
 def flash_dot_product_attention(
@@ -1169,69 +1313,87 @@ def flash_dot_product_attention(
     Returns:
         Attention output with the same shape as ``query``.
     """
-    query, key, value = promote_dtype((query, key, value), dtype=dtype)
-    compute_dtype = query.dtype
-    query_length, key_length = query.shape[SEQUENCE_AXIS], key.shape[SEQUENCE_AXIS]
-    is_causal = _resolve_causal(is_causal, query_length, key_length)
+    with _strict_promotion_context():
+        query, key, value = promote_dtype((query, key, value), dtype=dtype)
+        compute_dtype = query.dtype
+        query_length, key_length = query.shape[SEQUENCE_AXIS], key.shape[SEQUENCE_AXIS]
+        is_causal = _resolve_causal(is_causal, query_length, key_length)
 
-    device_kind, compute_capability = local_device_profile()
-    backend = select_attention_backend(
-        dtype=compute_dtype,
-        head_dim=query.shape[-1],
-        device_kind=device_kind,
-        compute_capability=compute_capability,
-        deterministic=deterministic,
-        dropout_rate=dropout_rate,
-        sow_weights=module is not None,
-        use_chunked=(query_chunk_size is not None or key_chunk_size is not None),
-        has_explicit_precision=precision is not None,
-    )
-
-    if backend is AttentionBackend.CUDNN:
-        return _dispatch_cudnn_attention(
-            (query, key, value),
-            bias,
-            mask,
-            kwargs={
-                "scale": scale,
-                "is_causal": is_causal,
-                "query_seq_lengths": query_seq_lengths,
-                "key_value_seq_lengths": key_value_seq_lengths,
-            },
+        device_kind, compute_capability = local_device_profile()
+        backend = select_attention_backend(
+            dtype=compute_dtype,
+            head_dim=query.shape[-1],
+            device_kind=device_kind,
+            compute_capability=compute_capability,
+            deterministic=deterministic,
+            dropout_rate=dropout_rate,
+            sow_weights=module is not None,
+            use_chunked=(query_chunk_size is not None or key_chunk_size is not None),
+            has_explicit_precision=precision is not None,
         )
 
-    padding = _padding_mask(query_seq_lengths, key_value_seq_lengths, query_length, key_length)
-    if padding is not None:
-        mask = padding if mask is None else combine_masks(mask, padding)
+        if backend is AttentionBackend.CUDNN:
+            return _dispatch_cudnn_attention(
+                (query, key, value),
+                bias,
+                mask,
+                kwargs={
+                    "scale": scale,
+                    "is_causal": is_causal,
+                    "query_seq_lengths": query_seq_lengths,
+                    "key_value_seq_lengths": key_value_seq_lengths,
+                },
+            )
 
-    chunk_sizes = _chunked_sizes_if_eligible(
-        query_chunk_size,
-        key_chunk_size,
-        dropout_active=(not deterministic and dropout_rate > 0.0),
-        sow_weights=(module is not None),
-    )
-    if chunk_sizes is not None:
-        q_cs, k_cs = chunk_sizes
-        return chunked_dot_product_attention(
-            (query, key, value),
-            bias=bias,
-            mask=mask,
-            config=ChunkedAttentionConfig(
-                scale=scale,
-                is_causal=is_causal,
-                precision=precision,
-                query_chunk_size=q_cs,
-                key_chunk_size=k_cs,
-            ),
+        padding = _padding_mask(query_seq_lengths, key_value_seq_lengths, query_length, key_length)
+        if padding is not None:
+            mask = padding if mask is None else combine_masks(mask, padding)
+
+        chunk_sizes = _chunked_sizes_if_eligible(
+            query_chunk_size,
+            key_chunk_size,
+            dropout_active=(not deterministic and dropout_rate > 0.0),
+            sow_weights=(module is not None),
         )
+        if chunk_sizes is not None:
+            q_cs, k_cs = chunk_sizes
+            return chunked_dot_product_attention(
+                (query, key, value),
+                bias=bias,
+                mask=mask,
+                config=ChunkedAttentionConfig(
+                    scale=scale,
+                    is_causal=is_causal,
+                    precision=precision,
+                    query_chunk_size=q_cs,
+                    key_chunk_size=k_cs,
+                ),
+            )
 
-    if scale is not None:
-        query = query * jnp.asarray(scale * (query.shape[-1] ** 0.5), dtype=compute_dtype)
+        if scale is not None:
+            query = query * jnp.asarray(scale * (query.shape[-1] ** 0.5), dtype=compute_dtype)
 
-    if _uses_flax_weights_path(compute_dtype):
-        # flax's own weights path preserves float64 softmax and avoids JAX XLA's mixed
-        # (f32, bf16) transpose lowering error under jax_numpy_dtype_promotion="strict".
-        return _dispatch_flax_weights_attention(
+        if _uses_flax_weights_path(compute_dtype):
+            # flax's own weights path preserves float64 softmax and avoids JAX XLA's mixed
+            # (f32, bf16) transpose lowering error under jax_numpy_dtype_promotion="strict".
+            return _dispatch_flax_weights_attention(
+                (query, key, value),
+                bias,
+                mask,
+                kwargs={
+                    "broadcast_dropout": broadcast_dropout,
+                    "dropout_rng": dropout_rng,
+                    "dropout_rate": dropout_rate,
+                    "deterministic": deterministic,
+                    "dtype": compute_dtype,
+                    "precision": precision,
+                    "module": module,
+                    "promote_dtype": promote_dtype,
+                    "is_causal": is_causal,
+                },
+            )
+
+        return _dispatch_xla_nnx_attention(
             (query, key, value),
             bias,
             mask,
@@ -1243,59 +1405,9 @@ def flash_dot_product_attention(
                 "dtype": compute_dtype,
                 "precision": precision,
                 "module": module,
-                "promote_dtype": promote_dtype,
                 "is_causal": is_causal,
             },
         )
-
-    return _dispatch_xla_nnx_attention(
-        (query, key, value),
-        bias,
-        mask,
-        kwargs={
-            "broadcast_dropout": broadcast_dropout,
-            "dropout_rng": dropout_rng,
-            "dropout_rate": dropout_rate,
-            "deterministic": deterministic,
-            "dtype": compute_dtype,
-            "precision": precision,
-            "module": module,
-            "is_causal": is_causal,
-        },
-    )
-
-
-class _StrictLayerNorm(nnx.LayerNorm):
-    """``nnx.LayerNorm`` scoping upstream ``_compute_stats`` promotion for strict mode."""
-
-    def __call__(self, x: Array, *, mask: Array | None = None) -> Array:
-        """Apply layer normalization without failing on non-float32 strict promotion."""
-        # Upstream flax 0.12.12 nnx.LayerNorm._compute_stats calls unguarded
-        # jnp.promote_types(dtype, jnp.float32) for non-float32 inputs.
-        with jax.numpy_dtype_promotion("standard"):
-            return super().__call__(x, mask=mask)
-
-
-def _wrap_strict_layer_norm(layer_norm: nnx.LayerNorm) -> _StrictLayerNorm:
-    """Wrap an existing ``nnx.LayerNorm`` preserving its exact parameter state."""
-    wrapped = _StrictLayerNorm(
-        layer_norm.num_features,
-        epsilon=layer_norm.epsilon,
-        dtype=layer_norm.dtype,
-        param_dtype=layer_norm.param_dtype,
-        use_bias=layer_norm.use_bias,
-        use_scale=layer_norm.use_scale,
-        reduction_axes=layer_norm.reduction_axes,
-        feature_axes=layer_norm.feature_axes,
-        axis_name=layer_norm.axis_name,
-        axis_index_groups=layer_norm.axis_index_groups,
-        use_fast_variance=layer_norm.use_fast_variance,
-        promote_dtype=layer_norm.promote_dtype,
-        rngs=nnx.Rngs(0),
-    )
-    wrapped.scale = layer_norm.scale
-    wrapped.bias = layer_norm.bias
-    return wrapped
 
 
 class FlashMultiHeadAttention(nnx.MultiHeadAttention):
@@ -1353,9 +1465,6 @@ class FlashMultiHeadAttention(nnx.MultiHeadAttention):
             keep_rngs=keep_rngs,
             **kwargs,
         )
-        if self.normalize_qk and self.query_ln is not None and self.key_ln is not None:
-            self.query_ln = _wrap_strict_layer_norm(self.query_ln)
-            self.key_ln = _wrap_strict_layer_norm(self.key_ln)
         self.causal = causal
 
     def __call__(self, *args: Any, is_causal: bool | None = None, **kwargs: Any) -> Array:
@@ -1377,9 +1486,18 @@ class FlashMultiHeadAttention(nnx.MultiHeadAttention):
         Returns:
             The attention output.
         """
-        return super().__call__(
-            *args, is_causal=self.causal if is_causal is None else is_causal, **kwargs
-        )
+        resolved_causal = self.causal if is_causal is None else is_causal
+        if self.normalize_qk and jax.config.jax_numpy_dtype_promotion == "strict":
+            # Upstream flax 0.12.12 nnx.LayerNorm._compute_stats calls unguarded
+            # jnp.promote_types(dtype, jnp.float32); preserve outer strict awareness for
+            # attention_fn while scoping standard promotion around QK LayerNorm.
+            token = _STRICT_PROMOTION_OVERRIDE.set(True)
+            try:
+                with jax.numpy_dtype_promotion("standard"):
+                    return super().__call__(*args, is_causal=resolved_causal, **kwargs)
+            finally:
+                _STRICT_PROMOTION_OVERRIDE.reset(token)
+        return super().__call__(*args, is_causal=resolved_causal, **kwargs)
 
     def resolve_backend(
         self,

@@ -15,20 +15,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `working_float_dtype`) in `flash_attention`, `conditioning` (`modulate`,
   `AdaptiveLayerNormModulation`, `AdaLN`, `SwiGLU`), and `sampling.tokens`, with strict-safe
   `LayerNorm` scoping for `AdaLN`, `SwiGLU`, and `FlashMultiHeadAttention(normalize_qk=True)`.
+- `artifex.generative_models.modalities.multi_modal.representations.ModalityDropout`: contract
+  change — dropped modalities are now returned as zeros with static dictionary keys so training
+  calls compile under `nnx.jit`, `dropout_rate=1.0` keeps the first present modality unscaled
+  without dividing by zero, and RNG keys are drawn via `stream.dropout()` (raising when neither
+  `"dropout"` nor `"default"` exists instead of falling back to a constant key).
+- `artifex.generative_models.core.layers.residual.Conv2DResidualBlock`: added optional
+  keyword-only `dropout_rate: float = 0.0` applied inside the residual branch between `conv1`
+  and `conv2` (leaving the skip connection intact), accepting keyword-only `rngs` in `__call__`.
 
 ### Fixed
 
 - `artifex.generative_models.core.layers.flash_attention`: unified unit leading batch axis
-  squeezing (`B=(1,)`, `B=(1, 2)`, `(1, 1)`) and sequential `jax.lax.map` factored-batch peeling
-  across all stateless attention backends (cuDNN, chunked XLA, Flax weights, and standard XLA),
-  avoiding $O(B H N^3)$ bias broadcast materialization and promoting Flax-weights softmax to
-  `working_float_dtype`.
-- `artifex.generative_models.modalities.multi_modal.representations.ModalityDropout`: replaced
-  Python branching on traced keep masks with JAX masking so training-mode calls compile under
-  `nnx.jit` with static output keys, handle `dropout_rate=1.0` without dividing by zero, and draw
-  from default `nnx.Rngs` streams rather than falling back to a constant key.
-- `artifex.generative_models.models.gan.CycleGANGenerator`: accept keyword-only `rngs` and apply
-  configured dropout in `__call__`, forwarding `rngs` from `CycleGAN` losses and objectives.
+  squeezing (`B=(1,)`, `B=(1, 2)`, `(1, 1)`) and factored-batch peeling (`jax.vmap` on XLA,
+  explicit-weights, and chunked paths; `jax.lax.map` on cuDNN) across all stateless attention
+  backends, avoiding $O(B_0 B_1 H T S)$ bias broadcast materialization (e.g., $O(B H N^3)$ for
+  triangle-attention shapes `(B, N, N, H, D)` with `(B, 1, H, N, N)` bias), and keeping narrow
+  operands (`bfloat16`/`float16`) in their input dtype with `working_float_dtype` accumulation via
+  `preferred_element_type` under `jax.numpy_dtype_promotion("strict")`.
+- `artifex.generative_models.models.gan.CycleGANGenerator`: wired `dropout_rate` into each
+  residual block's branch (`Conv2DResidualBlock`), accepted keyword-only `rngs` in `__call__`,
+  and forwarded `rngs` from `CycleGAN` losses and objectives.
 
 ## [0.1.26] - 2026-12-21
 
