@@ -525,8 +525,8 @@ class TextEmbeddingConfig(ExtensionConfig):
 class PotentialGuidanceConfig(SamplingExtensionConfig):
     """Configuration for differentiable potential-gradient guidance during sampling.
 
-    The guidance weight is not configured here: it is an array given to the extension, so a
-    new weight compiles nothing.
+    The guidance weight and the final step's size are not configured here: each is an array
+    given to the extension, so a new value compiles nothing.
 
     Attributes:
         evaluated_at: Where the potential is evaluated: at the state ``x_t`` (``"state"``,
@@ -537,13 +537,11 @@ class PotentialGuidanceConfig(SamplingExtensionConfig):
         clip_mode: Scope over which ``gradient_clip`` computes the L2 norm:
             ``"per_element"`` clips along the last axis (default), while
             ``"global"`` clips the full flattened gradient tensor.
-        step_scale: Step multiplier applied during ``post_process_sample`` updates.
     """
 
     evaluated_at: Literal["state", "clean_estimate"] = "state"
     gradient_clip: float | None = None
     clip_mode: Literal["per_element", "global"] = "per_element"
-    step_scale: float = 0.0
 
     def __post_init__(self) -> None:
         """Validate potential guidance configuration."""
@@ -560,7 +558,6 @@ class PotentialGuidanceConfig(SamplingExtensionConfig):
             raise ValueError(
                 f"clip_mode must be one of {sorted(valid_clip_modes)}, got {self.clip_mode!r}"
             )
-        validate_non_negative_float(self.step_scale, "step_scale")
 
 
 # =============================================================================

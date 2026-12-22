@@ -146,7 +146,8 @@ class DDIMModel(DDPMModel):
             guidance: Optional classifier-free guidance towards ``conditioning``; traced, so a
                 new scale compiles nothing
             potential_guidance: Optional guidance by the gradient of a log-potential, in both
-                samplers (see ``DiffusionModel.prediction``)
+                samplers (see ``DiffusionModel.prediction``), whose ``post_process_sample``
+                then runs once on the samples
             x0_projection: Optional runtime :class:`CleanEstimateProjector` or declarative
                 projection config overriding ``self.config.x0_projection`` for this draw
 

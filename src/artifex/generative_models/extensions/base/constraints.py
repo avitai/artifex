@@ -358,7 +358,8 @@ class PotentialGuidanceExtension(SamplingExtension):
     et al. 2023). The weight ``w_t`` is a scalar or a table with one entry per timestep, held
     in a ``nnx.Variable`` so that a new weight compiles nothing. Without a weight table, the
     extension's own steps (``post_process_sample``) use the scalar weight; with one, they use
-    its entry at timestep zero.
+    its entry at timestep zero. The size of the final ascent step, ``step_scale``, is held the
+    same way; without one there is no final step.
     """
 
     config: PotentialGuidanceConfig
@@ -369,6 +370,7 @@ class PotentialGuidanceExtension(SamplingExtension):
         *,
         potential: Potential,
         scale: ArrayLike = 1.0,
+        step_scale: ArrayLike | None = None,
         rngs: nnx.Rngs | None = None,
     ) -> None:
         """Initialize the potential guidance extension.
@@ -380,27 +382,32 @@ class PotentialGuidanceExtension(SamplingExtension):
                 classifier's weights) traced through a compiled sampling loop.
             scale: The weight ``w_t``: a scalar, or a ``(num_timesteps,)`` table read at each
                 sample's timestep.
+            step_scale: The size of the ascent step ``post_process_sample`` takes on the
+                finished samples, a scalar; ``None``, the default, takes no step.
             rngs: Unused; every extension's constructor takes it.
 
         Raises:
             TypeError: If ``config`` is not a ``PotentialGuidanceConfig`` or ``potential``
                 is not callable.
-            ValueError: If ``scale`` is neither a scalar nor a one-dimensional table.
+            ValueError: If ``scale`` is neither a scalar nor a one-dimensional table, or
+                ``step_scale`` is not a scalar.
         """
         if not isinstance(config, PotentialGuidanceConfig):
             raise TypeError(f"config must be PotentialGuidanceConfig, got {type(config).__name__}")
         if not callable(potential):
             raise TypeError(f"potential must be callable, got {type(potential).__name__}")
-        weight = jnp.asarray(scale)
+        weight = _strongly_typed(scale)
         if weight.ndim > 1:
             raise ValueError(
                 f"scale must be a scalar or a (num_timesteps,) table, got shape {weight.shape}"
             )
+        step = None if step_scale is None else _strongly_typed(step_scale)
+        if step is not None and step.ndim != 0:
+            raise ValueError(f"step_scale must be a scalar, got shape {step.shape}")
         super().__init__(config, rngs=rngs)
         self.potential = potential
-        # A Python number would be weakly typed, a different abstract type from a strongly
-        # typed weight of the same dtype, and would compile its own program.
-        self.scale = nnx.Variable(jnp.asarray(weight, dtype=weight.dtype))
+        self.scale = nnx.Variable(weight)
+        self.step_scale = None if step is None else nnx.Variable(step)
 
     def _values(self, z: jax.Array, *, t: jax.Array) -> jax.Array:
         """Evaluate the potential, one value per sample.
@@ -478,11 +485,7 @@ class PotentialGuidanceExtension(SamplingExtension):
             return jnp.broadcast_to(weight, t.shape)
         return weight[t]
 
-    def filter_samples(
-        self,
-        samples: jax.Array,
-        context: dict[str, Any],
-    ) -> tuple[jax.Array, jax.Array]:
+    def filter_samples(self, samples: jax.Array, context: dict[str, Any]) -> jax.Array:
         """Mark samples whose potential is finite and at least ``context["min_potential"]``.
 
         The potential is evaluated at timestep zero, the finished samples.
@@ -492,16 +495,16 @@ class PotentialGuidanceExtension(SamplingExtension):
             context: Auxiliary context; optionally carries ``min_potential``.
 
         Returns:
-            Tuple ``(samples, validity_mask)`` with float validity mask of shape
-            ``(samples.shape[0],)``.
+            A boolean mask, shape ``(samples.shape[0],)``, true for each sample to keep;
+            every sample is kept while the extension is disabled.
         """
         if not self.is_enabled():
-            return samples, jnp.ones(samples.shape[0], dtype=samples.dtype)
+            return super().filter_samples(samples, context)
         scores = self._values(samples, t=_finished(samples))
         valid = jnp.isfinite(scores)
         if "min_potential" in context and context["min_potential"] is not None:
             valid = valid & (scores >= jnp.asarray(context["min_potential"], dtype=scores.dtype))
-        return samples, valid.astype(samples.dtype)
+        return valid
 
     def post_process_sample(self, sample: jax.Array, context: dict[str, Any]) -> jax.Array:
         """Take one clipped ascent step ``step_scale * w_0 * clip(gradient)`` when enabled.
@@ -514,12 +517,23 @@ class PotentialGuidanceExtension(SamplingExtension):
             The updated samples.
         """
         del context
-        if not self.is_enabled() or self.config.step_scale == 0.0:
+        if not self.is_enabled() or self.step_scale is None:
             return sample
         t = _finished(sample)
-        step = self.config.step_scale * self.scale_at(t).astype(sample.dtype)
+        size = self.step_scale[...].astype(sample.dtype)
+        step = size * self.scale_at(t).astype(sample.dtype)
         step = step.reshape(step.shape + (1,) * (sample.ndim - 1))
         return sample + step * self.clip(self.gradient(sample, t=t))
+
+
+def _strongly_typed(value: ArrayLike) -> jax.Array:
+    """``value`` as an array of its own dtype, never weakly typed.
+
+    A Python number is weakly typed, a different abstract type from a strongly typed array of
+    the same dtype, so a weight passed once as each would compile two programs.
+    """
+    array = jnp.asarray(value)
+    return jnp.asarray(array, dtype=array.dtype)
 
 
 def _finished(samples: jax.Array) -> jax.Array:

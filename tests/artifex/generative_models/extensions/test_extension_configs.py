@@ -189,7 +189,6 @@ class TestBoxAndFlatBottomConstraintConfigs:
     def test_potential_guidance_defaults_and_validation(self):
         config = PotentialGuidanceConfig(name="guide", gradient_clip=2.0)
         assert config.gradient_clip == 2.0
-        assert config.step_scale == 0.0
         assert config.evaluated_at == "state"
         assert PotentialGuidanceConfig(name="g", evaluated_at="clean_estimate").evaluated_at == (
             "clean_estimate"
@@ -197,8 +196,6 @@ class TestBoxAndFlatBottomConstraintConfigs:
 
         with pytest.raises(ValueError, match="gradient_clip must be positive"):
             PotentialGuidanceConfig(name="bad", gradient_clip=0.0)
-        with pytest.raises(ValueError, match="step_scale must be non-negative"):
-            PotentialGuidanceConfig(name="bad", step_scale=-0.1)
 
 
 # =============================================================================

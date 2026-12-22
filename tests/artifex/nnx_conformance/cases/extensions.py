@@ -128,11 +128,10 @@ def cases() -> dict[str, Case]:
         ),
         f"{_EXTENSIONS}.base.constraints.PotentialGuidanceExtension": Case(
             build=lambda r: base_constraints.PotentialGuidanceExtension(
-                PotentialGuidanceConfig(
-                    name="potential_guidance", gradient_clip=1.0, step_scale=0.1
-                ),
+                PotentialGuidanceConfig(name="potential_guidance", gradient_clip=1.0),
                 potential=lambda z, *, t: -0.5 * jax.numpy.sum(jax.numpy.square(z), axis=-1),
                 scale=0.5,
+                step_scale=0.1,
                 rngs=r,
             ),
             inputs=lambda key: (

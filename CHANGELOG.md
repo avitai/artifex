@@ -46,9 +46,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `artifex.generative_models.core.noise_schedule.NoiseSchedule`: `_compute_betas` now returns a
   concrete float64 `numpy.ndarray`, and `_compute_derived_values(betas)` requires the float64
   array directly so derived float32 schedule tables stay within half a ULP.
-- `PotentialGuidanceExtension(config, *, potential, scale=1.0)`: the potential takes the
-  timestep and must return one value per sample; the weight is the `scale` array, a scalar or a
-  `(num_timesteps,)` table, in place of `guidance_scale`. `potential_grad` is split into
+- `PotentialGuidanceExtension(config, *, potential, scale=1.0, step_scale=None)`: the potential
+  takes the timestep and must return one value per sample; the weight is the `scale` array, a
+  scalar or a `(num_timesteps,)` table, in place of `guidance_scale`. The size of the final
+  ascent step is the scalar `step_scale` array, in place of `PotentialGuidanceConfig.step_scale`,
+  so a new size compiles nothing; `None` takes no step. `potential_grad` is split into
   `gradient` and `clip`. `modify_score`, `SamplingExtension.modify_score` and
   `SamplingExtensionConfig.guidance_scale` are removed; no sampler called them.
 - `ClassifierGuidance`, `GuidedDiffusionModel`, `ConditionalDiffusionMixin`,
@@ -65,6 +67,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SamplingExtensionConfig.temperature`, `ConstrainedSamplingConfig` and
   `DiffusionInferenceConfig.sample_with_classifier_guidance` are removed; no code read them.
   Whether a draw is guided is whether `guidance` or `potential_guidance` is passed.
+- `SamplingExtension.filter_samples` and `PotentialGuidanceExtension.filter_samples` return a
+  boolean mask of shape `(batch,)` and no longer the samples. A compiled draw cannot change the
+  batch's size, so the returned samples were the input unchanged; the caller selects with the
+  mask. The mask was a float array before, in the default dtype for the base class and in the
+  samples' dtype for `PotentialGuidanceExtension`.
 
 ### Added
 
@@ -185,6 +192,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `dropout_rate` outside `[0, 1)`, or live dropout without `dropout_rng`, now raises
   `ValueError` on every backend, with flax's checks and messages. The fused cuDNN and chunked
   paths had accepted them (#142).
+- The ancestral and DDIM samplers of `DiffusionModel`, `DDPMModel` and `DDIMModel` call
+  `potential_guidance.post_process_sample` once on the samples their loop returns, inside the
+  compiled draw, so a `step_scale` takes effect. No sampler called it before.
 - Classifier guidance differentiates `log softmax(classifier(x_t, t))` at each sample's label,
   the log-probability of Dhariwal and Nichol (2021, Algorithm 2), and gives the classifier the
   timestep. `ClassifierGuidance` differentiated the raw logit, rescaled the input by

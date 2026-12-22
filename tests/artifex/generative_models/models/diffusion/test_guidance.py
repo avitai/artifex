@@ -216,11 +216,14 @@ def _guidance(
     scale: jax.Array | float = 1.0,
     evaluated_at: str = "state",
     gradient_clip: float | None = None,
+    step_scale: float | None = None,
 ) -> PotentialGuidanceExtension:
     config = PotentialGuidanceConfig(
         name="guidance", evaluated_at=evaluated_at, gradient_clip=gradient_clip
     )
-    return PotentialGuidanceExtension(config, potential=potential, scale=scale)
+    return PotentialGuidanceExtension(
+        config, potential=potential, scale=scale, step_scale=step_scale
+    )
 
 
 def _schedule_64(model: DDPMModel) -> dict[str, np.ndarray]:
@@ -504,15 +507,50 @@ class TestPotentialGuidedSampling:
         distance = lambda samples: float(jnp.mean(jnp.square(samples - _TARGET)))
         assert distance(guided) < distance(unguided)
 
+    @pytest.mark.parametrize("step_scale", [None, 0.1])
     @pytest.mark.parametrize("scheduler", ["ddpm", "ddim"])
-    def test_a_new_measurement_and_weight_compile_nothing(self, scheduler):
+    def test_a_new_measurement_and_weight_compile_nothing(self, scheduler, step_scale):
         """Measurements and weights are traced: a second draw with new ones reuses the loop."""
         model = _ddpm()
-        first = _draw(model, scheduler, _guidance(_Target(_TARGET), scale=2.0))
-        new_guidance = _guidance(_Target(_TARGET + 1.0), scale=3.5)
+        first = _draw(
+            model, scheduler, _guidance(_Target(_TARGET), scale=2.0, step_scale=step_scale)
+        )
+        new_guidance = _guidance(_Target(_TARGET + 1.0), scale=3.5, step_scale=step_scale)
         with expect_compiles(0):
             second = _draw(model, scheduler, new_guidance)
         assert not jnp.array_equal(first, second)
+
+    @pytest.mark.parametrize("scheduler", ["ddpm", "ddim"])
+    def test_a_new_post_processing_step_size_compiles_nothing(self, scheduler):
+        """The final step's size is a weight like ``scale``: a new value reuses the loop."""
+        model = _ddpm()
+        target = _Target(_TARGET)
+        first = _draw(model, scheduler, _guidance(target, scale=2.0, step_scale=0.1))
+        with expect_compiles(0):
+            second = _draw(model, scheduler, _guidance(target, scale=2.0, step_scale=0.3))
+        assert not jnp.array_equal(first, second)
+
+    @pytest.mark.parametrize("scheduler", ["ddpm", "ddim"])
+    def test_the_draw_ends_with_the_extensions_post_processing(self, scheduler):
+        """The sampler applies ``post_process_sample`` once, to the samples its loop returns.
+
+        Only ``post_process_sample`` reads ``step_scale``, so the draw with it is the draw
+        without it, post-processed. The reference is that step, in float64, on the draw
+        without it.
+        """
+        model = _ddpm()
+        target = _Target(_TARGET)
+        unprocessed = _draw(model, scheduler, _guidance(target, scale=2.0, gradient_clip=1.0))
+        guidance = _guidance(target, scale=2.0, gradient_clip=1.0, step_scale=0.1)
+
+        drawn = _draw(model, scheduler, guidance)
+
+        with jax.enable_x64(True):
+            step = lambda z: guidance.post_process_sample(z, {})
+            start = jnp.asarray(np.asarray(unprocessed, dtype=np.float64))
+            expected = np.asarray(step(start))
+            condition = mixed_condition_number(step, start)
+        assert_forward_error(drawn, expected, condition=condition, what="post-processed draw")
 
     def test_the_ddim_model_samples_with_guidance(self):
         """``DDIMModel.sample`` passes the guidance to its DDIM loop."""
@@ -524,24 +562,33 @@ class TestPotentialGuidedSampling:
         distance = lambda samples: float(jnp.mean(jnp.square(samples - _TARGET)))
         assert distance(guided) < distance(unguided)
 
-    def test_vmap_over_measurements_matches_the_unbatched_draws(self):
-        """Mapping a draw over per-draw targets gives each target's own draw."""
+    @pytest.mark.parametrize("step_scale", [None, 0.1])
+    @pytest.mark.parametrize("scheduler", ["ddpm", "ddim"])
+    def test_vmap_over_measurements_matches_the_unbatched_draws(self, scheduler, step_scale):
+        """Mapping a draw over per-draw targets gives each target's own draw.
+
+        With a ``step_scale`` the mapped draw includes the final post-processing step.
+        """
         model = _ddpm()
         targets = jnp.stack([_TARGET, _TARGET + 1.0])
 
         def draw_for(target: jax.Array) -> jax.Array:
-            return _draw(model, "ddpm", _guidance(_Target(target), scale=2.0))
+            guidance = _guidance(_Target(target), scale=2.0, step_scale=step_scale)
+            return _draw(model, scheduler, guidance)
 
         mapped = jax.vmap(draw_for)(targets)
         for index in range(targets.shape[0]):
             assert jnp.array_equal(mapped[index], draw_for(targets[index]))
 
-    def test_grad_flows_through_a_potential_parameter(self):
+    @pytest.mark.parametrize("step_scale", [None, 0.1])
+    @pytest.mark.parametrize("scheduler", ["ddpm", "ddim"])
+    def test_grad_flows_through_a_potential_parameter(self, scheduler, step_scale):
         """The draw is affine in a linear potential's coefficients: grad equals the difference.
 
         With ``r(z) = <c, z>`` at the state, ``g = c`` does not depend on the state, and the
-        linear denoiser keeps every step affine in ``c``, so ``f(c + d) - f(c)`` is the
-        directional derivative exactly.
+        linear denoiser keeps every step affine in ``c``; the unclipped final step adds
+        ``step_scale * w_0 * c``, also affine. So ``f(c + d) - f(c)`` is the directional
+        derivative exactly.
         """
 
         class _Linear(nnx.Module):
@@ -553,7 +600,8 @@ class TestPotentialGuidedSampling:
                 return jnp.sum(z * self.coefficients[...], axis=-1)
 
         def total(coefficients: jax.Array) -> jax.Array:
-            return jnp.sum(_draw(model, "ddpm", _guidance(_Linear(coefficients), scale=1.5)))
+            guidance = _guidance(_Linear(coefficients), scale=1.5, step_scale=step_scale)
+            return jnp.sum(_draw(model, scheduler, guidance))
 
         with jax.enable_x64(True):
             model = _in_float64(_ddpm())

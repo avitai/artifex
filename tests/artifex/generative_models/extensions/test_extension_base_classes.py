@@ -394,14 +394,15 @@ class TestSamplingExtension:
         assert extension.config is sampling_config
 
     def test_sampling_extension_filter_samples_default(self, mock_rngs, sampling_config):
-        """SamplingExtension.filter_samples should pass all samples by default."""
+        """SamplingExtension.filter_samples keeps every sample: a boolean mask of ones."""
         extension = SamplingExtension(sampling_config, rngs=mock_rngs)
         samples = jnp.ones((8, 64))
-        context = {}
 
-        filtered, mask = extension.filter_samples(samples, context)
-        assert jnp.allclose(filtered, samples)
-        assert jnp.all(mask == 1.0)
+        mask = extension.filter_samples(samples, {})
+
+        assert mask.dtype == jnp.bool_
+        assert mask.shape == (8,)
+        assert jnp.all(mask)
 
     def test_sampling_extension_post_process_sample_default(self, mock_rngs, sampling_config):
         """SamplingExtension.post_process_sample should return sample unchanged."""
