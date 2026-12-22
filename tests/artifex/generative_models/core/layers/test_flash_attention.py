@@ -1558,33 +1558,36 @@ class TestPairBiasedCudnnPrepAndChunkedAttention:
             with pytest.raises(ValueError, match="dropout_rng is required"):
                 flash_dot_product_attention(q_bf, k_bf, v_bf, dropout_rate=0.1, deterministic=False)
 
-            # FlashMultiHeadAttention(normalize_qk=True) re-enables strict promotion inside
-            # flash_dot_product_attention rather than masking mixed-dtype errors in the kernel.
-            observed_modes: list[str] = []
+            # FlashMultiHeadAttention(normalize_qk=True) keeps strict promotion active for
+            # Q/K/V projections, attention_fn, and output projection — scoping standard
+            # promotion solely inside StrictLayerNorm.
+            observed_stages: list[tuple[str, str]] = []
 
-            def _strict_probe(
+            def _record_qkv_promote(
+                arrs: tuple[jax.Array, ...], dtype: object = None
+            ) -> tuple[jax.Array, ...]:
+                observed_stages.append(("qkv", str(jax.config.jax_numpy_dtype_promotion)))
+                from substrax.math import promote_dtype
+
+                return promote_dtype(arrs, dtype=dtype)
+
+            def _record_out_promote(
+                arrs: tuple[jax.Array, ...], dtype: object = None
+            ) -> tuple[jax.Array, ...]:
+                observed_stages.append(("out", str(jax.config.jax_numpy_dtype_promotion)))
+                from substrax.math import promote_dtype
+
+                return promote_dtype(arrs, dtype=dtype)
+
+            def _record_attn(
                 query: jax.Array,
                 key: jax.Array,
                 value: jax.Array,
                 *args: object,
                 **kwargs: object,
             ) -> jax.Array:
-                def _check_strict(
-                    arrs: tuple[jax.Array, ...], dtype: object = None
-                ) -> tuple[jax.Array, ...]:
-                    del dtype
-                    observed_modes.append(str(jax.config.jax_numpy_dtype_promotion))
-                    _ = arrs[0] + arrs[1].astype(jnp.float32)
-                    return arrs
-
-                return flash_dot_product_attention(
-                    query,
-                    key,
-                    value,
-                    *args,
-                    promote_dtype=_check_strict,
-                    **kwargs,
-                )
+                observed_stages.append(("attn", str(jax.config.jax_numpy_dtype_promotion)))
+                return flash_dot_product_attention(query, key, value, *args, **kwargs)
 
             mha_norm = FlashMultiHeadAttention(
                 num_heads=4,
@@ -1593,12 +1596,20 @@ class TestPairBiasedCudnnPrepAndChunkedAttention:
                 param_dtype=jnp.float32,
                 normalize_qk=True,
                 decode=False,
-                attention_fn=_strict_probe,
+                qkv_promote_dtype=_record_qkv_promote,
+                out_promote_dtype=_record_out_promote,
+                attention_fn=_record_attn,
                 rngs=nnx.Rngs(13),
             )
-            with pytest.raises(jax.dtypes.TypePromotionError):
-                mha_norm(
-                    jax.random.normal(jax.random.key(14), (2, 5, 16), dtype=jnp.bfloat16),
-                    deterministic=True,
-                )
-            assert observed_modes == ["strict"]
+            out_norm = mha_norm(
+                jax.random.normal(jax.random.key(14), (2, 5, 16), dtype=jnp.bfloat16),
+                deterministic=True,
+            )
+            assert out_norm.dtype == jnp.bfloat16
+            assert observed_stages == [
+                ("qkv", "strict"),
+                ("qkv", "strict"),
+                ("qkv", "strict"),
+                ("attn", "strict"),
+                ("out", "strict"),
+            ]

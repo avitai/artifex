@@ -22,14 +22,52 @@ from flax.typing import Dtype, PrecisionLike
 from substrax.math import promote_dtype
 
 
-def _call_strict_layer_norm(norm: nnx.LayerNorm, x: jax.Array) -> jax.Array:
+def call_strict_layer_norm(
+    norm: nnx.LayerNorm,
+    x: jax.Array,
+    *,
+    mask: jax.Array | None = None,
+) -> jax.Array:
     """Apply ``nnx.LayerNorm`` safely under ``jax.numpy_dtype_promotion('strict')``.
 
     Upstream Flax 0.12.12 ``nnx.LayerNorm._compute_stats`` calls unguarded
     ``jnp.promote_types(dtype, jnp.float32)`` for non-float32 inputs.
+
+    Args:
+        norm: Flax NNX layer normalization module to invoke.
+        x: Input tensor to normalize.
+        mask: Optional boolean mask forwarded to ``norm``.
+
+    Returns:
+        Normalized tensor with the same shape as ``x``.
     """
     with jax.numpy_dtype_promotion("standard"):
-        return norm(x)
+        return norm(x, mask=mask)
+
+
+class StrictLayerNorm(nnx.Module):
+    """Thin adapter invoking an ``nnx.LayerNorm`` under strict JAX dtype promotion."""
+
+    def __init__(self, norm: nnx.LayerNorm) -> None:
+        """Initialize the strict-promotion layer normalization adapter.
+
+        Args:
+            norm: Flax NNX ``LayerNorm`` instance to wrap without copying attributes.
+        """
+        super().__init__()
+        self.norm = norm
+
+    def __call__(self, x: jax.Array, *, mask: jax.Array | None = None) -> jax.Array:
+        """Apply the wrapped ``LayerNorm`` under scoped standard promotion.
+
+        Args:
+            x: Input tensor to normalize.
+            mask: Optional boolean mask forwarded to ``self.norm``.
+
+        Returns:
+            Normalized tensor with the same shape as ``x``.
+        """
+        return call_strict_layer_norm(self.norm, x, mask=mask)
 
 
 def modulate(x: jax.Array, shift: jax.Array, scale: jax.Array) -> jax.Array:
@@ -228,8 +266,8 @@ class AdaLN(nnx.Module):
         Returns:
             Conditioned tensor of shape ``(..., feature_dim)``.
         """
-        x_norm = _call_strict_layer_norm(self.norm_x, x)
-        c_norm = _call_strict_layer_norm(self.norm_c, c)
+        x_norm = call_strict_layer_norm(self.norm_x, x)
+        c_norm = call_strict_layer_norm(self.norm_c, c)
         scale = jax.nn.sigmoid(self.scale_proj(c_norm))
         shift = self.shift_proj(c_norm)
         scale_p, x_norm_p, shift_p = promote_dtype((scale, x_norm, shift))
@@ -342,5 +380,5 @@ class SwiGLU(nnx.Module):
         Returns:
             Output tensor of shape ``(..., in_features)``.
         """
-        h = _call_strict_layer_norm(self.norm, x) if self.norm is not None else x
+        h = call_strict_layer_norm(self.norm, x) if self.norm is not None else x
         return self.proj_out(nnx.silu(self.proj_gate(h)) * self.proj_value(h))
