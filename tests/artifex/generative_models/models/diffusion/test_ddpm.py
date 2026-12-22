@@ -277,12 +277,21 @@ class TestDDPMModel:
     def test_batch_consistency(self, ddpm_config, base_rngs, diffusion_test_data):
         """Test batch processing consistency."""
         model = DDPMModel(config=ddpm_config, rngs=base_rngs)
+        model.eval()
 
-        # Test single vs batch processing
+        # Test single vs batch processing at a fixed timestep
         single_data = diffusion_test_data[:1]  # First sample
         batch_data = diffusion_test_data  # Full batch
+        t_single = jnp.array([3], dtype=jnp.int32)
+        t_batch = jnp.full((batch_data.shape[0],), 3, dtype=jnp.int32)
 
-        ModelTestRunner.test_batch_consistency(model, single_data, batch_data)
+        ModelTestRunner.test_batch_consistency(
+            model,
+            single_data,
+            batch_data,
+            single_kwargs={"timesteps": t_single},
+            batch_kwargs={"timesteps": t_batch},
+        )
 
     def test_parameter_shapes(self, ddpm_config, base_rngs):
         """Test that parameters have reasonable shapes."""

@@ -1,8 +1,5 @@
 """Integration tests for protein diffusion components."""
 
-import os
-import tempfile
-
 import jax
 import jax.numpy as jnp
 import pytest
@@ -295,13 +292,8 @@ class TestProteinDiffusionIntegration:
             3,
         )
 
-    def test_integration_with_visualization(self, rng, protein_config):
+    def test_integration_with_visualization(self, rng, protein_config, tmp_path):
         """Test integration with visualization tools."""
-        # Skip test if no temporary directory available
-        temp_dir = tempfile.gettempdir()
-        if not os.access(temp_dir, os.W_OK):
-            pytest.skip("No write access to temporary directory")
-
         # Create protein model
         model = ProteinPointCloudModel(protein_config, rngs=nnx.Rngs(params=rng))
 
@@ -332,22 +324,15 @@ class TestProteinDiffusionIntegration:
         assert "END" in pdb_str
 
         # Export to temporary file
-        with tempfile.NamedTemporaryFile(suffix=".pdb", delete=False) as tmp:
-            tmp_path = tmp.name
-            visualizer.export_to_pdb(protein_data, tmp_path)
+        pdb_file = tmp_path / "protein_sample.pdb"
+        visualizer.export_to_pdb(protein_data, str(pdb_file))
 
         # Verify file was created and contains valid PDB
-        try:
-            assert os.path.exists(tmp_path)
-            with open(tmp_path) as f:
-                content = f.read()
-                assert "ATOM" in content
-                assert "MODEL" in content
-                assert "END" in content
-        finally:
-            # Clean up temporary file
-            if os.path.exists(tmp_path):
-                os.unlink(tmp_path)
+        assert pdb_file.exists()
+        content = pdb_file.read_text(encoding="utf-8")
+        assert "ATOM" in content
+        assert "MODEL" in content
+        assert "END" in content
 
     def test_end_to_end_pipeline(self, rng, protein_config, model_input):
         """Test end-to-end protein diffusion pipeline."""

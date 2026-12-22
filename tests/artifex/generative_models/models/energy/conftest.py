@@ -1,128 +1,26 @@
 """Fixtures for energy model tests."""
 
+import jax
+import jax.numpy as jnp
 import pytest
-
-
-# Import JAX dependencies with fallback for tests
-try:
-    import jax
-    import jax.numpy as jnp
-    from flax import nnx
-
-    JAX_AVAILABLE = True
-except ImportError:
-    JAX_AVAILABLE = False
-
-    # Create dummy objects for environments without JAX
-    from typing import Any
-
-    import numpy as np
-
-    class DummyJAX:
-        """Mock JAX implementation for testing energy models."""
-
-        class random:
-            """Mock JAX random module."""
-
-            @staticmethod
-            def key(seed):
-                """Create a mock random key from a seed."""
-                return np.array([seed], dtype=np.uint32)
-
-            @staticmethod
-            def split(key, num=2):
-                """Split a mock random key into multiple keys."""
-                return [np.array([k], dtype=np.uint32) for k in range(key[0], key[0] + num)]
-
-            @staticmethod
-            def normal(key, shape):
-                """Generate mock normal random values."""
-                np.random.seed(key[0])
-                return np.random.normal(size=shape)
-
-            @staticmethod
-            def uniform(key, shape, minval=0, maxval=1):
-                """Generate mock uniform random values."""
-                np.random.seed(key[0])
-                return np.random.uniform(minval, maxval, size=shape)
-
-    mock_jax: Any = DummyJAX()
-
-    class DummyJNP:
-        """Mock JAX NumPy implementation for testing."""
-
-        @staticmethod
-        def array(x):
-            """Convert to a mock JAX array."""
-            return np.array(x)
-
-        @staticmethod
-        def ones(shape):
-            """Create an array of ones."""
-            return np.ones(shape)
-
-        @staticmethod
-        def zeros(shape):
-            """Create an array of zeros."""
-            return np.zeros(shape)
-
-        @staticmethod
-        def float32(x):
-            """Convert to float32."""
-            return np.float32(x)
-
-    mock_jnp: Any = DummyJNP()
-
-    class DummyNNX:
-        """Mock NNX implementation for testing energy models."""
-
-        class Rngs:
-            """Mock NNX Rngs class."""
-
-            def __init__(self, seed=0):
-                """Initialize with a seed value.
-
-                Args:
-                    seed: Random seed for initialization
-                """
-                self.seed = seed
-                self.keys = {"params": np.array([seed], dtype=np.uint32)}
-
-    mock_nnx: Any = DummyNNX()
-
-
-# Skip tests that require JAX if it's not available
-jax_required = pytest.mark.skipif(not JAX_AVAILABLE, reason="JAX not installed")
+from flax import nnx
 
 
 @pytest.fixture
 def energy_rng_key():
     """Create a fixed RNG key for energy model tests."""
-    if not JAX_AVAILABLE:
-        return 0
     return jax.random.key(12345)
 
 
 @pytest.fixture
 def energy_rngs():
     """Create RNG objects for energy model initialization."""
-    if not JAX_AVAILABLE:
-        return nnx.Rngs(12345)
     return nnx.Rngs(12345)
 
 
 @pytest.fixture
 def energy_rng_keys():
     """Create multiple RNG keys for different purposes."""
-    if not JAX_AVAILABLE:
-        return {
-            "init": 0,
-            "params": 1,
-            "sampling": 2,
-            "mcmc": 3,
-            "noise": 4,
-        }
-
     main_key = jax.random.key(12345)
     keys = jax.random.split(main_key, 5)
     return {
@@ -161,9 +59,6 @@ def energy_test_image_shape():
 @pytest.fixture
 def energy_test_mlp_data(energy_test_batch_size, energy_test_input_dim):
     """Generate test data for MLP energy functions."""
-    if not JAX_AVAILABLE:
-        return [[0.5] * energy_test_input_dim] * energy_test_batch_size
-
     key = jax.random.key(42)
     return jax.random.normal(key, (energy_test_batch_size, energy_test_input_dim))
 
@@ -171,9 +66,6 @@ def energy_test_mlp_data(energy_test_batch_size, energy_test_input_dim):
 @pytest.fixture
 def energy_test_image_data(energy_test_batch_size, energy_test_image_shape):
     """Generate test data for CNN energy functions."""
-    if not JAX_AVAILABLE:
-        return [[[[0.5]]]] * energy_test_batch_size
-
     key = jax.random.key(42)
     shape = (energy_test_batch_size, *energy_test_image_shape)
     return jax.random.normal(key, shape)
@@ -236,9 +128,6 @@ def energy_small_tolerance():
 @pytest.fixture
 def energy_synthetic_data_2d():
     """Generate 2D synthetic data for energy model testing."""
-    if not JAX_AVAILABLE:
-        return [[0.5, 0.5]] * 16
-
     key = jax.random.key(999)
     # Create mixture of 2D Gaussians
     n_points = 16
@@ -258,9 +147,6 @@ def energy_synthetic_data_2d():
 @pytest.fixture
 def energy_synthetic_images():
     """Generate synthetic images for CNN energy model testing."""
-    if not JAX_AVAILABLE:
-        return [[[[0.5]]]] * 8
-
     key = jax.random.key(888)
     batch_size = 8
     height, width, channels = 8, 8, 1
@@ -287,9 +173,6 @@ def energy_synthetic_images():
 @pytest.fixture
 def energy_training_batch():
     """Create a standard training batch for energy models."""
-    if not JAX_AVAILABLE:
-        return {"data": [[0.5] * 16] * 4}
-
     key = jax.random.key(777)
     batch_size = 4
     data_dim = 16

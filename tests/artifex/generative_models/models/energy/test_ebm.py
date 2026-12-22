@@ -24,7 +24,6 @@ from artifex.generative_models.models.energy.ebm import (
     EBM,
 )
 from artifex.generative_models.models.energy.mcmc import SampleBuffer
-from tests.artifex.generative_models.models.energy.conftest import jax_required
 
 
 # =============================================================================
@@ -80,7 +79,6 @@ def sample_buffer_config():
 class TestEBM:
     """Test the main EBM implementation."""
 
-    @jax_required
     def test_ebm_initialization_mlp(
         self, energy_rngs, mlp_energy_network_config, mcmc_config, sample_buffer_config
     ):
@@ -101,7 +99,6 @@ class TestEBM:
         assert ebm.mcmc is config.mcmc
         assert ebm.alpha == 0.01
 
-    @jax_required
     def test_ebm_initialization_cnn(
         self, energy_rngs, cnn_energy_network_config, mcmc_config, sample_buffer_config
     ):
@@ -119,7 +116,6 @@ class TestEBM:
         # Check that CNN energy function was created
         assert ebm.energy_fn is not None
 
-    @jax_required
     def test_ebm_train_step(
         self,
         energy_rngs: nnx.Rngs,
@@ -164,7 +160,6 @@ class TestEBM:
             assert key in loss_dict
             assert jnp.isfinite(loss_dict[key])
 
-    @jax_required
     def test_ebm_sample_from_buffer(
         self,
         energy_rngs: nnx.Rngs,
@@ -202,7 +197,6 @@ class TestEBM:
         assert samples.shape == (n_samples, input_dim)
         assert jnp.all(jnp.isfinite(samples))
 
-    @jax_required
     def test_ebm_sample_from_empty_buffer(
         self, energy_rngs: nnx.Rngs, energy_test_input_dim: int, mcmc_config, sample_buffer_config
     ):
@@ -227,7 +221,6 @@ class TestEBM:
         with pytest.raises(RuntimeError, match="Sample buffer is empty"):
             ebm.sample_from_buffer(4)
 
-    @jax_required
     def test_ebm_get_config(self, energy_rngs: nnx.Rngs, mcmc_config):
         """Test EBM configuration retrieval."""
         energy_config = EnergyNetworkConfig(
@@ -268,7 +261,6 @@ class TestEBM:
         assert retrieved_config["mcmc"]["clip_value"] == 0.03
         assert retrieved_config["alpha"] == 0.01
 
-    @jax_required
     def test_ebm_different_activations(
         self,
         energy_rngs: nnx.Rngs,
@@ -302,7 +294,6 @@ class TestEBM:
             assert jnp.all(jnp.isfinite(energies))
             assert energies.shape == (energy_test_mlp_data.shape[0],)
 
-    @jax_required
     def test_ebm_dropout_configuration(
         self,
         energy_rngs: nnx.Rngs,
@@ -338,7 +329,6 @@ class TestEBM:
 class TestDeepEBM:
     """Test the Deep EBM implementation."""
 
-    @jax_required
     def test_deep_ebm_initialization(
         self, energy_rngs: nnx.Rngs, cnn_energy_network_config, mcmc_config, sample_buffer_config
     ):
@@ -356,7 +346,6 @@ class TestDeepEBM:
         assert isinstance(deep_ebm, EBM)
         assert deep_ebm.energy_fn is not None
 
-    @jax_required
     def test_deep_ebm_forward_pass(self, energy_rngs: nnx.Rngs, mcmc_config, sample_buffer_config):
         """Test Deep EBM forward pass."""
         energy_config = EnergyNetworkConfig(
@@ -386,7 +375,6 @@ class TestDeepEBM:
         assert energies.shape == (4,)
         assert jnp.all(jnp.isfinite(energies))
 
-    @jax_required
     def test_deep_ebm_configuration_options(
         self, energy_rngs: nnx.Rngs, mcmc_config, sample_buffer_config
     ):
@@ -419,7 +407,6 @@ class TestDeepEBM:
 class TestDeepCNNEnergyFunction:
     """Test the Deep CNN Energy Function implementation."""
 
-    @jax_required
     def test_deep_cnn_energy_function_initialization(self, energy_rngs: nnx.Rngs):
         """Test Deep CNN energy function initialization."""
         deep_cnn = DeepCNNEnergyFunction(
@@ -434,7 +421,6 @@ class TestDeepCNNEnergyFunction:
         assert deep_cnn.use_residual is True
         assert not hasattr(deep_cnn, "use_spectral_norm")
 
-    @jax_required
     def test_deep_cnn_energy_function_forward_pass(self, energy_rngs: nnx.Rngs):
         """Test Deep CNN energy function forward pass."""
         deep_cnn = DeepCNNEnergyFunction(
@@ -454,7 +440,6 @@ class TestDeepCNNEnergyFunction:
         assert energies.shape == (4,)
         assert jnp.all(jnp.isfinite(energies))
 
-    @jax_required
     def test_deep_cnn_energy_function_options(self, energy_rngs: nnx.Rngs):
         """Test Deep CNN energy function with various options."""
         # Test without residual connections
@@ -477,7 +462,6 @@ class TestDeepCNNEnergyFunction:
 class TestFactoryFunctions:
     """Test the factory functions for creating EBMs."""
 
-    @jax_required
     def test_create_mnist_ebm(self, energy_rngs: nnx.Rngs):
         """Test MNIST EBM factory function."""
         ebm = create_mnist_ebm(rngs=energy_rngs)
@@ -493,7 +477,6 @@ class TestFactoryFunctions:
         assert energies.shape == (4,)
         assert jnp.all(jnp.isfinite(energies))
 
-    @jax_required
     def test_create_cifar_ebm(self, energy_rngs: nnx.Rngs):
         """Test CIFAR EBM factory function."""
         ebm = create_cifar_ebm(rngs=energy_rngs)
@@ -509,7 +492,6 @@ class TestFactoryFunctions:
         assert energies.shape == (4,)
         assert jnp.all(jnp.isfinite(energies))
 
-    @jax_required
     def test_create_simple_ebm(self, energy_rngs: nnx.Rngs):
         """Test simple EBM factory function."""
         input_dim = 20
@@ -526,7 +508,6 @@ class TestFactoryFunctions:
         assert energies.shape == (4,)
         assert jnp.all(jnp.isfinite(energies))
 
-    @jax_required
     def test_factory_functions_with_kwargs(self, energy_rngs: nnx.Rngs):
         """Test factory functions with additional kwargs."""
         # Test MNIST with custom parameters
@@ -558,7 +539,6 @@ class TestFactoryFunctions:
 class TestEBMIntegration:
     """Integration tests for EBM components."""
 
-    @jax_required
     def test_ebm_complete_workflow(
         self, energy_rngs: nnx.Rngs, energy_training_batch: dict[str, jax.Array], mcmc_config
     ):
@@ -606,7 +586,6 @@ class TestEBMIntegration:
         )
         assert generated.shape == (2, input_dim)
 
-    @jax_required
     def test_deep_ebm_complete_workflow(
         self, energy_rngs: nnx.Rngs, mcmc_config, sample_buffer_config
     ):
@@ -646,7 +625,6 @@ class TestEBMIntegration:
         )
         assert generated.shape == (2, 16, 16, 1)
 
-    @jax_required
     def test_ebm_energy_consistency(
         self,
         energy_rngs: nnx.Rngs,
