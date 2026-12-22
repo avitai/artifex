@@ -126,3 +126,33 @@ def test_decoding_is_the_same_compiled_and_mapped() -> None:
     plain = jnp.stack([draw(key) for key in keys])
     assert jnp.array_equal(jax.jit(jax.vmap(draw))(keys), plain)
     assert len({tuple(row) for row in plain.reshape(-1, 6).tolist()}) > 1
+
+
+def test_sample_and_decode_tokens_work_under_strict_dtype_promotion() -> None:
+    """``sample_token`` and ``decode_tokens`` succeed under strict promotion for bf16/fp32/fp64."""
+    with jax.enable_x64(True), jax.numpy_dtype_promotion("strict"), jax.debug_nans(True):
+        key = jax.random.key(7)
+        for dt in (jnp.bfloat16, jnp.float32, jnp.float64):
+            logits = jnp.array([[0.1, 2.0, 0.5, -1.0]], dtype=dt)
+            tok = sample_token(logits, key, temperature=0.8, top_k=3, top_p=0.9)
+            assert tok.shape == (1,)
+            assert 0 <= int(tok[0]) < 4
+
+            seqs = jnp.array([[0, 0, 0, 0]], dtype=jnp.int32)
+            decoded = decode_tokens(
+                lambda t, d=dt: (
+                    jnp.asarray(100.0, dtype=d)
+                    * jax.nn.one_hot(
+                        (t + jnp.asarray(1, dtype=t.dtype)) % VOCABULARY, VOCABULARY, dtype=d
+                    )
+                ),
+                seqs,
+                1,
+                key,
+                temperature=0.9,
+                top_k=2,
+                top_p=0.95,
+                eos_token_id=3,
+                pad_token_id=4,
+            )
+            assert decoded.tolist() == [[0, 1, 2, 3]]

@@ -22,6 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `artifex.generative_models.core.layers.flash_attention` and
+  `artifex.generative_models.core.sampling.tokens`: scope `float32+` accumulation promotion and
+  explicit scalar casts so `flash_dot_product_attention`, `chunked_dot_product_attention`,
+  `sample_token`, and `decode_tokens` execute cleanly under `jax.numpy_dtype_promotion("strict")`
+  for `bfloat16`, `float32`, and `float64`; peel factored leading batch axes (`vmap` on
+  chunked/XLA paths, `lax.map` on cuDNN) so `(B, 1, H, N, N)` pair biases avoid $O(B H N^3)$
+  broadcast materialization.
 - `DDPMModel._ddim_step_from_key`: eliminate pure-`float32` catastrophic cancellation in the DDIM
   direction coefficient `(1 - alpha_t_prev) - sigma_t^2` via exact algebraic factorization and
   complementary `alpha_t_prev - alpha_t` switching across high-noise timesteps (`t -> T - 1`,

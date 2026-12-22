@@ -36,7 +36,9 @@ def sample_token(
     kept = vocabulary if top_k is None else min(top_k, vocabulary)
     probability = 1.0 if top_p is None else top_p
     # Half precision cannot accumulate a large vocabulary's probabilities.
-    scaled = logits.astype(jnp.promote_types(logits.dtype, jnp.float32)) / temperature
+    with jax.numpy_dtype_promotion("standard"):
+        work_dtype = jnp.promote_types(logits.dtype, jnp.float32)
+    scaled = logits.astype(work_dtype) / jnp.asarray(temperature, dtype=work_dtype)
     if kept == vocabulary and probability == 1.0:
         return jax.random.categorical(key, scaled)
 
@@ -44,7 +46,11 @@ def sample_token(
     if probability < 1.0:
         probabilities = jax.nn.softmax(ranked, axis=-1)
         more_likely = jnp.cumsum(probabilities, axis=-1) - probabilities
-        ranked = jnp.where(more_likely < probability, ranked, -jnp.inf)
+        ranked = jnp.where(
+            more_likely < jnp.asarray(probability, dtype=probabilities.dtype),
+            ranked,
+            jnp.asarray(-jnp.inf, dtype=ranked.dtype),
+        )
     rank = jax.random.categorical(key, ranked)
     return jnp.take_along_axis(tokens, rank[..., None], axis=-1)[..., 0]
 
@@ -114,8 +120,16 @@ def decode_tokens(  # noqa: PLR0913  # the options of sample_token, by the same 
         ).astype(tokens.dtype)
         drawn = jnp.where(ended, jnp.asarray(pad_token_id, tokens.dtype), drawn)
         if eos_token_id is not None:
-            ended = ended | (drawn == eos_token_id)
-        return position + 1, tokens.at[:, position].set(drawn), ended
+            ended = ended | (drawn == jnp.asarray(eos_token_id, dtype=drawn.dtype))
+        return (
+            position + jnp.asarray(1, dtype=position.dtype),
+            tokens.at[:, position].set(drawn),
+            ended,
+        )
 
-    state = (jnp.asarray(start), sequences.at[:, start:].set(pad_token_id), jnp.zeros(batch, bool))
+    state = (
+        jnp.asarray(start),
+        sequences.at[:, start:].set(jnp.asarray(pad_token_id, dtype=sequences.dtype)),
+        jnp.zeros(batch, bool),
+    )
     return jax.lax.while_loop(is_unfinished, fill_position, state)[1]
