@@ -1,351 +1,50 @@
-"""Classifier guidance and conditional diffusion models.
+"""Classifier guidance as a log-potential.
 
-Classifier-free guidance is the ``guidance`` argument of ``DiffusionModel.sample``, from
-``artifex.generative_models.core.sampling.guidance``.
+Classifier guidance (Dhariwal and Nichol 2021, Algorithm 2) adds ``w * grad log p(y | x_t, t)``
+to the score. ``ClassifierPotential`` is that ``log p(y | x_t, t)``, one value per sample, for
+``PotentialGuidanceExtension``; a diffusion model's ``prediction`` and samplers apply it through
+their ``potential_guidance`` argument. Classifier-free guidance is the ``guidance`` argument,
+from ``artifex.generative_models.core.sampling.guidance``.
 """
-
-from typing import Any, cast
 
 import jax
 import jax.numpy as jnp
 from flax import nnx
 
-from artifex.generative_models.core.broadcasting import expand_dims_to_match
-from artifex.generative_models.core.model_outputs import extract_model_prediction
-from artifex.generative_models.core.sampling.inference import inference_view
-from artifex.generative_models.models.diffusion.base import DiffusionModel
 
+class ClassifierPotential(nnx.Module):
+    """``log softmax(classifier(z, t))`` at each sample's label.
 
-class ClassifierGuidance:
-    """Classifier guidance for diffusion models.
-
-    Uses a pre-trained classifier to guide the generation process
-    towards desired classes.
+    The classifier is noise-aware: it takes the noisy samples and their integer timesteps and
+    returns logits of shape ``(batch, classes)``. The labels are an array, so a sampling loop
+    compiled for one set of labels serves every other set of the same shape.
     """
 
-    def __init__(
-        self, classifier: nnx.Module, guidance_scale: float = 1.0, class_label: int | None = None
-    ):
-        """Initialize classifier guidance.
+    def __init__(self, classifier: nnx.Module, labels: jax.Array) -> None:
+        """Initialize the potential.
 
         Args:
-            classifier: Pre-trained classifier model
-            guidance_scale: Guidance strength
-            class_label: Target class label for guidance
+            classifier: Module called as ``classifier(z, t)``, returning logits.
+            labels: Integer class of each sample, shape ``(batch,)``.
+
+        Raises:
+            ValueError: If ``labels`` is not one-dimensional.
         """
+        labels = jnp.asarray(labels)
+        if labels.ndim != 1:
+            raise ValueError(f"labels must have shape (batch,), got {labels.shape}")
         self.classifier = classifier
-        self.guidance_scale = guidance_scale
-        self.class_label = class_label
+        self.labels = nnx.Variable(labels)
 
-    def __call__(
-        self,
-        model: DiffusionModel,
-        x: jax.Array,
-        t: jax.Array,
-        *,
-        class_label: int | None = None,
-        **kwargs,
-    ) -> jax.Array:
-        """Apply classifier guidance.
+    def __call__(self, z: jax.Array, *, t: jax.Array) -> jax.Array:
+        """Return each sample's log-probability of its label.
 
         Args:
-            model: Diffusion model
-            x: Noisy input
-            t: Timesteps
-            class_label: Target class (overrides self.class_label)
-            **kwargs: Additional model arguments
+            z: Noisy samples with a leading batch axis.
+            t: Integer timestep of each sample.
 
         Returns:
-            Guided noise prediction
+            ``log p(label_i | z_i, t_i)`` for each sample, shape ``(batch,)``.
         """
-        target_class = class_label if class_label is not None else self.class_label
-
-        if target_class is None:
-            raise ValueError("No target class specified for classifier guidance")
-
-        # Convert raw model prediction to noise space before applying the score shift
-        # eps_hat = eps - s * sqrt(1 - alpha_bar_t) * grad_x log p(y | x) (Dhariwal & Nichol,
-        # NeurIPS 2021, Algorithm 2), then convert back into model.prediction_type.
-        model_output = model(x, t, **kwargs)
-        raw_pred = extract_model_prediction(model_output)
-        _, pred_eps = model._predictions_from_model_output(raw_pred, x, t)
-
-        # Compute classifier gradient in eval mode
-        eval_classifier = inference_view(self.classifier)
-
-        def classifier_fn(x_input: jax.Array) -> jax.Array:
-            x_scaled = self._scale_for_classifier(x_input)
-            logits = eval_classifier(x_scaled)
-            return logits[..., target_class]
-
-        # Sum per-sample target-class scores so each example receives its exact
-        # unscaled input gradient independent of batch size B.
-        grad_fn = jax.grad(lambda x_input: jnp.sum(classifier_fn(x_input)))
-        classifier_grad = grad_fn(x)
-
-        sqrt_one_minus_alpha_bar_t = model._extract_into_tensor(
-            model.sqrt_one_minus_alphas_cumprod,
-            t,
-            x.shape,
-        )
-        guided_eps = pred_eps - self.guidance_scale * sqrt_one_minus_alpha_bar_t * classifier_grad
-
-        if model.prediction_type == "epsilon":
-            return guided_eps
-        guided_x0 = model.predict_start_from_noise(x, t, guided_eps)
-        if model.prediction_type == "x0":
-            return guided_x0
-        return model.predict_v(guided_x0, t, guided_eps)
-
-    def _scale_for_classifier(self, x: jax.Array) -> jax.Array:
-        """Scale input for classifier (typically to [0, 1] range).
-
-        Args:
-            x: Input tensor (typically in [-1, 1] range)
-
-        Returns:
-            Scaled tensor for classifier
-        """
-        return (x + 1.0) / 2.0
-
-
-class GuidedDiffusionModel(DiffusionModel):
-    """Diffusion model with built-in guidance support.
-
-    This extends the base diffusion model to support various guidance
-    techniques during generation.
-
-    Uses the polymorphic backbone system - backbone type is determined
-    by config.backbone.backbone_type discriminator.
-    """
-
-    def __init__(  # noqa: PLR0913
-        self,
-        config: Any,
-        *,
-        rngs: nnx.Rngs,
-        backbone: nnx.Module | None = None,
-        guidance_method: str | None = None,
-        guidance_scale: float = 7.5,
-        classifier: nnx.Module | None = None,
-    ):
-        """Initialize guided diffusion model.
-
-        Args:
-            config: Model configuration with nested BackboneConfig (or ``backbone=None``
-                when an explicit ``backbone`` module is injected).
-            rngs: Random number generators
-            backbone: Optional pre-built ``nnx.Module`` denoiser backbone
-            guidance_method: ``"classifier"`` for classifier guidance, or None
-            guidance_scale: Guidance strength
-            classifier: Classifier for classifier guidance
-        """
-        super().__init__(config, rngs=rngs, backbone=backbone)
-
-        self.guidance_method = guidance_method
-        self.guidance_scale = guidance_scale
-
-        if guidance_method == "classifier":
-            if classifier is None:
-                raise ValueError("Classifier required for classifier guidance")
-            self.guidance = ClassifierGuidance(classifier=classifier, guidance_scale=guidance_scale)
-        elif guidance_method is None:
-            self.guidance = None
-        else:
-            raise ValueError(
-                f"Unknown guidance_method {guidance_method!r}: GuidedDiffusionModel takes "
-                '"classifier" or None; classifier-free guidance is the guidance argument of '
-                "DiffusionModel.sample"
-            )
-
-    def guided_sample_step(
-        self,
-        x: jax.Array,
-        t: jax.Array,
-        conditioning: Any | None = None,
-        **kwargs: Any,
-    ) -> jax.Array:
-        """Single sampling step with guidance.
-
-        Args:
-            x: Current sample
-            t: Timesteps
-            conditioning: Conditioning information
-            **kwargs: Additional arguments
-
-        Returns:
-            Guided noise prediction
-        """
-        if self.guidance is None:
-            return extract_model_prediction(self(x, t, conditioning=conditioning, **kwargs))
-        return self.guidance(self, x, t, **kwargs)
-
-    def sample(
-        self,
-        n_samples: int = 1,
-        *,
-        rngs: nnx.Rngs | None = None,
-        shape: tuple[int, ...] | None = None,
-        conditioning: Any | None = None,
-        **kwargs: Any,
-    ) -> jax.Array:
-        """Draw samples with the ancestral sampler, guiding each step.
-
-        The configuration's ``x0_projection``, if set, projects the estimate of the clean
-        signal at each step.
-
-        Args:
-            n_samples: Number of samples to draw
-            rngs: Random number generators
-            shape: Shape of one sample (the configured input shape if None)
-            conditioning: Conditioning information for guided sampling
-            **kwargs: Keyword arguments of ``guided_sample_step``
-
-        Returns:
-            Samples of shape ``(n_samples, *shape)``
-        """
-        # Determine shape of samples
-        if shape is None:
-            config_shape = getattr(
-                self.config,
-                "input_shape",
-                getattr(self.config, "data_shape", None),
-            )
-            sample_shape = (
-                (32, 32, 3) if config_shape is None else tuple(int(dim) for dim in config_shape)
-            )
-        else:
-            sample_shape = shape
-
-        # Thread the sampling key locally to keep the denoising loop compatible
-        # with traced execution instead of mutating model-owned RNG state each step.
-        active_rngs = self.rngs if rngs is None else rngs
-        sample_key = active_rngs.sample()
-        sample_key, init_key = jax.random.split(sample_key)
-
-        # Generate initial noise
-        img = jax.random.normal(init_key, (n_samples, *sample_shape))
-
-        # Get number of timesteps
-        num_timesteps = self.noise_schedule.num_timesteps
-        eval_self = inference_view(self)
-
-        # Iterate through timesteps in reverse
-        for t in range(num_timesteps - 1, -1, -1):
-            # Broadcast timestep to batch dimension
-            timesteps = jnp.full((n_samples,), t, dtype=jnp.int32)
-
-            # Get guided model output in deterministic eval mode
-            guided_noise = eval_self.guided_sample_step(
-                img, timesteps, conditioning, rngs=rngs, **kwargs
-            )
-
-            # Sample from p(x_{t-1} | x_t) using the guided prediction and an
-            # explicitly threaded key rather than self.rngs mutation.
-            sample_key, step_key = jax.random.split(sample_key)
-            out = eval_self.p_mean_variance(guided_noise, img, timesteps)
-            noise = jax.random.normal(step_key, img.shape)
-            nonzero_mask = expand_dims_to_match(timesteps != 0, img.ndim)
-            img = out["mean"] + nonzero_mask * jnp.exp(0.5 * out["log_variance"]) * noise
-
-        return img
-
-
-class ConditionalDiffusionMixin:
-    """Mixin for adding conditional generation capabilities.
-
-    This can be mixed into any diffusion model to add conditioning support.
-
-    Follows Principle #4: Methods take configs, NOT individual parameters.
-    The config must have a conditioning_dim field (e.g., ConditionalDiffusionConfig).
-    """
-
-    def __init__(self, config, *, rngs: nnx.Rngs):
-        """Initialize conditional diffusion capabilities.
-
-        Args:
-            config: Configuration with conditioning_dim field (e.g., ConditionalDiffusionConfig)
-            rngs: Random number generators
-        """
-        parent_init = cast(Any, super().__init__)
-        parent_init(config, rngs=rngs)
-        self.conditioning_dim = getattr(config, "conditioning_dim", None)
-
-        # Initialize conditioning projection if needed
-        backbone = getattr(self, "backbone", None)
-        if self.conditioning_dim is not None and backbone is not None:
-            # Add conditioning projection to backbone if it doesn't have one
-            if not hasattr(backbone, "conditioning_proj"):
-                # This would need to be adapted based on the specific backbone
-                pass
-
-    def __call__(
-        self,
-        x: jax.Array,
-        timesteps: jax.Array,
-        *,
-        conditioning: jax.Array | None = None,
-        **kwargs,
-    ) -> dict[str, Any]:
-        """Forward pass with conditioning.
-
-        Note: Use model.train() for training mode and model.eval() for evaluation mode.
-
-        Args:
-            x: Input data
-            timesteps: Diffusion timesteps
-            conditioning: Conditioning information
-            **kwargs: Additional arguments
-
-        Returns:
-            Model outputs
-        """
-        parent_call = cast(Any, getattr(super(), "__call__"))
-        return cast(dict[str, Any], parent_call(x, timesteps, conditioning=conditioning, **kwargs))
-
-
-def linear_guidance_schedule(
-    step: int, total_steps: int, start_scale: float = 1.0, end_scale: float = 7.5
-) -> jax.Array:
-    """Linear guidance scale schedule.
-
-    Args:
-        step: Current step
-        total_steps: Total number of steps
-        start_scale: Starting guidance scale
-        end_scale: Ending guidance scale
-
-    Returns:
-        Guidance scale for current step
-    """
-    alpha = jnp.asarray(step, dtype=jnp.float32) / jnp.asarray(total_steps, dtype=jnp.float32)
-    return jnp.asarray(start_scale, dtype=jnp.float32) + alpha * (
-        jnp.asarray(end_scale, dtype=jnp.float32) - jnp.asarray(start_scale, dtype=jnp.float32)
-    )
-
-
-def cosine_guidance_schedule(
-    step: int, total_steps: int, start_scale: float = 1.0, end_scale: float = 7.5
-) -> jax.Array:
-    """Cosine guidance scale schedule.
-
-    Args:
-        step: Current step
-        total_steps: Total number of steps
-        start_scale: Starting guidance scale
-        end_scale: Ending guidance scale
-
-    Returns:
-        Guidance scale for current step
-    """
-    alpha = 0.5 * (
-        1
-        + jnp.cos(
-            jnp.pi
-            * jnp.asarray(step, dtype=jnp.float32)
-            / jnp.asarray(total_steps, dtype=jnp.float32)
-        )
-    )
-    return jnp.asarray(end_scale, dtype=jnp.float32) + alpha * (
-        jnp.asarray(start_scale, dtype=jnp.float32) - jnp.asarray(end_scale, dtype=jnp.float32)
-    )
+        log_probabilities = jax.nn.log_softmax(self.classifier(z, t), axis=-1)
+        return jnp.take_along_axis(log_probabilities, self.labels[...][:, None], axis=-1)[:, 0]

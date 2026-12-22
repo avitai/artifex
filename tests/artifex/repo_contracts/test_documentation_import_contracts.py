@@ -2,34 +2,11 @@
 
 from __future__ import annotations
 
-import ast
-import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 
 import pytest
 from tests.utils.fresh_interpreter import REPO_ROOT, run_repo_json
-from tests.utils.markdown import DOCUMENTATION_PAGES, python_blocks
-
-
-IMPORTS_A_PACKAGE = re.compile(r"^\s*(?:from \w[\w.]* import|import \w)", re.MULTILINE)
-
-
-def imports(block: str) -> Iterator[str]:
-    """Yield each import of a block as a statement that imports one name.
-
-    Args:
-        block: The code of one python block.
-
-    Yields:
-        One statement per imported name.
-    """
-    if not IMPORTS_A_PACKAGE.search(block):
-        return
-    for node in ast.walk(ast.parse(block)):
-        if isinstance(node, ast.ImportFrom) and node.level == 0:
-            yield from (f"from {node.module} import {alias.name}" for alias in node.names)
-        elif isinstance(node, ast.Import):
-            yield from (f"import {alias.name}" for alias in node.names)
+from tests.utils.markdown import DOCUMENTATION_PAGES, imports, python_blocks
 
 
 def failed_imports(statements: Iterable[str]) -> dict[str, str]:

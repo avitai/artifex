@@ -105,11 +105,11 @@ class TestExtensionsRegistry:
         assert extension.config == BoxConstraintConfig(name="unit_box")
 
     def test_constructor_arguments_reach_the_extension(self, registry):
-        """Arguments beyond the config, such as a potential function, pass through."""
+        """Arguments beyond the config, such as a potential, pass through."""
 
-        def potential(x, context):
-            del context
-            return -0.5 * jnp.sum(x**2)
+        def potential(z, *, t):
+            del t
+            return -0.5 * jnp.sum(z**2, axis=-1)
 
         registry.register_extension(
             "guidance",
@@ -120,10 +120,10 @@ class TestExtensionsRegistry:
             config_class=PotentialGuidanceConfig,
         )
 
-        extension = registry.create_extension("guidance", potential_fn=potential)
+        extension = registry.create_extension("guidance", potential=potential)
 
-        gradient = extension.potential_grad(jnp.array([1.0, -2.0]), {})
-        assert jnp.array_equal(gradient, jnp.array([-1.0, 2.0]))
+        gradient = extension.gradient(jnp.array([[1.0, -2.0]]), t=jnp.zeros((1,), jnp.int32))
+        assert jnp.array_equal(gradient, jnp.array([[-1.0, 2.0]]))
 
     def test_config_class_must_be_an_extension_config(self, registry):
         """A registration with an unrelated config class is refused."""

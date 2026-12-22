@@ -144,17 +144,14 @@ class SamplingExtensionConfig(ExtensionConfig):
     Sampling extensions modify the generation/sampling process.
 
     Attributes:
-        guidance_scale: Scale factor for guidance (default: 1.0).
         temperature: Sampling temperature (default: 1.0).
     """
 
-    guidance_scale: float = 1.0
     temperature: float = 1.0
 
     def __post_init__(self) -> None:
         """Validate sampling extension configuration."""
         super(SamplingExtensionConfig, self).__post_init__()
-        validate_non_negative_float(self.guidance_scale, "guidance_scale")
         validate_non_negative_float(self.temperature, "temperature")
 
 
@@ -559,7 +556,14 @@ class ConstrainedSamplingConfig(SamplingExtensionConfig):
 class PotentialGuidanceConfig(SamplingExtensionConfig):
     """Configuration for differentiable potential-gradient guidance during sampling.
 
+    The guidance weight is not configured here: it is an array given to the extension, so a
+    new weight compiles nothing.
+
     Attributes:
+        evaluated_at: Where the potential is evaluated: at the state ``x_t`` (``"state"``,
+            the default, as in classifier guidance) or at the denoiser's clean estimate,
+            with the gradient taken through the denoiser (``"clean_estimate"``, as in
+            diffusion posterior sampling).
         gradient_clip: Optional maximum L2 norm for the potential gradient.
         clip_mode: Scope over which ``gradient_clip`` computes the L2 norm:
             ``"per_element"`` clips along the last axis (default), while
@@ -567,6 +571,7 @@ class PotentialGuidanceConfig(SamplingExtensionConfig):
         step_scale: Step multiplier applied during ``post_process_sample`` updates.
     """
 
+    evaluated_at: Literal["state", "clean_estimate"] = "state"
     gradient_clip: float | None = None
     clip_mode: Literal["per_element", "global"] = "per_element"
     step_scale: float = 0.0
@@ -574,6 +579,11 @@ class PotentialGuidanceConfig(SamplingExtensionConfig):
     def __post_init__(self) -> None:
         """Validate potential guidance configuration."""
         super(PotentialGuidanceConfig, self).__post_init__()
+        valid_points = {"state", "clean_estimate"}
+        if self.evaluated_at not in valid_points:
+            raise ValueError(
+                f"evaluated_at must be one of {sorted(valid_points)}, got {self.evaluated_at!r}"
+            )
         if self.gradient_clip is not None and self.gradient_clip <= 0.0:
             raise ValueError(f"gradient_clip must be positive, got {self.gradient_clip}")
         valid_clip_modes = {"per_element", "global"}

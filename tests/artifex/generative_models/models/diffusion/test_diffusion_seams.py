@@ -21,6 +21,7 @@ from artifex.generative_models.core.configuration import (
     EncoderConfig,
     LatentDiffusionConfig,
     NoiseScheduleConfig,
+    PotentialGuidanceConfig,
     ScoreDiffusionConfig,
     StableDiffusionConfig,
     StaticThresholdConfig,
@@ -29,6 +30,7 @@ from artifex.generative_models.core.configuration import (
     UNetBackboneConfig,
 )
 from artifex.generative_models.core.noise_schedule import create_noise_schedule
+from artifex.generative_models.extensions import PotentialGuidanceExtension
 from artifex.generative_models.models.diffusion.base import DiffusionModel
 from artifex.generative_models.models.diffusion.consistency import (
     ConsistencyConfig,
@@ -36,10 +38,7 @@ from artifex.generative_models.models.diffusion.consistency import (
 )
 from artifex.generative_models.models.diffusion.ddim import DDIMModel
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel
-from artifex.generative_models.models.diffusion.guidance import (
-    ClassifierGuidance,
-    GuidedDiffusionModel,
-)
+from artifex.generative_models.models.diffusion.guidance import ClassifierPotential
 from artifex.generative_models.models.diffusion.latent import LDMModel
 from artifex.generative_models.models.diffusion.score import ScoreDiffusionModel
 from artifex.generative_models.models.diffusion.stable_diffusion import StableDiffusionModel
@@ -90,12 +89,13 @@ _UNIT_INTERVAL = StaticThresholdConfig(min_value=-1.0, max_value=1.0)
 
 
 class _QuadraticClassifier(nnx.Module):
-    """Nonlinear classifier with non-constant per-sample input gradients."""
+    """Nonlinear classifier with non-constant per-sample input gradients; it ignores ``t``."""
 
     def __init__(self, in_features: int, num_classes: int, *, rngs: nnx.Rngs) -> None:
         self.proj = nnx.Linear(in_features, num_classes, rngs=rngs)
 
-    def __call__(self, x: jax.Array) -> jax.Array:
+    def __call__(self, x: jax.Array, t: jax.Array) -> jax.Array:
+        del t
         flat = x.reshape(x.shape[0], -1)
         return self.proj(flat + 0.5 * jnp.square(flat))
 
@@ -329,7 +329,6 @@ class TestDiffusionSampleEntryPoint:
         [
             (DiffusionModel, DiffusionConfig),
             (DDPMModel, DDPMConfig),
-            (GuidedDiffusionModel, DiffusionConfig),
         ],
     )
     def test_sample_projects_as_the_config_says(
@@ -663,10 +662,10 @@ class TestPredictionParameterizationsAndMinSNR:
 
 
 class TestClassifierGuidanceBatchInvariance:
-    """Verify ClassifierGuidance noise-space conversion, batch-size invariance, and target-class shift."""
+    """Classifier guidance as a potential moves each sample by its own gradient only."""
 
     def test_classifier_guidance_is_batch_size_invariant(self) -> None:
-        """Per-sample sqrt(1 - alpha_bar_t)-scaled noise guidance matches between B=1 and B=4."""
+        """``eps - 3 sigma_t grad log p(2 | x)`` of one sample is the same at B=1 and B=4."""
         rngs = nnx.Rngs(default=jax.random.key(17))
         backbone = _InjectedTrajectoryBackbone(features=2, hidden_dim=8, rngs=rngs)
         config = DiffusionConfig(
@@ -677,13 +676,20 @@ class TestClassifierGuidanceBatchInvariance:
         )
         model = DiffusionModel(config, rngs=rngs, backbone=backbone)
         classifier = _QuadraticClassifier(in_features=24, num_classes=5, rngs=rngs)
-        guidance = ClassifierGuidance(classifier=classifier, guidance_scale=3.0, class_label=2)
+
+        def guidance_for(batch: int) -> PotentialGuidanceExtension:
+            labels = jnp.full((batch,), 2, dtype=jnp.int32)
+            return PotentialGuidanceExtension(
+                PotentialGuidanceConfig(name="classifier"),
+                potential=ClassifierPotential(classifier, labels),
+                scale=3.0,
+            )
 
         x_batch = jax.random.normal(jax.random.key(23), (4, 3, 4, 2), dtype=jnp.float32)
         t_batch = jnp.array([10, 20, 30, 40], dtype=jnp.int32)
 
-        guided_b1 = guidance(model, x_batch[:1], t_batch[:1])
-        guided_b4 = guidance(model, x_batch, t_batch)
+        guided_b1 = model.prediction(x_batch[:1], t_batch[:1], potential_guidance=guidance_for(1))
+        guided_b4 = model.prediction(x_batch, t_batch, potential_guidance=guidance_for(4))
         som0_32 = model._extract_into_tensor(
             model.sqrt_one_minus_alphas_cumprod,
             t_batch[:1],
@@ -708,13 +714,12 @@ class TestClassifierGuidanceBatchInvariance:
                 w_in: jax.Array,
                 b_in: jax.Array,
             ) -> jax.Array:
-                def _logit(z: jax.Array) -> jax.Array:
-                    scaled = (z + 1.0) / 2.0
-                    flat = scaled.reshape(-1)
+                def _log_probability(z: jax.Array) -> jax.Array:
+                    flat = z.reshape(-1)
                     logits = (flat + 0.5 * jnp.square(flat)) @ w_in + b_in
-                    return logits[2]
+                    return jax.nn.log_softmax(logits)[2]
 
-                grad_z = jax.grad(_logit)(x_in)
+                grad_z = jax.grad(_log_probability)(x_in)
                 return p_in - 3.0 * som_in * grad_z
 
             ref_64 = _single_sample_formula_64(x0_64, pred0_64, som0_64, w_64, b_64)
@@ -722,97 +727,8 @@ class TestClassifierGuidanceBatchInvariance:
                 _single_sample_formula_64, x0_64, pred0_64, som0_64, w_64, b_64
             )
 
-        assert_forward_error(guided_b1[0], ref_64, condition=kappa, what="ClassifierGuidance B=1")
-        assert_forward_error(guided_b4[0], ref_64, condition=kappa, what="ClassifierGuidance B=4")
-
-    def test_classifier_guidance_shifts_clean_prediction_toward_target_across_all_prediction_types(
-        self,
-    ) -> None:
-        """GuidedDiffusionModel increases target-class logit identically across epsilon, x0, and v."""
-
-        class _ConsistentPredictionBackbone(nnx.Module):
-            """Predicts the same unguided noise eps_0 = 0.25 * x_t in each model's space."""
-
-            def __init__(self, pred_mode: Literal["epsilon", "x0", "v"], schedule: Any) -> None:
-                self.pred_mode = pred_mode
-                self.schedule = schedule
-
-            def __call__(self, x: jax.Array, timesteps: jax.Array, **kwargs: Any) -> jax.Array:
-                del kwargs
-                eps_0 = 0.25 * x
-                if self.pred_mode == "epsilon":
-                    return eps_0
-                x0_0 = self.schedule.predict_start_from_noise(x, timesteps, eps_0)
-                if self.pred_mode == "x0":
-                    return x0_0
-                return self.schedule.predict_v(x0_0, timesteps, eps_0)
-
-        class _LinearClassifier(nnx.Module):
-            def __init__(self) -> None:
-                self.w = nnx.Param(jnp.array([[2.0], [-1.5], [1.0], [-0.5]], dtype=jnp.float32))
-
-            def __call__(self, x: jax.Array) -> jax.Array:
-                score = x.reshape(x.shape[0], -1) @ self.w[...]
-                return jnp.concatenate([score, -score], axis=-1)
-
-        cls = _LinearClassifier()
-        x_t = jnp.array([[0.3, -0.2, 0.1, 0.4]], dtype=jnp.float32)
-        t_arr = jnp.array([25], dtype=jnp.int32)
-        sched = NoiseScheduleConfig(
-            name="linear_sched",
-            schedule_type="linear",
-            num_timesteps=50,
-            beta_start=1e-4,
-            beta_end=0.02,
-        )
-        deltas: dict[str, float] = {}
-        pred_x0_by_mode: dict[str, jax.Array] = {}
-        modes: tuple[Literal["epsilon", "x0", "v"], ...] = ("epsilon", "x0", "v")
-        for ptype in modes:
-            cfg = DiffusionConfig(
-                name=f"guided_{ptype}",
-                backbone=None,
-                noise_schedule=sched,
-                input_shape=(4,),
-                prediction_type=ptype,
-            )
-            gmodel = GuidedDiffusionModel(
-                cfg,
-                rngs=nnx.Rngs(0),
-                backbone=_ConsistentPredictionBackbone(ptype, create_noise_schedule(sched)),
-                guidance_method="classifier",
-                guidance_scale=2.0,
-                classifier=cls,
-            )
-            assert isinstance(gmodel.guidance, ClassifierGuidance)
-            gmodel.guidance.class_label = 0
-            raw_unguided = gmodel.backbone(x_t, t_arr)
-            base_x0 = gmodel.p_mean_variance(
-                raw_unguided,
-                x_t,
-                t_arr,
-            )["pred_x_start"]
-            guided_out = gmodel.guided_sample_step(x_t, t_arr)
-            guided_x0 = gmodel.p_mean_variance(
-                guided_out,
-                x_t,
-                t_arr,
-            )["pred_x_start"]
-            pred_x0_by_mode[ptype] = guided_x0
-            logit_before = float(cls(gmodel.guidance._scale_for_classifier(base_x0))[0, 0])
-            logit_after = float(cls(gmodel.guidance._scale_for_classifier(guided_x0))[0, 0])
-            deltas[ptype] = logit_after - logit_before
-            assert deltas[ptype] > 0.5
-
-        with jax.enable_x64(True):
-            ref_eps_x0_64 = pred_x0_by_mode["epsilon"].astype(jnp.float64)
-        for ptype in ("x0", "v"):
-            assert_forward_error(
-                pred_x0_by_mode[ptype],
-                ref_eps_x0_64,
-                condition=5.0,
-                what=f"ClassifierGuidance clean x0 equivalence ({ptype})",
-            )
+        assert_forward_error(guided_b1[0], ref_64, condition=kappa, what="classifier guidance B=1")
+        assert_forward_error(guided_b4[0], ref_64, condition=kappa, what="classifier guidance B=4")
 
     def test_score_diffusion_config_and_model_refuse_unsupported_prediction_type_and_snr_gamma(
         self,

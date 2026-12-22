@@ -6,17 +6,14 @@ This page documents the live top-level diffusion package surface.
 
 ```python
 from artifex.generative_models.core.sampling import ClassifierFreeGuidance
+from artifex.generative_models.extensions import PotentialGuidanceExtension
 from artifex.generative_models.models.diffusion import (
-    ClassifierGuidance,
-    ConditionalDiffusionMixin,
+    ClassifierPotential,
     DDPMModel,
     DiTModel,
     DiffusionModel,
-    GuidedDiffusionModel,
     LDMModel,
     ScoreDiffusionModel,
-    cosine_guidance_schedule,
-    linear_guidance_schedule,
 )
 ```
 
@@ -27,14 +24,19 @@ mode management.
 
 - `DiffusionModel.__call__(x, timesteps, *, conditioning=None, **kwargs)`
 - `DiffusionModel.q_sample(x_start, t, noise=None)`
-- `DiffusionModel.prediction(x, timesteps, *, conditioning=None, guidance=None)` is the
-  backbone's prediction in the model's `prediction_type` space, guided when `guidance` is set
-- `DiffusionModel.sample(n_samples=1, *, rngs=None, shape=None, conditioning=None, guidance=None)`
+- `DiffusionModel.prediction(x, timesteps, *, conditioning=None, guidance=None, potential_guidance=None)`
+  is the backbone's prediction in the model's `prediction_type` space, guided when `guidance` or
+  `potential_guidance` is set
+- `DiffusionModel.sample(n_samples=1, *, rngs=None, shape=None, conditioning=None, guidance=None, potential_guidance=None)`
   runs the ancestral sampler and projects the predicted clean signal with
   `DiffusionConfig.x0_projection` when it is set
 - `guidance=ClassifierFreeGuidance(unconditional_conditioning=..., scale=...)` runs the
   backbone once per step on the conditional and unconditional batch together and returns
   `u + scale * (c - u)`; the scale is traced, so a new scale reuses the compiled sampler
+- `potential_guidance=PotentialGuidanceExtension(config, potential=..., scale=...)` moves the
+  epsilon prediction by `-sigma_t * w_t * g`, where `g` is the gradient of the potential at the
+  state or, with `evaluated_at="clean_estimate"`, at the clean estimate through the denoiser
+  (diffusion posterior sampling); x0 and v predictions move by the same amount after conversion
 - `model.train()`
 - `model.eval()`
 
@@ -43,7 +45,7 @@ mode management.
 `DDPMModel` is the canonical denoising diffusion implementation currently
 exported from the top-level package.
 
-- `DDPMModel.sample(n_samples=1, *, rngs=None, shape=None, scheduler="ddpm", steps=None, eta=0.0, conditioning=None, guidance=None)`
+- `DDPMModel.sample(n_samples=1, *, rngs=None, shape=None, scheduler="ddpm", steps=None, eta=0.0, conditioning=None, guidance=None, potential_guidance=None)`
 - `DDPMConfig.input_shape` uses the public HWC convention and must match the
   configured backbone channel count
 - `DiffusionConfig.x0_projection` (default `None`) maps the clean-signal estimate at
@@ -56,11 +58,8 @@ exported from the top-level package.
 - `ScoreDiffusionModel`
 - `LDMModel`
 - `DiTModel`
-- `ClassifierGuidance`
-- `GuidedDiffusionModel`
-- `ConditionalDiffusionMixin`
-- `linear_guidance_schedule(...)`
-- `cosine_guidance_schedule(...)`
+- `ClassifierPotential(classifier, labels)`: `log softmax(classifier(z, t))` at each sample's
+  label, a potential for `PotentialGuidanceExtension`
 
 ## Minimal Example
 

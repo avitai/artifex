@@ -244,38 +244,6 @@ class DiffusionConfig(BaseConfig):
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
-class ConditionalDiffusionConfig(DiffusionConfig):
-    """Configuration for conditional diffusion models.
-
-    Extends base DiffusionConfig with conditioning-specific parameters.
-    Used with ConditionalDiffusionMixin for models that support conditioning.
-
-    Follows Principle #4: Methods take configs, NOT individual parameters.
-
-    Attributes:
-        conditioning_dim: Dimension of conditioning information (e.g., class embeddings)
-
-    Example:
-        config = ConditionalDiffusionConfig(
-            name="conditional_diffusion",
-            backbone=backbone_config,
-            noise_schedule=schedule_config,
-            conditioning_dim=128,
-        )
-    """
-
-    # Conditioning-specific parameters
-    conditioning_dim: int
-
-    def __post_init__(self) -> None:
-        """Validate configuration after initialization."""
-        super(ConditionalDiffusionConfig, self).__post_init__()
-
-        # Validate conditioning_dim is positive
-        validate_positive_int(self.conditioning_dim, "conditioning_dim")
-
-
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class DDPMConfig(DiffusionConfig):
     """Configuration for Denoising Diffusion Probabilistic Model (DDPM).
 

@@ -7,8 +7,8 @@ packages can compose or subclass without duplicating boundary math.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, Protocol
 
 import jax
 import jax.numpy as jnp
@@ -333,12 +333,32 @@ class BoxConstraintExtension(_IntervalConstraint):
         super().__init__(config, rngs=rngs)
 
 
-class PotentialGuidanceExtension(SamplingExtension):
-    """Differentiable potential-gradient guidance for sampling loops.
+class Potential(Protocol):
+    """A log-potential: one value per sample of a batch, at each sample's timestep."""
 
-    Modifies score predictions by adding ``guidance_scale * grad_x potential(x)``
-    (with optional L2 gradient clipping), supports gradient-ascent post-processing
-    steps, and filters samples by finite/thresholded potential values.
+    def __call__(self, z: jax.Array, *, t: jax.Array) -> jax.Array:
+        """Return the log-potential of each sample.
+
+        Args:
+            z: Samples with a leading batch axis.
+            t: Integer timestep of each sample, shape ``(batch,)``.
+
+        Returns:
+            One value per sample, shape ``(batch,)``.
+        """
+        ...
+
+
+class PotentialGuidanceExtension(SamplingExtension):
+    """Guidance of a sampler by the gradient of a log-potential.
+
+    A diffusion model's ``prediction`` takes the extension as ``potential_guidance`` and adds
+    ``w_t * gradient`` to its score (Dhariwal and Nichol 2021, Algorithm 2), with the potential
+    evaluated at the state or at the denoiser's clean estimate (``config.evaluated_at``; Chung
+    et al. 2023). The weight ``w_t`` is a scalar or a table with one entry per timestep, held
+    in a ``nnx.Variable`` so that a new weight compiles nothing. Without a weight table, the
+    extension's own steps (``post_process_sample``) use the scalar weight; with one, they use
+    its entry at timestep zero.
     """
 
     config: PotentialGuidanceConfig
@@ -347,91 +367,125 @@ class PotentialGuidanceExtension(SamplingExtension):
         self,
         config: PotentialGuidanceConfig,
         *,
-        potential_fn: Callable[[jax.Array, dict[str, Any]], jax.Array],
+        potential: Potential,
+        scale: ArrayLike = 1.0,
         rngs: nnx.Rngs | None = None,
     ) -> None:
         """Initialize the potential guidance extension.
 
         Args:
             config: Potential guidance configuration.
-            potential_fn: Callable ``(sample, context) -> scalar_potential`` to
-                maximize during guided sampling.
-            rngs: Optional RNG keys (unused; kept for extension API uniformity).
+            potential: The log-potential to increase, called as ``potential(z, t=t)`` with
+                one value per sample. A module keeps its arrays (a measurement, a target, a
+                classifier's weights) traced through a compiled sampling loop.
+            scale: The weight ``w_t``: a scalar, or a ``(num_timesteps,)`` table read at each
+                sample's timestep.
+            rngs: Unused; every extension's constructor takes it.
 
         Raises:
-            TypeError: If ``config`` is not a ``PotentialGuidanceConfig`` or
-                ``potential_fn`` is not callable.
+            TypeError: If ``config`` is not a ``PotentialGuidanceConfig`` or ``potential``
+                is not callable.
+            ValueError: If ``scale`` is neither a scalar nor a one-dimensional table.
         """
         if not isinstance(config, PotentialGuidanceConfig):
             raise TypeError(f"config must be PotentialGuidanceConfig, got {type(config).__name__}")
-        if not callable(potential_fn):
-            raise TypeError(f"potential_fn must be callable, got {type(potential_fn).__name__}")
+        if not callable(potential):
+            raise TypeError(f"potential must be callable, got {type(potential).__name__}")
+        weight = jnp.asarray(scale)
+        if weight.ndim > 1:
+            raise ValueError(
+                f"scale must be a scalar or a (num_timesteps,) table, got shape {weight.shape}"
+            )
         super().__init__(config, rngs=rngs)
-        self.potential_fn = potential_fn
+        self.potential = potential
+        # A Python number would be weakly typed, a different abstract type from a strongly
+        # typed weight of the same dtype, and would compile its own program.
+        self.scale = nnx.Variable(jnp.asarray(weight, dtype=weight.dtype))
 
-    def potential_grad(self, sample: jax.Array, context: dict[str, Any]) -> jax.Array:
-        """Compute the (optionally L2-clipped) potential gradient with respect to ``sample``.
-
-        Args:
-            sample: Current sample tensor.
-            context: Auxiliary conditioning context forwarded to ``potential_fn``.
-
-        Returns:
-            Gradient array with the same shape as ``sample``.
-        """
-        arr = jnp.asarray(sample)
-        grad = jax.grad(lambda x: jnp.sum(self.potential_fn(x, context)))(arr)
-        clip = self.config.gradient_clip
-        if clip is not None:
-            if self.config.clip_mode == "global":
-                grad_norm = safe_norm(grad.reshape(-1))
-            elif grad.ndim > 1:
-                grad_norm = safe_norm(grad, axis=-1, keepdims=True)
-            else:
-                grad_norm = safe_norm(grad)
-            clip_val = jnp.asarray(clip, dtype=grad.dtype)
-            over = grad_norm > clip_val
-            safe_denom = jnp.where(over, grad_norm, clip_val)
-            scale = jnp.where(over, safe_divide(clip_val, safe_denom), jnp.ones_like(grad_norm))
-            grad = grad * scale
-        return grad
-
-    def modify_score(
-        self,
-        score: jax.Array,
-        timestep: jax.Array,
-        context: dict[str, Any],
-    ) -> jax.Array:
-        """Add potential-gradient guidance to a score prediction.
+    def _values(self, z: jax.Array, *, t: jax.Array) -> jax.Array:
+        """Evaluate the potential, one value per sample.
 
         Args:
-            score: Unconditional or conditional score prediction.
-            timestep: Current sampling timestep.
-            context: Sampling context; reads ``sample``, the point the potential is
-                evaluated at, and optional ``guidance_weight`` (defaulting to ``1.0``).
+            z: Samples with a leading batch axis.
+            t: Integer timestep of each sample.
 
         Returns:
-            Guided score array with the same shape as ``score``.
+            The potential of each sample, shape ``(batch,)``.
 
         Raises:
-            KeyError: If the extension is enabled and ``context`` has no ``sample``.
+            ValueError: If the potential does not return one value per sample.
         """
-        del timestep
-        if not self.is_enabled():
-            return score
-        if "sample" not in context:
-            raise KeyError("modify_score needs context['sample'], the point to evaluate at")
-        grad = self.potential_grad(jnp.asarray(context["sample"]), context)
-        step_weight = jnp.asarray(context.get("guidance_weight", 1.0), dtype=score.dtype)
-        scale = jnp.asarray(self.config.guidance_scale, dtype=score.dtype) * step_weight
-        return score + scale * grad
+        values = jnp.asarray(self.potential(z, t=t))
+        if values.shape != z.shape[:1]:
+            raise ValueError(
+                "potential must return one value per sample, shape "
+                f"{z.shape[:1]}, got {values.shape}; a value summed over the batch "
+                "would couple the samples' gradients"
+            )
+        return values
+
+    def gradient(self, z: jax.Array, *, t: jax.Array) -> jax.Array:
+        """The gradient of each sample's potential with respect to that sample, unclipped.
+
+        Args:
+            z: Samples with a leading batch axis.
+            t: Integer timestep of each sample.
+
+        Returns:
+            The gradient, with the shape of ``z``.
+        """
+        return jax.grad(lambda sample: jnp.sum(self._values(sample, t=t)))(z)
+
+    def clip(self, gradient: jax.Array) -> jax.Array:
+        """Scale a gradient onto ``config.gradient_clip`` where its L2 norm exceeds it.
+
+        ``clip_mode="per_element"`` measures the norm along the last axis and ``"global"``
+        over the whole array. The scale is one wherever the norm is within the bound, so the
+        clip is the identity there, derivatives included.
+
+        Args:
+            gradient: The gradient to clip.
+
+        Returns:
+            The clipped gradient, with the shape of ``gradient``.
+        """
+        bound = self.config.gradient_clip
+        if bound is None:
+            return gradient
+        if self.config.clip_mode == "global":
+            norm = safe_norm(gradient.reshape(-1))
+        elif gradient.ndim > 1:
+            norm = safe_norm(gradient, axis=-1, keepdims=True)
+        else:
+            norm = safe_norm(gradient)
+        limit = jnp.asarray(bound, dtype=gradient.dtype)
+        over = norm > limit
+        denominator = jnp.where(over, norm, limit)
+        factor = jnp.where(over, safe_divide(limit, denominator), jnp.ones_like(norm))
+        return gradient * factor
+
+    def scale_at(self, t: jax.Array) -> jax.Array:
+        """The weight of each sample at its timestep.
+
+        Args:
+            t: Integer timestep of each sample, shape ``(batch,)``.
+
+        Returns:
+            One weight per sample, shape ``(batch,)``.
+        """
+        weight = self.scale[...]
+        if weight.ndim == 0:
+            return jnp.broadcast_to(weight, t.shape)
+        return weight[t]
 
     def filter_samples(
         self,
         samples: jax.Array,
         context: dict[str, Any],
     ) -> tuple[jax.Array, jax.Array]:
-        """Evaluate potential validity mask across a batch of samples.
+        """Mark samples whose potential is finite and at least ``context["min_potential"]``.
+
+        The potential is evaluated at timestep zero, the finished samples.
 
         Args:
             samples: Batch of generated samples with leading batch axis.
@@ -441,38 +495,33 @@ class PotentialGuidanceExtension(SamplingExtension):
             Tuple ``(samples, validity_mask)`` with float validity mask of shape
             ``(samples.shape[0],)``.
         """
-        arr = jnp.asarray(samples)
         if not self.is_enabled():
-            return arr, jnp.ones(arr.shape[0], dtype=arr.dtype)
-        scores = jax.vmap(lambda x: jnp.sum(self.potential_fn(x, context)))(arr)
+            return samples, jnp.ones(samples.shape[0], dtype=samples.dtype)
+        scores = self._values(samples, t=_finished(samples))
         valid = jnp.isfinite(scores)
         if "min_potential" in context and context["min_potential"] is not None:
             valid = valid & (scores >= jnp.asarray(context["min_potential"], dtype=scores.dtype))
-        return arr, valid.astype(arr.dtype)
+        return samples, valid.astype(samples.dtype)
 
     def post_process_sample(self, sample: jax.Array, context: dict[str, Any]) -> jax.Array:
-        """Apply one potential-gradient ascent step when ``step_scale > 0``.
+        """Take one clipped ascent step ``step_scale * w_0 * clip(gradient)`` when enabled.
 
         Args:
-            sample: Generated sample tensor.
-            context: Auxiliary conditioning context.
+            sample: Batch of generated samples with leading batch axis.
+            context: Auxiliary context (unused).
 
         Returns:
-            Updated sample tensor.
+            The updated samples.
         """
-        arr = jnp.asarray(sample)
+        del context
         if not self.is_enabled() or self.config.step_scale == 0.0:
-            return arr
-        grad = self.potential_grad(arr, context)
-        step = jnp.asarray(self.config.step_scale * self.config.guidance_scale, dtype=arr.dtype)
-        return arr + step * grad
+            return sample
+        t = _finished(sample)
+        step = self.config.step_scale * self.scale_at(t).astype(sample.dtype)
+        step = step.reshape(step.shape + (1,) * (sample.ndim - 1))
+        return sample + step * self.clip(self.gradient(sample, t=t))
 
 
-__all__ = [
-    "BoxConstraintExtension",
-    "FlatBottomConstraintExtension",
-    "PotentialGuidanceExtension",
-    "box_project",
-    "flat_bottom_excess",
-    "flat_bottom_penalty",
-]
+def _finished(samples: jax.Array) -> jax.Array:
+    """Timestep zero for each sample of a batch: the samples a sampler returns."""
+    return jnp.zeros(samples.shape[:1], dtype=jnp.int32)

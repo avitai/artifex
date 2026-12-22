@@ -52,8 +52,8 @@ Imported config types remain owned by `artifex.generative_models.core.configurat
 
 ### `SamplingExtension`
 
-- `modify_score()`
 - `filter_samples()`
+- `post_process_sample()`
 
 ### `EvaluationExtension`
 

@@ -36,12 +36,13 @@ def _metrics_and_loss(module: nnx.Module, positions: jax.Array) -> PyTree:
     return module({}, outputs), module.loss_fn({}, outputs)
 
 
-def _sampling(module: nnx.Module, score: jax.Array, t: jax.Array) -> PyTree:
-    return (
-        module.modify_score(score, t, {"sample": score}),
-        module.filter_samples(score, {}),
-        module.post_process_sample(score, {}),
-    )
+def _sampling(module: nnx.Module, sample: jax.Array, t: jax.Array) -> PyTree:
+    del t
+    return module.filter_samples(sample, {}), module.post_process_sample(sample, {})
+
+
+def _potential_guidance(module: nnx.Module, sample: jax.Array, t: jax.Array) -> PyTree:
+    return (module.clip(module.gradient(sample, t=t)), *_sampling(module, sample, t))
 
 
 def cases() -> dict[str, Case]:
@@ -128,16 +129,17 @@ def cases() -> dict[str, Case]:
         f"{_EXTENSIONS}.base.constraints.PotentialGuidanceExtension": Case(
             build=lambda r: base_constraints.PotentialGuidanceExtension(
                 PotentialGuidanceConfig(
-                    name="potential_guidance", guidance_scale=0.5, gradient_clip=1.0, step_scale=0.1
+                    name="potential_guidance", gradient_clip=1.0, step_scale=0.1
                 ),
-                potential_fn=lambda x, _ctx: -0.5 * jax.numpy.sum(jax.numpy.square(x)),
+                potential=lambda z, *, t: -0.5 * jax.numpy.sum(jax.numpy.square(z), axis=-1),
+                scale=0.5,
                 rngs=r,
             ),
             inputs=lambda key: (
                 jax.random.normal(key, (BATCH, 5)),
                 jax.random.uniform(jax.random.fold_in(key, 1), (BATCH,)),
             ),
-            call=_sampling,
+            call=_potential_guidance,
             is_differentiable=False,
         ),
         **{

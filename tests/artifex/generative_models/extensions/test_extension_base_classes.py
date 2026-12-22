@@ -74,7 +74,6 @@ def sampling_config():
     """Create a sampling extension configuration."""
     return SamplingExtensionConfig(
         name="test_sampling",
-        guidance_scale=7.5,
         temperature=0.8,
     )
 
@@ -395,18 +394,7 @@ class TestSamplingExtension:
     def test_sampling_extension_init(self, mock_rngs, sampling_config):
         """SamplingExtension should initialize correctly."""
         extension = SamplingExtension(sampling_config, rngs=mock_rngs)
-        assert extension.config.guidance_scale == 7.5
         assert extension.config.temperature == 0.8
-
-    def test_sampling_extension_modify_score_default(self, mock_rngs, sampling_config):
-        """SamplingExtension.modify_score should return score unchanged by default."""
-        extension = SamplingExtension(sampling_config, rngs=mock_rngs)
-        score = jnp.ones((4, 64))
-        timestep = jnp.array([0.5])
-        context = {}
-
-        modified = extension.modify_score(score, timestep, context)
-        assert jnp.allclose(modified, score)
 
     def test_sampling_extension_filter_samples_default(self, mock_rngs, sampling_config):
         """SamplingExtension.filter_samples should pass all samples by default."""
@@ -650,29 +638,6 @@ class TestExtensionJITCompatibility:
         data = jnp.ones((4, 32, 32, 3))
         result = augment_data(data)
         assert jnp.allclose(result, data * 2.0)
-
-    def test_sampling_extension_modify_score_jittable(self, mock_rngs, sampling_config):
-        """SamplingExtension.modify_score should be JIT-compilable."""
-
-        class GuidanceExtension(SamplingExtension):
-            def modify_score(self, score, timestep, context):
-                scale = self.config.guidance_scale
-                uncond = context.get("uncond_score", jnp.zeros_like(score))
-                return uncond + scale * (score - uncond)
-
-        extension = GuidanceExtension(sampling_config, rngs=mock_rngs)
-
-        @jax.jit
-        def apply_guidance(score, timestep, uncond_score):
-            return extension.modify_score(score, timestep, {"uncond_score": uncond_score})
-
-        score = jnp.ones((4, 64))
-        uncond = jnp.zeros((4, 64))
-        timestep = jnp.array([0.5])
-
-        result = apply_guidance(score, timestep, uncond)
-        expected = uncond + 7.5 * (score - uncond)
-        assert jnp.allclose(result, expected)
 
 
 # =============================================================================

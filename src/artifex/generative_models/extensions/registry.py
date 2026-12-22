@@ -167,7 +167,7 @@ class ExtensionsRegistry:
                 when omitted
             rngs: Random number generator keys
             **constructor_arguments: Further keyword arguments of the extension's
-                constructor, such as ``potential_fn`` of ``PotentialGuidanceExtension``
+                constructor, such as ``potential`` of ``PotentialGuidanceExtension``
 
         Returns:
             Instantiated extension module

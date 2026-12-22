@@ -1,7 +1,7 @@
 """Base Diffusion Model implementation."""
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 import jax
 import jax.numpy as jnp
@@ -37,6 +37,7 @@ from artifex.generative_models.core.sampling.projection import (
     CleanEstimateProjector,
     project_clean_estimate,
 )
+from artifex.generative_models.extensions.base.constraints import PotentialGuidanceExtension
 from artifex.generative_models.models.backbones.builder import create_backbone
 
 
@@ -203,25 +204,117 @@ class DiffusionModel(GenerativeModel):
         *,
         conditioning: Any | None = None,
         guidance: ClassifierFreeGuidance | None = None,
+        potential_guidance: PotentialGuidanceExtension | None = None,
     ) -> jax.Array:
-        """Return the prediction in the ``prediction_type`` space, guided when ``guidance`` is set.
+        """Return the prediction in the ``prediction_type`` space, guided when asked.
 
-        Guidance combines the predictions extracted from the model's output, never a learned
-        variance; the combination is affine, so it commutes with the epsilon, x0 and v
-        conversions at a fixed ``(x, timesteps)``.
+        Classifier-free ``guidance`` combines the predictions extracted from the model's
+        output, never a learned variance; the combination is affine, so it commutes with the
+        epsilon, x0 and v conversions at a fixed ``(x, timesteps)``.
+
+        ``potential_guidance`` adds ``w_t g`` to the score, where ``g`` is the gradient of a
+        log-potential, written in epsilon form as ``eps' = eps - sigma_t w_t g`` with
+        ``sigma_t = sqrt(1 - alpha_bar_t)`` (Dhariwal and Nichol 2021, Algorithm 2). With
+        ``config.evaluated_at="state"`` the potential is evaluated at ``x``; with
+        ``"clean_estimate"`` it is evaluated at the clean estimate ``x0_hat(x)`` and ``g`` is
+        its gradient in ``x``, through the denoiser by one vector-Jacobian product (Chung et
+        al. 2023). The shift is applied in the model's own parameterization: with
+        ``d = sigma_t w_t g``, an x0 prediction moves by ``sqrt(1 / alpha_bar_t - 1) d`` and a
+        v prediction by ``-d / sqrt(alpha_bar_t)``, both equal to ``eps - d`` after the
+        conversion to epsilon. A weight table ``w_t = zeta sqrt(alpha_t) / beta_t`` makes an
+        ancestral step the unguided step plus ``zeta g``, the step of diffusion posterior
+        sampling.
 
         Args:
             x: Noisy input of shape ``(batch, ...)``
             timesteps: Diffusion timesteps of shape ``(batch,)``
             conditioning: Optional conditioning forwarded to the backbone
             guidance: Optional classifier-free guidance towards ``conditioning``
+            potential_guidance: Optional guidance by the gradient of a log-potential; a
+                disabled extension leaves the prediction unchanged
 
         Returns:
             The prediction, of the shape of ``x``
         """
+        if potential_guidance is None or not potential_guidance.is_enabled():
+            return self._model_prediction(
+                x, timesteps, conditioning=conditioning, guidance=guidance
+            )
+        return self._potential_guided_prediction(
+            x, timesteps, potential_guidance, conditioning=conditioning, guidance=guidance
+        )
+
+    def _model_prediction(
+        self,
+        x: jax.Array,
+        timesteps: jax.Array,
+        *,
+        conditioning: Any | None,
+        guidance: ClassifierFreeGuidance | None,
+    ) -> jax.Array:
+        """The prediction of the model, with classifier-free guidance when it is set."""
         if guidance is None:
             return self._unguided_prediction(x, timesteps, conditioning=conditioning)
         return guidance(self._unguided_prediction, x, timesteps, conditioning=conditioning)
+
+    def _potential_guided_prediction(
+        self,
+        x: jax.Array,
+        timesteps: jax.Array,
+        potential_guidance: PotentialGuidanceExtension,
+        *,
+        conditioning: Any | None,
+        guidance: ClassifierFreeGuidance | None,
+    ) -> jax.Array:
+        """The prediction with its epsilon moved by ``sigma_t w_t g``; see ``prediction``."""
+        weight = potential_guidance.scale[...]
+        num_timesteps = self.noise_schedule.num_timesteps
+        if weight.ndim == 1 and weight.shape[0] != num_timesteps:
+            raise ValueError(
+                "a weight table needs one entry per timestep, num_timesteps="
+                f"{num_timesteps}, got {weight.shape[0]}"
+            )
+        if potential_guidance.config.evaluated_at == "state":
+            prediction = self._model_prediction(
+                x, timesteps, conditioning=conditioning, guidance=guidance
+            )
+            gradient = potential_guidance.gradient(x, t=timesteps)
+        else:
+
+            def clean_estimate(
+                model: DiffusionModel, state: jax.Array
+            ) -> tuple[jax.Array, jax.Array]:
+                prediction = model._model_prediction(
+                    state, timesteps, conditioning=conditioning, guidance=guidance
+                )
+                clean, _ = model._predictions_from_model_output(prediction, state, timesteps)
+                return clean, prediction
+
+            # One forward pass gives the prediction and the clean estimate; the pullback
+            # carries the potential's gradient at the clean estimate back to x. nnx.vjp, not
+            # jax.vjp, because a model in training mode draws dropout keys, a state update a
+            # plain JAX transform refuses. Its return type is the union of the with- and
+            # without-aux tuples (has_aux is a plain bool), so the has_aux=True one is named.
+            clean, pullback, prediction = cast(
+                tuple[jax.Array, Callable[[jax.Array], tuple[Any, jax.Array]], jax.Array],
+                nnx.vjp(clean_estimate, self, x, has_aux=True, graph=False),
+            )
+            _, gradient = pullback(potential_guidance.gradient(clean, t=timesteps))
+        gradient = potential_guidance.clip(gradient)
+
+        weight_t = expand_dims_to_match(potential_guidance.scale_at(timesteps), x.ndim)
+        shift = self._extract_into_tensor(
+            self.sqrt_one_minus_alphas_cumprod, timesteps, x.shape
+        ) * (weight_t * gradient)
+        if self.prediction_type == "epsilon":
+            return prediction - shift
+        if self.prediction_type == "x0":
+            factor = self.sqrt_recipm1_alphas_cumprod
+            return prediction + self._extract_into_tensor(factor, timesteps, x.shape) * shift
+        if self.prediction_type == "v":
+            factor = self.sqrt_recip_alphas_cumprod
+            return prediction - self._extract_into_tensor(factor, timesteps, x.shape) * shift
+        raise ValueError(f"Unsupported prediction_type: {self.prediction_type}")
 
     def _unguided_prediction(
         self, x: jax.Array, timesteps: jax.Array, *, conditioning: Any | None
@@ -471,7 +564,7 @@ class DiffusionModel(GenerativeModel):
 
         return pred_prev_sample
 
-    def sample(  # noqa: PLR0913  # standard diffusion sampling kwargs + x0_projection
+    def sample(  # noqa: PLR0913  # diffusion sampling kwargs, guidance and x0_projection
         self,
         n_samples: int = 1,
         *,
@@ -479,6 +572,7 @@ class DiffusionModel(GenerativeModel):
         shape: tuple[int, ...] | None = None,
         conditioning: Any | None = None,
         guidance: ClassifierFreeGuidance | None = None,
+        potential_guidance: PotentialGuidanceExtension | None = None,
         x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
     ) -> jax.Array:
         """Draw samples with the ancestral sampler, one step per timestep.
@@ -493,6 +587,9 @@ class DiffusionModel(GenerativeModel):
             conditioning: Optional conditioning of every step, one entry per sample
             guidance: Optional classifier-free guidance towards ``conditioning``; traced, so a
                 new scale compiles nothing
+            potential_guidance: Optional guidance by the gradient of a log-potential (see
+                ``prediction``); its arrays are traced, so a new measurement or weight
+                compiles nothing, and its modules run in inference mode
             x0_projection: Optional runtime :class:`CleanEstimateProjector` or declarative
                 projection config overriding ``self.config.x0_projection`` for this draw
 
@@ -512,6 +609,7 @@ class DiffusionModel(GenerativeModel):
             noise,
             key,
             prediction_arguments,
+            potential_guidance=potential_guidance,
             x0_projection=x0_projection,
         )
 
@@ -617,12 +715,13 @@ class DiffusionModel(GenerativeModel):
         }
 
 
-def _draw_ancestrally(
+def _draw_ancestrally(  # noqa: PLR0913  # the traced arrays of sample, then its options
     model: DiffusionModel,
     x: jax.Array,
     key: jax.Array,
     prediction_arguments: dict[str, Any],
     *,
+    potential_guidance: PotentialGuidanceExtension | None = None,
     x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
 ) -> jax.Array:
     """Take ``x`` from the last noise level to the clean sample, one level per step."""
@@ -636,7 +735,9 @@ def _draw_ancestrally(
         model, x, key = carry
         key, step_key = jax.random.split(key)
         timesteps = jnp.full((n_samples,), level, dtype=jnp.int32)
-        prediction = model.prediction(x, timesteps, **prediction_arguments)
+        prediction = model.prediction(
+            x, timesteps, potential_guidance=potential_guidance, **prediction_arguments
+        )
         out = model.p_mean_variance(prediction, x, timesteps, x0_projection=x0_projection)
         noise = jax.random.normal(step_key, x.shape, dtype=x.dtype)
         is_noisy = expand_dims_to_match(timesteps != 0, x.ndim)

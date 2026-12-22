@@ -145,7 +145,7 @@ Each step runs the network once, on the images with their labels and the same im
 
 A scale a little above 1 helps. A large one pushes the images away from the data: at 4 fewer are right than at 1.5, and none of the wrong ones is a square. The best scale depends on the model, so try several on your data.
 
-`ClassifierGuidance` uses the gradient of a separate classifier instead of a second prediction. The [guidance reference](../../models/guidance.md) lists both.
+Classifier guidance uses the gradient of a separate, noise-aware classifier instead of a second prediction: `ClassifierPotential(classifier, labels)` in a `PotentialGuidanceExtension`, passed as `potential_guidance`. The [guidance reference](../../models/guidance.md) covers both.
 
 ## When Samples Ignore the Label
 
