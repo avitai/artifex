@@ -214,7 +214,6 @@ class TestDiffusionInferenceConfigDefaults:
             name="diff_infer",
             checkpoint_path="/ckpt",
         )
-        assert config.sample_with_classifier_guidance is False
         assert config.guidance_scale == 7.5
 
     def test_default_intermediate_steps(self):

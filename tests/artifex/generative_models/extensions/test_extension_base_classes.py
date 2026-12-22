@@ -72,10 +72,7 @@ def augmentation_config():
 @pytest.fixture
 def sampling_config():
     """Create a sampling extension configuration."""
-    return SamplingExtensionConfig(
-        name="test_sampling",
-        temperature=0.8,
-    )
+    return SamplingExtensionConfig(name="test_sampling")
 
 
 @pytest.fixture
@@ -394,7 +391,7 @@ class TestSamplingExtension:
     def test_sampling_extension_init(self, mock_rngs, sampling_config):
         """SamplingExtension should initialize correctly."""
         extension = SamplingExtension(sampling_config, rngs=mock_rngs)
-        assert extension.config.temperature == 0.8
+        assert extension.config is sampling_config
 
     def test_sampling_extension_filter_samples_default(self, mock_rngs, sampling_config):
         """SamplingExtension.filter_samples should pass all samples by default."""

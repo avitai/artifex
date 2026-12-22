@@ -61,7 +61,6 @@ _INFERENCE_CONFIG_KEYS: tuple[tuple[frozenset[str], type[InferenceConfig]], ...]
                 "sampler",
                 "timesteps",
                 "temperature",
-                "sample_with_classifier_guidance",
                 "guidance_scale",
                 "save_intermediate_steps",
                 "intermediate_step_interval",

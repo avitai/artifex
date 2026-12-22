@@ -12,7 +12,6 @@ device: cpu
 sampler: ddpm
 timesteps: 1000
 temperature: 1.0
-sample_with_classifier_guidance: false
 guidance_scale: 7.5
 
 # Sampling settings

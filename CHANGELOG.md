@@ -62,6 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   flow matching), so a projector never recomputes it as `sqrt(1 - sigma**2)`, which cancels as
   `alpha` goes to 0. A callable projector must accept `alpha`. `sde_sampling` takes `alpha_fn`
   beside `sigma_fn`.
+- `SamplingExtensionConfig.temperature`, `ConstrainedSamplingConfig` and
+  `DiffusionInferenceConfig.sample_with_classifier_guidance` are removed; no code read them.
+  Whether a draw is guided is whether `guidance` or `potential_guidance` is passed.
 
 ### Added
 
