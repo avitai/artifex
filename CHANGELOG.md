@@ -36,8 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Updated sibling dependency pins to closed ranges `substrax>=0.1.49,<0.1.50`,
-  `calibrax>=0.1.36,<0.1.37`, and `datarax>=0.1.24,<0.1.25`.
+- Updated sibling dependency pins to closed ranges `substrax>=0.1.50,<0.1.51`,
+  `calibrax>=0.1.37,<0.1.38`, and `datarax>=0.1.25,<0.1.26`, and upgraded locked `docutils`
+  `0.22.4 -> 0.23.1` (`CVE-2026-144963`, `CVE-2026-144966`).
 - Enabled CPU execution of `TestUNet2DConditionJITCompatibility.test_jit_gradient_computation`
   (restricting the `--xla_gpu_deterministic_ops` guard to GPU backends) and replaced the skipped
   2-GPU toy `pmap` test with a 2-device emulated-CPU `jax.make_mesh` + `NamedSharding` `UNet`
