@@ -12,20 +12,6 @@ This module provides regularization terms that can be added to other losses
 to improve model stability, generalization, and prevent overfitting.
 All functions are JAX-compatible and work with NNX modules.
 
-## Classes
-
-### DropoutRegularization
-
-```python
-class DropoutRegularization
-```
-
-### SpectralNormRegularization
-
-```python
-class SpectralNormRegularization
-```
-
 ## Functions
 
 ### **call**

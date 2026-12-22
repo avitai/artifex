@@ -17,7 +17,6 @@ from flax import nnx
 
 from artifex.generative_models.core.layers.positional import (
     LearnedPositionalEncoding,
-    RotaryPositionalEncoding,
     SinusoidalPositionalEncoding,
 )
 from artifex.generative_models.core.layers.transformers import (
@@ -82,10 +81,6 @@ CASES: dict[str, Case] = {
     ),
     "LearnedPositionalEncoding": (
         lambda: LearnedPositionalEncoding(HIDDEN, 32, dropout_rate=RATE, rngs=_params()),
-        1,
-    ),
-    "RotaryPositionalEncoding": (
-        lambda: RotaryPositionalEncoding(HIDDEN, 32, dropout_rate=RATE, rngs=_params()),
         1,
     ),
 }

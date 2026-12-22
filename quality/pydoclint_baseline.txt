@@ -237,10 +237,6 @@ src/artifex/generative_models/core/layers/positional.py
     DOC503: Method `SinusoidalPositionalEncoding.__call__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['RuntimeError', 'ValueError'].
     DOC501: Method `LearnedPositionalEncoding.__call__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `LearnedPositionalEncoding.__call__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['RuntimeError', 'ValueError'].
-    DOC501: Method `RotaryPositionalEncoding.__init__` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `RotaryPositionalEncoding.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC501: Method `RotaryPositionalEncoding.__call__` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `RotaryPositionalEncoding.__call__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['RuntimeError', 'ValueError'].
 --------------------
 src/artifex/generative_models/core/layers/resnet.py
     DOC501: Method `ResNetBlock.__init__` has raise statements, but the docstring does not have a "Raises" section
@@ -251,10 +247,6 @@ src/artifex/generative_models/core/layers/resnet.py
     DOC503: Function `create_resnet_stage` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------
 src/artifex/generative_models/core/layers/transformers.py
-    DOC501: Method `TransformerEncoder.__init__` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `TransformerEncoder.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC501: Method `TransformerDecoder.__init__` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `TransformerDecoder.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
     DOC501: Function `create_transformer` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Function `create_transformer` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------

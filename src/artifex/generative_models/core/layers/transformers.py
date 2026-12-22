@@ -20,9 +20,80 @@ from artifex.generative_models.core.layers.flash_attention import flash_dot_prod
 # Import positional encodings
 from artifex.generative_models.core.layers.positional import (
     LearnedPositionalEncoding,
-    RotaryPositionalEncoding,
     SinusoidalPositionalEncoding,
 )
+
+
+PositionalEncodingModule = SinusoidalPositionalEncoding | LearnedPositionalEncoding | nnx.RoPE
+
+
+def _build_positional_encoding(
+    pos_encoding_type: Literal["sinusoidal", "learned", "rotary", "none"],
+    *,
+    shape_params: tuple[int, int, int],
+    dropout_rate: float,
+    rngs: nnx.Rngs,
+) -> PositionalEncodingModule | None:
+    """Create the configured positional encoding module, or ``None`` for ``'none'``.
+
+    Args:
+        pos_encoding_type: One of ``'sinusoidal'``, ``'learned'``, ``'rotary'``, ``'none'``.
+        shape_params: Tuple ``(hidden_dim, max_len, pos_encoding_base)``.
+        dropout_rate: Dropout probability for positional encodings.
+        rngs: Random number generators.
+
+    Returns:
+        Configured positional encoding module, or ``None`` when disabled.
+
+    Raises:
+        ValueError: If ``pos_encoding_type`` is unsupported or rotary ``hidden_dim`` is odd.
+    """
+    hidden_dim, max_len, pos_encoding_base = shape_params
+    if pos_encoding_type == "none":
+        return None
+    if pos_encoding_type == "sinusoidal":
+        return SinusoidalPositionalEncoding(
+            dim=hidden_dim,
+            max_len=max_len,
+            dropout_rate=dropout_rate,
+            rngs=rngs,
+        )
+    if pos_encoding_type == "learned":
+        return LearnedPositionalEncoding(
+            dim=hidden_dim,
+            max_len=max_len,
+            dropout_rate=dropout_rate,
+            rngs=rngs,
+        )
+    if pos_encoding_type == "rotary":
+        if hidden_dim % 2 != 0:
+            raise ValueError(f"Hidden dimension must be even for rotary encoding, got {hidden_dim}")
+        return nnx.RoPE(
+            theta=float(pos_encoding_base),
+            embedding_size=hidden_dim,
+            max_seq_len=max_len,
+        )
+    raise ValueError(f"Unsupported positional encoding type: {pos_encoding_type}")
+
+
+def _apply_positional_encoding(
+    pos_encoding: PositionalEncodingModule,
+    x: jax.Array,
+    *,
+    max_len: int,
+    pos_dropout: nnx.Dropout | None,
+    rngs: nnx.Rngs | None,
+) -> jax.Array:
+    """Apply either an artifex positional encoding module or Flax ``nnx.RoPE``."""
+    if isinstance(pos_encoding, nnx.RoPE):
+        seq_len = x.shape[1]
+        if seq_len > max_len:
+            raise ValueError(f"Sequence length {seq_len} exceeds maximum length {max_len}")
+        x = pos_encoding(x)
+        if pos_dropout is not None:
+            x = pos_dropout(x, rngs=rngs)
+        return x
+    return pos_encoding(x, rngs=rngs)
 
 
 # Configure logger
@@ -609,51 +680,23 @@ class TransformerEncoder(nnx.Module):
         self.num_layers = num_layers
         self.hidden_dim = hidden_dim
         self.num_heads = num_heads
+        self.max_len = max_len
         self.pos_encoding_type = pos_encoding_type
+        self.pos_dropout: nnx.Dropout | None = (
+            nnx.Dropout(rate=dropout_rate, rngs=rngs)
+            if pos_encoding_type == "rotary" and dropout_rate > 0
+            else None
+        )
 
         # Create positional encoding if needed (don't initialize to None)
-        if pos_encoding_type != "none":
-            if pos_encoding_type == "sinusoidal":
-                self.pos_encoding: (
-                    SinusoidalPositionalEncoding
-                    | LearnedPositionalEncoding
-                    | RotaryPositionalEncoding
-                ) = SinusoidalPositionalEncoding(
-                    dim=hidden_dim,
-                    max_len=max_len,
-                    dropout_rate=dropout_rate,
-                    rngs=rngs,
-                )
-            elif pos_encoding_type == "learned":
-                # LearnedPositionalEncoding always requires rngs
-                self.pos_encoding: (
-                    SinusoidalPositionalEncoding
-                    | LearnedPositionalEncoding
-                    | RotaryPositionalEncoding
-                ) = LearnedPositionalEncoding(
-                    dim=hidden_dim,
-                    max_len=max_len,
-                    dropout_rate=dropout_rate,
-                    rngs=rngs,
-                )
-            elif pos_encoding_type == "rotary":
-                if hidden_dim % 2 != 0:
-                    raise ValueError(
-                        f"Hidden dimension must be even for rotary encoding, got {hidden_dim}"
-                    )
-                self.pos_encoding: (
-                    SinusoidalPositionalEncoding
-                    | LearnedPositionalEncoding
-                    | RotaryPositionalEncoding
-                ) = RotaryPositionalEncoding(
-                    dim=hidden_dim,
-                    max_len=max_len,
-                    base=pos_encoding_base,
-                    dropout_rate=dropout_rate,
-                    rngs=rngs,
-                )
-            else:
-                raise ValueError(f"Unsupported positional encoding type: {pos_encoding_type}")
+        pos_enc = _build_positional_encoding(
+            pos_encoding_type,
+            shape_params=(hidden_dim, max_len, pos_encoding_base),
+            dropout_rate=dropout_rate,
+            rngs=rngs,
+        )
+        if pos_enc is not None:
+            self.pos_encoding: PositionalEncodingModule = pos_enc
 
         # Create encoder layers
         self.layers = nnx.List([])
@@ -696,7 +739,13 @@ class TransformerEncoder(nnx.Module):
         """
         # Apply positional encoding if enabled
         if hasattr(self, "pos_encoding"):
-            x = self.pos_encoding(x, rngs=rngs)
+            x = _apply_positional_encoding(
+                self.pos_encoding,
+                x,
+                max_len=self.max_len,
+                pos_dropout=self.pos_dropout,
+                rngs=rngs,
+            )
 
         # Apply encoder layers
         for layer in self.layers:
@@ -772,48 +821,20 @@ class TransformerDecoder(nnx.Module):
         self.pos_encoding_type = pos_encoding_type
 
         # Create positional encoding if needed (don't initialize to None)
-        if pos_encoding_type != "none":
-            if pos_encoding_type == "sinusoidal":
-                self.pos_encoding: (
-                    SinusoidalPositionalEncoding
-                    | LearnedPositionalEncoding
-                    | RotaryPositionalEncoding
-                ) = SinusoidalPositionalEncoding(
-                    dim=hidden_dim,
-                    max_len=max_len,
-                    dropout_rate=dropout_rate,
-                    rngs=rngs,
-                )
-            elif pos_encoding_type == "learned":
-                # LearnedPositionalEncoding always requires rngs
-                self.pos_encoding: (
-                    SinusoidalPositionalEncoding
-                    | LearnedPositionalEncoding
-                    | RotaryPositionalEncoding
-                ) = LearnedPositionalEncoding(
-                    dim=hidden_dim,
-                    max_len=max_len,
-                    dropout_rate=dropout_rate,
-                    rngs=rngs,
-                )
-            elif pos_encoding_type == "rotary":
-                if hidden_dim % 2 != 0:
-                    raise ValueError(
-                        f"Hidden dimension must be even for rotary encoding, got {hidden_dim}"
-                    )
-                self.pos_encoding: (
-                    SinusoidalPositionalEncoding
-                    | LearnedPositionalEncoding
-                    | RotaryPositionalEncoding
-                ) = RotaryPositionalEncoding(
-                    dim=hidden_dim,
-                    max_len=max_len,
-                    base=pos_encoding_base,
-                    dropout_rate=dropout_rate,
-                    rngs=rngs,
-                )
-            else:
-                raise ValueError(f"Unsupported positional encoding type: {pos_encoding_type}")
+        self.max_len = max_len
+        self.pos_dropout: nnx.Dropout | None = (
+            nnx.Dropout(rate=dropout_rate, rngs=rngs)
+            if pos_encoding_type == "rotary" and dropout_rate > 0
+            else None
+        )
+        pos_enc = _build_positional_encoding(
+            pos_encoding_type,
+            shape_params=(hidden_dim, max_len, pos_encoding_base),
+            dropout_rate=dropout_rate,
+            rngs=rngs,
+        )
+        if pos_enc is not None:
+            self.pos_encoding: PositionalEncodingModule = pos_enc
 
         # Create decoder layers
         self.layers = nnx.List([])
@@ -877,7 +898,13 @@ class TransformerDecoder(nnx.Module):
         """
         # Apply positional encoding if enabled
         if hasattr(self, "pos_encoding"):
-            x = self.pos_encoding(x, rngs=rngs)
+            x = _apply_positional_encoding(
+                self.pos_encoding,
+                x,
+                max_len=self.max_len,
+                pos_dropout=self.pos_dropout,
+                rngs=rngs,
+            )
 
         # The cache is deliberately not (re)allocated here. Doing so per call
         # reset cache_index to zero on every step, so an incremental decode

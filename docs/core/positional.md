@@ -14,8 +14,9 @@ same shape. `rngs` is needed in training mode with a dropout rate above zero.
 - `PositionalEncoding`: the base class.
 - `SinusoidalPositionalEncoding`: adds the fixed sines and cosines of Vaswani et al. (2017).
 - `LearnedPositionalEncoding`: adds a trained vector per position.
-- `RotaryPositionalEncoding`: rotates pairs of features by an angle that grows with the position
-  (Su et al., 2021, [arXiv:2104.09864](https://arxiv.org/abs/2104.09864)).
+
+For rotary position embeddings (Su et al., 2021, [arXiv:2104.09864](https://arxiv.org/abs/2104.09864)),
+use `flax.nnx.RoPE` directly or the attention helper `rotary_dot_product_attention`.
 
 The fixed tables are `nnx.Variable`s, so an optimizer over `nnx.Param` leaves them alone.
 

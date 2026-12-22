@@ -5,7 +5,7 @@ including FID, IS (Inception Score), LPIPS, and SSIM metrics for image generatio
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import cast
 
 import flax.nnx as nnx
@@ -18,6 +18,7 @@ from calibrax.metrics.functional.generative import (
     inception_score_per_split,
 )
 from calibrax.metrics.functional.image import ssim as calibrax_ssim
+from calibrax.metrics.plugins.image import LPIPSMetric as CalibraxLPIPSMetric
 
 from artifex.benchmarks.metrics.core import _init_metric_from_config, MetricBase
 from artifex.benchmarks.runtime_guards import demo_mode_from_mapping, require_demo_mode
@@ -27,51 +28,38 @@ from artifex.generative_models.core.configuration import EvaluationConfig
 logger = logging.getLogger(__name__)
 
 
-def _demo_perceptual_distance(images1: jax.Array, images2: jax.Array) -> jax.Array:
-    """Demo-mode stand-in for a perceptual distance: MSE weighted by edge differences.
+def _demo_perceptual_distances(images1: jax.Array, images2: jax.Array) -> jax.Array:
+    """Per-sample demo-mode stand-in for perceptual distance: edge-weighted MSE.
 
     This is not LPIPS. It exists so the demo suites run without a learned backbone;
-    outside demo mode ``LPIPSMetric`` raises. calibrax's ``LPIPSMetric`` plugin is
-    the learned metric.
+    outside demo mode ``LPIPSMetric`` delegates per-layer features to calibrax's
+    ``LPIPSMetric`` plugin.
 
     Args:
-        images1: First set of images
-        images2: Second set of images
+        images1: First set of images ``[batch_size, height, width, channels]``.
+        images2: Second set of images ``[batch_size, height, width, channels]``.
 
     Returns:
-        LPIPS distance
+        Per-sample demo perceptual distances ``[batch_size]``.
     """
-    # Basic pixel-wise MSE
     mse = jnp.mean((images1 - images2) ** 2, axis=(1, 2, 3))
 
-    # Add structure-based weighting to approximate perceptual similarity
-    # Higher weight for high-frequency differences
-
-    # Simple edge detection using gradient magnitude
-    def gradient_magnitude(image):
-        # Compute x and y gradients
+    def gradient_magnitude(image: jax.Array) -> jax.Array:
         grad_x = image[:, 1:, :-1] - image[:, :-1, :-1]
         grad_y = image[:, :-1, 1:] - image[:, :-1, :-1]
-
-        # Compute gradient magnitude
         grad_mag = jnp.sqrt(grad_x**2 + grad_y**2)
+        return jnp.pad(grad_mag, ((0, 0), (0, 1), (0, 1), (0, 0)))
 
-        # Pad to original size
-        padded = jnp.pad(grad_mag, ((0, 0), (0, 1), (0, 1), (0, 0)))
-        return padded
-
-    # Compute edge maps
     edges1 = gradient_magnitude(images1)
     edges2 = gradient_magnitude(images2)
-
-    # Weight MSE by edge difference
     edge_diff = jnp.mean(jnp.abs(edges1 - edges2), axis=(1, 2, 3))
     weighted_mse = mse * (1.0 + edge_diff)
+    return 0.1 * jnp.sqrt(weighted_mse)
 
-    # Scale to approximate LPIPS range
-    lpips_approx = 0.1 * jnp.sqrt(weighted_mse)
 
-    return jnp.mean(lpips_approx)
+def _demo_perceptual_distance(images1: jax.Array, images2: jax.Array) -> jax.Array:
+    """Batch mean of :func:`_demo_perceptual_distances`."""
+    return jnp.mean(_demo_perceptual_distances(images1, images2))
 
 
 _BACKBONE_PROPERTIES = MetricProperties(is_differentiable=False, is_jit_compatible=False)
@@ -326,7 +314,7 @@ class LPIPSMetric(MetricBase):
             config: Evaluation configuration (must be EvaluationConfig)
         """
         self.metric_name = "lpips_distance"
-        self.lpips_params = _init_metric_from_config(
+        lpips_params = _init_metric_from_config(
             self,
             config=config,
             rngs=rngs,
@@ -334,6 +322,8 @@ class LPIPSMetric(MetricBase):
             modality="image",
             higher_is_better=False,
         )
+        calibrax_metric = lpips_params.pop("calibrax_lpips", None)
+        self.lpips_params = lpips_params
         self.mock_implementation = self.lpips_params.get("mock_implementation", False)
         self.demo_mode = demo_mode_from_mapping(self.lpips_params)
 
@@ -347,17 +337,39 @@ class LPIPSMetric(MetricBase):
                 ),
             )
 
-        self._initialize_lpips_model()
+        self._initialize_lpips_model(calibrax_metric=calibrax_metric)
 
-    def _initialize_lpips_model(self):
-        """Initialize LPIPS model."""
+    def _initialize_lpips_model(
+        self,
+        *,
+        calibrax_metric: CalibraxLPIPSMetric | None = None,
+    ) -> None:
+        """Initialize LPIPS model or calibrax plugin delegation."""
+        self.feature_extractor: Callable[[jax.Array], Sequence[jax.Array]] | None = None
         if self.mock_implementation:
+            self._calibrax_lpips: CalibraxLPIPSMetric | None = None
             logger.info("Using retained mock LPIPS implementation in explicit demo mode")
             return
 
-        raise RuntimeError(
-            "LPIPSMetric does not ship a benchmark-grade perceptual backend. Pass "
-            "mock_implementation=True only for the retained demo workflow."
+        feature_extractor = self.lpips_params.get("feature_extractor")
+        if not callable(feature_extractor):
+            raise RuntimeError(
+                "LPIPSMetric requires a callable feature_extractor in "
+                "config.metric_params['lpips'] (or mock_implementation=True in demo mode)."
+            )
+        self.feature_extractor = cast(
+            Callable[[jax.Array], Sequence[jax.Array]],
+            feature_extractor,
+        )
+        if isinstance(calibrax_metric, CalibraxLPIPSMetric):
+            self._calibrax_lpips = calibrax_metric
+            return
+        feature_channels = tuple(
+            self.lpips_params.get("feature_channels", (64, 128, 256, 512, 512))
+        )
+        self._calibrax_lpips = CalibraxLPIPSMetric(
+            feature_channels=feature_channels,
+            rngs=_resolved_metric_rngs(self.rngs),
         )
 
     def compute(
@@ -377,10 +389,17 @@ class LPIPSMetric(MetricBase):
             lpips_score = float(_demo_perceptual_distance(real_data, generated_data))
             return {"lpips_distance": lpips_score}
 
-        raise RuntimeError(
-            "LPIPSMetric does not ship a benchmark-grade perceptual backend outside explicit "
-            "demo mode."
-        )
+        if self.feature_extractor is None or self._calibrax_lpips is None:
+            raise RuntimeError(
+                "LPIPSMetric requires a callable feature_extractor in "
+                "config.metric_params['lpips'] outside explicit demo mode."
+            )
+        features_a = self.feature_extractor(real_data)
+        features_b = self.feature_extractor(generated_data)
+        self._calibrax_lpips.reset()
+        self._calibrax_lpips.update(features_a=features_a, features_b=features_b)
+        result = self._calibrax_lpips.compute()
+        return {"lpips_distance": float(result["lpips"])}
 
     def compute_distance(self, images1: jax.Array, images2: jax.Array) -> jax.Array:
         """Compute per-sample LPIPS distance between two image batches.
@@ -391,15 +410,29 @@ class LPIPSMetric(MetricBase):
 
         Returns:
             Per-sample LPIPS distances [batch_size]
+
+        Raises:
+            RuntimeError: If neither demo mode nor a feature extractor is configured.
         """
-        batch_size = images1.shape[0]
-        distances = jnp.zeros(batch_size)
-        for i in range(batch_size):
-            img1 = images1[i : i + 1]
-            img2 = images2[i : i + 1]
-            score = _demo_perceptual_distance(img1, img2)
-            distances = distances.at[i].set(score)
-        return distances
+        if self.mock_implementation:
+            return _demo_perceptual_distances(images1, images2)
+
+        if self.feature_extractor is None or self._calibrax_lpips is None:
+            raise RuntimeError(
+                "LPIPSMetric requires a callable feature_extractor in "
+                "config.metric_params['lpips'] outside explicit demo mode."
+            )
+        features_a = self.feature_extractor(images1)
+        features_b = self.feature_extractor(images2)
+        total = jnp.zeros((images1.shape[0],), dtype=images1.dtype)
+        for feat_a, feat_b, linear in zip(
+            features_a, features_b, self._calibrax_lpips._layer_weights, strict=True
+        ):
+            diff = jnp.asarray(feat_a) - jnp.asarray(feat_b)
+            weighted = linear(diff)
+            reduce_axes = tuple(range(1, weighted.ndim))
+            total = total + jnp.mean(weighted**2, axis=reduce_axes)
+        return total
 
     def validate_inputs(self, real_data: jax.Array, generated_data: jax.Array) -> None:
         """Validate input data compatibility.

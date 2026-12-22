@@ -61,14 +61,11 @@
       "RET504": 1
     },
     "src/artifex/benchmarks/metrics/image.py": {
-      "ANN001": 1,
       "ANN003": 4,
-      "ANN202": 2,
       "ANN204": 5,
       "ARG002": 6,
       "PLR0402": 1,
-      "PLR0913": 1,
-      "RET504": 1
+      "PLR0913": 1
     },
     "src/artifex/benchmarks/metrics/precision_recall.py": {
       "PLR0402": 1,
@@ -257,7 +254,7 @@
       "PLR0913": 2
     },
     "src/artifex/generative_models/core/layers/positional.py": {
-      "ANN204": 4,
+      "ANN204": 3,
       "B008": 1
     },
     "src/artifex/generative_models/core/layers/residual.py": {
@@ -312,15 +309,11 @@
       "PLR0913": 2
     },
     "src/artifex/generative_models/core/losses/regularization.py": {
-      "ANN001": 10,
-      "ANN202": 7,
-      "ANN204": 2,
+      "ANN001": 3,
+      "ANN202": 2,
       "ARG001": 2,
-      "ARG002": 2,
-      "ARG005": 4,
       "PLR0913": 1,
-      "PLR1714": 1,
-      "RET505": 3
+      "PLR1714": 1
     },
     "src/artifex/generative_models/core/losses/vae.py": {
       "PLR0913": 1

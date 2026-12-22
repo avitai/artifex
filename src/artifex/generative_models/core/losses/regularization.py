@@ -15,6 +15,46 @@ from flax import nnx
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
 
 
+def _iter_named_params(
+    params: jax.Array | list[jax.Array] | dict[str, jax.Array] | nnx.State,
+) -> list[tuple[str, jax.Array]]:
+    """Return ``(name, array)`` pairs for an array, list, nested dict, or ``nnx.State``."""
+    if isinstance(params, nnx.State):
+        return [
+            ("/".join(str(k) for k in path), v[...] if isinstance(v, nnx.Variable) else v)
+            for path, v in nnx.to_flat_state(params)
+        ]
+    if isinstance(params, jax.Array):
+        return [("", params)]
+    if isinstance(params, list):
+        return [(str(idx), p) for idx, p in enumerate(params)]
+    return _flatten_dict(params)
+
+
+def _reduce_norm_penalty(
+    params: jax.Array | list[jax.Array] | dict[str, jax.Array] | nnx.State,
+    element_fn: Callable[[jax.Array], jax.Array],
+    *,
+    scale: float,
+    reduction: str,
+    predicate: Callable[[str, jax.Array], bool] | None,
+) -> jax.Array:
+    """Aggregate an elementwise norm penalty over ``params`` with optional predicate filtering."""
+    if isinstance(params, jax.Array):
+        total = element_fn(params)
+    elif isinstance(params, list):
+        total = sum(element_fn(p) for p in params)
+    else:
+        total = sum(
+            element_fn(param) if predicate is None or predicate(name, param) else jnp.array(0.0)
+            for name, param in _iter_named_params(params)
+        )
+    if reduction == "mean":
+        param_count = sum(p.size for p in jax.tree.leaves(params))
+        return jnp.asarray(scale) * jnp.asarray(total / param_count)
+    return jnp.asarray(scale) * jnp.asarray(total)
+
+
 def l1_regularization(
     params: jax.Array | list[jax.Array] | dict[str, jax.Array] | nnx.State,
     scale: float = 1.0,
@@ -46,36 +86,13 @@ def l1_regularization(
         >>> params = {"w1": jnp.array([1.0, -2.0]), "w2": jnp.array([0.5, 1.5])}
         >>> l1_regularization(params, scale=0.1)
     """
-    if predicate is None:
-        predicate = lambda name, param: True
-
-    def _calculate_l1(name, param):
-        if predicate(name, param):
-            return jnp.sum(jnp.abs(param))
-        return jnp.array(0.0)
-
-    # Handle NNX State
-    if isinstance(params, nnx.State):
-        l1_norm = sum(_calculate_l1(name, param) for name, param in _flatten_nnx_state(params))
-    # Handle different param structures
-    elif isinstance(params, jax.Array):
-        # Single array
-        l1_norm = jnp.sum(jnp.abs(params))
-    elif isinstance(params, list):
-        # list of arrays
-        l1_norm = sum(jnp.sum(jnp.abs(p)) for p in params)
-    else:
-        # Nested dictionary
-        l1_norm = sum(_calculate_l1(name, param) for name, param in _flatten_dict(params))
-
-    if reduction == "mean":
-        # For mean, we need parameter count
-        param_count = _count_params(params)
-        return jnp.asarray(scale) * jnp.asarray(l1_norm / param_count)
-    elif reduction == "sum":
-        return jnp.asarray(scale) * jnp.asarray(l1_norm)
-    else:  # "none" - doesn't make much sense for regularization, but return as-is
-        return jnp.asarray(scale) * jnp.asarray(l1_norm)
+    return _reduce_norm_penalty(
+        params,
+        lambda arr: jnp.sum(jnp.abs(arr)),
+        scale=scale,
+        reduction=reduction,
+        predicate=predicate,
+    )
 
 
 def l2_regularization(
@@ -105,36 +122,13 @@ def l2_regularization(
         >>> params = nnx.state(model, nnx.Param)
         >>> l2_regularization(params, scale=0.01)
     """
-    if predicate is None:
-        predicate = lambda name, param: True
-
-    def _calculate_l2(name, param):
-        if predicate(name, param):
-            return jnp.sum(jnp.square(param))
-        return jnp.array(0.0)
-
-    # Handle NNX State
-    if isinstance(params, nnx.State):
-        l2_norm = sum(_calculate_l2(name, param) for name, param in _flatten_nnx_state(params))
-    # Handle different param structures
-    elif isinstance(params, jax.Array):
-        # Single array
-        l2_norm = jnp.sum(jnp.square(params))
-    elif isinstance(params, list):
-        # list of arrays
-        l2_norm = sum(jnp.sum(jnp.square(p)) for p in params)
-    else:
-        # Nested dictionary
-        l2_norm = sum(_calculate_l2(name, param) for name, param in _flatten_dict(params))
-
-    if reduction == "mean":
-        # For mean, we need parameter count
-        param_count = _count_params(params)
-        return jnp.asarray(scale) * jnp.asarray(l2_norm / param_count)
-    elif reduction == "sum":
-        return jnp.asarray(scale) * jnp.asarray(l2_norm)
-    else:  # "none"
-        return jnp.asarray(scale) * jnp.asarray(l2_norm)
+    return _reduce_norm_penalty(
+        params,
+        lambda arr: jnp.sum(jnp.square(arr)),
+        scale=scale,
+        reduction=reduction,
+        predicate=predicate,
+    )
 
 
 def _power_iterate(
@@ -166,60 +160,6 @@ def _power_iterate(
         u = jnp.matmul(weight, v)
         u = u / (jnp.linalg.norm(u) + eps)
     return u, v
-
-
-class SpectralNormRegularization(nnx.Module):
-    """Spectral norm regularization using NNX for stateful computation."""
-
-    def __init__(self, n_power_iterations: int = 1, eps: float = 1e-12):
-        """Initialize spectral norm regularization.
-
-        Args:
-            n_power_iterations: Number of power iterations
-            eps: Small constant for numerical stability
-        """
-        super().__init__()
-        self.n_power_iterations = n_power_iterations
-        self.eps = eps
-
-        # State for storing u vectors (initialized on first call). nnx.Dict, not a plain
-        # dict: nnx only traverses its own containers, so Variables placed in a plain dict
-        # are invisible to nnx.split and are therefore never lifted by nnx.jit. Updating
-        # one inside a transform then mutates a Variable belonging to the outer trace,
-        # which flax rejects with TraceContextError.
-        self._u_states: nnx.Dict = nnx.Dict()
-
-    def __call__(
-        self, weight: jax.Array, weight_name: str = "weight", scale: float = 1.0
-    ) -> jax.Array:
-        """Compute spectral norm regularization for a weight matrix.
-
-        Args:
-            weight: Weight matrix to regularize
-            weight_name: Unique name for this weight (for state management)
-            scale: Regularization strength
-
-        Returns:
-            Spectral norm regularization loss
-        """
-        # Initialize u vector if not exists
-        if weight_name not in self._u_states:
-            u_shape = (weight.shape[0], 1)
-            # Use deterministic initialization for reproducibility
-            u_init = jnp.ones(u_shape) / jnp.sqrt(u_shape[0])
-            self._u_states[weight_name] = nnx.Variable(u_init)
-
-        u = self._u_states[weight_name][...]
-
-        u, v = _power_iterate(weight, u, self.n_power_iterations, self.eps)
-
-        # Update stored u vector
-        self._u_states[weight_name][...] = u
-
-        # Compute spectral norm: u^T W v
-        spectral_norm = jnp.matmul(jnp.matmul(u.T, weight), v).squeeze()
-
-        return scale * jnp.abs(spectral_norm)
 
 
 def spectral_norm_regularization(
@@ -429,65 +369,7 @@ def gradient_penalty(
     return lambda_gp * reduce_values(penalty, weights=weights, reduction=reduction)
 
 
-class DropoutRegularization(nnx.Module):
-    """Dropout regularization as an NNX module."""
-
-    def __init__(self, rate: float = 0.1):
-        """Initialize dropout regularization.
-
-        Args:
-            rate: Dropout rate (0.0 to 1.0)
-        """
-        super().__init__()
-        self.rate = rate
-
-    def __call__(
-        self, activations: jax.Array, training: bool = True, key: jax.Array | None = None
-    ) -> jax.Array:
-        """Apply dropout regularization.
-
-        Args:
-            activations: Input activations
-            training: Whether in training mode
-            key: Random key for dropout
-
-        Returns:
-            Regularization penalty (usually 0 for dropout)
-        """
-        if not training or self.rate == 0.0:
-            return jnp.array(0.0)
-
-        # Dropout doesn't contribute to loss directly,
-        # but we could add some regularization term here
-        # For now, return 0 as dropout is applied during forward pass
-        return jnp.array(0.0)
-
-
 # Helper functions
-
-
-def _flatten_nnx_state(state: nnx.State):
-    """Flatten an NNX State into (name, value) pairs."""
-    items = []
-
-    def _extract_from_state(obj, prefix=""):
-        if hasattr(obj, "__dict__"):
-            for k, v in obj.__dict__.items():
-                new_key = f"{prefix}/{k}" if prefix else k
-                if isinstance(v, nnx.Variable):
-                    items.append((new_key, v[...]))
-                elif isinstance(v, (dict, nnx.State)):
-                    _extract_from_state(v, new_key)
-        elif isinstance(obj, dict):
-            for k, v in obj.items():
-                new_key = f"{prefix}/{k}" if prefix else k
-                if isinstance(v, nnx.Variable):
-                    items.append((new_key, v[...]))
-                elif isinstance(v, (dict, nnx.State)):
-                    _extract_from_state(v, new_key)
-
-    _extract_from_state(state)
-    return items
 
 
 def _flatten_dict(d, parent_key=""):
@@ -501,18 +383,6 @@ def _flatten_dict(d, parent_key=""):
         else:
             items.append((new_key, v))
     return items
-
-
-def _count_params(params):
-    """Count the total number of parameters."""
-    if isinstance(params, nnx.State):
-        return sum(param.size for _, param in _flatten_nnx_state(params))
-    elif isinstance(params, jax.Array):
-        return params.size
-    elif isinstance(params, list):
-        return sum(p.size for p in params)
-    else:
-        return sum(param.size for _, param in _flatten_dict(params))
 
 
 # Predicate functions for common use cases
