@@ -202,7 +202,7 @@ class CycleGANGenerator(nnx.Module):
                 h = norm(h)  # Auto mode from model.train()/eval()
             h = self.activation(h)
 
-        # Residual blocks (with dropout when configured, matching Zhu et al. 2017)
+        # Residual blocks (apply configured generator dropout after each block)
         for block in self.residual_blocks:
             h = self._apply_dropout(block(h), rngs)
         if not self.residual_blocks:
