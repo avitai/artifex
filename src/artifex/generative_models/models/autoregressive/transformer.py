@@ -7,6 +7,7 @@ from typing import Any, cast
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.math import as_bool_mask
 
 from artifex.generative_models.core.configuration import TransformerConfig
 from artifex.generative_models.core.layers import (
@@ -188,7 +189,7 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
             # Without its own token, a padded position at the start would have nothing to
             # attend to, and the softmax of an empty set spreads over every later token.
             own_token = jnp.eye(seq_len, dtype=jnp.bool_)
-            attention_mask = attention_mask & (mask.astype(jnp.bool_)[:, None, None, :] | own_token)
+            attention_mask = attention_mask & (as_bool_mask(mask)[:, None, None, :] | own_token)
 
         # Pass through transformer layers
         hidden_states = embeddings

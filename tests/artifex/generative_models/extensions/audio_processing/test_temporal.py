@@ -92,6 +92,17 @@ def test_audio_rhythmic():
     return audio
 
 
+@pytest.fixture
+def test_audio_rhythmic_batch(test_audio_rhythmic):
+    """Create a batch of rhythmic audio signals with macroscopic spectral onsets.
+
+    A pure stationary sine wave has nearly identical frame spectra, so inter-frame
+    spectral flux cancels ~3.6e4x in float32 and amplifies backend FFT rounding.
+    Using a rhythmic signal keeps onset-strength conditioning near 1 across platforms.
+    """
+    return jnp.stack([test_audio_rhythmic, test_audio_rhythmic * 0.5, test_audio_rhythmic * 0.25])
+
+
 def _assert_same_function(actual, expected):
     """Compare two evaluations of one function that differ only in how XLA batched it."""
     if jnp.issubdtype(expected.dtype, jnp.floating):
@@ -367,11 +378,11 @@ class TestBeatDetection:
 
         assert beats.dtype == jnp.bool_
 
-    def test_detect_beats_batch_matches_each_signal(self, temporal, test_audio_batch):
+    def test_detect_beats_batch_matches_each_signal(self, temporal, test_audio_rhythmic_batch):
         """A batch gives each signal the beats it has alone."""
-        together = temporal.detect_beats(test_audio_batch)
+        together = temporal.detect_beats(test_audio_rhythmic_batch)
 
-        alone = [temporal.detect_beats(audio) for audio in test_audio_batch]
+        alone = [temporal.detect_beats(audio) for audio in test_audio_rhythmic_batch]
         jax.tree.map(
             lambda batched, *rows: _assert_same_function(batched, jnp.stack(rows)),
             together,
@@ -402,11 +413,13 @@ class TestRhythmFeatures:
         assert isinstance(features["onset_strength"], jnp.ndarray)
         assert isinstance(features["beats"], jnp.ndarray)
 
-    def test_compute_rhythm_features_batch_matches_each_signal(self, temporal, test_audio_batch):
+    def test_compute_rhythm_features_batch_matches_each_signal(
+        self, temporal, test_audio_rhythmic_batch
+    ):
         """A batch gives each signal the rhythm features it has alone."""
-        together = temporal.compute_rhythm_features(test_audio_batch)
+        together = temporal.compute_rhythm_features(test_audio_rhythmic_batch)
 
-        alone = [temporal.compute_rhythm_features(audio) for audio in test_audio_batch]
+        alone = [temporal.compute_rhythm_features(audio) for audio in test_audio_rhythmic_batch]
         jax.tree.map(
             lambda batched, *rows: _assert_same_function(batched, jnp.stack(rows)),
             together,
@@ -446,11 +459,13 @@ class TestTemporalFeatures:
         assert features["rms"].ndim == 1
         assert features["onset_strength"].ndim == 1
 
-    def test_compute_temporal_features_batch_matches_each_signal(self, temporal, test_audio_batch):
+    def test_compute_temporal_features_batch_matches_each_signal(
+        self, temporal, test_audio_rhythmic_batch
+    ):
         """A batch gives each signal the features it has alone."""
-        together = temporal.compute_temporal_features(test_audio_batch)
+        together = temporal.compute_temporal_features(test_audio_rhythmic_batch)
 
-        alone = [temporal.compute_temporal_features(audio) for audio in test_audio_batch]
+        alone = [temporal.compute_temporal_features(audio) for audio in test_audio_rhythmic_batch]
         jax.tree.map(
             lambda batched, *rows: _assert_same_function(batched, jnp.stack(rows)),
             together,
@@ -488,11 +503,11 @@ class TestPulseClarity:
         """Silence has no pulse, and no division by zero."""
         assert temporal.compute_pulse_clarity(jnp.zeros(22050)) == 0.0
 
-    def test_pulse_clarity_batch_matches_each_signal(self, temporal, test_audio_batch):
+    def test_pulse_clarity_batch_matches_each_signal(self, temporal, test_audio_rhythmic_batch):
         """A batch gives each signal the pulse clarity it has alone."""
-        together = temporal.compute_pulse_clarity(test_audio_batch)
+        together = temporal.compute_pulse_clarity(test_audio_rhythmic_batch)
 
-        alone = [temporal.compute_pulse_clarity(audio) for audio in test_audio_batch]
+        alone = [temporal.compute_pulse_clarity(audio) for audio in test_audio_rhythmic_batch]
         jax.tree.map(
             lambda batched, *rows: _assert_same_function(batched, jnp.stack(rows)),
             together,
@@ -617,9 +632,9 @@ class TestCallMethod:
 
         assert result == {}
 
-    def test_call_compiles_on_a_batch(self, temporal, test_audio_batch):
+    def test_call_compiles_on_a_batch(self, temporal, test_audio_rhythmic_batch):
         """The whole output is arrays, so a compiled model can return it."""
-        outputs = {"audio": test_audio_batch}
+        outputs = {"audio": test_audio_rhythmic_batch}
         compiled = nnx.jit(lambda module, batch: module({}, batch))(temporal, outputs)
 
         jax.tree.map(_assert_same_function, compiled, temporal({}, outputs))

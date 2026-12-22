@@ -19,7 +19,7 @@ import jax.numpy as jnp
 import numpy as np
 from flax import nnx
 from substrax.control_flow.errors import error_if
-from substrax.math import safe_divide, safe_sqrt
+from substrax.math import as_bool_mask, safe_divide, safe_sqrt
 
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.losses.divergence import gaussian_kl_divergence
@@ -282,7 +282,7 @@ def evaluate_flow_velocity(
 def _try_host_bool_mask(raw_mask: Any) -> np.ndarray | None:
     """Materialize a concrete boolean mask on the host, or ``None`` when traced."""
     try:
-        return np.asarray(raw_mask, dtype=bool)
+        return np.asarray(as_bool_mask(raw_mask), dtype=bool)
     except jax.errors.TracerArrayConversionError:
         return None
 
@@ -301,7 +301,7 @@ def _resolve_bounded_window_mask(
     if cfg.sde_step_mask is None:
         return jnp.asarray(derived_host, dtype=jnp.bool_), window_bounds, derived_host
 
-    mask_arr = jnp.asarray(cfg.sde_step_mask, dtype=jnp.bool_)
+    mask_arr = as_bool_mask(jnp.asarray(cfg.sde_step_mask))
     if mask_arr.shape != (num_steps,):
         raise ValueError(f"sde_step_mask must have shape ({num_steps},), got {mask_arr.shape}")
     provided_host = _try_host_bool_mask(cfg.sde_step_mask)
@@ -317,7 +317,7 @@ def _resolve_unbounded_step_mask(
     """Resolve ``sde_step_mask`` and infer contiguous ``window_bounds`` when concrete."""
     if cfg.sde_step_mask is None:
         raise ValueError("FlowSDERolloutConfig requires sde_step_mask or window_bounds")
-    mask_arr = jnp.asarray(cfg.sde_step_mask, dtype=jnp.bool_)
+    mask_arr = as_bool_mask(jnp.asarray(cfg.sde_step_mask))
     if mask_arr.shape != (num_steps,):
         raise ValueError(f"sde_step_mask must have shape ({num_steps},), got {mask_arr.shape}")
     mask_host = _try_host_bool_mask(cfg.sde_step_mask)
