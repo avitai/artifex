@@ -39,9 +39,8 @@ def cases() -> dict[str, Case]:
         base as audio_base,
         representations as audio,
     )
-    from artifex.generative_models.modalities.timeseries import (  # noqa: PLC0415  # noqa: PLC0415  # noqa: PLC0415
+    from artifex.generative_models.modalities.timeseries import (  # noqa: PLC0415
         base as timeseries_base,
-        evaluation as timeseries_evaluation,
         representations as timeseries,
     )
 
@@ -81,15 +80,6 @@ def cases() -> dict[str, Case]:
             inputs=normal(_STEPS, _FEATURES),
             call=_decomposed,
             is_differentiable=False,
-        ),
-        f"{ts}.evaluation.TimeseriesEvaluationSuite": Case(
-            build=lambda r: timeseries_evaluation.TimeseriesEvaluationSuite(
-                series, _STEPS, _FEATURES, rngs=r
-            ),
-            inputs=arrays((_STEPS, _FEATURES), (_STEPS, _FEATURES)),
-            call=lambda module, generated, reference: module.evaluate_batch(generated, reference),
-            is_differentiable=False,
-            is_rowwise=False,
         ),
         f"{_MODALITIES}.audio.representations.WaveformProcessor": Case(
             build=lambda r: audio.WaveformProcessor(waveform),

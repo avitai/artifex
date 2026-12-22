@@ -121,9 +121,4 @@ def cases() -> dict[str, Case]:
     }
 
 
-EXEMPT: dict[str, str] = {
-    f"{_CORE}.protocols.metrics.MetricBase": (
-        "base class whose compute, which __call__ runs, raises NotImplementedError; each"
-        " metric's case runs it"
-    ),
-}
+EXEMPT: dict[str, str] = {}

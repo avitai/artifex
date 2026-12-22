@@ -12,7 +12,7 @@ from typing import Any
 import flax.nnx as nnx
 
 
-class MetricBase(nnx.Module):
+class MetricBase:
     """Single shared runtime base class for Artifex metrics."""
 
     def __init__(

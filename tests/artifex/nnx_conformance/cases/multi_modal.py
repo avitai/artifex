@@ -146,23 +146,6 @@ def cases() -> dict[str, Case]:
             # The loss contrasts every pair in the batch.
             is_rowwise=False,
         ),
-        f"{_MULTI_MODAL}.evaluation.MultiModalEvaluationSuite": Case(
-            build=lambda r: evaluation.MultiModalEvaluationSuite(
-                ["image", "audio"], alignment_dim=_HIDDEN, rngs=r
-            ),
-            inputs=lambda key: (
-                *_image_and_text(key)[:1],
-                jax.random.normal(jax.random.fold_in(key, 1), (BATCH, _AUDIO)),
-                *_image_and_text(jax.random.fold_in(key, 2))[:1],
-                jax.random.normal(jax.random.fold_in(key, 3), (BATCH, _AUDIO)),
-            ),
-            call=lambda module, image, audio, reference_image, reference_audio: module.evaluate(
-                {"image": image, "audio": audio},
-                {"image": reference_image, "audio": reference_audio},
-            ),
-            is_differentiable=False,
-            is_rowwise=False,
-        ),
     }
 
 

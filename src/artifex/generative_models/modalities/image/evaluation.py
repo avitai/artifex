@@ -24,7 +24,7 @@ from .base import ImageModalityConfig
 logger = logging.getLogger(__name__)
 
 
-class ImageMetrics(nnx.Module):
+class ImageMetrics:
     """Base class for image quality metrics."""
 
     def __init__(self, config: ImageModalityConfig, *, rngs: nnx.Rngs):
@@ -298,7 +298,7 @@ class PerceptualDistanceMetric(ImageMetrics):
         return {"perceptual_distance": float(feature_distance)}
 
 
-class ImageEvaluationSuite(nnx.Module):
+class ImageEvaluationSuite:
     """Complete image evaluation suite."""
 
     def __init__(
@@ -323,8 +323,8 @@ class ImageEvaluationSuite(nnx.Module):
         if metrics is None:
             metrics = ["mse", "psnr", "ssim", "perceptual_distance"]
 
-        # Initialize metric instances using nnx.Dict for proper parameter tracking
-        metrics_dict: dict[str, nnx.Module] = {}
+        # Initialize metric instances
+        metrics_dict: dict[str, ImageMetrics] = {}
         for metric_name in metrics:
             if metric_name == "mse":
                 metrics_dict[metric_name] = MSEMetric(config, rngs=rngs)
@@ -340,7 +340,7 @@ class ImageEvaluationSuite(nnx.Module):
                 metrics_dict[metric_name] = PerceptualDistanceMetric(config, rngs=rngs)
             else:
                 raise ValueError(f"Unknown metric: {metric_name}")
-        self.metrics = nnx.Dict(metrics_dict)
+        self.metrics = metrics_dict
 
     def evaluate(
         self, generated_images: jnp.ndarray, reference_images: jnp.ndarray | None = None

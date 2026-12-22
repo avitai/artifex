@@ -49,7 +49,6 @@ def cases() -> dict[str, Case]:
 
     from artifex.generative_models.modalities.tabular import (  # noqa: PLC0415
         base,
-        evaluation,
         representations,
     )
 
@@ -81,15 +80,6 @@ def cases() -> dict[str, Case]:
             inputs=_table,
             call=_round_trip,
             is_differentiable=False,
-        ),
-        f"{_TABULAR}.evaluation.TabularEvaluationSuite": Case(
-            build=lambda r: evaluation.TabularEvaluationSuite(config, rngs=r),
-            inputs=lambda key: (*_table(key), *_table(jax.random.fold_in(key, 1))),
-            call=lambda module, *columns: module.evaluate_batch(
-                _columns(*columns[:3]), _columns(*columns[3:])
-            ),
-            is_differentiable=False,
-            is_rowwise=False,
         ),
     }
 
