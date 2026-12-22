@@ -17,13 +17,11 @@ from artifex.generative_models.models.energy.base import (
     EnergyBasedModel,
     MLPEnergyFunction,
 )
-from tests.artifex.generative_models.models.energy.conftest import jax_required
 
 
 class TestEnergyFunctionProperties:
     """Test mathematical properties of energy functions."""
 
-    @jax_required
     def test_energy_function_determinism(self, energy_rngs):
         """Test that energy functions are deterministic given the same input."""
         energy_fn = MLPEnergyFunction(
@@ -45,7 +43,6 @@ class TestEnergyFunctionProperties:
         assert jnp.allclose(energy1, energy2, atol=1e-8)
         assert jnp.allclose(energy2, energy3, atol=1e-8)
 
-    @jax_required
     def test_energy_function_batch_independence(self, energy_rngs):
         """Test that energy function evaluates each batch element independently."""
         energy_fn = MLPEnergyFunction(
@@ -71,7 +68,6 @@ class TestEnergyFunctionProperties:
         assert jnp.allclose(energies_batch[0], energy1_single[0], atol=1e-4)
         assert jnp.allclose(energies_batch[1], energy2_single[0], atol=1e-4)
 
-    @jax_required
     def test_energy_function_scaling_properties(self, energy_rngs):
         """Test energy function behavior under input scaling."""
         energy_fn = MLPEnergyFunction(
@@ -98,7 +94,6 @@ class TestEnergyFunctionProperties:
         for i in range(1, len(energies)):
             assert not jnp.allclose(energies[0], energies[i], atol=1e-3)
 
-    @jax_required
     def test_energy_function_gradient_finiteness(self, energy_rngs):
         """Test that energy function gradients are finite."""
         energy_fn = MLPEnergyFunction(
@@ -122,7 +117,6 @@ class TestEnergyFunctionProperties:
         assert jnp.all(jnp.isfinite(gradients))
         assert gradients.shape == test_input.shape
 
-    @jax_required
     def test_energy_function_symmetries(self, energy_rngs):
         """Test energy function behavior with respect to potential symmetries."""
         energy_fn = MLPEnergyFunction(
@@ -149,7 +143,6 @@ class TestEnergyFunctionProperties:
 class TestEnergyBasedModelProperties:
     """Test mathematical properties of energy-based models."""
 
-    @jax_required
     def test_energy_log_prob_relationship(self, energy_rngs):
         """Test the fundamental relationship: log_prob = -energy."""
         energy_fn = MLPEnergyFunction(
@@ -171,7 +164,6 @@ class TestEnergyBasedModelProperties:
         # Verify relationship
         assert jnp.allclose(log_probs, -energies, atol=1e-8)
 
-    @jax_required
     def test_score_function_gradient_relationship(self, energy_rngs):
         """Test that score function equals negative gradient of energy."""
         energy_fn = MLPEnergyFunction(
@@ -198,7 +190,6 @@ class TestEnergyBasedModelProperties:
         # Should match
         assert jnp.allclose(scores, manual_scores, atol=1e-5)
 
-    @jax_required
     def test_contrastive_divergence_loss_properties(self, energy_rngs):
         """Test properties of contrastive divergence loss."""
         energy_fn = MLPEnergyFunction(
@@ -233,7 +224,6 @@ class TestEnergyBasedModelProperties:
 
         assert jnp.allclose(loss_dict["contrastive_divergence"], expected_cd, atol=1e-5)
 
-    @jax_required
     def test_generation_consistency(self, energy_rngs):
         """Test consistency properties of sample generation.
 
@@ -282,7 +272,6 @@ class TestMCMCProperties:
         """Simple quadratic energy for testing."""
         return jnp.sum(x**2, axis=-1)
 
-    @jax_required
     def test_langevin_dynamics_detailed_balance(self, energy_rng_key):
         """Test that Langevin dynamics satisfies detailed balance in expectation."""
         # For a quadratic energy, Langevin dynamics should converge to Gaussian
@@ -313,7 +302,6 @@ class TestMCMCProperties:
         assert jnp.all(sample_var > 0.1)  # Should have some variance
         assert jnp.all(sample_var < 3.0)  # But not too much
 
-    @jax_required
     def test_langevin_dynamics_energy_descent(self, energy_rng_key):
         """Test that Langevin dynamics reduces energy on average."""
         # Start with high-energy samples
@@ -336,7 +324,6 @@ class TestMCMCProperties:
 
         assert jnp.mean(final_energies) < jnp.mean(initial_energies)
 
-    @jax_required
     def test_mcmc_invariance_properties(self, energy_rng_key):
         """Test invariance properties of MCMC methods."""
         # Test that translation invariance is broken (as expected for quadratic energy)
@@ -373,7 +360,6 @@ class TestMCMCProperties:
         assert jnp.linalg.norm(mean1) < jnp.linalg.norm(initial_mean1)
         assert jnp.linalg.norm(mean2) < jnp.linalg.norm(initial_mean2)
 
-    @jax_required
     def test_improved_langevin_convergence_properties(self, energy_rng_key):
         """Test convergence properties of improved Langevin dynamics."""
         key = jax.random.key(42)
@@ -404,7 +390,6 @@ class TestMCMCProperties:
 class TestSampleBufferProperties:
     """Test properties of the sample buffer."""
 
-    @jax_required
     def test_buffer_capacity_invariant(self):
         """Test that buffer never exceeds its capacity."""
         capacity = 10
@@ -420,7 +405,6 @@ class TestSampleBufferProperties:
             # Invariant: retained sample count <= capacity
             assert buffer.num_samples <= capacity
 
-    @jax_required
     def test_buffer_deterministic_sampling(self, energy_rng_key):
         """Test that buffer sampling is deterministic with fixed RNG."""
         buffer = SampleBuffer((6,), capacity=20, reinit_prob=0.5)
@@ -444,7 +428,6 @@ class TestSampleBufferProperties:
         # Should be identical with same RNG
         assert jnp.allclose(samples1, samples2, atol=1e-8)
 
-    @jax_required
     def test_buffer_shape_consistency(self, energy_rng_key):
         """Test that buffer maintains shape consistency."""
         buffer = SampleBuffer((10,), capacity=15, reinit_prob=0.3)
@@ -464,7 +447,6 @@ class TestSampleBufferProperties:
         # Shape should be consistent
         assert sampled.shape == (4, 10)
 
-    @jax_required
     def test_buffer_reinit_probability_effect(self, energy_rng_key):
         """Test that reinit probability affects sampling behavior."""
         # Buffer with no reinitialization
@@ -503,7 +485,6 @@ class TestSampleBufferProperties:
 class TestNumericalStabilityProperties:
     """Test numerical stability properties."""
 
-    @jax_required
     def test_energy_numerical_stability_extreme_inputs(self, energy_rngs):
         """Test energy function stability with extreme inputs."""
         energy_fn = MLPEnergyFunction(
@@ -527,7 +508,6 @@ class TestNumericalStabilityProperties:
             assert jnp.all(jnp.isfinite(energies))
             assert energies.shape == (4,)
 
-    @jax_required
     def test_gradient_numerical_stability(self, energy_rngs):
         """Test numerical stability of gradient computations."""
         energy_fn = MLPEnergyFunction(
@@ -556,7 +536,6 @@ class TestNumericalStabilityProperties:
         assert jnp.all(jnp.isfinite(first_grad))
         assert jnp.all(jnp.isfinite(second_grad))
 
-    @jax_required
     def test_mcmc_numerical_stability_challenging_energy(self, energy_rng_key):
         """Test MCMC stability with challenging energy functions."""
 

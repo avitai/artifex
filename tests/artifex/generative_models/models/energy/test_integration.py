@@ -28,7 +28,6 @@ from artifex.generative_models.models.energy import (
     persistent_contrastive_divergence,
     SampleBuffer,
 )
-from tests.artifex.generative_models.models.energy.conftest import jax_required
 
 
 # =============================================================================
@@ -60,7 +59,6 @@ def sample_buffer_config():
 class TestEnergyModelWorkflows:
     """Test complete energy model workflows from initialization to generation."""
 
-    @jax_required
     def test_mlp_ebm_training_workflow(self, energy_rngs, mcmc_config, sample_buffer_config):
         """Test complete MLP EBM training workflow."""
         # Create synthetic dataset
@@ -137,7 +135,6 @@ class TestEnergyModelWorkflows:
         # Test that buffer has been populated
         assert ebm.sample_buffer.num_samples > 0
 
-    @jax_required
     def test_cnn_ebm_image_workflow(self, energy_rngs, mcmc_config, sample_buffer_config):
         """Test complete CNN EBM workflow with image data."""
         # Create synthetic image dataset
@@ -204,7 +201,6 @@ class TestEnergyModelWorkflows:
         assert generated_images.shape == (4, height, width, channels)
         assert jnp.all(jnp.isfinite(generated_images))
 
-    @jax_required
     def test_deep_ebm_advanced_workflow(self, energy_rngs, mcmc_config):
         """Test advanced Deep EBM workflow with multiple features."""
         # Create Deep EBM for complex images with dataclass configuration
@@ -280,7 +276,6 @@ class TestEnergyModelWorkflows:
         assert generated.shape == (2, height, width, channels)
         assert jnp.all(jnp.isfinite(generated))
 
-    @jax_required
     def test_factory_function_workflows(self, energy_rngs):
         """Test workflows using factory functions."""
         # Test MNIST EBM workflow
@@ -319,7 +314,6 @@ class TestEnergyModelWorkflows:
 class TestCrossComponentIntegration:
     """Test integration between different energy model components."""
 
-    @jax_required
     def test_mcmc_ebm_integration(self, energy_rngs, mcmc_config, sample_buffer_config):
         """Test integration between MCMC utilities and EBM models."""
         # Create EBM with dataclass configuration
@@ -373,7 +367,6 @@ class TestCrossComponentIntegration:
         assert pcd_samples.shape == initial_samples.shape
         assert jnp.all(jnp.isfinite(pcd_samples))
 
-    @jax_required
     def test_buffer_ebm_integration(self, energy_rngs, mcmc_config):
         """Test integration between sample buffer and EBM training."""
         # Create EBM with dataclass configuration
@@ -426,7 +419,6 @@ class TestCrossComponentIntegration:
 class TestErrorHandlingIntegration:
     """Test error handling and edge cases in integrated workflows."""
 
-    @jax_required
     def test_mismatched_dimensions_error_handling(
         self, energy_rngs, mcmc_config, sample_buffer_config
     ):
@@ -456,7 +448,6 @@ class TestErrorHandlingIntegration:
         with pytest.raises((ValueError, TypeError, AttributeError)):
             ebm.energy_fn(wrong_dim_data)
 
-    @jax_required
     def test_empty_buffer_error_handling(self, energy_rngs, mcmc_config):
         """Test error handling for empty sample buffer."""
         energy_config = EnergyNetworkConfig(
@@ -485,7 +476,6 @@ class TestErrorHandlingIntegration:
         with pytest.raises(RuntimeError, match="Sample buffer is empty"):
             ebm.sample_from_buffer(4)
 
-    @jax_required
     def test_invalid_mcmc_parameters(self, energy_rngs, mcmc_config, sample_buffer_config):
         """Test handling of invalid MCMC parameters."""
         energy_config = EnergyNetworkConfig(
@@ -530,7 +520,6 @@ class TestErrorHandlingIntegration:
 class TestPerformanceIntegration:
     """Test performance characteristics in integrated scenarios."""
 
-    @jax_required
     def test_batch_size_scaling(self, energy_rngs, mcmc_config, sample_buffer_config):
         """Test that models handle different batch sizes correctly."""
         energy_config = EnergyNetworkConfig(
@@ -566,7 +555,6 @@ class TestPerformanceIntegration:
             loss_dict = ebm.train_step(batch)
             assert jnp.isfinite(loss_dict["total_loss"])
 
-    @jax_required
     def test_memory_efficiency_large_buffers(self, energy_rngs, mcmc_config):
         """Test memory efficiency with large sample buffers."""
         # Create EBM with large buffer using dataclass configuration
@@ -614,7 +602,6 @@ class TestPerformanceIntegration:
 class TestReproducibilityIntegration:
     """Test reproducibility across integrated workflows."""
 
-    @jax_required
     def test_deterministic_training_with_fixed_seeds(self, mcmc_config, sample_buffer_config):
         """Test that training produces consistent results with fixed seeds.
 
@@ -662,7 +649,6 @@ class TestReproducibilityIntegration:
             loss_dict1["real_energy_mean"], loss_dict2["real_energy_mean"], atol=1e-5
         )
 
-    @jax_required
     def test_generation_reproducibility(self, mcmc_config, sample_buffer_config):
         """Test that generation is reproducible with fixed seeds."""
         energy_config = EnergyNetworkConfig(
@@ -700,7 +686,6 @@ class TestReproducibilityIntegration:
         # Samples should be identical (same init seed = same RNG sequence)
         assert jnp.allclose(samples1, samples2, atol=1e-6)
 
-    @jax_required
     def test_mcmc_reproducibility(self, energy_rngs, mcmc_config, sample_buffer_config):
         """Test MCMC reproducibility in integrated workflow."""
         energy_config = EnergyNetworkConfig(

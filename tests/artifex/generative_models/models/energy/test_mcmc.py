@@ -1,24 +1,15 @@
 """Unit tests for MCMC utilities for energy-based models."""
 
-from tests.artifex.generative_models.models.energy.conftest import jax_required
+import jax
+import jax.numpy as jnp
 
-
-# Import JAX dependencies conditionally
-try:
-    import jax
-    import jax.numpy as jnp
-
-    from artifex.generative_models.models.energy.mcmc import (
-        improved_langevin_dynamics,
-        langevin_dynamics,
-        langevin_dynamics_with_trajectory,
-        persistent_contrastive_divergence,
-        SampleBuffer,
-    )
-
-    JAX_AVAILABLE = True
-except ImportError:
-    JAX_AVAILABLE = False
+from artifex.generative_models.models.energy.mcmc import (
+    improved_langevin_dynamics,
+    langevin_dynamics,
+    langevin_dynamics_with_trajectory,
+    persistent_contrastive_divergence,
+    SampleBuffer,
+)
 
 
 class TestLangevinDynamics:
@@ -28,7 +19,6 @@ class TestLangevinDynamics:
         """Simple quadratic energy function for testing."""
         return jnp.sum(x**2, axis=-1)
 
-    @jax_required
     def test_langevin_dynamics_basic(self, energy_rng_key, energy_test_mlp_data):
         """Test basic Langevin dynamics functionality."""
         initial_samples = energy_test_mlp_data
@@ -46,7 +36,6 @@ class TestLangevinDynamics:
         assert final_samples.shape == initial_samples.shape
         assert jnp.all(jnp.isfinite(final_samples))
 
-    @jax_required
     def test_langevin_dynamics_convergence(self, energy_rng_key):
         """Test that Langevin dynamics moves towards lower energy regions."""
         # Start with high-energy samples (far from zero)
@@ -69,7 +58,6 @@ class TestLangevinDynamics:
 
         assert jnp.mean(final_energies) < jnp.mean(initial_energies)
 
-    @jax_required
     def test_langevin_dynamics_parameters(self, energy_rng_key, energy_test_mlp_data):
         """Test Langevin dynamics with different parameters."""
         initial_samples = energy_test_mlp_data
@@ -96,7 +84,6 @@ class TestLangevinDynamics:
             )
             assert jnp.all(jnp.isfinite(samples))
 
-    @jax_required
     def test_langevin_dynamics_clipping(self, energy_rng_key):
         """Test that Langevin dynamics respects clipping ranges."""
         # Create samples that might go out of bounds
@@ -119,7 +106,6 @@ class TestLangevinDynamics:
         assert jnp.all(final_samples >= clip_range[0])
         assert jnp.all(final_samples <= clip_range[1])
 
-    @jax_required
     def test_langevin_dynamics_gradient_clipping(self, energy_rng_key):
         """Test gradient clipping in Langevin dynamics."""
 
@@ -150,7 +136,6 @@ class TestLangevinDynamicsWithTrajectory:
         """Simple quadratic energy function for testing."""
         return jnp.sum(x**2, axis=-1)
 
-    @jax_required
     def test_langevin_dynamics_with_trajectory_basic(self, energy_rng_key, energy_test_mlp_data):
         """Test basic trajectory recording functionality."""
         initial_samples = energy_test_mlp_data
@@ -173,7 +158,6 @@ class TestLangevinDynamicsWithTrajectory:
         assert trajectory.shape[0] == expected_trajectory_length
         assert trajectory.shape[1:] == initial_samples.shape
 
-    @jax_required
     def test_langevin_dynamics_trajectory_save_every(self, energy_rng_key, energy_test_mlp_data):
         """Test trajectory recording with save_every parameter."""
         initial_samples = energy_test_mlp_data
@@ -192,7 +176,6 @@ class TestLangevinDynamicsWithTrajectory:
         expected_saves = 1 + (n_steps // save_every)  # Initial + saved steps
         assert trajectory.shape[0] == expected_saves
 
-    @jax_required
     def test_langevin_dynamics_trajectory_consistency(self, energy_rng_key, energy_test_mlp_data):
         """Test that trajectory recording produces same results as regular Langevin."""
         initial_samples = energy_test_mlp_data
@@ -231,7 +214,6 @@ class TestLangevinDynamicsWithTrajectory:
 class TestSampleBuffer:
     """Test the SampleBuffer class."""
 
-    @jax_required
     def test_sample_buffer_initialization(self):
         """Test sample buffer initialization."""
         buffer = SampleBuffer((8,), capacity=100, reinit_prob=0.1)
@@ -240,7 +222,6 @@ class TestSampleBuffer:
         assert buffer.reinit_prob == 0.1
         assert buffer.num_samples == 0
 
-    @jax_required
     def test_sample_buffer_update(self, energy_test_mlp_data):
         """Test updating the sample buffer."""
         size = energy_test_mlp_data.shape[0]
@@ -251,7 +232,6 @@ class TestSampleBuffer:
         assert buffer.num_samples == size
         assert jnp.array_equal(buffer.samples[:size], energy_test_mlp_data)
 
-    @jax_required
     def test_sample_buffer_initial_sampling_fresh_samples(self, energy_rng_key):
         """Test that a buffer that always starts again draws noise of the sample shape."""
         buffer = SampleBuffer((8,), capacity=50, reinit_prob=1.0)
@@ -269,7 +249,6 @@ class TestImprovedLangevinDynamics:
         """Simple quadratic energy function for testing."""
         return jnp.sum(x**2, axis=-1)
 
-    @jax_required
     def test_improved_langevin_dynamics_basic(self, energy_rng_key, energy_test_mlp_data):
         """Test basic improved Langevin dynamics functionality."""
         initial_samples = energy_test_mlp_data
@@ -286,7 +265,6 @@ class TestImprovedLangevinDynamics:
         assert final_samples.shape == initial_samples.shape
         assert jnp.all(jnp.isfinite(final_samples))
 
-    @jax_required
     def test_improved_langevin_dynamics_adaptive_step_size(
         self, energy_rng_key, energy_test_mlp_data
     ):
@@ -318,7 +296,6 @@ class TestImprovedLangevinDynamics:
         assert jnp.all(jnp.isfinite(final_samples_adaptive))
         assert jnp.all(jnp.isfinite(final_samples_fixed))
 
-    @jax_required
     def test_improved_langevin_dynamics_convergence(self, energy_rng_key):
         """Test that improved Langevin dynamics converges effectively."""
         # Start with high-energy samples
@@ -348,7 +325,6 @@ class TestPersistentContrastiveDivergence:
         """Simple quadratic energy function for testing."""
         return jnp.sum(x**2, axis=-1)
 
-    @jax_required
     def test_persistent_contrastive_divergence_basic(self, energy_rng_key, energy_test_mlp_data):
         """Test basic persistent contrastive divergence functionality."""
         # Create sample buffer
@@ -371,7 +347,6 @@ class TestPersistentContrastiveDivergence:
         assert jnp.all(jnp.isfinite(initial_samples))
         assert jnp.all(jnp.isfinite(final_samples))
 
-    @jax_required
     def test_persistent_contrastive_divergence_parameters(
         self, energy_rng_key, energy_test_mlp_data
     ):
@@ -398,7 +373,6 @@ class TestPersistentContrastiveDivergence:
             assert jnp.all(jnp.isfinite(initial_samples))
             assert jnp.all(jnp.isfinite(final_samples))
 
-    @jax_required
     def test_persistent_contrastive_divergence_buffer_update(
         self, energy_rng_key, energy_test_mlp_data
     ):
@@ -421,7 +395,6 @@ class TestPersistentContrastiveDivergence:
         final_buffer_size = sample_buffer.num_samples
         assert final_buffer_size > initial_buffer_size
 
-    @jax_required
     def test_persistent_contrastive_divergence_energy_descent(self, energy_rng_key):
         """Test that persistent contrastive divergence moves toward lower energy."""
         # Start with high-energy samples
@@ -454,7 +427,6 @@ class TestMCMCIntegration:
         """Quadratic energy function for integration tests."""
         return jnp.sum(x**2, axis=-1)
 
-    @jax_required
     def test_mcmc_sampling_consistency(self, energy_rng_key):
         """Test consistency across different MCMC sampling methods."""
         # Create initial samples
@@ -500,7 +472,6 @@ class TestMCMCIntegration:
         assert jnp.mean(energies_langevin) <= jnp.mean(initial_energies)
         assert jnp.mean(energies_improved) <= jnp.mean(initial_energies)
 
-    @jax_required
     def test_complete_ebm_sampling_workflow(self, energy_rng_key):
         """Test complete EBM sampling workflow with MCMC utilities."""
         # Simulate a complete EBM training step using MCMC utilities
@@ -531,7 +502,6 @@ class TestMCMCIntegration:
             expected_samples = min((iteration + 1) * real_samples.shape[0], sample_buffer.capacity)
             assert sample_buffer.num_samples == expected_samples
 
-    @jax_required
     def test_mcmc_numerical_stability(self, energy_rng_key):
         """Test MCMC numerical stability with challenging energy functions."""
 

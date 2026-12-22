@@ -1,32 +1,21 @@
 """Unit tests for energy model base classes."""
 
+import jax
+import jax.numpy as jnp
 import pytest
+from flax import nnx
 
-from tests.artifex.generative_models.models.energy.conftest import jax_required
-
-
-# Import JAX dependencies conditionally
-try:
-    import jax
-    import jax.numpy as jnp
-    from flax import nnx
-
-    from artifex.generative_models.models.energy.base import (
-        CNNEnergyFunction,
-        EnergyBasedModel,
-        EnergyFunction,
-        MLPEnergyFunction,
-    )
-
-    JAX_AVAILABLE = True
-except ImportError:
-    JAX_AVAILABLE = False
+from artifex.generative_models.models.energy.base import (
+    CNNEnergyFunction,
+    EnergyBasedModel,
+    EnergyFunction,
+    MLPEnergyFunction,
+)
 
 
 class TestEnergyFunction:
     """Test the base EnergyFunction class."""
 
-    @jax_required
     def test_energy_function_abstract(self, energy_rngs):
         """Test that EnergyFunction is abstract and cannot be instantiated directly."""
 
@@ -38,7 +27,6 @@ class TestEnergyFunction:
         energy_fn = ConcreteEnergyFunction(rngs=energy_rngs)
         assert energy_fn is not None
 
-    @jax_required
     def test_energy_function_call_not_implemented(self, energy_rngs):
         """Test that base EnergyFunction raises NotImplementedError."""
         energy_fn = EnergyFunction(rngs=energy_rngs)
@@ -51,7 +39,6 @@ class TestEnergyFunction:
 class TestMLPEnergyFunction:
     """Test the MLP energy function implementation."""
 
-    @jax_required
     def test_mlp_energy_function_initialization(self, energy_rngs):
         """Test MLP energy function initialization."""
         hidden_dims = [32, 16]
@@ -69,7 +56,6 @@ class TestMLPEnergyFunction:
         assert mlp_energy.use_bias is True
         assert mlp_energy.dropout_rate == 0.0
 
-    @jax_required
     def test_mlp_energy_function_forward_pass(self, energy_rngs, energy_test_mlp_data):
         """Test MLP energy function forward pass."""
         hidden_dims = [16, 8]
@@ -91,7 +77,6 @@ class TestMLPEnergyFunction:
         # Check that energies are finite
         assert jnp.all(jnp.isfinite(energy_values))
 
-    @jax_required
     def test_mlp_energy_function_with_dropout(self, energy_rngs, energy_test_mlp_data):
         """Test MLP energy function with dropout."""
         hidden_dims = [16, 8]
@@ -117,7 +102,6 @@ class TestMLPEnergyFunction:
         assert jnp.all(jnp.isfinite(energy_eval))
         assert energy_train.shape == energy_eval.shape
 
-    @jax_required
     def test_mlp_energy_function_activations(self, energy_rngs, energy_test_mlp_data):
         """Test MLP energy function with different activations."""
         hidden_dims = [16, 8]
@@ -137,7 +121,6 @@ class TestMLPEnergyFunction:
             assert jnp.all(jnp.isfinite(energy_values))
             assert energy_values.shape == (energy_test_mlp_data.shape[0],)
 
-    @jax_required
     def test_mlp_energy_function_bias_control(self, energy_rngs, energy_test_mlp_data):
         """Test MLP energy function bias control."""
         hidden_dims = [16, 8]
@@ -170,7 +153,6 @@ class TestMLPEnergyFunction:
 class TestCNNEnergyFunction:
     """Test the CNN energy function implementation."""
 
-    @jax_required
     def test_cnn_energy_function_initialization(self, energy_rngs):
         """Test CNN energy function initialization."""
         hidden_dims = [16, 32]
@@ -188,7 +170,6 @@ class TestCNNEnergyFunction:
         assert cnn_energy.kernel_size == 3
         assert cnn_energy.use_bias is True
 
-    @jax_required
     def test_cnn_energy_function_forward_pass(self, energy_rngs, energy_test_image_data):
         """Test CNN energy function forward pass."""
         hidden_dims = [8, 16]
@@ -210,7 +191,6 @@ class TestCNNEnergyFunction:
         # Check that energies are finite
         assert jnp.all(jnp.isfinite(energy_values))
 
-    @jax_required
     def test_cnn_energy_function_kernel_sizes(self, energy_rngs, energy_test_image_data):
         """Test CNN energy function with different kernel sizes."""
         hidden_dims = [8, 16]
@@ -230,7 +210,6 @@ class TestCNNEnergyFunction:
             assert jnp.all(jnp.isfinite(energy_values))
             assert energy_values.shape == (energy_test_image_data.shape[0],)
 
-    @jax_required
     def test_cnn_energy_function_activations(self, energy_rngs, energy_test_image_data):
         """Test CNN energy function with different activations."""
         hidden_dims = [8, 16]
@@ -250,7 +229,6 @@ class TestCNNEnergyFunction:
             assert jnp.all(jnp.isfinite(energy_values))
             assert energy_values.shape == (energy_test_image_data.shape[0],)
 
-    @jax_required
     def test_cnn_energy_function_different_input_channels(self, energy_rngs):
         """Test CNN energy function with different input channels."""
         hidden_dims = [8, 16]
@@ -275,7 +253,6 @@ class TestCNNEnergyFunction:
 class TestEnergyBasedModel:
     """Test the EnergyBasedModel base class."""
 
-    @jax_required
     def test_energy_based_model_initialization(self, energy_rngs, energy_test_input_dim):
         """Test EnergyBasedModel initialization."""
         # Create an MLP energy function
@@ -291,7 +268,6 @@ class TestEnergyBasedModel:
         # Check that energy function is stored
         assert ebm.energy_fn is energy_fn
 
-    @jax_required
     def test_energy_method(self, energy_rngs, energy_test_mlp_data):
         """Test energy computation method."""
         input_dim = energy_test_mlp_data.shape[-1]
@@ -311,7 +287,6 @@ class TestEnergyBasedModel:
         assert energies.shape == (energy_test_mlp_data.shape[0],)
         assert jnp.all(jnp.isfinite(energies))
 
-    @jax_required
     def test_unnormalized_log_prob_method(self, energy_rngs, energy_test_mlp_data):
         """Test unnormalized log probability method."""
         input_dim = energy_test_mlp_data.shape[-1]
@@ -331,7 +306,6 @@ class TestEnergyBasedModel:
         # Check that log_prob = -energy
         assert jnp.allclose(log_probs, -energies, atol=1e-6)
 
-    @jax_required
     def test_score_method(self, energy_rngs, energy_test_mlp_data):
         """Test score function method."""
         input_dim = energy_test_mlp_data.shape[-1]
@@ -351,7 +325,6 @@ class TestEnergyBasedModel:
         assert scores.shape == energy_test_mlp_data.shape
         assert jnp.all(jnp.isfinite(scores))
 
-    @jax_required
     def test_forward_pass(self, energy_rngs, energy_test_mlp_data):
         """Test complete forward pass."""
         input_dim = energy_test_mlp_data.shape[-1]
@@ -382,7 +355,6 @@ class TestEnergyBasedModel:
         # Check relationships
         assert jnp.allclose(outputs["unnormalized_log_prob"], -outputs["energy"], atol=1e-6)
 
-    @jax_required
     def test_contrastive_divergence_loss(self, energy_rngs, energy_test_mlp_data):
         """Test contrastive divergence loss computation."""
         input_dim = energy_test_mlp_data.shape[-1]
@@ -419,7 +391,6 @@ class TestEnergyBasedModel:
             assert key in loss_dict
             assert jnp.isfinite(loss_dict[key])
 
-    @jax_required
     def test_generate_method(self, energy_rngs, energy_test_input_dim):
         """Test generation method."""
         energy_fn = MLPEnergyFunction(
@@ -449,7 +420,6 @@ class TestEnergyBasedModel:
         assert samples.shape == expected_shape
         assert jnp.all(jnp.isfinite(samples))
 
-    @jax_required
     def test_loss_fn_method(self, energy_rngs, energy_training_batch):
         """Test loss function method."""
         input_dim = energy_training_batch["data"].shape[-1]

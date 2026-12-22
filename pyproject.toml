@@ -467,6 +467,7 @@ python_files = "test_*.py"
 python_functions = "test_*"
 # Main pytest configuration
 testpaths = ["tests"]
+xfail_strict = true
 
 [tool.pytest_env]
 JAX_ENABLE_X64 = "0"

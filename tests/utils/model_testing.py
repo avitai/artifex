@@ -7,7 +7,6 @@ assertion helpers, and specialized utilities for different model families.
 
 import jax
 import jax.numpy as jnp
-import pytest
 from flax import nnx
 
 
@@ -210,30 +209,28 @@ class ModelTestRunner:
         return actual_shapes
 
     @staticmethod
-    def test_batch_consistency(model, single_data, batch_data):
+    def test_batch_consistency(
+        model,
+        single_data,
+        batch_data,
+        *,
+        single_kwargs=None,
+        batch_kwargs=None,
+    ):
         """Test that model produces consistent results for single vs batch inputs.
 
         Args:
             model: Model instance to test
             single_data: Single example data
             batch_data: Batch of data containing single_data as first element
+            single_kwargs: Optional keyword arguments for the single-item call
+            batch_kwargs: Optional keyword arguments for the batched call
 
         Raises:
             AssertionError: If outputs are not consistent
         """
-        # Skip batch consistency test for diffusion models
-        # Diffusion models are inherently stochastic and may have legitimate
-        # numerical differences between single and batch processing
-        if hasattr(model, "noise_steps"):
-            import pytest
-
-            pytest.skip(
-                "Batch consistency test skipped for diffusion models due to stochastic nature"
-            )
-
-        # Handle other models normally
-        single_output = model(single_data)
-        batch_output = model(batch_data)
+        single_output = model(single_data, **(single_kwargs or {}))
+        batch_output = model(batch_data, **(batch_kwargs or {}))
 
         # Compare outputs - handle both arrays and dictionaries
         if isinstance(single_output, dict) and isinstance(batch_output, dict):
@@ -298,7 +295,7 @@ class DiffusionTestUtils:
                 # Generate default linear schedule for testing
                 betas = jnp.linspace(1e-4, 0.02, model.config.num_timesteps)
             else:
-                pytest.skip("Cannot access noise schedule for testing")
+                raise AssertionError("Cannot access noise schedule for testing")
 
         # Check basic properties
         assert betas.shape == (num_timesteps,), (
@@ -406,7 +403,7 @@ class DiffusionTestUtils:
             # Single step reverse
             x0_pred = model.p_sample(xt, timesteps)
         else:
-            pytest.skip("Model doesn't support reverse process testing")
+            raise AssertionError("Model does not support reverse process testing")
 
         # Check output properties
         assert x0_pred.shape == xt.shape, "Reverse process must preserve shape"
@@ -480,13 +477,13 @@ class VAETestUtils:
             if isinstance(output, dict) and "latents" in output:
                 latents = output["latents"]
             else:
-                pytest.skip("Cannot access encoder")
+                raise AssertionError("Cannot access encoder")
 
         # Test decoding
         if hasattr(model, "decode"):
             reconstructions = model.decode(latents)
         else:
-            pytest.skip("Cannot access decoder")
+            raise AssertionError("Cannot access decoder")
 
         # Check properties
         assert jnp.all(jnp.isfinite(latents)), "Latents must be finite"
