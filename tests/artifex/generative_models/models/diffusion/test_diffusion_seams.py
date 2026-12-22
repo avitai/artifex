@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, Literal
 
 import jax
@@ -1027,6 +1028,49 @@ def _step_inputs() -> tuple[jax.Array, jax.Array, jax.Array]:
     return model_output, x_t, jnp.array([0, 17, 53, 99], dtype=jnp.int32)
 
 
+def _assert_transformed_step_is_accurate(
+    step: Callable[[nnx.State, jax.Array, jax.Array], jax.Array],
+    state: nnx.State,
+    model_output: jax.Array,
+    x_t: jax.Array,
+    what: str,
+) -> None:
+    """Eager, jit and vmap meet the float64 step's forward-error bound; the gradient is finite.
+
+    Each sample is its own leaf, with its own reference norm and condition number, so a sample
+    at a large noise level cannot hide the error of another.
+    """
+    stacked = jnp.stack([model_output, 0.5 * model_output])
+    vmapped = jax.vmap(step, in_axes=(None, 0, None))(state, stacked, x_t)
+    results = {
+        "eager": (list(step(state, model_output, x_t)), model_output),
+        "jit": (list(jax.jit(step)(state, model_output, x_t)), model_output),
+        "vmap[0]": (list(vmapped[0]), stacked[0]),
+        "vmap[1]": (list(vmapped[1]), stacked[1]),
+    }
+    with jax.enable_x64(True):
+        state_64 = jax.tree.map(
+            lambda leaf: (
+                leaf.astype(jnp.float64) if jnp.issubdtype(leaf.dtype, jnp.floating) else leaf
+            ),
+            state,
+        )
+
+        def step_64(output: jax.Array, noisy: jax.Array) -> list[jax.Array]:
+            return list(step(state_64, output, noisy))
+
+        references = {}
+        for name, (_, output) in results.items():
+            inputs_64 = (output.astype(jnp.float64), x_t.astype(jnp.float64))
+            references[name] = (step_64(*inputs_64), mixed_condition_number(step_64, *inputs_64))
+    for name, (result, _) in results.items():
+        reference_64, kappa = references[name]
+        assert_forward_error(result, reference_64, condition=kappa, what=f"{name} {what}")
+
+    gradient = jax.grad(lambda output: jnp.sum(step(state, output, x_t) ** 2))(model_output)
+    assert bool(jnp.all(jnp.isfinite(gradient)))
+
+
 class TestCleanEstimateProjection:
     """``x0_projection`` maps the clean-signal estimate and the noise is re-derived from it."""
 
@@ -1110,45 +1154,36 @@ class TestCleanEstimateProjection:
         def step_mean(state_in: nnx.State, output: jax.Array, noisy: jax.Array) -> jax.Array:
             return nnx.merge(graphdef, state_in).p_mean_variance(output, noisy, t)["mean"]
 
-        stacked = jnp.stack([model_output, 0.5 * model_output])
-        results = {
-            "eager": (step_mean(state, model_output, x_t), model_output),
-            "jit": (jax.jit(step_mean)(state, model_output, x_t), model_output),
-            "vmap[0]": (
-                jax.vmap(step_mean, in_axes=(None, 0, None))(state, stacked, x_t)[0],
-                stacked[0],
-            ),
-            "vmap[1]": (
-                jax.vmap(step_mean, in_axes=(None, 0, None))(state, stacked, x_t)[1],
-                stacked[1],
-            ),
-        }
-        with jax.enable_x64(True):
-            state_64 = jax.tree.map(
-                lambda leaf: (
-                    leaf.astype(jnp.float64) if jnp.issubdtype(leaf.dtype, jnp.floating) else leaf
-                ),
-                state,
+        _assert_transformed_step_is_accurate(step_mean, state, model_output, x_t, "step mean")
+
+    @pytest.mark.parametrize("eta", [0.0, 1.0])
+    @pytest.mark.parametrize(
+        "projection",
+        [_UNIT_INTERVAL, DynamicThresholdConfig(percentile=95.0)],
+        ids=lambda projection: projection.projection_type,
+    )
+    def test_one_projected_ddim_step_under_jit_vmap_and_grad(
+        self, projection: StaticThresholdConfig | DynamicThresholdConfig, eta: float
+    ) -> None:
+        """A DDIM step from the projected x0 and its re-derived noise meets the float64 bound.
+
+        The steps include the jump to the clean sample (``t_prev = -1``) and steps from high
+        noise, where the x0 estimate divides by a small ``sqrt(alpha_bar)``. With ``eta = 1``
+        and no key, the step is its deterministic part.
+        """
+        model = _projected_ddpm("epsilon", projection)
+        model_output, x_t, t = _step_inputs()
+        step_pair = (t, jnp.array([-1, 0, 33, 79], dtype=jnp.int32))
+        graphdef, state = nnx.split(model)
+
+        def ddim_step(state_in: nnx.State, output: jax.Array, noisy: jax.Array) -> jax.Array:
+            return nnx.merge(graphdef, state_in)._ddim_step_from_key(
+                noisy, step_pair, output, eta=eta, step_key=None
             )
 
-            def step_mean_64(output: jax.Array, noisy: jax.Array) -> jax.Array:
-                return step_mean(state_64, output, noisy)
-
-            references = {}
-            for name, (_, output) in results.items():
-                inputs_64 = (output.astype(jnp.float64), x_t.astype(jnp.float64))
-                references[name] = (
-                    step_mean_64(*inputs_64),
-                    mixed_condition_number(step_mean_64, *inputs_64),
-                )
-        for name, (result, _) in results.items():
-            reference_64, kappa = references[name]
-            assert_forward_error(result, reference_64, condition=kappa, what=f"{name} step mean")
-
-        gradient = jax.grad(lambda output: jnp.sum(step_mean(state, output, x_t) ** 2))(
-            model_output
+        _assert_transformed_step_is_accurate(
+            ddim_step, state, model_output, x_t, f"DDIM step (eta={eta})"
         )
-        assert bool(jnp.all(jnp.isfinite(gradient)))
 
     def test_latent_sampling_keeps_latents_outside_the_unit_interval(self) -> None:
         """An LDM step does not clip its latent estimate: at t = 0, x0 = 25 stays above 1."""
