@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import optax
 import pytest
 from flax import nnx
@@ -185,7 +186,7 @@ class TestGRPOAdvantageEstimators:
                 adv_64 = (r_in - jnp.mean(r_in))[:, None] * m_in
                 return -jnp.sum(adv_64 * m_in) / 8.0
 
-            ref_64 = _dr_ref(rewards_64, mask_64)
+            ref_64 = np.asarray(_dr_ref(rewards_64, mask_64))
             kappa = mixed_condition_number(_dr_ref, rewards_64, mask_64)
 
         assert_forward_error(loss_dr, ref_64, condition=kappa, what="Dr.GRPO constant-horizon loss")
@@ -324,7 +325,7 @@ class TestFlowGRPOSDEWindowAndTrainer:
             if step_idx == 0:
                 assert_forward_error(
                     std_k[0, 0],
-                    jnp.float64(0.7),
+                    np.float64(0.7),
                     condition=1.0,
                     what="step-0 std == 0.700 on 10-step uniform grid",
                 )
@@ -946,13 +947,13 @@ class TestFlowGRPOSDEWindowAndTrainer:
             )(x0)
             assert_forward_error(
                 nnx_jit_b.generation.outputs,
-                eager_b.generation.outputs.astype(jnp.float64),
+                np.asarray(eager_b.generation.outputs, dtype=np.float64),
                 condition=2.0,
                 what="nnx.jit concrete-grid rollout outputs",
             )
             assert_forward_error(
                 jax_jit_b.generation.outputs,
-                eager_b.generation.outputs.astype(jnp.float64),
+                np.asarray(eager_b.generation.outputs, dtype=np.float64),
                 condition=2.0,
                 what="jax.jit concrete-grid rollout outputs",
             )
