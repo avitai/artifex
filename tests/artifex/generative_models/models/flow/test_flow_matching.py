@@ -823,21 +823,24 @@ class TestFlowMatchingCleanEstimateProjection:
             assert bool(jnp.all(out_box >= -0.75 - 1e-12))
             assert bool(jnp.all(out_box <= 0.75 + 1e-12))
 
-            # Runtime CleanEstimateProjector receives (B,) t and sigma = 1 - t and enforces sum == 1.
-            seen_shapes: list[tuple[tuple[int, ...], tuple[int, ...]]] = []
+            # Runtime CleanEstimateProjector receives (B,) t, alpha = t and sigma = 1 - t
+            # (x_t = t x1 + (1 - t) x0) and enforces sum == 1.
+            seen_shapes: list[tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]] = []
 
             def hyperplane_proj(
                 x0: jax.Array,
                 *,
                 t: jax.Array | None = None,
+                alpha: jax.Array | None = None,
                 sigma: jax.Array | None = None,
             ) -> jax.Array:
-                assert t is not None and sigma is not None
-                seen_shapes.append((t.shape, sigma.shape))
-                # Verify sigma == 1 - t along the linear flow path: any discrepancy shifts
-                # target away from 1.0 and fails assert_forward_error below.
+                assert t is not None and alpha is not None and sigma is not None
+                seen_shapes.append((t.shape, alpha.shape, sigma.shape))
+                # Verify alpha == t and sigma == 1 - t along the linear flow path, the terminal
+                # projection included: any discrepancy shifts the target away from 1.0 and
+                # fails assert_forward_error below.
                 one = jnp.ones((), dtype=x0.dtype)
-                diff = jnp.max(jnp.abs(sigma - (one - t)))
+                diff = jnp.max(jnp.abs(sigma - (one - t))) + jnp.max(jnp.abs(alpha - t))
                 target = one + diff
                 shift = (jnp.sum(x0, axis=-1, keepdims=True) - target) / jnp.asarray(
                     x0.shape[-1], dtype=x0.dtype
@@ -845,7 +848,7 @@ class TestFlowMatchingCleanEstimateProjection:
                 return x0 - shift
 
             out_hp = model.integrate(x_init, x0_projection=hyperplane_proj)
-            assert seen_shapes and all(s == ((2,), (2,)) for s in seen_shapes)
+            assert seen_shapes and all(s == ((2,), (2,), (2,)) for s in seen_shapes)
             assert_forward_error(
                 jnp.sum(out_hp, axis=-1),
                 jnp.ones((2,), dtype=jnp.float64),
@@ -879,7 +882,7 @@ class TestFlowMatchingCleanEstimateProjection:
                 _ConstNoiseBackbone(),
             )
             z0 = jnp.zeros((1, 2), dtype=jnp.float64)
-            id_proj = lambda x0, *, t=None, sigma=None: x0
+            id_proj = lambda x0, *, t=None, alpha=None, sigma=None: x0
             out_1_fwd = noise_model.integrate(z0, x0_projection=id_proj)
             out_1_rev = noise_model.integrate(z0, reverse=True, x0_projection=id_proj)
             assert_forward_error(

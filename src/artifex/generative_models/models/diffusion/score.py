@@ -220,7 +220,8 @@ class ScoreDiffusionModel(DiffusionModel):
         """Apply the active ``x0_projection`` to the score through its Tweedie estimate.
 
         For the variance-exploding process the clean-signal estimate is
-        ``x0 = x + sigma**2 score``, so the projected score is ``(P(x0) - x) / sigma**2``.
+        ``x0 = x + sigma**2 score``, so the projected score is ``(P(x0) - x) / sigma**2``; the
+        projector gets ``alpha = 1`` with the step's ``sigma``.
         """
         projection = self.config.x0_projection if x0_projection is None else x0_projection
         if projection is None:
@@ -231,6 +232,7 @@ class ScoreDiffusionModel(DiffusionModel):
             x + sigma_squared * score,
             projection,
             t=t,
+            alpha=jnp.ones_like(sigma),
             sigma=sigma,
         )
         return (clean - x) / sigma_squared

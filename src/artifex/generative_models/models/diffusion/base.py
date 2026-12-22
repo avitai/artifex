@@ -449,7 +449,8 @@ class DiffusionModel(GenerativeModel):
         """Map backbone output to the ``(pred_x_start, pred_noise)`` a sampling step uses.
 
         An optional call-time ``x0_projection`` overrides ``self.config.x0_projection`` to
-        project the clean-signal estimate (passing ``t`` and ``sigma`` to runtime
+        project the clean-signal estimate (passing ``t``, ``alpha = sqrt_alphas_cumprod[t]`` and
+        ``sigma = sqrt_one_minus_alphas_cumprod[t]`` to runtime
         :class:`CleanEstimateProjector` callables), and the noise is re-derived from the
         projected estimate so the pair satisfies
         ``x_t = sqrt(alpha_bar) x_0 + sqrt(1 - alpha_bar) eps``.
@@ -458,8 +459,14 @@ class DiffusionModel(GenerativeModel):
         active_projection = self.config.x0_projection if x0_projection is None else x0_projection
         if active_projection is None:
             return pred_x_start, pred_noise
-        sigma = self.sqrt_one_minus_alphas_cumprod[jnp.asarray(t, dtype=jnp.int32)]
-        projected = project_clean_estimate(pred_x_start, active_projection, t=t, sigma=sigma)
+        index = jnp.asarray(t, dtype=jnp.int32)
+        projected = project_clean_estimate(
+            pred_x_start,
+            active_projection,
+            t=t,
+            alpha=self.sqrt_alphas_cumprod[index],
+            sigma=self.sqrt_one_minus_alphas_cumprod[index],
+        )
         return projected, self.predict_noise_from_start(x_t, t, projected)
 
     def q_posterior_mean_variance(

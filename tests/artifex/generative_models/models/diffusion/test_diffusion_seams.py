@@ -1183,6 +1183,94 @@ class TestCleanEstimateProjection:
             kappa = mixed_condition_number(_projected_64, *inputs_64)
         assert_forward_error(projected, reference_64, condition=kappa, what="projected score")
 
+    def test_each_sampler_gives_its_projector_the_scales_of_the_step(self) -> None:
+        """A projector reads ``alpha`` and ``sigma`` of ``x_t = alpha x0 + sigma eps``.
+
+        Each value comes from the sampler's own table, never from the other scale: on the
+        variance-preserving schedule ``alpha`` is ``sqrt_alphas_cumprod[t]``, not
+        ``sqrt(1 - sigma**2)``, which cancels as ``alpha`` goes to 0. The variance-exploding
+        samplers have ``alpha = 1``.
+        """
+        seen: list[tuple[np.ndarray | None, np.ndarray, np.ndarray]] = []
+
+        def _record(t: Any, alpha: Any, sigma: Any) -> None:
+            seen.append(
+                (None if t is None else np.asarray(t), np.asarray(alpha), np.asarray(sigma))
+            )
+
+        def recorder(
+            x0: jax.Array,
+            *,
+            t: jax.Array | None = None,
+            alpha: jax.Array | None = None,
+            sigma: jax.Array | None = None,
+        ) -> jax.Array:
+            jax.debug.callback(_record, t, alpha, sigma)
+            return x0
+
+        ddpm = DDPMModel(
+            DDPMConfig(
+                name="ddpm_scales",
+                backbone=None,
+                noise_schedule=_schedule_config(num_timesteps=6),
+                input_shape=(4, 3),
+                prediction_type="epsilon",
+            ),
+            rngs=nnx.Rngs(0),
+            backbone=_ConstantBackbone(0.5),
+        )
+        signal = np.asarray(ddpm.sqrt_alphas_cumprod)
+        noise = np.asarray(ddpm.sqrt_one_minus_alphas_cumprod)
+        for scheduler, steps in (("ddpm", None), ("ddim", 3)):
+            seen.clear()
+            jax.block_until_ready(
+                ddpm.sample(
+                    2, scheduler=scheduler, steps=steps, rngs=nnx.Rngs(1), x0_projection=recorder
+                )
+            )
+            assert len(seen) == (6 if steps is None else steps)
+            for t, alpha, sigma in seen:
+                assert t is not None and alpha.shape == sigma.shape == t.shape == (2,)
+                np.testing.assert_array_equal(alpha, signal[t])
+                np.testing.assert_array_equal(sigma, noise[t])
+
+        seen.clear()
+        score_model = ScoreDiffusionModel(
+            ScoreDiffusionConfig(
+                name="score_scales",
+                backbone=None,
+                noise_schedule=_schedule_config(num_timesteps=8),
+                input_shape=(4, 3),
+            ),
+            rngs=nnx.Rngs(2),
+            backbone=_ConstantBackbone(0.0),
+        )
+        jax.block_until_ready(
+            score_model.sample(2, rngs=nnx.Rngs(3), num_steps=4, x0_projection=recorder)
+        )
+        assert seen
+        for _, alpha, sigma in seen:
+            assert alpha.dtype == sigma.dtype and alpha.shape == sigma.shape
+            np.testing.assert_array_equal(alpha, np.ones_like(sigma))
+
+        seen.clear()
+        consistency = ConsistencyModel(
+            _ConstantBackbone(0.5), ConsistencyConfig(sigma_min=0.01, sigma_max=1.0)
+        )
+        jax.block_until_ready(
+            consistency.sample(2, shape=(4, 3), key=jax.random.key(5), x0_projection=recorder)
+        )
+        assert seen
+        for _, alpha, sigma in seen:
+            assert alpha.dtype == sigma.dtype and alpha.shape == sigma.shape
+            np.testing.assert_array_equal(alpha, np.ones_like(sigma))
+
+        seen.clear()
+        scheduler = DDPMScheduler(num_train_timesteps=10)
+        scheduler.step(jnp.zeros((2, 4, 3)), 3, jnp.zeros((2, 4, 3)), x0_projection=recorder)
+        [(_, alpha, _)] = seen
+        np.testing.assert_array_equal(alpha, jnp.sqrt(scheduler.alphas_cumprod[3]))
+
     def test_call_time_clean_estimate_projector_receives_t_and_sigma_across_samplers(self) -> None:
         """Call-time CleanEstimateProjector overrides config and receives matching-shape (t, sigma)."""
         seen_shapes: list[tuple[tuple[int, ...], tuple[int, ...]]] = []
@@ -1191,6 +1279,7 @@ class TestCleanEstimateProjection:
             x0: jax.Array,
             *,
             t: jax.Array | None = None,
+            alpha: jax.Array | None = None,
             sigma: jax.Array | None = None,
         ) -> jax.Array:
             assert sigma is not None
@@ -1337,10 +1426,11 @@ class TestCleanEstimateProjection:
             x0: jax.Array,
             *,
             t: jax.Array | None = None,
+            alpha: jax.Array | None = None,
             sigma: jax.Array | None = None,
         ) -> jax.Array:
-            assert t is not None and sigma is not None
-            assert t.shape == sigma.shape == ()
+            assert t is not None and alpha is not None and sigma is not None
+            assert t.shape == alpha.shape == sigma.shape == ()
             pipe_seen.append((tuple(t.shape), tuple(sigma.shape)))
             return jnp.clip(x0, -0.5, 0.5)
 

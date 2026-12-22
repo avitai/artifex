@@ -28,11 +28,16 @@ from artifex.generative_models.core.configuration.projection_config import (
 class CleanEstimateProjector(Protocol):
     """Runtime protocol for projecting clean-signal estimates ``x0`` during sampling.
 
-    Accepts optional diffusion timestep ``t`` and noise scale ``sigma`` so projectors can
-    implement annealed or schedule-aware projections cleanly under ``jax.jit`` and ``jax.vmap``.
-    When both ``t`` and ``sigma`` are provided by a sampler, they share the same leading
-    batch shape ``(B,)`` (or scalar ``()`` for single-step schedulers) rather than being
-    pre-broadcast to ``x0.shape``.
+    A sampler passes the context of its step so projectors can implement annealed or
+    schedule-aware projections under ``jax.jit`` and ``jax.vmap``: the timestep ``t`` and the
+    two scales of ``x_t = alpha * x0 + sigma * eps``, the signal scale ``alpha`` and the noise
+    scale ``sigma``. Each scale comes from the sampler's own table, so a projector never needs
+    to recompute one from the other (``sqrt(1 - sigma**2)`` cancels as ``alpha`` goes to 0).
+    The variance-preserving samplers pass ``sqrt_alphas_cumprod[t]`` and
+    ``sqrt_one_minus_alphas_cumprod[t]``, the variance-exploding ones ``alpha = 1``, and flow
+    matching ``alpha = t`` and ``sigma = 1 - t``. The values a sampler provides share one
+    leading batch shape ``(B,)`` (or scalar ``()`` for single-step schedulers) rather than
+    being broadcast to ``x0.shape``; a value the sampler does not define is ``None``.
     """
 
     def __call__(
@@ -40,6 +45,7 @@ class CleanEstimateProjector(Protocol):
         x0: jax.Array,
         *,
         t: jax.Array | None = None,
+        alpha: jax.Array | None = None,
         sigma: jax.Array | None = None,
     ) -> jax.Array:
         """Project clean-signal estimate ``x0`` onto a feasible set."""
@@ -51,6 +57,7 @@ def project_clean_estimate(
     projection: CleanEstimateProjection | CleanEstimateProjector,
     *,
     t: jax.Array | None = None,
+    alpha: jax.Array | None = None,
     sigma: jax.Array | None = None,
 ) -> jax.Array:
     """Project a batch of clean-signal estimates.
@@ -60,6 +67,7 @@ def project_clean_estimate(
         projection: Declarative :data:`CleanEstimateProjection` config or a runtime
             :class:`CleanEstimateProjector` callable.
         t: Optional diffusion timestep array forwarded to callable projectors.
+        alpha: Optional signal scale array forwarded to callable projectors.
         sigma: Optional noise scale array forwarded to callable projectors.
 
     Returns:
@@ -67,7 +75,7 @@ def project_clean_estimate(
         its percentile in float32 or wider.
     """
     if callable(projection):
-        return projection(x0, t=t, sigma=sigma)
+        return projection(x0, t=t, alpha=alpha, sigma=sigma)
     if isinstance(projection, StaticThresholdConfig):
         lo = jnp.asarray(projection.min_value, dtype=x0.dtype)
         hi = jnp.asarray(projection.max_value, dtype=x0.dtype)
