@@ -16,7 +16,6 @@ from artifex.generative_models.core.configuration import (
     AugmentationExtensionConfig,
     BoxConstraintConfig,
     CallbackExtensionConfig,
-    ConstrainedSamplingConfig,
     ConstraintExtensionConfig,
     EvaluationExtensionConfig,
     ExtensionConfig,
@@ -29,7 +28,6 @@ from artifex.generative_models.core.configuration import (
     ProteinExtensionConfig,
     ProteinExtensionsConfig,
     ProteinMixinConfig,
-    SamplingExtensionConfig,
     TextEmbeddingConfig,
 )
 
@@ -233,26 +231,6 @@ class TestAugmentationExtensionConfig:
 
         config_one = AugmentationExtensionConfig(name="test", probability=1.0)
         assert config_one.probability == 1.0
-
-
-# =============================================================================
-# SamplingExtensionConfig Tests
-# =============================================================================
-
-
-class TestSamplingExtensionConfig:
-    """Tests for SamplingExtensionConfig class."""
-
-    def test_create_with_defaults(self):
-        """Test creating SamplingExtensionConfig with default values."""
-        config = SamplingExtensionConfig(name="sampling")
-
-        assert config.temperature == 1.0
-
-    def test_negative_temperature_raises_error(self):
-        """Test that negative temperature raises ValueError."""
-        with pytest.raises(ValueError, match="temperature must be non-negative"):
-            SamplingExtensionConfig(name="test", temperature=-0.5)
 
 
 # =============================================================================
@@ -617,31 +595,6 @@ class TestTextEmbeddingConfig:
 
         with pytest.raises(ValueError, match="dropout_rate"):
             TextEmbeddingConfig(name="test", dropout_rate=1.5)
-
-
-# =============================================================================
-# ConstrainedSamplingConfig Tests
-# =============================================================================
-
-
-class TestConstrainedSamplingConfig:
-    """Tests for ConstrainedSamplingConfig class."""
-
-    def test_create_with_defaults(self):
-        """Test creating ConstrainedSamplingConfig with default values."""
-        config = ConstrainedSamplingConfig(name="constrained")
-
-        assert config.constraint_weight == 1.0
-        assert config.projection_steps == 1
-        assert config.use_gradient_guidance is False
-
-    def test_validation(self):
-        """Test parameter validation."""
-        with pytest.raises(ValueError, match="constraint_weight must be non-negative"):
-            ConstrainedSamplingConfig(name="test", constraint_weight=-1.0)
-
-        with pytest.raises(ValueError, match="projection_steps must be non-negative"):
-            ConstrainedSamplingConfig(name="test", projection_steps=-1)
 
 
 # =============================================================================

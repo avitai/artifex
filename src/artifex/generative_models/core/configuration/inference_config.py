@@ -59,13 +59,12 @@ class DiffusionInferenceConfig(InferenceConfig):
     """Configuration for diffusion model inference.
 
     Extends InferenceConfig with diffusion-specific sampling parameters
-    such as sampler type, timesteps, temperature, and classifier guidance.
+    such as sampler type, timesteps, temperature, and the guidance scale.
 
     Attributes:
         sampler: Sampling algorithm (ddpm, ddim, etc.)
         timesteps: Number of timesteps for sampling (must be positive)
         temperature: Temperature for sampling / noise scale (must be non-negative)
-        sample_with_classifier_guidance: Whether to use classifier guidance
         guidance_scale: Scale for classifier-free guidance (must be non-negative)
         save_intermediate_steps: Whether to save intermediate denoising steps
         intermediate_step_interval: Interval for saving intermediate steps (must be positive)
@@ -75,7 +74,6 @@ class DiffusionInferenceConfig(InferenceConfig):
     sampler: str = "ddpm"
     timesteps: int = 1000
     temperature: float = 1.0
-    sample_with_classifier_guidance: bool = False
     guidance_scale: float = 7.5
     save_intermediate_steps: bool = False
     intermediate_step_interval: int = 50

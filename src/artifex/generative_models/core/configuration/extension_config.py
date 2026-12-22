@@ -139,20 +139,11 @@ class AugmentationExtensionConfig(ExtensionConfig):
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class SamplingExtensionConfig(ExtensionConfig):
-    """Configuration for sampling extensions.
-
-    Sampling extensions modify the generation/sampling process.
-
-    Attributes:
-        temperature: Sampling temperature (default: 1.0).
-    """
-
-    temperature: float = 1.0
+    """Configuration for sampling extensions, which act on a sampler's draw."""
 
     def __post_init__(self) -> None:
         """Validate sampling extension configuration."""
         super(SamplingExtensionConfig, self).__post_init__()
-        validate_non_negative_float(self.temperature, "temperature")
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -528,28 +519,6 @@ class TextEmbeddingConfig(ExtensionConfig):
 # =============================================================================
 # Sampling Extension Configurations
 # =============================================================================
-
-
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
-class ConstrainedSamplingConfig(SamplingExtensionConfig):
-    """Configuration for constrained sampling.
-
-    Attributes:
-        constraint_weight: Weight for constraint enforcement during sampling.
-        projection_steps: Number of projection steps per sampling step.
-        use_gradient_guidance: Whether to use gradient-based guidance.
-    """
-
-    constraint_weight: float = 1.0
-    projection_steps: int = 1
-    use_gradient_guidance: bool = False
-
-    def __post_init__(self) -> None:
-        """Validate constrained sampling configuration."""
-        super(ConstrainedSamplingConfig, self).__post_init__()
-        validate_non_negative_float(self.constraint_weight, "constraint_weight")
-        if self.projection_steps < 0:
-            raise ValueError(f"projection_steps must be non-negative, got {self.projection_steps}")
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
