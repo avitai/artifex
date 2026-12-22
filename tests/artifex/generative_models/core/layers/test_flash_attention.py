@@ -870,3 +870,128 @@ class TestPairBiasedCudnnPrepAndChunkedAttention:
         )
         assert dense.shape == (2, 4, 4, 2, 8)
         assert jnp.allclose(dense, chunked, rtol=1e-5, atol=1e-5)
+
+    def test_strict_dtype_promotion_and_factored_pair_bias_avoids_cubic_tiling(self) -> None:
+        """bf16/fp32/fp64 work under strict promotion and (B, 1, H, N, N) avoids O(B*H*N^3) tiling."""
+        from artifex.generative_models.core.layers.flash_attention import (
+            _dispatch_cudnn_attention,
+            chunked_dot_product_attention,
+            ChunkedAttentionConfig,
+        )
+
+        with jax.enable_x64(True), jax.numpy_dtype_promotion("strict"), jax.debug_nans(True):
+            for dt in (jnp.bfloat16, jnp.float32, jnp.float64):
+                keys = jax.random.split(jax.random.key(123), 4)
+                q = jax.random.normal(keys[0], (2, 8, 8, 2, 8), dtype=dt)
+                k = jax.random.normal(keys[1], (2, 8, 8, 2, 8), dtype=dt)
+                v = jax.random.normal(keys[2], (2, 8, 8, 2, 8), dtype=dt)
+                bias = jax.random.normal(keys[3], (2, 1, 2, 8, 8), dtype=dt)
+                mask = jnp.ones((2, 8, 1, 1, 8), dtype=bool)
+                cfg = ChunkedAttentionConfig(
+                    precision=jax.lax.Precision.HIGHEST,
+                    query_chunk_size=4,
+                    key_chunk_size=4,
+                )
+                out_chunked = chunked_dot_product_attention(
+                    (q, k, v), bias=bias, mask=mask, config=cfg
+                )
+                out_flash = flash_dot_product_attention(
+                    q,
+                    k,
+                    v,
+                    bias=bias,
+                    mask=mask,
+                    deterministic=True,
+                    precision=jax.lax.Precision.HIGHEST,
+                )
+                assert out_chunked.dtype == dt
+                assert out_flash.dtype == dt
+                assert bool(jnp.all(jnp.isfinite(out_chunked)))
+                assert bool(jnp.all(jnp.isfinite(out_flash)))
+                tol = 5e-2 if dt == jnp.bfloat16 else (1e-5 if dt == jnp.float32 else 1e-12)
+                assert jnp.allclose(
+                    out_flash.astype(jnp.float64),
+                    out_chunked.astype(jnp.float64),
+                    rtol=tol,
+                    atol=tol,
+                )
+
+                # Verify jit(grad(...)) succeeds under strict promotion for bf16/fp32/fp64.
+                g_flash = jax.jit(
+                    jax.grad(
+                        lambda qq, kk, vv, bb: jnp.sum(
+                            flash_dot_product_attention(
+                                qq,
+                                kk,
+                                vv,
+                                bias=bb,
+                                mask=mask,
+                                deterministic=True,
+                                precision=jax.lax.Precision.HIGHEST,
+                            )
+                            ** 2
+                        ),
+                        argnums=(0, 1, 2, 3),
+                    )
+                )(q, k, v, bias)
+                assert all(bool(jnp.all(jnp.isfinite(g))) for g in g_flash)
+
+            # Verify int32 query_seq_lengths / key_value_seq_lengths under x64 + strict.
+            q4 = jnp.ones((2, 6, 2, 8), dtype=jnp.float32)
+            out_padded = flash_dot_product_attention(
+                q4,
+                q4,
+                q4,
+                query_seq_lengths=jnp.array([4, 6], dtype=jnp.int32),
+                key_value_seq_lengths=jnp.array([5, 6], dtype=jnp.int32),
+                deterministic=True,
+            )
+            assert out_padded.shape == q4.shape
+            assert bool(jnp.all(jnp.isfinite(out_padded)))
+
+            # Verify jaxpr never materializes an O(B * N * H * N * N) tiled bias for B=2, N=16, H=4.
+            b_sz, n_len, n_heads, d_head = 2, 16, 4, 8
+            q32 = jnp.ones((b_sz, n_len, n_len, n_heads, d_head), dtype=jnp.float32)
+            k32 = jnp.ones((b_sz, n_len, n_len, n_heads, d_head), dtype=jnp.float32)
+            v32 = jnp.ones((b_sz, n_len, n_len, n_heads, d_head), dtype=jnp.float32)
+            bias32 = jnp.ones((b_sz, 1, n_heads, n_len, n_len), dtype=jnp.float32)
+            cfg_tile = ChunkedAttentionConfig(query_chunk_size=8, key_chunk_size=8)
+            jaxpr_chunked = jax.make_jaxpr(
+                lambda qq, kk, vv, bb: chunked_dot_product_attention(
+                    (qq, kk, vv), bias=bb, config=cfg_tile
+                )
+            )(q32, k32, v32, bias32)
+            cubic_bias_size = b_sz * n_len * n_heads * n_len * n_len
+            max_out_size = max(
+                (
+                    v_.aval.size
+                    for eqn in jaxpr_chunked.eqns
+                    for v_ in eqn.outvars
+                    if hasattr(v_.aval, "size")
+                ),
+                default=0,
+            )
+            assert max_out_size < cubic_bias_size
+
+            # Verify cuDNN factored-axis dispatch peels via lax.map (not vmap) so each slice sees (1, H, N, N).
+            seen_bias_shapes: list[tuple[int, ...]] = []
+            orig_dpa = jax.nn.dot_product_attention
+
+            def _fake_cudnn(qq, kk, vv, *, bias=None, mask=None, implementation=None, **kw):
+                assert implementation == "cudnn"
+                if bias is not None:
+                    seen_bias_shapes.append(tuple(bias.shape))
+                return orig_dpa(qq, kk, vv, bias=bias, mask=mask, implementation="xla", **kw)
+
+            monkeypatch = pytest.MonkeyPatch()
+            try:
+                monkeypatch.setattr(jax.nn, "dot_product_attention", _fake_cudnn)
+                q_bf = q32.astype(jnp.bfloat16)
+                k_bf = k32.astype(jnp.bfloat16)
+                v_bf = v32.astype(jnp.bfloat16)
+                b_bf = bias32.astype(jnp.bfloat16)
+                out_cudnn = _dispatch_cudnn_attention((q_bf, k_bf, v_bf), b_bf, None, kwargs={})
+                assert out_cudnn.shape == q_bf.shape
+                assert seen_bias_shapes == [(1, n_heads, n_len, n_len)]
+            finally:
+                monkeypatch.undo()

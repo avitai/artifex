@@ -59,7 +59,7 @@ def _sequence_length_mask(
     max_length: int,
 ) -> Array:
     """Build a ``[batch, length]`` validity mask from per-example lengths."""
-    return jnp.arange(max_length)[None, :] < lengths[:, None]
+    return jnp.arange(max_length, dtype=lengths.dtype)[None, :] < lengths[:, None]
 
 
 def _padding_mask(
@@ -135,7 +135,84 @@ def _resolve_causal(is_causal: bool, query_length: int, key_length: int) -> bool
 
 def _is_wider_than_float32(dtype: Dtype) -> bool:
     """Whether ``jax.nn.dot_product_attention``'s float32 softmax would lose precision."""
-    return jnp.promote_types(dtype, jnp.float32) != jnp.float32
+    with jax.numpy_dtype_promotion("standard"):
+        return jnp.promote_types(dtype, jnp.float32) != jnp.float32
+
+
+def _uses_flax_weights_path(compute_dtype: Dtype) -> bool:
+    """Whether XLA attention must bypass ``jax.nn.dot_product_attention`` via Flax weights.
+
+    Required for dtypes wider than ``float32`` (to keep ``float64`` softmax) and for narrow
+    dtypes (``bfloat16``/``float16``) under ``jax_numpy_dtype_promotion="strict"``, where
+    JAX's XLA ``dot_product_attention`` reverse-mode transpose lowers a mixed ``(f32, bf16)``
+    ``dot_general`` that raises ``TypePromotionError`` during outer ``jit(grad(...))``.
+    """
+    if _is_wider_than_float32(compute_dtype):
+        return True
+    return jax.config.jax_numpy_dtype_promotion == "strict" and compute_dtype != jnp.float32
+
+
+def _pad_leading_to_batch(tensor: Array, batch_ndim: int) -> Array:
+    """Left-pad a bias/mask tensor with size-1 leading axes up to ``batch_ndim + 3``."""
+    target_ndim = batch_ndim + 3
+    if tensor.ndim >= target_ndim:
+        return tensor
+    return tensor.reshape((1,) * (target_ndim - tensor.ndim) + tensor.shape)
+
+
+def _factored_axis_for_tensor(
+    tensor: Array | None,
+    batch_shape: tuple[int, ...],
+) -> int | None:
+    """Return a shared non-unit leading axis when ``tensor`` broadcasts another batch axis."""
+    n_lead = len(batch_shape)
+    if tensor is None or tensor.ndim > n_lead + 3:
+        return None
+    lead = _pad_leading_to_batch(tensor, n_lead).shape[:-3]
+    pairs = tuple(zip(lead, batch_shape, strict=True))
+    if not any(d == 1 < b for d, b in pairs):
+        return None
+    return next((ax for ax, (d, b) in enumerate(pairs) if d == b > 1), None)
+
+
+def _first_factored_batch_axis(
+    batch_shape: tuple[int, ...],
+    bias: Array | None,
+    mask: Array | None,
+) -> int | None:
+    """Return a leading batch axis whose peeling avoids ``O(B*N*H*Q*K)`` bias tiling."""
+    if len(batch_shape) < 2:
+        return None
+    bias_axis = _factored_axis_for_tensor(bias, batch_shape)
+    return bias_axis if bias_axis is not None else _factored_axis_for_tensor(mask, batch_shape)
+
+
+def _resolve_chunked_qkv_dtypes(
+    qkv: tuple[Array, Array, Array],
+) -> tuple[Array, Array, Array, Dtype, Dtype]:
+    """Promote Q/K/V dtypes and float32+ accumulation dtype under strict promotion."""
+    query, key, value = qkv
+    with jax.numpy_dtype_promotion("standard"):
+        compute_dtype = jnp.result_type(query.dtype, key.dtype, value.dtype)
+        acc_dtype = jnp.promote_types(compute_dtype, jnp.float32)
+    q = query if query.dtype == compute_dtype else jnp.asarray(query, dtype=compute_dtype)
+    k = key if key.dtype == compute_dtype else jnp.asarray(key, dtype=compute_dtype)
+    v = value if value.dtype == compute_dtype else jnp.asarray(value, dtype=compute_dtype)
+    return q, k, v, compute_dtype, acc_dtype
+
+
+def _prepare_factored_operand(
+    tensor: Array | None,
+    batch_shape: tuple[int, ...],
+    axis: int,
+) -> tuple[Array | None, int | None]:
+    """Prepare ``bias`` or ``mask`` for mapping over ``axis`` without broadcasting it."""
+    if tensor is None:
+        return None, None
+    padded = _pad_leading_to_batch(tensor, len(batch_shape))
+    if padded.shape[axis] == batch_shape[axis]:
+        return padded, axis
+    return jnp.squeeze(padded, axis=axis), None
 
 
 def _contract_with_values(weights: Array, value: Array, precision: PrecisionLike) -> Array:
@@ -548,15 +625,20 @@ def chunked_dot_product_attention(
         Attention output of shape ``(*B, T, H_q, D_v)``.
     """
     cfg = ChunkedAttentionConfig() if config is None else config
-    query, key, value = qkv
-
-    compute_dtype = jnp.result_type(query.dtype, key.dtype, value.dtype)
-    acc_dtype = jnp.promote_types(compute_dtype, jnp.float32)
-    q = jnp.asarray(query, dtype=compute_dtype)
-    k = jnp.asarray(key, dtype=compute_dtype)
-    v = jnp.asarray(value, dtype=compute_dtype)
+    q, k, v, compute_dtype, acc_dtype = _resolve_chunked_qkv_dtypes(qkv)
 
     batch_shape = q.shape[:-3]
+    factored_axis = _first_factored_batch_axis(batch_shape, bias, mask)
+    if factored_axis is not None:
+        b_op, b_axis = _prepare_factored_operand(bias, batch_shape, factored_axis)
+        m_op, m_axis = _prepare_factored_operand(mask, batch_shape, factored_axis)
+        return jax.vmap(
+            lambda qi, ki, vi, bi, mi: chunked_dot_product_attention(
+                (qi, ki, vi), bias=bi, mask=mi, config=cfg
+            ),
+            in_axes=(factored_axis, factored_axis, factored_axis, b_axis, m_axis),
+            out_axes=factored_axis,
+        )(q, k, v, b_op, m_op)
     flat_batch = 1
     for dim in batch_shape:
         flat_batch *= dim
@@ -641,7 +723,7 @@ def chunked_dot_product_attention(
         (acc_out, _, sum_out), _ = jax.lax.scan(
             step, init, (k_seq, v_seq, k_idx, b_k_scan, m_k_scan)
         )
-        denom = jnp.where(sum_out > 0.0, sum_out, jnp.ones_like(sum_out))
+        denom = jnp.where(sum_out > jnp.zeros((), dtype=acc_dtype), sum_out, jnp.ones_like(sum_out))
         return carry, (acc_out / jnp.swapaxes(denom, -1, -2)[..., None]).astype(compute_dtype)
 
     _, out_seq = jax.lax.scan(
@@ -684,15 +766,90 @@ def _dispatch_cudnn_attention(
 ) -> Array:
     """Run guarded cuDNN FlashAttention and restore original leading batch and query shapes."""
     query, key, value = qkv
+    batch_shape = query.shape[:-3]
+    has_seq_lens = (
+        kwargs.get("query_seq_lengths") is not None
+        or kwargs.get("key_value_seq_lengths") is not None
+    )
+    factored_axis = None if has_seq_lens else _first_factored_batch_axis(batch_shape, bias, mask)
+    if factored_axis is not None:
+        b_op, b_axis = _prepare_factored_operand(bias, batch_shape, factored_axis)
+        m_op, m_axis = _prepare_factored_operand(mask, batch_shape, factored_axis)
+        q_m = jnp.moveaxis(query, factored_axis, 0)
+        k_m = jnp.moveaxis(key, factored_axis, 0)
+        v_m = jnp.moveaxis(value, factored_axis, 0)
+        b_m = jnp.moveaxis(b_op, b_axis, 0) if (b_op is not None and b_axis is not None) else None
+        m_m = jnp.moveaxis(m_op, m_axis, 0) if (m_op is not None and m_axis is not None) else None
+        b_const = b_op if b_axis is None else None
+        m_const = m_op if m_axis is None else None
+
+        # Use lax.map rather than vmap: JAX's cuDNN dot_product_attention batcher
+        # reshapes batched bias to (B_total, H, T, S), which rejects (B, 1, H, T, S).
+        def _slice_cudnn(
+            item: tuple[Array, Array, Array, Array | None, Array | None],
+        ) -> Array:
+            qi, ki, vi, bi, mi = item
+            return _dispatch_cudnn_attention(
+                (qi, ki, vi),
+                bi if bi is not None else b_const,
+                mi if mi is not None else m_const,
+                kwargs=kwargs,
+            )
+
+        mapped = jax.lax.map(_slice_cudnn, (q_m, k_m, v_m, b_m, m_m))
+        return jnp.moveaxis(mapped, 0, factored_axis)
+
     q_c, k_c, v_c, b_c, m_c, batch_shape, orig_q_len = _prepare_cudnn_inputs(
         query, key, value, bias, mask
     )
-    out = jax.nn.dot_product_attention(
-        q_c, k_c, v_c, bias=b_c, mask=m_c, implementation="cudnn", **kwargs
-    )
+    with jax.numpy_dtype_promotion("standard"):
+        out = jax.nn.dot_product_attention(
+            q_c, k_c, v_c, bias=b_c, mask=m_c, implementation="cudnn", **kwargs
+        )
     return out[:, :orig_q_len, :, :].reshape(
         (*batch_shape, orig_q_len, query.shape[-2], value.shape[-1])
     )
+
+
+def _dispatch_xla_nnx_attention(
+    qkv: tuple[Array, Array, Array],
+    bias: Array | None,
+    mask: Array | None,
+    *,
+    kwargs: dict[str, Any],
+) -> Array:
+    """Run XLA ``nnx.dot_product_attention`` without tiling factored leading bias axes."""
+    query, key, value = qkv
+    batch_shape = query.shape[:-3]
+    stateless = kwargs["module"] is None and (
+        kwargs["deterministic"] or kwargs["dropout_rate"] == 0.0
+    )
+    factored_axis = _first_factored_batch_axis(batch_shape, bias, mask) if stateless else None
+    if factored_axis is not None:
+        b_op, b_axis = _prepare_factored_operand(bias, batch_shape, factored_axis)
+        m_op, m_axis = _prepare_factored_operand(mask, batch_shape, factored_axis)
+        return jax.vmap(
+            lambda qi, ki, vi, bi, mi: _dispatch_xla_nnx_attention(
+                (qi, ki, vi),
+                bi,
+                mi,
+                kwargs=kwargs,
+            ),
+            in_axes=(factored_axis, factored_axis, factored_axis, b_axis, m_axis),
+            out_axes=factored_axis,
+        )(query, key, value, b_op, m_op)
+    # Upstream jax._src.nn.functions._dot_product_attention_core calls unguarded
+    # jnp.promote_types(query.dtype, np.float32) (jax 0.12.1); inputs are already
+    # explicitly promoted above, so scope standard promotion around the upstream call.
+    with jax.numpy_dtype_promotion("standard"):
+        return _nnx_attention(
+            query,
+            key,
+            value,
+            _align_leading_batch(bias, batch_shape),
+            _align_leading_batch(mask, batch_shape),
+            **kwargs,
+        )
 
 
 def flash_dot_product_attention(
@@ -809,40 +966,40 @@ def flash_dot_product_attention(
     if scale is not None:
         query = query * jnp.asarray(scale * (query.shape[-1] ** 0.5), dtype=compute_dtype)
 
-    if _is_wider_than_float32(compute_dtype):
-        # flax's own weights path, whose softmax runs in the input dtype, instead of the
-        # jax.nn.dot_product_attention delegation, whose softmax runs in float32.
-        weights = dot_product_attention_weights(
-            query,
-            key,
-            bias,
-            mask,
-            broadcast_dropout,
-            dropout_rng,
-            dropout_rate,
-            deterministic,
-            compute_dtype,
-            precision,
-            module,
-            is_causal=is_causal,
-        )
+    if _uses_flax_weights_path(compute_dtype):
+        # flax's own weights path preserves float64 softmax and avoids JAX XLA's mixed
+        # (f32, bf16) transpose lowering error under jax_numpy_dtype_promotion="strict".
+        with jax.numpy_dtype_promotion("standard"):
+            weights = dot_product_attention_weights(
+                query,
+                key,
+                bias,
+                mask,
+                broadcast_dropout,
+                dropout_rng,
+                dropout_rate,
+                deterministic,
+                compute_dtype,
+                precision,
+                module,
+                is_causal=is_causal,
+            )
         return _contract_with_values(weights, value, precision)
 
-    batch_shape = query.shape[:-3]
-    return _nnx_attention(
-        query,
-        key,
-        value,
-        _align_leading_batch(bias, batch_shape),
-        _align_leading_batch(mask, batch_shape),
-        broadcast_dropout=broadcast_dropout,
-        dropout_rng=dropout_rng,
-        dropout_rate=dropout_rate,
-        deterministic=deterministic,
-        dtype=compute_dtype,
-        precision=precision,
-        module=module,
-        is_causal=is_causal,
+    return _dispatch_xla_nnx_attention(
+        (query, key, value),
+        bias,
+        mask,
+        kwargs={
+            "broadcast_dropout": broadcast_dropout,
+            "dropout_rng": dropout_rng,
+            "dropout_rate": dropout_rate,
+            "deterministic": deterministic,
+            "dtype": compute_dtype,
+            "precision": precision,
+            "module": module,
+            "is_causal": is_causal,
+        },
     )
 
 
