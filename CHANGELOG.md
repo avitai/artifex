@@ -11,12 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `artifex.generative_models.models.flow.flow_matching` and
-  `artifex.generative_models.core.sampling.sde`: added optional
+- `artifex.generative_models.models.flow.flow_matching`: added optional
   `x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None` support to
-  `FlowMatchingModel.integrate` (and forwarded from `FlowMatchingModel.sample`) and
-  `sde_sampling` (with optional `sigma_fn`), matching `DiffusionModel` projection semantics under
-  `jax.numpy_dtype_promotion("strict")` and `jax.debug_nans(True)`.
+  `FlowMatchingModel.integrate` (and forwarded from `FlowMatchingModel.sample`), projecting
+  clean-endpoint estimates under `jax.numpy_dtype_promotion("strict")` and `jax.debug_nans(True)`.
+- `artifex.generative_models.core.sampling.sde`: added optional
+  `state_projection: CleanEstimateProjection | CleanEstimateProjector | None = None` (with
+  optional `sigma_fn`) to `sde_sampling` for per-step SDE state projection under strict dtype
+  promotion and `jax.debug_nans(True)`.
 
 ### Fixed
 
