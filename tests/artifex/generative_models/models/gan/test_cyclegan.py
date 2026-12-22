@@ -47,18 +47,7 @@ def _discriminator_with_dropout() -> CycleGANDiscriminator:
 @pytest.mark.parametrize(
     "build",
     [
-        pytest.param(
-            _generator_with_dropout,
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason=(
-                    "R524 CycleGANGenerator.__call__ never applies its dropout"
-                    " (cyclegan.py:169-213), so the call-time dropout key changes nothing"
-                ),
-            ),
-            id="generator",
-        ),
+        pytest.param(_generator_with_dropout, id="generator"),
         pytest.param(_discriminator_with_dropout, id="discriminator"),
     ],
 )
@@ -87,6 +76,65 @@ def test_discriminator_training_call_without_dropout_keys_raises():
 
     with pytest.raises(ValueError, match="no `rngs` argument was provided to Dropout"):
         discriminator(x)
+
+
+def test_generator_training_call_without_dropout_keys_raises():
+    """A training call to a dropout generator must supply call-time dropout keys."""
+    generator = _generator_with_dropout()
+    generator.train()
+    x = jax.random.normal(jax.random.key(1), (2, *_DROPOUT_IMAGE))
+
+    with pytest.raises(ValueError, match="no `rngs` argument was provided to Dropout"):
+        generator(x)
+
+
+def test_generator_dropout_follows_call_time_key_in_cyclegan_objectives():
+    """CycleGAN's objectives forward dropout keys to generators configured with dropout."""
+    gen_a = CycleGANGeneratorConfig(
+        name="a_to_b",
+        latent_dim=0,
+        input_shape=_DROPOUT_IMAGE,
+        output_shape=_DROPOUT_IMAGE,
+        hidden_dims=(4, 8),
+        n_residual_blocks=1,
+        activation="relu",
+        batch_norm=False,
+        dropout_rate=0.5,
+    )
+    gen_b = CycleGANGeneratorConfig(
+        name="b_to_a",
+        latent_dim=0,
+        input_shape=_DROPOUT_IMAGE,
+        output_shape=_DROPOUT_IMAGE,
+        hidden_dims=(4, 8),
+        n_residual_blocks=1,
+        activation="relu",
+        batch_norm=False,
+        dropout_rate=0.5,
+    )
+    config = CycleGANConfig(
+        name="cyclegan_with_generator_dropout",
+        generator={"a_to_b": gen_a, "b_to_a": gen_b},
+        discriminator={
+            "disc_a": _patch_discriminator("disc_a", 0.0),
+            "disc_b": _patch_discriminator("disc_b", 0.0),
+        },
+        input_shape_a=_DROPOUT_IMAGE,
+        input_shape_b=_DROPOUT_IMAGE,
+    )
+    cyclegan = CycleGAN(config=config, rngs=nnx.Rngs(params=0, sample=1))
+    batch = {
+        "domain_a": jax.random.normal(jax.random.key(2), (2, *_DROPOUT_IMAGE)),
+        "domain_b": jax.random.normal(jax.random.key(3), (2, *_DROPOUT_IMAGE)),
+    }
+    cyclegan.train()
+
+    for objective in (cyclegan.discriminator_objective, cyclegan.generator_objective):
+        first = objective(batch, rngs=nnx.Rngs(dropout=0))["total_loss"]
+        assert first == objective(batch, rngs=nnx.Rngs(dropout=0))["total_loss"]
+        assert first != objective(batch, rngs=nnx.Rngs(dropout=1))["total_loss"]
+        with pytest.raises(ValueError, match="no `rngs` argument was provided to Dropout"):
+            objective(batch)
 
 
 def _patch_discriminator(name: str, dropout_rate: float) -> PatchGANDiscriminatorConfig:

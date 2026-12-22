@@ -168,10 +168,15 @@ class CycleGANGenerator(nnx.Module):
             nnx.Dropout(rate=self.dropout_rate) if self.dropout_rate > 0 else None
         )
 
+    def _apply_dropout(self, h: jax.Array, rngs: nnx.Rngs | None) -> jax.Array:
+        """Apply dropout when configured on the generator."""
+        return self.dropout(h, rngs=rngs) if self.dropout is not None else h
+
     def __call__(
         self,
         x: jax.Array,
-        **kwargs,
+        *,
+        rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Forward pass through generator.
 
@@ -179,7 +184,7 @@ class CycleGANGenerator(nnx.Module):
 
         Args:
             x: Input image tensor.
-            **kwargs: Additional keyword arguments for interface compatibility.
+            rngs: Dropout keys for this call; required to train with dropout.
 
         Returns:
             Generated output image.
@@ -197,9 +202,11 @@ class CycleGANGenerator(nnx.Module):
                 h = norm(h)  # Auto mode from model.train()/eval()
             h = self.activation(h)
 
-        # Residual blocks
+        # Residual blocks (with dropout when configured, matching Zhu et al. 2017)
         for block in self.residual_blocks:
-            h = block(h)
+            h = self._apply_dropout(block(h), rngs)
+        if not self.residual_blocks:
+            h = self._apply_dropout(h, rngs)
 
         # Upsampling
         for conv_transpose, norm in zip(self.upsample_layers, self.upsample_norms):
@@ -463,24 +470,27 @@ class CycleGAN(GenerativeModel):
         self,
         real_a: jax.Array,
         real_b: jax.Array,
+        *,
+        rngs: nnx.Rngs | None = None,
     ) -> tuple[jax.Array, jax.Array]:
         """Compute cycle consistency losses.
 
         Args:
             real_a: Real images from domain A.
             real_b: Real images from domain B.
+            rngs: Optional dropout keys forwarded to the generators.
 
         Returns:
             Tuple of (cycle_loss_a, cycle_loss_b).
         """
         # Forward cycle: A -> B -> A
-        fake_b = self.generator_a_to_b(real_a)
-        reconstructed_a = self.generator_b_to_a(fake_b)
+        fake_b = self.generator_a_to_b(real_a, rngs=rngs)
+        reconstructed_a = self.generator_b_to_a(fake_b, rngs=rngs)
         cycle_loss_a = mae_loss(reconstructed_a, real_a)
 
         # Backward cycle: B -> A -> B
-        fake_a = self.generator_b_to_a(real_b)
-        reconstructed_b = self.generator_a_to_b(fake_a)
+        fake_a = self.generator_b_to_a(real_b, rngs=rngs)
+        reconstructed_b = self.generator_a_to_b(fake_a, rngs=rngs)
         cycle_loss_b = mae_loss(reconstructed_b, real_b)
 
         return cycle_loss_a, cycle_loss_b
@@ -489,6 +499,8 @@ class CycleGAN(GenerativeModel):
         self,
         real_a: jax.Array,
         real_b: jax.Array,
+        *,
+        rngs: nnx.Rngs | None = None,
     ) -> tuple[jax.Array, jax.Array]:
         """Compute identity losses.
 
@@ -498,13 +510,14 @@ class CycleGAN(GenerativeModel):
         Args:
             real_a: Real images from domain A.
             real_b: Real images from domain B.
+            rngs: Optional dropout keys forwarded to the generators.
 
         Returns:
             Tuple of (identity_loss_a, identity_loss_b).
         """
         # Identity mappings
-        identity_a = self.generator_b_to_a(real_a)  # A should stay A
-        identity_b = self.generator_a_to_b(real_b)  # B should stay B
+        identity_a = self.generator_b_to_a(real_a, rngs=rngs)  # A should stay A
+        identity_b = self.generator_a_to_b(real_b, rngs=rngs)  # B should stay B
 
         identity_loss_a = mae_loss(identity_a, real_a)
         identity_loss_b = mae_loss(identity_b, real_b)
@@ -521,7 +534,8 @@ class CycleGAN(GenerativeModel):
 
         Args:
             batch: Real images under ``"domain_a"`` and ``"domain_b"``.
-            rngs: Dropout keys for the discriminators; required to train with dropout.
+            rngs: Dropout keys for the generators and discriminators; required to train
+                with dropout.
 
         Returns:
             ``total_loss`` and ``generator_loss`` (the same value), and its adversarial, cycle and
@@ -530,8 +544,8 @@ class CycleGAN(GenerativeModel):
         real_a = batch["domain_a"]
         real_b = batch["domain_b"]
 
-        fake_b = self.generator_a_to_b(real_a)
-        fake_a = self.generator_b_to_a(real_b)
+        fake_b = self.generator_a_to_b(real_a, rngs=rngs)
+        fake_a = self.generator_b_to_a(real_b, rngs=rngs)
 
         generator_a_to_b_loss = adversarial.generator_loss(
             self.discriminator_b(fake_b, rngs=rngs),
@@ -542,8 +556,8 @@ class CycleGAN(GenerativeModel):
             loss_type=self.loss_type,
         )
 
-        cycle_loss_a, cycle_loss_b = self.compute_cycle_loss(real_a, real_b)
-        identity_loss_a, identity_loss_b = self.compute_identity_loss(real_a, real_b)
+        cycle_loss_a, cycle_loss_b = self.compute_cycle_loss(real_a, real_b, rngs=rngs)
+        identity_loss_a, identity_loss_b = self.compute_identity_loss(real_a, real_b, rngs=rngs)
 
         cycle_loss = cycle_loss_a + cycle_loss_b
         identity_loss = identity_loss_a + identity_loss_b
@@ -572,7 +586,8 @@ class CycleGAN(GenerativeModel):
 
         Args:
             batch: Real images under ``"domain_a"`` and ``"domain_b"``.
-            rngs: Dropout keys for the discriminators; required to train with dropout.
+            rngs: Dropout keys for the generators and discriminators; required to train
+                with dropout.
 
         Returns:
             ``total_loss`` and ``discriminator_loss`` (the same value), and each discriminator's
@@ -581,8 +596,8 @@ class CycleGAN(GenerativeModel):
         real_a = batch["domain_a"]
         real_b = batch["domain_b"]
 
-        fake_b = jax.lax.stop_gradient(self.generator_a_to_b(real_a))
-        fake_a = jax.lax.stop_gradient(self.generator_b_to_a(real_b))
+        fake_b = jax.lax.stop_gradient(self.generator_a_to_b(real_a, rngs=rngs))
+        fake_a = jax.lax.stop_gradient(self.generator_b_to_a(real_b, rngs=rngs))
 
         discriminator_a_loss = adversarial.discriminator_loss(
             self.discriminator_a(real_a, rngs=rngs),
