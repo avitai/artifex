@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
+import pytest
 from flax import nnx
 
 from artifex.generative_models.core.layers import (
@@ -11,7 +12,9 @@ from artifex.generative_models.core.layers import (
     AdaLNConfig,
     AdaptiveLayerNormModulation,
     AdaptiveLayerNormModulationConfig,
+    call_strict_layer_norm,
     modulate,
+    StrictLayerNorm,
     SwiGLU,
     SwiGLUConfig,
 )
@@ -233,3 +236,91 @@ class TestConditioningStrictDtypePromotion:
                     assert bool(jnp.all(jnp.isfinite(z_e))) and bool(jnp.all(jnp.isfinite(z_j)))
                     g_ffn = nnx.grad(lambda m, a: jnp.sum(m(a) ** 2))(ffn, x)
                     assert all(bool(jnp.all(jnp.isfinite(leaf))) for leaf in jax.tree.leaves(g_ffn))
+
+    def test_strict_layer_norm_pure_strict_matches_two_pass_across_six_dtypes(self) -> None:
+        """Pure-strict StrictLayerNorm matches two-pass LayerNorm across all 6 dtypes."""
+        from substrax.testing.accuracy import assert_forward_error
+
+        with jax.enable_x64(True):
+            real_dtypes = (jnp.float16, jnp.bfloat16, jnp.float32, jnp.float64)
+            complex_dtypes = (jnp.complex64, jnp.complex128)
+            base_real = jax.random.normal(jax.random.key(41), (2, 4, 8), dtype=jnp.float64)
+            base_imag = jax.random.normal(jax.random.key(42), (2, 4, 8), dtype=jnp.float64)
+            mask = jnp.array([True, True, True, True, True, True, False, False])
+
+            for dt in (*real_dtypes, *complex_dtypes):
+                ln = nnx.LayerNorm(
+                    8,
+                    dtype=dt,
+                    param_dtype=jnp.float64 if dt in (jnp.float64, jnp.complex128) else jnp.float32,
+                    use_fast_variance=False,
+                    rngs=nnx.Rngs(5),
+                )
+                wrapped = StrictLayerNorm(ln)
+                x = (
+                    (base_real + 1j * base_imag).astype(dt)
+                    if dt in complex_dtypes
+                    else base_real.astype(dt)
+                )
+                with jax.numpy_dtype_promotion("standard"):
+                    ref_plain = ln(x)
+                    ref_masked = ln(x, mask=mask)
+
+                with (
+                    jax.numpy_dtype_promotion("strict"),
+                    jax.numpy_rank_promotion("raise"),
+                    jax.debug_nans(True),
+                    jax.debug_infs(True),
+                ):
+                    got_plain = nnx.jit(lambda m, a: m(a))(wrapped, x)
+                    got_masked = call_strict_layer_norm(ln, x, mask=mask)
+                    assert got_plain.dtype == dt
+                    assert got_masked.dtype == dt
+                    if dt in complex_dtypes:
+                        assert_forward_error(
+                            (jnp.real(got_plain), jnp.imag(got_plain)),
+                            (jnp.real(ref_plain), jnp.imag(ref_plain)),
+                            condition=5.0,
+                            what=f"StrictLayerNorm {dt}",
+                        )
+                        assert_forward_error(
+                            (jnp.real(got_masked), jnp.imag(got_masked)),
+                            (jnp.real(ref_masked), jnp.imag(ref_masked)),
+                            condition=5.0,
+                            what=f"StrictLayerNorm masked {dt}",
+                        )
+                    else:
+                        assert_forward_error(
+                            got_plain, ref_plain, condition=5.0, what=f"StrictLayerNorm {dt}"
+                        )
+                        assert_forward_error(
+                            got_masked,
+                            ref_masked,
+                            condition=5.0,
+                            what=f"StrictLayerNorm masked {dt}",
+                        )
+
+            # High-mean cancellation control: two-pass stays accurate in float32 even when
+            # wrapped nnx.LayerNorm was constructed with default use_fast_variance=True.
+            ln_default = nnx.LayerNorm(8, rngs=nnx.Rngs(6))
+            shifted = jnp.float32(1e4) + base_real.astype(jnp.float32)
+            with (
+                jax.numpy_dtype_promotion("strict"),
+                jax.debug_nans(True),
+                jax.debug_infs(True),
+            ):
+                out_shifted = StrictLayerNorm(ln_default)(shifted)
+                assert jnp.all(jnp.isfinite(out_shifted))
+                assert float(jnp.max(jnp.abs(jnp.std(out_shifted, axis=-1) - 1.0))) < 1e-2
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=jax.dtypes.TypePromotionError,
+        reason="Upstream Flax _compute_stats fails under strict promotion; avitai/artifex#139",
+    )
+    def test_upstream_flax_layernorm_supports_strict_dtype_promotion(self) -> None:
+        """Canary that XPASSes once upstream Flax supports LayerNorm under strict promotion."""
+        with jax.enable_x64(True), jax.numpy_dtype_promotion("strict"):
+            ln = nnx.LayerNorm(4, dtype=jnp.float64, param_dtype=jnp.float64, rngs=nnx.Rngs(0))
+            out = ln(jnp.ones((2, 4), dtype=jnp.float64))
+            assert out.dtype == jnp.float64

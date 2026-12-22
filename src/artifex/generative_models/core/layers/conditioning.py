@@ -13,13 +13,65 @@ Domain-agnostic transformer and diffusion building blocks:
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import jax
 import jax.numpy as jnp
 from flax import nnx
 from flax.typing import Dtype, PrecisionLike
-from substrax.math import promote_dtype
+from substrax.math import as_bool_mask, promote_dtype
+
+
+def _canonicalize_axes(ndim: int, axes: int | Sequence[int]) -> tuple[int, ...]:
+    """Normalize integer or sequence axes to non-negative indices in ``[0, ndim)``."""
+    raw = (axes,) if isinstance(axes, int) else tuple(axes)
+    return tuple(ax % ndim if ax < 0 else ax for ax in raw)
+
+
+def _stats_dtype(dtype: jnp.dtype) -> jnp.dtype:
+    """Return the accumulation dtype (at least float32/complex64) without implicit promotion."""
+    if jnp.issubdtype(dtype, jnp.complexfloating):
+        return jnp.dtype(jnp.complex128) if dtype == jnp.complex128 else jnp.dtype(jnp.complex64)
+    if dtype == jnp.float64:
+        return jnp.dtype(jnp.float64)
+    return jnp.dtype(jnp.float32)
+
+
+def _distributed_mean(
+    x: jax.Array,
+    axes: tuple[int, ...],
+    *,
+    mask: jax.Array | None,
+    axis_name: str | None,
+    axis_index_groups: object,
+) -> jax.Array:
+    """Compute mean over ``axes`` with optional mask and parallel ``lax.pmean``."""
+    mu = jnp.mean(x, axis=axes, where=mask)
+    if axis_name is None:
+        return mu
+    return jax.lax.pmean(mu, axis_name, axis_index_groups=axis_index_groups)
+
+
+def _abs_sq(x: jax.Array) -> jax.Array:
+    """Compute elementwise squared magnitude ``|x|^2`` for real or complex arrays."""
+    if jnp.iscomplexobj(x):
+        return jax.lax.square(jax.lax.real(x)) + jax.lax.square(jax.lax.imag(x))
+    return jax.lax.square(x)
+
+
+def _apply_affine(
+    y: jax.Array,
+    scale: jax.Array | None,
+    bias: jax.Array | None,
+    feature_shape: list[int],
+) -> jax.Array:
+    """Apply optional scale and bias with explicit dtype casts to match ``y.dtype``."""
+    if scale is not None:
+        y = y * scale.reshape(feature_shape).astype(y.dtype)
+    if bias is not None:
+        y = y + bias.reshape(feature_shape).astype(y.dtype)
+    return y
 
 
 def call_strict_layer_norm(
@@ -28,25 +80,58 @@ def call_strict_layer_norm(
     *,
     mask: jax.Array | None = None,
 ) -> jax.Array:
-    """Apply ``nnx.LayerNorm`` safely under ``jax.numpy_dtype_promotion('strict')``.
+    """Apply ``nnx.LayerNorm`` purely under ``jax.numpy_dtype_promotion('strict')``.
 
-    Upstream Flax 0.12.12 ``nnx.LayerNorm._compute_stats`` calls unguarded
-    ``jnp.promote_types(dtype, jnp.float32)`` for non-float32 inputs.
+    Workaround for upstream Flax 0.12.12 where ``nnx.LayerNorm._compute_stats`` calls
+    unguarded ``jnp.promote_types(dtype, jnp.float32)`` and ``_normalize`` relies on
+    implicit mixed-precision subtraction. Tracked for removal in ``avitai/artifex#139``.
+
+    Computes two-pass centered variance (equivalent to ``use_fast_variance=False``) in at
+    least ``float32`` (or ``complex64``) precision with explicit casts and zero promotion-mode
+    toggles, then casts the output back to the promoted layer dtype.
 
     Args:
-        norm: Flax NNX layer normalization module to invoke.
+        norm: Flax NNX layer normalization module whose parameters and configuration are used.
         x: Input tensor to normalize.
-        mask: Optional boolean mask forwarded to ``norm``.
+        mask: Optional mask indicating positions included in the mean and variance statistics.
 
     Returns:
         Normalized tensor with the same shape as ``x``.
     """
-    with jax.numpy_dtype_promotion("standard"):
-        return norm(x, mask=mask)
+    scale = norm.scale[...] if norm.scale is not None else None
+    bias = norm.bias[...] if norm.bias is not None else None
+    x_p, scale_p, bias_p = promote_dtype((x, scale, bias), dtype=norm.dtype)
+    reduction_axes = _canonicalize_axes(x_p.ndim, norm.reduction_axes)
+    feature_axes = _canonicalize_axes(x_p.ndim, norm.feature_axes)
+    stats_dt = _stats_dtype(x_p.dtype)
+    x_stats = x_p.astype(stats_dt)
+    mask_bool = None if mask is None else as_bool_mask(mask)
+
+    mean = _distributed_mean(
+        x_stats,
+        reduction_axes,
+        mask=mask_bool,
+        axis_name=norm.axis_name,
+        axis_index_groups=norm.axis_index_groups,
+    )
+    stats_shape = [1 if ax in reduction_axes else dim for ax, dim in enumerate(x_stats.shape)]
+    centered = x_stats - mean.reshape(stats_shape)
+    var = _distributed_mean(
+        _abs_sq(centered),
+        reduction_axes,
+        mask=mask_bool,
+        axis_name=norm.axis_name,
+        axis_index_groups=norm.axis_index_groups,
+    )
+    eps = jnp.asarray(norm.epsilon, dtype=var.dtype)
+    inv_std = jax.lax.rsqrt(var + eps).reshape(stats_shape).astype(stats_dt)
+    feature_shape = [x_stats.shape[ax] if ax in feature_axes else 1 for ax in range(x_stats.ndim)]
+    y = _apply_affine(centered * inv_std, scale_p, bias_p, feature_shape)
+    return y.astype(x_p.dtype)
 
 
 class StrictLayerNorm(nnx.Module):
-    """Thin adapter invoking an ``nnx.LayerNorm`` under strict JAX dtype promotion."""
+    """Pure-strict two-pass adapter for ``nnx.LayerNorm`` (tracked in ``avitai/artifex#139``)."""
 
     def __init__(self, norm: nnx.LayerNorm) -> None:
         """Initialize the strict-promotion layer normalization adapter.
@@ -58,11 +143,11 @@ class StrictLayerNorm(nnx.Module):
         self.norm = norm
 
     def __call__(self, x: jax.Array, *, mask: jax.Array | None = None) -> jax.Array:
-        """Apply the wrapped ``LayerNorm`` under scoped standard promotion.
+        """Apply the wrapped ``LayerNorm`` with pure-strict two-pass normalization.
 
         Args:
             x: Input tensor to normalize.
-            mask: Optional boolean mask forwarded to ``self.norm``.
+            mask: Optional mask forwarded to :func:`call_strict_layer_norm`.
 
         Returns:
             Normalized tensor with the same shape as ``x``.
