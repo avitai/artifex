@@ -306,6 +306,10 @@ def layer_cases() -> dict[str, Case]:
             has_dropout=True,
             rng_streams=("dropout",),
         ),
+        f"{_LAYERS}.conditioning.StrictLayerNorm": Case(
+            build=lambda r: conditioning.StrictLayerNorm(nnx.LayerNorm(8, rngs=r)),
+            inputs=normal(4, 8),
+        ),
         f"{_LAYERS}.conditioning.AdaptiveLayerNormModulation": Case(
             build=lambda r: conditioning.AdaptiveLayerNormModulation(
                 conditioning.AdaptiveLayerNormModulationConfig(

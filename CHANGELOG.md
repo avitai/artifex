@@ -13,8 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `datarax>=0.1.26,<0.1.27`.
 - Adopted `substrax.math` strict-promotion helpers (`promote_dtype`, `promote_dtypes`,
   `working_float_dtype`) in `flash_attention`, `conditioning` (`modulate`,
-  `AdaptiveLayerNormModulation`, `AdaLN`, `SwiGLU`), and `sampling.tokens`, with strict-safe
-  `LayerNorm` scoping for `AdaLN`, `SwiGLU`, and `FlashMultiHeadAttention(normalize_qk=True)`.
+  `AdaptiveLayerNormModulation`, `AdaLN`, `SwiGLU`), and `sampling.tokens`, with a single
+  shared strict-safe `LayerNorm` helper (`call_strict_layer_norm` / `StrictLayerNorm` adapter,
+  wrapping `query_ln` and `key_ln` as `query_ln.norm` / `key_ln.norm` when
+  `FlashMultiHeadAttention(normalize_qk=True)` is enabled so Q/K/V/output projections and
+  attention stay under strict promotion).
 - `artifex.generative_models.modalities.multi_modal.representations.ModalityDropout`: contract
   change — dropped modalities are now returned as zeros with static dictionary keys so training
   calls compile under `nnx.jit`, `dropout_rate=1.0` keeps the first present modality unscaled

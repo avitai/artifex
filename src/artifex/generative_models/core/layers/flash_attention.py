@@ -26,8 +26,6 @@ Based on:
 
 from __future__ import annotations
 
-import contextlib
-import contextvars
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -52,6 +50,7 @@ from artifex.generative_models.core.layers.attention_backend import (
     local_device_profile,
     select_attention_backend,
 )
+from artifex.generative_models.core.layers.conditioning import StrictLayerNorm
 
 
 Array = jax.Array
@@ -139,12 +138,6 @@ def _resolve_causal(is_causal: bool, query_length: int, key_length: int) -> bool
     )
 
 
-#: Propagates outer strict promotion across ``FlashMultiHeadAttention(normalize_qk=True)``.
-_STRICT_PROMOTION_OVERRIDE: contextvars.ContextVar[bool] = contextvars.ContextVar(
-    "_strict_promotion_override", default=False
-)
-
-
 def _is_wider_than_float32(dtype: Dtype) -> bool:
     """Whether ``jax.nn.dot_product_attention``'s float32 softmax would lose precision."""
     return working_float_dtype(dtype) != jnp.float32
@@ -160,8 +153,7 @@ def _uses_flax_weights_path(compute_dtype: Dtype) -> bool:
     """
     if _is_wider_than_float32(compute_dtype):
         return True
-    in_strict = jax.config.jax_numpy_dtype_promotion == "strict" or _STRICT_PROMOTION_OVERRIDE.get()
-    return in_strict and compute_dtype != jnp.float32
+    return jax.config.jax_numpy_dtype_promotion == "strict" and compute_dtype != jnp.float32
 
 
 def _pad_leading_to_batch(tensor: Array, batch_ndim: int) -> Array:
@@ -1251,13 +1243,6 @@ def _dispatch_xla_nnx_attention(
     return _dispatch_with_factored_batch(qkv, bias, mask, _leaf)
 
 
-def _strict_promotion_context() -> contextlib.AbstractContextManager[Any]:
-    """Re-enter strict dtype promotion when invoked under FlashMultiHeadAttention's override."""
-    if _STRICT_PROMOTION_OVERRIDE.get():
-        return jax.numpy_dtype_promotion("strict")
-    return contextlib.nullcontext()
-
-
 def flash_dot_product_attention(
     query: Array,
     key: Array,
@@ -1313,87 +1298,69 @@ def flash_dot_product_attention(
     Returns:
         Attention output with the same shape as ``query``.
     """
-    with _strict_promotion_context():
-        query, key, value = promote_dtype((query, key, value), dtype=dtype)
-        compute_dtype = query.dtype
-        query_length, key_length = query.shape[SEQUENCE_AXIS], key.shape[SEQUENCE_AXIS]
-        is_causal = _resolve_causal(is_causal, query_length, key_length)
+    query, key, value = promote_dtype((query, key, value), dtype=dtype)
+    compute_dtype = query.dtype
+    query_length, key_length = query.shape[SEQUENCE_AXIS], key.shape[SEQUENCE_AXIS]
+    is_causal = _resolve_causal(is_causal, query_length, key_length)
 
-        device_kind, compute_capability = local_device_profile()
-        backend = select_attention_backend(
-            dtype=compute_dtype,
-            head_dim=query.shape[-1],
-            device_kind=device_kind,
-            compute_capability=compute_capability,
-            deterministic=deterministic,
-            dropout_rate=dropout_rate,
-            sow_weights=module is not None,
-            use_chunked=(query_chunk_size is not None or key_chunk_size is not None),
-            has_explicit_precision=precision is not None,
+    device_kind, compute_capability = local_device_profile()
+    backend = select_attention_backend(
+        dtype=compute_dtype,
+        head_dim=query.shape[-1],
+        device_kind=device_kind,
+        compute_capability=compute_capability,
+        deterministic=deterministic,
+        dropout_rate=dropout_rate,
+        sow_weights=module is not None,
+        use_chunked=(query_chunk_size is not None or key_chunk_size is not None),
+        has_explicit_precision=precision is not None,
+    )
+
+    if backend is AttentionBackend.CUDNN:
+        return _dispatch_cudnn_attention(
+            (query, key, value),
+            bias,
+            mask,
+            kwargs={
+                "scale": scale,
+                "is_causal": is_causal,
+                "query_seq_lengths": query_seq_lengths,
+                "key_value_seq_lengths": key_value_seq_lengths,
+            },
         )
 
-        if backend is AttentionBackend.CUDNN:
-            return _dispatch_cudnn_attention(
-                (query, key, value),
-                bias,
-                mask,
-                kwargs={
-                    "scale": scale,
-                    "is_causal": is_causal,
-                    "query_seq_lengths": query_seq_lengths,
-                    "key_value_seq_lengths": key_value_seq_lengths,
-                },
-            )
+    padding = _padding_mask(query_seq_lengths, key_value_seq_lengths, query_length, key_length)
+    if padding is not None:
+        mask = padding if mask is None else combine_masks(mask, padding)
 
-        padding = _padding_mask(query_seq_lengths, key_value_seq_lengths, query_length, key_length)
-        if padding is not None:
-            mask = padding if mask is None else combine_masks(mask, padding)
-
-        chunk_sizes = _chunked_sizes_if_eligible(
-            query_chunk_size,
-            key_chunk_size,
-            dropout_active=(not deterministic and dropout_rate > 0.0),
-            sow_weights=(module is not None),
+    chunk_sizes = _chunked_sizes_if_eligible(
+        query_chunk_size,
+        key_chunk_size,
+        dropout_active=(not deterministic and dropout_rate > 0.0),
+        sow_weights=(module is not None),
+    )
+    if chunk_sizes is not None:
+        q_cs, k_cs = chunk_sizes
+        return chunked_dot_product_attention(
+            (query, key, value),
+            bias=bias,
+            mask=mask,
+            config=ChunkedAttentionConfig(
+                scale=scale,
+                is_causal=is_causal,
+                precision=precision,
+                query_chunk_size=q_cs,
+                key_chunk_size=k_cs,
+            ),
         )
-        if chunk_sizes is not None:
-            q_cs, k_cs = chunk_sizes
-            return chunked_dot_product_attention(
-                (query, key, value),
-                bias=bias,
-                mask=mask,
-                config=ChunkedAttentionConfig(
-                    scale=scale,
-                    is_causal=is_causal,
-                    precision=precision,
-                    query_chunk_size=q_cs,
-                    key_chunk_size=k_cs,
-                ),
-            )
 
-        if scale is not None:
-            query = query * jnp.asarray(scale * (query.shape[-1] ** 0.5), dtype=compute_dtype)
+    if scale is not None:
+        query = query * jnp.asarray(scale * (query.shape[-1] ** 0.5), dtype=compute_dtype)
 
-        if _uses_flax_weights_path(compute_dtype):
-            # flax's own weights path preserves float64 softmax and avoids JAX XLA's mixed
-            # (f32, bf16) transpose lowering error under jax_numpy_dtype_promotion="strict".
-            return _dispatch_flax_weights_attention(
-                (query, key, value),
-                bias,
-                mask,
-                kwargs={
-                    "broadcast_dropout": broadcast_dropout,
-                    "dropout_rng": dropout_rng,
-                    "dropout_rate": dropout_rate,
-                    "deterministic": deterministic,
-                    "dtype": compute_dtype,
-                    "precision": precision,
-                    "module": module,
-                    "promote_dtype": promote_dtype,
-                    "is_causal": is_causal,
-                },
-            )
-
-        return _dispatch_xla_nnx_attention(
+    if _uses_flax_weights_path(compute_dtype):
+        # flax's own weights path preserves float64 softmax and avoids JAX XLA's mixed
+        # (f32, bf16) transpose lowering error under jax_numpy_dtype_promotion="strict".
+        return _dispatch_flax_weights_attention(
             (query, key, value),
             bias,
             mask,
@@ -1405,9 +1372,26 @@ def flash_dot_product_attention(
                 "dtype": compute_dtype,
                 "precision": precision,
                 "module": module,
+                "promote_dtype": promote_dtype,
                 "is_causal": is_causal,
             },
         )
+
+    return _dispatch_xla_nnx_attention(
+        (query, key, value),
+        bias,
+        mask,
+        kwargs={
+            "broadcast_dropout": broadcast_dropout,
+            "dropout_rng": dropout_rng,
+            "dropout_rate": dropout_rate,
+            "deterministic": deterministic,
+            "dtype": compute_dtype,
+            "precision": precision,
+            "module": module,
+            "is_causal": is_causal,
+        },
+    )
 
 
 class FlashMultiHeadAttention(nnx.MultiHeadAttention):
@@ -1466,6 +1450,11 @@ class FlashMultiHeadAttention(nnx.MultiHeadAttention):
             **kwargs,
         )
         self.causal = causal
+        if self.normalize_qk:
+            if isinstance(self.query_ln, nnx.LayerNorm):
+                self.query_ln = StrictLayerNorm(self.query_ln)  # type: ignore[assignment]
+            if isinstance(self.key_ln, nnx.LayerNorm):
+                self.key_ln = StrictLayerNorm(self.key_ln)  # type: ignore[assignment]
 
     def __call__(self, *args: Any, is_causal: bool | None = None, **kwargs: Any) -> Array:
         """Apply attention, defaulting ``is_causal`` to the ``causal`` given at construction.
@@ -1487,16 +1476,6 @@ class FlashMultiHeadAttention(nnx.MultiHeadAttention):
             The attention output.
         """
         resolved_causal = self.causal if is_causal is None else is_causal
-        if self.normalize_qk and jax.config.jax_numpy_dtype_promotion == "strict":
-            # Upstream flax 0.12.12 nnx.LayerNorm._compute_stats calls unguarded
-            # jnp.promote_types(dtype, jnp.float32); preserve outer strict awareness for
-            # attention_fn while scoping standard promotion around QK LayerNorm.
-            token = _STRICT_PROMOTION_OVERRIDE.set(True)
-            try:
-                with jax.numpy_dtype_promotion("standard"):
-                    return super().__call__(*args, is_causal=resolved_causal, **kwargs)
-            finally:
-                _STRICT_PROMOTION_OVERRIDE.reset(token)
         return super().__call__(*args, is_causal=resolved_causal, **kwargs)
 
     def resolve_backend(
