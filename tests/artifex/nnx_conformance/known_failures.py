@@ -126,27 +126,6 @@ PERCEPTUAL_WEIGHTS = (
     " every layer 0 instead of their default 1.0: the loss is 0 and its gradient is zero"
     " everywhere, though the feature extractor has parameters (R089)"
 )
-DISTRIBUTION_HASH = (
-    "R098 Distribution.entropy caches a Python-int hash of the parameters in nnx.Cache"
-    " (distributions/base.py:114-132), which starts as None (base.py:35-37); {effect}"
-)
-DISTRIBUTION_HASH_EFFECTS = {
-    "state_structure": "an entropy call replaces the None with an int",
-    "jit_matches_eager": "nnx.jit cannot turn the int into an int32 array (OverflowError)",
-    "rows_independent": "nnx.vmap cannot turn the int into an int32 array (OverflowError)",
-    "gradient_finite": "under jax.grad the call writes the cache from inside the trace",
-    "gradient_matches_finite_differences": (
-        "under jax.grad the call writes the cache from inside the trace"
-    ),
-}
-DISTRIBUTION_PYTHON_STATE = (
-    "R098 Distribution keeps its caches as Python values in nnx.Cache (distributions/base.py:35-37)"
-    "{extra}"
-)
-MIXTURE_NO_PARAMS = (
-    "R085 MixtureOfGaussians keeps locs, scales and weights as plain arrays"
-    " (mixture.py:47-58), so it has no nnx.Param and its parameters cannot be trained"
-)
 EXTENSION_STRINGS = (
     "R456 {name} returns its kind as a string among its outputs ('extension_type',"
     " extensions/{where}), which nnx.jit and nnx.vmap cannot return; every check reports the"
@@ -451,48 +430,7 @@ def _objectives() -> dict[tuple[str, str], str]:
 
 
 def _distributions() -> dict[tuple[str, str], str]:
-    failures: dict[tuple[str, str], str] = {}
-    entropy_cases = (
-        "continuous.Normal",
-        "continuous.Beta",
-        "discrete.Bernoulli",
-        "discrete.Categorical",
-        "discrete.OneHotCategorical",
-    )
-    for name in entropy_cases:
-        for check, effect in DISTRIBUTION_HASH_EFFECTS.items():
-            failures[(f"{_DISTRIBUTIONS}.{name}", check)] = DISTRIBUTION_HASH.format(effect=effect)
-    extras = {
-        "continuous.Normal": (
-            "; R082 Normal also keeps its trainable_loc and trainable_scale flags there"
-            " (continuous.py:59-60)"
-        ),
-        "transformations.AffineTransform": (
-            "; R085 AffineTransform's _dist is the sentinel True (transformations.py:43)"
-        ),
-        "transformations.TransformedDistribution": (
-            "; R085 TransformedDistribution's _dist is the sentinel True (transformations.py:82)"
-        ),
-    }
-    # The Python-valued caches are the module's state whichever method is called, so the
-    # sampling case of each class (``<class>#sample``) fails the same check for the same reason.
-    for name in (
-        *entropy_cases,
-        "mixture.Mixture",
-        "mixture.MixtureOfGaussians",
-        "transformations.AffineTransform",
-        "transformations.TransformedDistribution",
-    ):
-        defect = DISTRIBUTION_PYTHON_STATE.format(extra=extras.get(name, ""))
-        failures[(f"{_DISTRIBUTIONS}.{name}", "state_holds_arrays")] = defect
-        failures[(f"{_DISTRIBUTIONS}.{name}#sample", "state_holds_arrays")] = defect
-    for mog in (
-        f"{_DISTRIBUTIONS}.mixture.MixtureOfGaussians",
-        f"{_DISTRIBUTIONS}.mixture.MixtureOfGaussians#sample",
-    ):
-        failures[(mog, "gradient_finite")] = MIXTURE_NO_PARAMS
-        failures[(mog, "gradient_matches_finite_differences")] = MIXTURE_NO_PARAMS
-    return failures
+    return {}
 
 
 def _extensions() -> dict[tuple[str, str], str]:

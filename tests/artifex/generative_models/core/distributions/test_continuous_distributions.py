@@ -411,9 +411,9 @@ class TestOptimizations:
         def jit_log_prob(dist, x):
             return dist.log_prob(x)
 
-        @nnx.jit(static_argnames=["use_cache"])
-        def jit_entropy(dist, use_cache):
-            return dist.entropy(use_cache=use_cache)
+        @nnx.jit
+        def jit_entropy(dist):
+            return dist.entropy()
 
         @nnx.jit(static_argnames=["sample_shape"])
         def jit_sample(dist, sample_shape, rngs):
@@ -426,7 +426,7 @@ class TestOptimizations:
         assert log_probs.shape == (3,)
         assert jnp.isfinite(log_probs).all()
 
-        entropy = jit_entropy(normal, use_cache=False)  # Disable caching in JIT context
+        entropy = jit_entropy(normal)
         assert jnp.isfinite(entropy)
 
         samples = jit_sample(normal, sample_shape=(5,), rngs=rngs)

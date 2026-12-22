@@ -41,35 +41,34 @@ class MixtureOfGaussians(Distribution):
         """
         super().__init__(rng_collection=rng_collection)
 
-        # Check and set parameters
-        self.locs = locs
-        self.scales = scales
+        # Check and set trainable parameters
+        self.locs = nnx.Param(jnp.asarray(locs))
+        self.scales = nnx.Param(jnp.asarray(scales))
 
         # Infer number of components from locs
         self.num_components = locs.shape[-2]
 
         # Set weights (uniform if not provided)
         if weights is None:
-            self.weights = jnp.ones(locs.shape[:-1]) / self.num_components
+            normalized_weights = jnp.ones(locs.shape[:-1]) / self.num_components
         else:
             # Normalize weights to sum to 1
-            self.weights = weights / jnp.sum(weights, axis=-1, keepdims=True)
+            normalized_weights = weights / jnp.sum(weights, axis=-1, keepdims=True)
+        self.weights = nnx.Param(normalized_weights)
 
-        # Create component distributions
+    def _distribution(self) -> distrax.MixtureSameFamily:
+        """Construct the current MixtureSameFamily from NNX parameters."""
+        locs = self._materialize_array(self.locs)
+        scales = self._materialize_array(self.scales)
+        raw_weights = self._materialize_array(self.weights)
+        probs = raw_weights / jnp.sum(raw_weights, axis=-1, keepdims=True)
         components_dist = distrax.Independent(
-            distrax.Normal(
-                loc=self.locs,
-                scale=self.scales,
-            ),
-            reinterpreted_batch_ndims=1,  # Event dimension
+            distrax.Normal(loc=locs, scale=scales),
+            reinterpreted_batch_ndims=1,
         )
-
-        # Create the mixture distribution and wrap with nnx.data for NNX compatibility
-        self._dist = nnx.data(
-            distrax.MixtureSameFamily(
-                mixture_distribution=distrax.Categorical(probs=self.weights),
-                components_distribution=components_dist,
-            )
+        return distrax.MixtureSameFamily(
+            mixture_distribution=distrax.Categorical(probs=probs),
+            components_distribution=components_dist,
         )
 
 

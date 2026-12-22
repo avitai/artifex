@@ -244,21 +244,14 @@ def test_error_conditions():
         bijector=bijector,
     )
 
-    # Manually set _dist to None to test error condition
-    original_dist = transformed_dist._dist
-    transformed_dist._dist = None
+    # An uninitialized bare Distribution raises ValueError on sample
+    from artifex.generative_models.core.distributions.base import Distribution
 
-    # Test that sampling raises ValueError when _dist is None
-    try:
-        transformed_dist.sample(rngs=rngs)
-        assert False, "Should have raised ValueError"
-    except ValueError as e:
-        assert "Distribution not initialized" in str(e)
+    uninitialized = Distribution()
+    with pytest.raises(ValueError, match="Distribution not initialized"):
+        uninitialized.sample(rngs=rngs)
 
-    # Restore the distribution
-    transformed_dist._dist = original_dist
-
-    # Test that it works again
+    # TransformedDistribution derives its distrax distribution dynamically from base + bijector
     sample = transformed_dist.sample(rngs=rngs)
     assert sample.shape == ()
 
