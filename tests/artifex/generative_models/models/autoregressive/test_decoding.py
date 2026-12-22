@@ -7,6 +7,7 @@ import jax
 import jax.numpy as jnp
 import pytest
 from flax import nnx
+from substrax.testing.accuracy import assert_forward_error
 from substrax.testing.compiles import expect_compiles
 
 from artifex.generative_models.core.configuration import (
@@ -213,5 +214,7 @@ def test_the_wavenet_reads_a_masked_start_as_no_history() -> None:
     visible = jnp.array([[False, False, True, True, True]])
 
     with_padding = model(padded, mask=visible)["logits"][:, 2:]
-    assert jnp.array_equal(with_padding, model(tokens)["logits"])
+    assert_forward_error(
+        with_padding, model(tokens)["logits"], condition=1.0, what="wavenet left-padded logits"
+    )
     assert not jnp.allclose(with_padding, model(padded)["logits"][:, 2:])

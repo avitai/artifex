@@ -40,6 +40,7 @@ from flax.nnx.nn.attention import (
 )
 from flax.typing import Dtype, PrecisionLike, PromoteDtypeFn
 from substrax.math import (
+    as_bool_mask,
     promote_dtype as _promote_dtype,
     promote_dtypes,
     working_float_dtype,
@@ -525,7 +526,7 @@ def _prepare_cudnn_inputs(
     )
     m = (
         _broadcast_bias_or_mask_seq(
-            jnp.asarray(mask, dtype=bool),
+            as_bool_mask(mask),
             batch_shape=batch_shape,
             q_len=orig_q_len,
             kv_len=orig_kv_len,
@@ -697,9 +698,7 @@ def _tile_chunked_bias_and_mask(
         else None
     )
     m_tiled = (
-        _tile_broadcast_4d(jnp.asarray(mask, dtype=bool), spec, pad_value=False)
-        if mask is not None
-        else None
+        _tile_broadcast_4d(as_bool_mask(mask), spec, pad_value=False) if mask is not None else None
     )
     return b_tiled, m_tiled
 
@@ -1119,7 +1118,7 @@ def _run_strict_narrow_attention_leaf(
         if kwargs["is_causal"]
         else None
     )
-    explicit_mask = None if mask is None else jnp.asarray(mask, dtype=bool)
+    explicit_mask = None if mask is None else as_bool_mask(mask)
     active_mask = _combine_active_masks(causal_mask, explicit_mask)
     if bias is not None:
         b_safe = (

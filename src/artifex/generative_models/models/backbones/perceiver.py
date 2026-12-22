@@ -33,6 +33,7 @@ import dataclasses
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.math import as_bool_mask
 
 from artifex.generative_models.core.configuration.base_dataclass import ConfigDocument
 from artifex.generative_models.core.configuration.validation import (
@@ -178,7 +179,7 @@ class PerceiverCrossAttentionBlock(nnx.Module):
             Updated query tensor of shape ``(B, Q, out_features)``.
         """
         if context_mask is not None:
-            mask_bool = jnp.asarray(context_mask, dtype=jnp.bool_)
+            mask_bool = as_bool_mask(context_mask)
             has_valid = jnp.any(mask_bool, axis=-1, keepdims=True)
             safe_mask = jnp.where(has_valid, mask_bool, jnp.ones_like(mask_bool))
             attn_mask: jax.Array | None = safe_mask[:, None, None, :]
@@ -301,7 +302,7 @@ class PerceiverResampler(nnx.Module):
             Updated latents of shape ``(B, M, latent_dim)``.
         """
         if context_mask is not None:
-            ctx_mask_bool = jnp.asarray(context_mask, dtype=jnp.bool_)
+            ctx_mask_bool = as_bool_mask(context_mask)
             # Sanitize masked context slots before context_proj so NaN/Inf padding cannot
             # leak gradients into context_proj weights.
             safe_context = jnp.where(ctx_mask_bool[..., None], context, jnp.zeros_like(context))

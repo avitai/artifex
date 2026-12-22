@@ -25,6 +25,7 @@ from typing import Any, Literal, Self
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.math import promote_dtypes
 
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration.base_dataclass import ConfigDocument
@@ -46,16 +47,18 @@ ConsistencyLossType = Literal["pseudo_huber", "l2"]
 def _promote_sigma(sigma: Any) -> jax.Array:
     """Convert noise level ``sigma`` to a floating JAX array, refusing booleans.
 
-    Uses ``jnp.result_type(s, float)`` so integer and unsigned inputs promote
-    to the active default float dtype before any arithmetic (preventing uint8
-    wraparound) while preserving ``float16``, ``bfloat16``, ``float32``, and
-    ``float64`` unchanged.
+    Uses ``substrax.math.promote_dtypes(arr, 0.0)`` so integer and unsigned inputs promote
+    to the active default float dtype under ``jax.numpy_dtype_promotion("strict")``
+    (preventing uint8 wraparound) while preserving ``float16``, ``bfloat16``, ``float32``,
+    and ``float64`` unchanged.
     """
     arr = jnp.asarray(sigma)
     if jnp.issubdtype(arr.dtype, jnp.bool_):
         msg = f"sigma must be a real numeric array, got boolean dtype {arr.dtype}"
         raise TypeError(msg)
-    return arr.astype(jnp.result_type(arr, float))
+    if jnp.issubdtype(arr.dtype, jnp.floating):
+        return arr
+    return arr.astype(promote_dtypes(arr, 0.0))
 
 
 def _validate_floating_dtype(dtype: Any, *, name: str = "dtype") -> jnp.dtype:
