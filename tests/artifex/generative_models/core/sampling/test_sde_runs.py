@@ -311,8 +311,8 @@ def test_a_law_a_fifth_too_wide_is_rejected() -> None:
     assert sup_distance(_final_states(), _scheme_law(scale=1.2)) > 2 * dkw_bound(PATHS)
 
 
-def test_sde_sampling_x0_projection_enforces_constraints_under_strict_and_jit() -> None:
-    """sde_sampling enforces StaticThresholdConfig and callable CleanEstimateProjector."""
+def test_sde_sampling_state_projection_enforces_constraints_under_strict_and_jit() -> None:
+    """sde_sampling enforces StaticThresholdConfig and callable state_projection."""
     with jax.enable_x64(True), jax.numpy_dtype_promotion("strict"), jax.debug_nans(True):
         init = jnp.array([[2.0, -3.0], [-2.5, 1.5]], dtype=jnp.float64)
         key = jax.random.key(11)
@@ -336,21 +336,21 @@ def test_sde_sampling_x0_projection_enforces_constraints_under_strict_and_jit() 
             key=key,
             n_steps=8,
             return_trajectory=True,
-            x0_projection=box,
+            state_projection=box,
         )
         assert traj.shape == (9, 2, 2)
         assert bool(jnp.all(traj[1:] >= -0.5 - 1e-12))
         assert bool(jnp.all(traj[1:] <= 0.5 + 1e-12))
 
         def nonneg_sum_proj(
-            x0: jax.Array,
+            x: jax.Array,
             *,
             t: jax.Array | None = None,
             sigma: jax.Array | None = None,
         ) -> jax.Array:
             assert t is not None and sigma is not None
             assert t.shape == (2,) and sigma.shape == (2,)
-            return jnp.maximum(x0, jnp.zeros((), dtype=x0.dtype))
+            return jnp.maximum(x, jnp.zeros((), dtype=x.dtype))
 
         compiled = jax.jit(
             lambda k: sde_sampling(
@@ -360,7 +360,7 @@ def test_sde_sampling_x0_projection_enforces_constraints_under_strict_and_jit() 
                 (0.0, 1.0),
                 key=k,
                 n_steps=6,
-                x0_projection=nonneg_sum_proj,
+                state_projection=nonneg_sum_proj,
                 sigma_fn=lambda t: jnp.ones((), dtype=t.dtype) - t,
             )
         )
@@ -379,7 +379,7 @@ def test_sde_sampling_x0_projection_enforces_constraints_under_strict_and_jit() 
                     (0.0, 1.0),
                     key=key,
                     n_steps=6,
-                    x0_projection=nonneg_sum_proj,
+                    state_projection=nonneg_sum_proj,
                     sigma_fn=lambda t: jnp.ones((), dtype=t.dtype) - t,
                 )
                 ** 2
@@ -387,7 +387,7 @@ def test_sde_sampling_x0_projection_enforces_constraints_under_strict_and_jit() 
         )(init)
         assert bool(jnp.all(jnp.isfinite(grad_init)))
 
-        # Milstein scheme + x0_projection stays feasible under strict + debug_nans.
+        # Milstein scheme + state_projection stays feasible under strict + debug_nans.
         out_milstein = sde_sampling(
             drift_strict,
             diff_strict,
@@ -396,7 +396,7 @@ def test_sde_sampling_x0_projection_enforces_constraints_under_strict_and_jit() 
             key=key,
             n_steps=6,
             method="milstein",
-            x0_projection=box,
+            state_projection=box,
         )
         assert bool(jnp.all(out_milstein >= -0.5 - 1e-12))
         assert bool(jnp.all(out_milstein <= 0.5 + 1e-12))
@@ -409,7 +409,7 @@ def test_sde_sampling_x0_projection_enforces_constraints_under_strict_and_jit() 
             (0.0, 1.0),
             key=key,
             n_steps=4,
-            x0_projection=DynamicThresholdConfig(percentile=95.0),
+            state_projection=DynamicThresholdConfig(percentile=95.0),
         )
         assert out_scalar.shape == ()
         assert bool(jnp.isfinite(out_scalar))
@@ -425,8 +425,8 @@ def test_sde_sampling_x0_projection_enforces_constraints_under_strict_and_jit() 
             (0.0, 1.0),
             key=jax.random.key(19),
             n_steps=7,
-            x0_projection=lambda x0, *, t=None, sigma=None: (
-                x0 / (jnp.ones((), dtype=x0.dtype) + sigma[:, None])
+            state_projection=lambda x, *, t=None, sigma=None: (
+                x / (jnp.ones((), dtype=x.dtype) + sigma[:, None])
             ),
             sigma_fn=lambda t: jnp.sqrt(jnp.ones((), dtype=t.dtype) - t),
         )

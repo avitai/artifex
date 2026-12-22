@@ -113,7 +113,7 @@ def milstein_step(
     )
 
 
-def sde_sampling(  # noqa: PLR0913  # standard SDE sampling kwargs + x0_projection
+def sde_sampling(  # noqa: PLR0913  # standard SDE sampling kwargs + state_projection
     drift_fn: Coefficient,
     diffusion_fn: Coefficient,
     init_state: jax.Array,
@@ -124,7 +124,7 @@ def sde_sampling(  # noqa: PLR0913  # standard SDE sampling kwargs + x0_projecti
     method: Literal["euler_maruyama", "milstein"] = "euler_maruyama",
     return_trajectory: bool = False,
     diffusion_grad_fn: Coefficient | None = None,
-    x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
+    state_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
     sigma_fn: Callable[[jax.Array], jax.Array] | None = None,
 ) -> jax.Array | tuple[jax.Array, jax.Array]:
     """Sample from an SDE using the specified numerical method.
@@ -139,10 +139,13 @@ def sde_sampling(  # noqa: PLR0913  # standard SDE sampling kwargs + x0_projecti
         method: Integration method, either "euler_maruyama" or "milstein".
         return_trajectory: Whether to return the entire trajectory.
         diffusion_grad_fn: For Milstein method, function computing diffusion gradient.
-        x0_projection: Optional runtime :class:`CleanEstimateProjector` or declarative
-            :data:`CleanEstimateProjection` applied after every SDE step.
+        state_projection: Optional runtime :class:`CleanEstimateProjector` or declarative
+            :data:`CleanEstimateProjection` applied directly to the SDE state ``x_t`` after
+            every step. For diffusion/score-SDE models that require projecting a denoised
+            clean-endpoint estimate rather than noisy intermediate states, apply annealed
+            projection inside ``drift_fn`` or at the terminal step.
         sigma_fn: Optional scalar noise-scale schedule ``t -> sigma`` forwarded to
-            callable ``x0_projection`` projectors.
+            callable ``state_projection`` projectors.
 
     Returns:
         If return_trajectory is False, returns final state after integration.
@@ -177,7 +180,7 @@ def sde_sampling(  # noqa: PLR0913  # standard SDE sampling kwargs + x0_projecti
             )
         else:
             new_state = euler_maruyama_step(state, time, dt, drift_fn, diffusion_fn, key=step_key)
-        if x0_projection is not None:
+        if state_projection is not None:
             t_next = jnp.where(
                 index == n_steps - 1,
                 t_end_arr,
@@ -191,7 +194,9 @@ def sde_sampling(  # noqa: PLR0913  # standard SDE sampling kwargs + x0_projecti
                 if sigma_fn is None
                 else jnp.broadcast_to(jnp.asarray(sigma_fn(t_next), dtype=dtype), t_arg.shape)
             )
-            new_state = project_clean_estimate(new_state, x0_projection, t=t_arg, sigma=sigma_arg)
+            new_state = project_clean_estimate(
+                new_state, state_projection, t=t_arg, sigma=sigma_arg
+            )
         return new_state, (new_state if return_trajectory else None)
 
     final_state, later_states = jax.lax.scan(advance, init_state, (jnp.arange(n_steps), step_keys))
