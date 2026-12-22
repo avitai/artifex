@@ -36,7 +36,8 @@ mode management.
 - `potential_guidance=PotentialGuidanceExtension(config, potential=..., scale=...)` moves the
   epsilon prediction by `-sigma_t * w_t * g`, where `g` is the gradient of the potential at the
   state or, with `evaluated_at="clean_estimate"`, at the clean estimate through the denoiser
-  (diffusion posterior sampling); x0 and v predictions move by the same amount after conversion
+  (diffusion posterior sampling); x0 and v predictions move by the same amount after conversion.
+  The sampler then calls its `post_process_sample` once on the samples it returns
 - `model.train()`
 - `model.eval()`
 

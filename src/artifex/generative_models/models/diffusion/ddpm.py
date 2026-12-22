@@ -164,7 +164,8 @@ class DDPMModel(DiffusionModel):
             guidance: Optional classifier-free guidance towards ``conditioning``; traced, so a
                 new scale compiles nothing
             potential_guidance: Optional guidance by the gradient of a log-potential, in both
-                samplers (see ``DiffusionModel.prediction``)
+                samplers (see ``DiffusionModel.prediction``), whose ``post_process_sample``
+                then runs once on the samples
             x0_projection: Optional runtime :class:`CleanEstimateProjector` or declarative
                 projection config overriding ``self.config.x0_projection`` for this draw
 
@@ -371,7 +372,7 @@ def draw_with_ddim(  # noqa: PLR0913  # the traced arrays of sample, then its op
         prediction_arguments: The keyword arguments of every step's ``model.prediction``:
             ``conditioning`` and ``guidance``
         potential_guidance: Optional guidance by the gradient of a log-potential, applied in
-            every step's ``model.prediction``
+            every step's ``model.prediction``, then post-processing the samples once
         **step_options: Those of ``_ddim_step_from_key`` but its key: ``eta``
 
     Returns:
@@ -395,4 +396,7 @@ def draw_with_ddim(  # noqa: PLR0913  # the traced arrays of sample, then its op
         )
         return model, x, key
 
-    return step((model, x, key), (levels, previous))[1]
+    samples = step((model, x, key), (levels, previous))[1]
+    if potential_guidance is None:
+        return samples
+    return potential_guidance.post_process_sample(samples, {})

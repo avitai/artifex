@@ -55,6 +55,20 @@ samples = model.sample(labels.shape[0], potential_guidance=guidance)
 `ClassifierPotential(classifier, labels)` returns `log softmax(classifier(z, t))` at each
 sample's label. The classifier is noise-aware: it takes the noisy samples and their timesteps.
 
+## After the draw
+
+`sample` ends with the extension's `post_process_sample`, inside the compiled draw. Given
+`step_scale` (a scalar, held as an array like the weight, so a new value compiles nothing), it
+takes one ascent step `step_scale * w_0 * clip(g)` on the finished samples; with the default
+`None` it takes none. `filter_samples` marks the samples to keep,
+true where the potential is finite and at least `min_potential`. A compiled draw keeps its batch
+size, so the selection happens on the returned arrays:
+
+```python
+mask = guidance.filter_samples(samples, {"min_potential": -2.0})
+kept = samples[mask]
+```
+
 ## Related Pages
 
 - [Model Implementations](index.md)

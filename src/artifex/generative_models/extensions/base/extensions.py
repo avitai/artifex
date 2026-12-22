@@ -326,19 +326,21 @@ class SamplingExtension(Extension):
         """
         super().__init__(config, rngs=rngs)
 
-    def filter_samples(
-        self, samples: jax.Array, context: dict[str, Any]
-    ) -> tuple[jax.Array, jax.Array]:
-        """Filter generated samples based on criteria.
+    def filter_samples(self, samples: jax.Array, context: dict[str, Any]) -> jax.Array:
+        """Mark which generated samples to keep.
+
+        A compiled program cannot change the batch's size, so the filter marks samples and
+        the caller selects them; a change to a sample is ``post_process_sample``'s job.
 
         Args:
-            samples: Generated samples to filter.
+            samples: Generated samples with a leading batch axis.
             context: Additional context for filtering.
 
         Returns:
-            Tuple of (filtered_samples, validity_mask).
+            A boolean mask, shape ``(samples.shape[0],)``, true for each sample to keep.
         """
-        return samples, jnp.ones(samples.shape[0])
+        del context
+        return jnp.ones(samples.shape[:1], dtype=jnp.bool_)
 
     def post_process_sample(self, sample: jax.Array, context: dict[str, Any]) -> jax.Array:
         """Post-process a generated sample.

@@ -595,8 +595,9 @@ class DiffusionModel(GenerativeModel):
             guidance: Optional classifier-free guidance towards ``conditioning``; traced, so a
                 new scale compiles nothing
             potential_guidance: Optional guidance by the gradient of a log-potential (see
-                ``prediction``); its arrays are traced, so a new measurement or weight
-                compiles nothing, and its modules run in inference mode
+                ``prediction``), whose ``post_process_sample`` then runs once on the samples;
+                its arrays are traced, so a new measurement or weight compiles nothing, and its
+                modules run in inference mode
             x0_projection: Optional runtime :class:`CleanEstimateProjector` or declarative
                 projection config overriding ``self.config.x0_projection`` for this draw
 
@@ -731,7 +732,10 @@ def _draw_ancestrally(  # noqa: PLR0913  # the traced arrays of sample, then its
     potential_guidance: PotentialGuidanceExtension | None = None,
     x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
 ) -> jax.Array:
-    """Take ``x`` from the last noise level to the clean sample, one level per step."""
+    """Take ``x`` from the last noise level to the clean sample, one level per step.
+
+    ``potential_guidance`` steers every step and then post-processes the samples once.
+    """
     n_samples = x.shape[0]
     levels = jnp.arange(model.noise_schedule.num_timesteps - 1, -1, -1, dtype=jnp.int32)
 
@@ -750,4 +754,7 @@ def _draw_ancestrally(  # noqa: PLR0913  # the traced arrays of sample, then its
         is_noisy = expand_dims_to_match(timesteps != 0, x.ndim)
         return model, out["mean"] + is_noisy * jnp.exp(0.5 * out["log_variance"]) * noise, key
 
-    return denoise((model, x, key), levels)[1]
+    samples = denoise((model, x, key), levels)[1]
+    if potential_guidance is None:
+        return samples
+    return potential_guidance.post_process_sample(samples, {})

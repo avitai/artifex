@@ -249,8 +249,11 @@ def _ascent_step_64(sample: jax.Array, target: jax.Array) -> tuple[np.ndarray, f
 
 def _guidance(potential, **config_fields) -> PotentialGuidanceExtension:
     scale = config_fields.pop("scale", 1.0)
+    step_scale = config_fields.pop("step_scale", None)
     config = PotentialGuidanceConfig(name="guidance", **config_fields)
-    return PotentialGuidanceExtension(config, potential=potential, scale=scale)
+    return PotentialGuidanceExtension(
+        config, potential=potential, scale=scale, step_scale=step_scale
+    )
 
 
 _SAMPLE = jnp.array([[3.0, 4.0, 0.0], [0.3, 0.4, 0.0]])
@@ -345,15 +348,30 @@ class TestPotentialGuidanceExtension:
         guidance = _guidance(_target_potential(jnp.zeros((2, 3))), scale=2.5)
         assert not guidance.scale[...].weak_type
 
+    def test_a_python_step_size_is_stored_strongly_typed(self) -> None:
+        """The final step's size is held like the weight, so a new value compiles nothing."""
+        guidance = _guidance(_target_potential(jnp.zeros((2, 3))), step_scale=0.1)
+        assert not guidance.step_scale[...].weak_type
+
+    def test_the_step_size_is_a_scalar(self) -> None:
+        """One final step at timestep zero takes one size; a table has nothing to index."""
+        with pytest.raises(ValueError, match="step_scale must be a scalar"):
+            _guidance(_target_potential(jnp.zeros((2, 3))), step_scale=jnp.ones(4))
+
+    def test_without_a_step_size_post_processing_returns_the_samples(self) -> None:
+        """``step_scale=None``, the default, takes no final step."""
+        guidance = _guidance(_target_potential(jnp.zeros((2, 3))), scale=2.0)
+        assert jnp.array_equal(guidance.post_process_sample(_SAMPLE, {}), _SAMPLE)
+
     def test_filter_marks_non_finite_and_low_potentials_invalid(self) -> None:
-        """The mask is one where the potential is finite and at least ``min_potential``."""
+        """The mask is true where the potential is finite and at least ``min_potential``."""
         samples = jnp.array([[3.0, 4.0, 0.0], [0.3, 0.4, 0.0], [jnp.inf, 0.0, 0.0]])
         guidance = _guidance(_target_potential(jnp.zeros_like(samples)))
 
-        kept, mask = guidance.filter_samples(samples, {"min_potential": -1.0})
+        mask = guidance.filter_samples(samples, {"min_potential": -1.0})
 
-        assert jnp.array_equal(kept, samples)
-        assert jnp.array_equal(mask, jnp.array([0.0, 1.0, 0.0]))
+        assert mask.dtype == jnp.bool_
+        assert jnp.array_equal(mask, jnp.array([False, True, False]))
 
     def test_post_processing_takes_one_clipped_ascent_step(self) -> None:
         """``post_process_sample`` adds ``step_scale * w * clip(g)``."""
@@ -371,9 +389,9 @@ class TestPotentialGuidanceExtension:
         guidance = _guidance(_target_potential(jnp.zeros((2, 3))), step_scale=0.1)
         guidance.enabled = False
 
-        _, mask = guidance.filter_samples(_SAMPLE, {"min_potential": 0.0})
+        mask = guidance.filter_samples(_SAMPLE, {"min_potential": 0.0})
 
-        assert jnp.array_equal(mask, jnp.ones(2))
+        assert jnp.array_equal(mask, jnp.ones(2, dtype=jnp.bool_))
         assert jnp.array_equal(guidance.post_process_sample(_SAMPLE, {}), _SAMPLE)
 
     def test_the_extension_runs_under_jit_with_a_traced_target(self) -> None:
