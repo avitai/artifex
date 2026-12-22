@@ -22,6 +22,16 @@ from flax.typing import Dtype, PrecisionLike
 from substrax.math import promote_dtype
 
 
+def _call_strict_layer_norm(norm: nnx.LayerNorm, x: jax.Array) -> jax.Array:
+    """Apply ``nnx.LayerNorm`` safely under ``jax.numpy_dtype_promotion('strict')``.
+
+    Upstream Flax 0.12.12 ``nnx.LayerNorm._compute_stats`` calls unguarded
+    ``jnp.promote_types(dtype, jnp.float32)`` for non-float32 inputs.
+    """
+    with jax.numpy_dtype_promotion("standard"):
+        return norm(x)
+
+
 def modulate(x: jax.Array, shift: jax.Array, scale: jax.Array) -> jax.Array:
     """Apply affine adaptive layer-norm modulation ``x * (1 + scale) + shift``.
 
@@ -218,11 +228,8 @@ class AdaLN(nnx.Module):
         Returns:
             Conditioned tensor of shape ``(..., feature_dim)``.
         """
-        # Upstream flax 0.12.12 nnx.LayerNorm._compute_stats calls unguarded
-        # jnp.promote_types(dtype, jnp.float32) for non-float32 inputs.
-        with jax.numpy_dtype_promotion("standard"):
-            x_norm = self.norm_x(x)
-            c_norm = self.norm_c(c)
+        x_norm = _call_strict_layer_norm(self.norm_x, x)
+        c_norm = _call_strict_layer_norm(self.norm_c, c)
         scale = jax.nn.sigmoid(self.scale_proj(c_norm))
         shift = self.shift_proj(c_norm)
         scale_p, x_norm_p, shift_p = promote_dtype((scale, x_norm, shift))
@@ -335,11 +342,5 @@ class SwiGLU(nnx.Module):
         Returns:
             Output tensor of shape ``(..., in_features)``.
         """
-        if self.norm is not None:
-            # Upstream flax 0.12.12 nnx.LayerNorm._compute_stats calls unguarded
-            # jnp.promote_types(dtype, jnp.float32) for non-float32 inputs.
-            with jax.numpy_dtype_promotion("standard"):
-                h = self.norm(x)
-        else:
-            h = x
+        h = _call_strict_layer_norm(self.norm, x) if self.norm is not None else x
         return self.proj_out(nnx.silu(self.proj_gate(h)) * self.proj_value(h))

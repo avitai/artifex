@@ -88,6 +88,27 @@ def test_generator_training_call_without_dropout_keys_raises():
         generator(x)
 
 
+def test_generator_dropout_sits_inside_residual_branch_preserving_skip_path():
+    """Dropout inside Conv2DResidualBlock never drops the identity skip connection."""
+    from artifex.generative_models.core.layers.residual import Conv2DResidualBlock
+
+    block = Conv2DResidualBlock(channels=4, kernel_size=3, dropout_rate=0.5, rngs=nnx.Rngs(0))
+    block.conv2.kernel[...] = jnp.zeros_like(block.conv2.kernel[...])
+    if block.conv2.bias is not None:
+        block.conv2.bias[...] = jnp.zeros_like(block.conv2.bias[...])
+    block.train()
+    x = jax.random.normal(jax.random.key(3), (2, 8, 8, 4))
+
+    out_0 = block(x, rngs=nnx.Rngs(dropout=0))
+    out_1 = block(x, rngs=nnx.Rngs(dropout=1))
+    assert jnp.array_equal(out_0, x)
+    assert jnp.array_equal(out_1, x)
+
+    for bad_rate in (-0.1, 1.0):
+        with pytest.raises(ValueError, match="dropout_rate must be in"):
+            Conv2DResidualBlock(channels=4, kernel_size=3, dropout_rate=bad_rate, rngs=nnx.Rngs(0))
+
+
 def test_generator_dropout_follows_call_time_key_in_cyclegan_objectives():
     """CycleGAN's objectives forward dropout keys to generators configured with dropout."""
     gen_a = CycleGANGeneratorConfig(

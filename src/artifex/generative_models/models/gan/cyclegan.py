@@ -127,6 +127,7 @@ class CycleGANGenerator(nnx.Module):
                 channels=res_channels,
                 kernel_size=3,
                 activation=self.activation,
+                dropout_rate=self.dropout_rate,
                 rngs=rngs,
             )
             self.residual_blocks.append(block)
@@ -162,16 +163,6 @@ class CycleGANGenerator(nnx.Module):
             rngs=rngs,
         )
 
-        # Dropout layer, assigned once: assigning None first would make the attribute static and
-        # the Dropout assignment after it raise.
-        self.dropout: nnx.Dropout | None = (
-            nnx.Dropout(rate=self.dropout_rate) if self.dropout_rate > 0 else None
-        )
-
-    def _apply_dropout(self, h: jax.Array, rngs: nnx.Rngs | None) -> jax.Array:
-        """Apply dropout when configured on the generator."""
-        return self.dropout(h, rngs=rngs) if self.dropout is not None else h
-
     def __call__(
         self,
         x: jax.Array,
@@ -202,11 +193,9 @@ class CycleGANGenerator(nnx.Module):
                 h = norm(h)  # Auto mode from model.train()/eval()
             h = self.activation(h)
 
-        # Residual blocks (apply configured generator dropout after each block)
+        # Residual blocks (dropout lives inside each block's residual branch, leaving skip intact)
         for block in self.residual_blocks:
-            h = self._apply_dropout(block(h), rngs)
-        if not self.residual_blocks:
-            h = self._apply_dropout(h, rngs)
+            h = block(h, rngs=rngs)
 
         # Upsampling
         for conv_transpose, norm in zip(self.upsample_layers, self.upsample_norms):

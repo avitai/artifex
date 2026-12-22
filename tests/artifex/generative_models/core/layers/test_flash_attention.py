@@ -1001,8 +1001,6 @@ class TestPairBiasedCudnnPrepAndChunkedAttention:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """B=(1,), (1, 2), (2,), (1, 1), and shared (1, 1) bias avoid O(B*H*N^3) tiling."""
-        import math
-
         from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
         from artifex.generative_models.core.layers.flash_attention import (
@@ -1011,36 +1009,54 @@ class TestPairBiasedCudnnPrepAndChunkedAttention:
             ChunkedAttentionConfig,
         )
 
-        def _collect_jaxpr_stats(
+        def _find_bias_expansions(
             jaxpr_obj: jax.extend.core.ClosedJaxpr,
-            bias_tail: tuple[int, int, int],
-        ) -> tuple[list[tuple[tuple[int, ...], tuple[int, ...]]], int]:
+            bias_invar_index: int,
+            min_expanded_size: int,
+        ) -> list[tuple[tuple[int, ...], tuple[int, ...]]]:
+            """Return any ``broadcast_in_dim`` expanding ``bias`` to >= ``min_expanded_size``."""
             bad_broadcasts: list[tuple[tuple[int, ...], tuple[int, ...]]] = []
-            max_tensor = 0
+            passthrough_ops = frozenset(
+                {
+                    "reshape",
+                    "squeeze",
+                    "transpose",
+                    "convert_element_type",
+                    "slice",
+                    "dynamic_slice",
+                    "broadcast_in_dim",
+                    "pad",
+                }
+            )
 
-            def _walk(jpr: jax.extend.core.Jaxpr) -> None:
-                nonlocal max_tensor
+            def _walk(jpr: jax.extend.core.Jaxpr, tracked: set[object]) -> None:
                 for eqn in jpr.eqns:
-                    if eqn.primitive.name == "broadcast_in_dim":
-                        in_aval = eqn.invars[0].aval
-                        out_aval = eqn.outvars[0].aval
-                        if (
-                            in_aval.shape[-3:] == bias_tail
-                            and out_aval.shape[-3:] == bias_tail
-                            and out_aval.size > in_aval.size
-                        ):
-                            bad_broadcasts.append((tuple(in_aval.shape), tuple(out_aval.shape)))
-                    for outv in eqn.outvars:
-                        if hasattr(outv.aval, "size"):
-                            max_tensor = max(max_tensor, outv.aval.size)
+                    if eqn.primitive.name in passthrough_ops and any(
+                        isinstance(v, jax.extend.core.Var) and v in tracked for v in eqn.invars
+                    ):
+                        if eqn.primitive.name == "broadcast_in_dim":
+                            in_aval = eqn.invars[0].aval
+                            out_aval = eqn.outvars[0].aval
+                            if out_aval.size > in_aval.size and out_aval.size >= min_expanded_size:
+                                bad_broadcasts.append((tuple(in_aval.shape), tuple(out_aval.shape)))
+                        tracked.update(eqn.outvars)
                     for param in eqn.params.values():
-                        if hasattr(param, "jaxpr"):
-                            _walk(param.jaxpr)
-                        elif hasattr(param, "eqns"):
-                            _walk(param)
+                        sub = getattr(param, "jaxpr", None)
+                        if sub is None and hasattr(param, "eqns"):
+                            sub = param
+                        if sub is not None and hasattr(sub, "invars"):
+                            sub_tracked = {
+                                sub.invars[i]
+                                for i, inv in enumerate(eqn.invars)
+                                if isinstance(inv, jax.extend.core.Var)
+                                and inv in tracked
+                                and i < len(sub.invars)
+                            }
+                            if sub_tracked:
+                                _walk(sub, sub_tracked)
 
-            _walk(jaxpr_obj.jaxpr)
-            return bad_broadcasts, max_tensor
+            _walk(jaxpr_obj.jaxpr, {jaxpr_obj.jaxpr.invars[bias_invar_index]})
+            return bad_broadcasts
 
         def _dense_ref_f64(
             qq: jax.Array,
@@ -1080,9 +1096,8 @@ class TestPairBiasedCudnnPrepAndChunkedAttention:
         ):
             # 1. Jaxpr positive-control check across B=(1,), (1, 2), (2,) and all 3 dtypes.
             n_len, n_heads, d_head = 16, 4, 8
+            cubic_row_bias_size = n_len * n_heads * n_len * n_len
             for outer_b in ((1,), (1, 2), (2,)):
-                b_prod = math.prod(outer_b)
-                cubic_all_b = b_prod * n_len * n_heads * n_len * n_len
                 for dt in (jnp.float32, jnp.float64, jnp.bfloat16):
                     q_s = jnp.ones((*outer_b, n_len, n_len, n_heads, d_head), dtype=dt)
                     b_s = jnp.ones((*outer_b, 1, n_heads, n_len, n_len), dtype=dt)
@@ -1098,24 +1113,69 @@ class TestPairBiasedCudnnPrepAndChunkedAttention:
                             config=ChunkedAttentionConfig(query_chunk_size=8, key_chunk_size=8),
                         ),
                     ):
-                        bad, max_sz = _collect_jaxpr_stats(
+                        bad = _find_bias_expansions(
                             jax.make_jaxpr(fn)(q_s, q_s, q_s, b_s, m_s),
-                            (n_heads, n_len, n_len),
+                            bias_invar_index=3,
+                            min_expanded_size=cubic_row_bias_size,
                         )
                         assert bad == [], f"outer_b={outer_b} dt={dt} broadcast={bad}"
-                        if b_prod > 1:
-                            assert max_sz < cubic_all_b
+
+            # Positive control: verify _find_bias_expansions catches an explicit bias broadcast.
+            q_pc = jnp.ones((1, n_len, n_len, n_heads, d_head), dtype=jnp.float32)
+            b_pc = jnp.ones((1, 1, n_heads, n_len, n_len), dtype=jnp.float32)
+            assert _find_bias_expansions(
+                jax.make_jaxpr(
+                    lambda qq, bb: jnp.broadcast_to(bb, (1, n_len, n_heads, n_len, n_len))
+                )(q_pc, b_pc),
+                bias_invar_index=1,
+                min_expanded_size=cubic_row_bias_size,
+            ) == [((1, 1, n_heads, n_len, n_len), (1, n_len, n_heads, n_len, n_len))]
+
+            # 1b. Strict-mode bfloat16 keeps Q/K/V operands in bfloat16 (no upcast to float32)
+            # while accumulating dot_general logits in float32 via preferred_element_type.
+            q_bf_check = jnp.ones((2, 6, 6, 4, 8), dtype=jnp.bfloat16)
+            b_bf_check = jnp.ones((2, 1, 4, 6, 6), dtype=jnp.bfloat16)
+            bf_jaxpr = jax.make_jaxpr(
+                lambda qq, kk, vv, bb: flash_dot_product_attention(
+                    qq, kk, vv, bias=bb, deterministic=True
+                )
+            )(q_bf_check, q_bf_check, q_bf_check, b_bf_check)
+            dot_input_dtypes: list[tuple[jnp.dtype, jnp.dtype, jnp.dtype]] = []
+
+            def _collect_dot_dtypes(jpr: jax.extend.core.Jaxpr) -> None:
+                for eqn in jpr.eqns:
+                    if eqn.primitive.name == "dot_general":
+                        dot_input_dtypes.append(
+                            (
+                                eqn.invars[0].aval.dtype,
+                                eqn.invars[1].aval.dtype,
+                                eqn.outvars[0].aval.dtype,
+                            )
+                        )
+                    for param in eqn.params.values():
+                        if hasattr(param, "jaxpr"):
+                            _collect_dot_dtypes(param.jaxpr)
+                        elif hasattr(param, "eqns"):
+                            _collect_dot_dtypes(param)
+
+            _collect_dot_dtypes(bf_jaxpr.jaxpr)
+            assert len(dot_input_dtypes) == 2
+            assert all(
+                lhs == jnp.bfloat16 and rhs == jnp.bfloat16 and out == jnp.float32
+                for lhs, rhs, out in dot_input_dtypes
+            )
 
             # 2. All-ones shared bias (1, 1, H, N, N) on multi-axis batch (2, N) also avoids expansion.
             q_shared = jnp.ones((2, n_len, n_len, n_heads, d_head), dtype=jnp.float32)
             b_shared = jnp.ones((1, 1, n_heads, n_len, n_len), dtype=jnp.float32)
-            bad_shared, _ = _collect_jaxpr_stats(
+            bad_shared = _find_bias_expansions(
                 jax.make_jaxpr(
                     lambda qq, kk, vv, bb: flash_dot_product_attention(
                         qq, kk, vv, bias=bb, deterministic=True
                     )
                 )(q_shared, q_shared, q_shared, b_shared),
-                (n_heads, n_len, n_len),
+                bias_invar_index=3,
+                min_expanded_size=cubic_row_bias_size,
             )
             assert bad_shared == []
 
@@ -1314,3 +1374,231 @@ class TestPairBiasedCudnnPrepAndChunkedAttention:
         sown_leaves = jax.tree.leaves(intermediates)
         assert sown_leaves
         assert all(leaf.dtype == jnp.bfloat16 for leaf in sown_leaves)
+
+    def test_strict_narrow_gqa_stateful_and_masked_bias(self) -> None:
+        """GQA, stateful float16 dropout/sow, masked non-finite bias, and normalize_qk strictness."""
+        from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
+
+        def _gqa_ref_f64(
+            q: jax.Array,
+            k: jax.Array,
+            v: jax.Array,
+            bias: jax.Array | None = None,
+            mask: jax.Array | None = None,
+        ) -> jax.Array:
+            repeats = q.shape[-2] // k.shape[-2]
+            k_rep = jnp.repeat(k, repeats, axis=-2)
+            v_rep = jnp.repeat(v, repeats, axis=-2)
+            scale = 1.0 / jnp.sqrt(jnp.asarray(q.shape[-1], dtype=jnp.float64))
+            logits = jnp.einsum("...qhd,...khd->...hqk", q * scale, k_rep)
+            if bias is not None:
+                logits = logits + bias
+            if mask is not None:
+                logits = jnp.where(mask, logits, -1e30)
+            weights = jax.nn.softmax(logits, axis=-1)
+            if mask is not None:
+                weights = jnp.where(mask, weights, 0.0)
+            return jnp.einsum("...hqk,...khd->...qhd", weights, v_rep)
+
+        with (
+            jax.enable_x64(True),
+            jax.numpy_dtype_promotion("strict"),
+            jax.debug_nans(True),
+            jax.debug_infs(True),
+        ):
+            keys = jax.random.split(jax.random.key(404), 4)
+            q64 = jax.random.normal(keys[0], (2, 5, 4, 8), dtype=jnp.float64)
+            k64 = jax.random.normal(keys[1], (2, 5, 2, 8), dtype=jnp.float64)
+            v64 = jax.random.normal(keys[2], (2, 5, 2, 8), dtype=jnp.float64)
+            b64 = jax.random.normal(keys[3], (2, 1, 5, 5), dtype=jnp.float64)
+            m_bool = jnp.ones((2, 1, 5, 5), dtype=bool).at[..., -1].set(False)
+
+            ref_out = _gqa_ref_f64(q64, k64, v64, b64, m_bool)
+            kappa = mixed_condition_number(
+                lambda qq, kk, vv, bb: _gqa_ref_f64(qq, kk, vv, bb, m_bool),
+                q64,
+                k64,
+                v64,
+                b64,
+            )
+            ref_grad = jax.grad(
+                lambda qq, kk, vv, bb: jnp.sum(_gqa_ref_f64(qq, kk, vv, bb, m_bool) ** 2),
+                argnums=(0, 1, 2, 3),
+            )(q64, k64, v64, b64)
+            grad_kappas = tuple(
+                mixed_condition_number(
+                    lambda qq, kk, vv, bb, idx=i: jax.grad(
+                        lambda q_, k_, v_, b_: jnp.sum(_gqa_ref_f64(q_, k_, v_, b_, m_bool) ** 2),
+                        argnums=idx,
+                    )(qq, kk, vv, bb),
+                    q64,
+                    k64,
+                    v64,
+                    b64,
+                )
+                for i in range(4)
+            )
+
+            for dt in (jnp.bfloat16, jnp.float16):
+                qd, kd, vd, bd = q64.astype(dt), k64.astype(dt), v64.astype(dt), b64.astype(dt)
+                out = flash_dot_product_attention(
+                    qd,
+                    kd,
+                    vd,
+                    bias=bd,
+                    mask=m_bool,
+                    deterministic=True,
+                    precision=jax.lax.Precision.HIGHEST,
+                )
+                assert out.dtype == dt
+                assert_forward_error(out, ref_out, condition=kappa, what=f"gqa forward dtype={dt}")
+
+                def _gqa_loss(
+                    qq: jax.Array, kk: jax.Array, vv: jax.Array, bb: jax.Array
+                ) -> jax.Array:
+                    y = flash_dot_product_attention(
+                        qq,
+                        kk,
+                        vv,
+                        bias=bb,
+                        mask=m_bool,
+                        deterministic=True,
+                        precision=jax.lax.Precision.HIGHEST,
+                    )
+                    return jnp.sum(y * y)
+
+                for mode_name, g_cand in (
+                    ("eager", jax.grad(_gqa_loss, argnums=(0, 1, 2, 3))(qd, kd, vd, bd)),
+                    ("jit", jax.jit(jax.grad(_gqa_loss, argnums=(0, 1, 2, 3)))(qd, kd, vd, bd)),
+                ):
+                    for arg_i, (gc, gr, gk) in enumerate(
+                        zip(g_cand, ref_grad, grad_kappas, strict=True)
+                    ):
+                        assert gc.dtype == dt
+                        assert_forward_error(
+                            gc,
+                            gr,
+                            condition=gk,
+                            what=f"gqa {mode_name} grad[{arg_i}] dtype={dt}",
+                        )
+
+            # Masked-out non-finite bias values do not poison eager forward or gradients.
+            q_bf = q64.astype(jnp.bfloat16)
+            k_bf = k64.astype(jnp.bfloat16)
+            v_bf = v64.astype(jnp.bfloat16)
+            with jax.debug_nans(False):
+                b_poison = jnp.where(
+                    m_bool, b64.astype(jnp.bfloat16), jnp.asarray(jnp.nan, dtype=jnp.bfloat16)
+                )
+            out_poison = flash_dot_product_attention(
+                q_bf,
+                k_bf,
+                v_bf,
+                bias=b_poison,
+                mask=m_bool,
+                deterministic=True,
+                precision=jax.lax.Precision.HIGHEST,
+            )
+            assert_forward_error(
+                out_poison, ref_out, condition=kappa, what="gqa masked-nan bias forward"
+            )
+            grad_poison = jax.grad(
+                lambda qq, kk, vv, bb: jnp.sum(
+                    flash_dot_product_attention(
+                        qq,
+                        kk,
+                        vv,
+                        bias=bb,
+                        mask=m_bool,
+                        deterministic=True,
+                        precision=jax.lax.Precision.HIGHEST,
+                    )
+                    ** 2
+                ),
+                argnums=(0, 1, 2, 3),
+            )(q_bf, k_bf, v_bf, b_poison)
+            for arg_i, (gc, gr, gk) in enumerate(
+                zip(grad_poison, ref_grad, grad_kappas, strict=True)
+            ):
+                assert_forward_error(
+                    gc, gr, condition=gk, what=f"gqa masked-nan bias grad[{arg_i}]"
+                )
+
+            # Float16 with large logits (>= 16), mask, live dropout, and sow_weights avoids
+            # float16 softmax overflow under debug_infs(True) and sows float16 weights.
+            q_big = (q64 + 4.0).astype(jnp.float16)
+            k_big = (k64 + 4.0).astype(jnp.float16)
+            v_f16 = v64.astype(jnp.float16)
+            sow_holder = FlashMultiHeadAttention(
+                num_heads=4,
+                in_features=16,
+                dtype=jnp.float16,
+                param_dtype=jnp.float16,
+                decode=False,
+                rngs=nnx.Rngs(11),
+            )
+            out_f16 = flash_dot_product_attention(
+                q_big,
+                k_big,
+                v_f16,
+                mask=m_bool,
+                dropout_rate=0.1,
+                dropout_rng=jax.random.key(12),
+                deterministic=False,
+                module=sow_holder,
+            )
+            assert out_f16.dtype == jnp.float16
+            assert bool(jnp.all(jnp.isfinite(out_f16)))
+            sown = jax.tree.leaves(nnx.pop(sow_holder, nnx.Intermediate))
+            assert sown
+            assert all(leaf.dtype == jnp.float16 for leaf in sown)
+
+            with pytest.raises(ValueError, match="dropout_rate must be in the range"):
+                flash_dot_product_attention(q_bf, k_bf, v_bf, dropout_rate=1.0, deterministic=True)
+            with pytest.raises(ValueError, match="dropout_rng is required"):
+                flash_dot_product_attention(q_bf, k_bf, v_bf, dropout_rate=0.1, deterministic=False)
+
+            # FlashMultiHeadAttention(normalize_qk=True) re-enables strict promotion inside
+            # flash_dot_product_attention rather than masking mixed-dtype errors in the kernel.
+            observed_modes: list[str] = []
+
+            def _strict_probe(
+                query: jax.Array,
+                key: jax.Array,
+                value: jax.Array,
+                *args: object,
+                **kwargs: object,
+            ) -> jax.Array:
+                def _check_strict(
+                    arrs: tuple[jax.Array, ...], dtype: object = None
+                ) -> tuple[jax.Array, ...]:
+                    del dtype
+                    observed_modes.append(str(jax.config.jax_numpy_dtype_promotion))
+                    _ = arrs[0] + arrs[1].astype(jnp.float32)
+                    return arrs
+
+                return flash_dot_product_attention(
+                    query,
+                    key,
+                    value,
+                    *args,
+                    promote_dtype=_check_strict,
+                    **kwargs,
+                )
+
+            mha_norm = FlashMultiHeadAttention(
+                num_heads=4,
+                in_features=16,
+                dtype=jnp.bfloat16,
+                param_dtype=jnp.float32,
+                normalize_qk=True,
+                decode=False,
+                attention_fn=_strict_probe,
+                rngs=nnx.Rngs(13),
+            )
+            with pytest.raises(jax.dtypes.TypePromotionError):
+                mha_norm(
+                    jax.random.normal(jax.random.key(14), (2, 5, 16), dtype=jnp.bfloat16),
+                    deterministic=True,
+                )
+            assert observed_modes == ["strict"]
