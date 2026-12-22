@@ -12,7 +12,6 @@ from artifex.generative_models.core.distributions import (
 )
 from artifex.generative_models.core.layers.positional import (
     LearnedPositionalEncoding,
-    RotaryPositionalEncoding,
     SinusoidalPositionalEncoding,
 )
 from artifex.generative_models.core.layers.resnet import (
@@ -93,14 +92,13 @@ def test_positional_encodings():
     except Exception as e:
         print(f"  Failed: {e}")
 
-    # Test RotaryPositionalEncoding
-    print("Testing RotaryPositionalEncoding...")
-    # Make sure dimensions are even for rotary encoding
+    # Test nnx.RoPE
+    print("Testing nnx.RoPE...")
     even_input = jax.random.normal(key, (2, 10, 64))
-    rotary_pe = RotaryPositionalEncoding(dim=64, max_len=20, rngs=rngs)
+    rotary_pe = nnx.RoPE(embedding_size=64, max_seq_len=20)
 
     try:
-        output = rotary_pe(even_input, rngs=rngs)
+        output = rotary_pe(even_input)
         print(f"  Success! Output shape: {output.shape}")
     except Exception as e:
         print(f"  Failed: {e}")

@@ -126,17 +126,6 @@ PERCEPTUAL_WEIGHTS = (
     " every layer 0 instead of their default 1.0: the loss is 0 and its gradient is zero"
     " everywhere, though the feature extractor has parameters (R089)"
 )
-SPECTRAL_NORM_LAZY = (
-    "R053 SpectralNormRegularization creates its power-iteration vector on the first call"
-    " (regularization.py:208), so a forward pass adds a Variable, changes the graph definition,"
-    " and nnx.jit traces again"
-)
-SPECTRAL_NORM_EVAL = (
-    "R533 SpectralNormRegularization writes its power-iteration vector back on every call"
-    " (regularization.py:215), .eval() included, so two .eval() calls differ; flax's"
-    " nnx.SpectralNorm updates it only when not use_running_average"
-    " (flax/nnx/nn/normalization.py:1339-1340, 1452)"
-)
 DISTRIBUTION_HASH = (
     "R098 Distribution.entropy caches a Python-int hash of the parameters in nnx.Cache"
     " (distributions/base.py:114-132), which starts as None (base.py:35-37); {effect}"
@@ -455,15 +444,9 @@ def _audio() -> dict[tuple[str, str], str]:
 
 
 def _objectives() -> dict[tuple[str, str], str]:
-    spectral = f"{_LOSSES}.regularization.SpectralNormRegularization"
     return {
-        **{
-            (f"{_LOSSES}.perceptual.PerceptualLoss", check): PERCEPTUAL_WEIGHTS
-            for check in ("gradient_finite", "gradient_matches_finite_differences")
-        },
-        (spectral, "state_structure"): SPECTRAL_NORM_LAZY,
-        (spectral, "jit_matches_eager"): SPECTRAL_NORM_LAZY,
-        (spectral, "eval_deterministic"): SPECTRAL_NORM_EVAL,
+        (f"{_LOSSES}.perceptual.PerceptualLoss", check): PERCEPTUAL_WEIGHTS
+        for check in ("gradient_finite", "gradient_matches_finite_differences")
     }
 
 

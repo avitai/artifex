@@ -6,7 +6,6 @@ import pytest
 from flax import nnx
 
 from artifex.generative_models.core.losses.regularization import (
-    DropoutRegularization,
     exclude_bias_predicate,
     exclude_norm_predicate,
     gradient_penalty,
@@ -15,7 +14,6 @@ from artifex.generative_models.core.losses.regularization import (
     only_conv_predicate,
     orthogonal_regularization,
     spectral_norm_regularization,
-    SpectralNormRegularization,
     total_variation_loss,
 )
 
@@ -308,26 +306,11 @@ class TestSpectralRegularization:
         # Second loss should be twice the first
         assert jnp.isclose(loss2, 2.0 * loss1)
 
-    def test_stateful_spectral_regularization_reuses_u_state(self, params):
-        """The NNX spectral regularizer should initialize and update a named state."""
-        regularizer = SpectralNormRegularization(n_power_iterations=2)
-        weight = params["layer1"]["kernel"]
-
-        first = regularizer(weight, weight_name="layer1/kernel")
-        second = regularizer(weight, weight_name="layer1/kernel")
-
-        assert first.shape == ()
-        assert second.shape == ()
-        assert "layer1/kernel" in regularizer._u_states
-        assert regularizer._u_states["layer1/kernel"][...].shape == (weight.shape[0], 1)
-
     def test_power_iteration_requires_at_least_one_round(self):
         weight = jnp.array([[1.0, 2.0], [3.0, 4.0]])
 
         with pytest.raises(ValueError, match="at least 1"):
             spectral_norm_regularization(weight, n_power_iterations=0)
-        with pytest.raises(ValueError, match="at least 1"):
-            SpectralNormRegularization(n_power_iterations=0)(weight, "w")
 
     def test_power_iteration_converges_to_the_largest_singular_value(self):
         weight = jnp.array([[3.0, 0.0], [0.0, 1.0]])
@@ -365,18 +348,6 @@ class TestTotalVariationLoss:
         assert result.shape == (2,)
         with pytest.raises(ValueError, match="Unknown norm_type"):
             total_variation_loss(images, norm_type="linf")
-
-
-class TestDropoutRegularization:
-    """Test cases for the dropout regularization module."""
-
-    def test_dropout_regularization_returns_zero_in_all_current_paths(self, key):
-        """The retained dropout regularizer should not add an auxiliary loss."""
-        activations = jnp.ones((2, 3))
-
-        assert DropoutRegularization(rate=0.0)(activations, training=True, key=key) == 0.0
-        assert DropoutRegularization(rate=0.5)(activations, training=False, key=key) == 0.0
-        assert DropoutRegularization(rate=0.5)(activations, training=True, key=key) == 0.0
 
 
 class TestRegularizationPredicates:
@@ -441,30 +412,3 @@ class TestRegularizationJAXTransformCompatibility:
         assert compiled_value.shape == ()
         assert jnp.isfinite(compiled_value)
         assert jnp.isfinite(gradients).all()
-
-    def test_dropout_regularization_module_is_jittable_and_differentiable(self):
-        """The retained dropout regularization module should compile with zero gradients."""
-        regularizer = DropoutRegularization(rate=0.5)
-        activations = jnp.array([[1.0, 2.0], [3.0, 4.0]])
-
-        def loss_fn(values):
-            return regularizer(values, training=True)
-
-        compiled_value = jax.jit(loss_fn)(activations)
-        gradients = jax.grad(loss_fn)(activations)
-
-        assert compiled_value.shape == ()
-        assert compiled_value == 0.0
-        assert jnp.allclose(gradients, jnp.zeros_like(activations))
-
-    def test_stateful_spectral_regularization_module_is_nnx_jittable(self):
-        """The stateful spectral regularizer should compile through the NNX transform path."""
-        regularizer = SpectralNormRegularization(n_power_iterations=1)
-        weight = jnp.array([[1.0, 2.0], [3.0, 4.0]])
-        regularizer(weight, weight_name="weight")
-
-        compiled_call = nnx.jit(lambda module, value: module(value, weight_name="weight"))
-        compiled_value = compiled_call(regularizer, weight)
-
-        assert compiled_value.shape == ()
-        assert jnp.isfinite(compiled_value)

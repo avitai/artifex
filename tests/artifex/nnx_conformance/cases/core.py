@@ -154,15 +154,6 @@ def layer_cases() -> dict[str, Case]:
             has_dropout=True,
             rng_streams=("dropout",),
         ),
-        f"{_LAYERS}.positional.RotaryPositionalEncoding": Case(
-            build=lambda r: positional.RotaryPositionalEncoding(
-                dim=16, max_len=12, dropout_rate=0.5, rngs=r
-            ),
-            inputs=normal(6, 16),
-            has_dropout=True,
-            is_differentiable=False,
-            rng_streams=("dropout",),
-        ),
         f"{_LAYERS}.residual.Conv1DResidualBlock": Case(
             build=lambda r: residual.Conv1DResidualBlock(residual_channels=4, dilation=2, rngs=r),
             inputs=normal(10, 4),

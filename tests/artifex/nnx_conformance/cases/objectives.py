@@ -14,7 +14,7 @@ from flax import nnx
 from substrax.testing.nnx_conformance import Case
 from substrax.typing import PyTree
 
-from tests.artifex.nnx_conformance.cases.inputs import BATCH, normal
+from tests.artifex.nnx_conformance.cases.inputs import BATCH
 
 
 _CORE = "artifex.generative_models.core"
@@ -79,7 +79,6 @@ def cases() -> dict[str, Case]:
     from artifex.generative_models.core.losses import (  # noqa: PLC0415
         geometric,
         perceptual,
-        regularization,
     )
 
     config = NoiseScheduleConfig(name="schedule", num_timesteps=_STEPS)
@@ -117,20 +116,6 @@ def cases() -> dict[str, Case]:
                 jax.random.normal(jax.random.fold_in(key, 1), (BATCH, *image)),
             ),
             # A mean over the batch.
-            is_rowwise=False,
-        ),
-        f"{_CORE}.losses.regularization.SpectralNormRegularization": Case(
-            build=lambda r: regularization.SpectralNormRegularization(n_power_iterations=2),
-            # The input is one weight matrix, whose rows are not a batch.
-            inputs=normal(_FEATURES),
-            is_differentiable=False,
-            is_rowwise=False,
-        ),
-        f"{_CORE}.losses.regularization.DropoutRegularization": Case(
-            build=lambda r: regularization.DropoutRegularization(rate=0.5),
-            inputs=normal(_FEATURES),
-            is_differentiable=False,
-            # A single penalty for the batch.
             is_rowwise=False,
         ),
     }

@@ -15,7 +15,6 @@ from artifex.generative_models.core.layers.positional import (
     PositionalEncoding,
     precompute_rope_freqs,
     rotary_dot_product_attention,
-    RotaryPositionalEncoding,
     SinusoidalPositionalEncoding,
 )
 
@@ -365,174 +364,6 @@ class TestLearnedPositionalEncoding:
         assert not jnp.allclose(pe1.pe[...], pe2.pe[...])
 
 
-class TestRotaryPositionalEncoding:
-    """Tests for the RotaryPositionalEncoding class."""
-
-    def test_init(self):
-        """Test initialization."""
-        # Test without dropout
-        key = jax.random.key(0)
-        rngs = nnx.Rngs(default=key)
-        pe_no_dropout = RotaryPositionalEncoding(dim=64, max_len=100, rngs=rngs)
-        assert pe_no_dropout.dim == 64
-        assert pe_no_dropout.max_len == 100
-        assert pe_no_dropout.dropout_rate == 0.0
-        assert pe_no_dropout.base == 10000
-        assert pe_no_dropout.sin[...].shape == (100, 32)  # dim/2 = 64/2 = 32
-        assert pe_no_dropout.cos[...].shape == (100, 32)
-        assert pe_no_dropout.dropout is None
-
-        # Test with dropout
-        key_dropout = jax.random.key(0)
-        rngs_with_dropout = nnx.Rngs(dropout=key_dropout)
-        pe_with_dropout = RotaryPositionalEncoding(
-            dim=32,
-            max_len=50,
-            base=1000,
-            dropout_rate=0.1,
-            rngs=rngs_with_dropout,
-        )
-        assert pe_with_dropout.dim == 32
-        assert pe_with_dropout.max_len == 50
-        assert pe_with_dropout.dropout_rate == 0.1
-        assert pe_with_dropout.base == 1000
-        assert pe_with_dropout.sin[...].shape == (50, 16)  # dim/2 = 32/2 = 16
-        assert pe_with_dropout.cos[...].shape == (50, 16)
-        assert pe_with_dropout.dropout is not None
-
-    def test_odd_dim_raises_error(self):
-        """Test that initialization with odd dimension raises an error."""
-        key = jax.random.key(0)
-        rngs = nnx.Rngs(default=key)
-        with pytest.raises(ValueError, match="Dimension must be even"):
-            RotaryPositionalEncoding(dim=63, max_len=100, rngs=rngs)
-
-    def test_frequency_values(self):
-        """Test the computed frequency values."""
-        dim = 64
-        max_len = 10
-        base = 10000
-
-        key = jax.random.key(0)
-        rngs = nnx.Rngs(default=key)
-        pe = RotaryPositionalEncoding(dim=dim, max_len=max_len, base=base, rngs=rngs)
-
-        # Compute expected values
-        inv_freq = 1.0 / (base ** (jnp.arange(0, dim, 2) / dim))
-        position = jnp.arange(max_len)
-        sinusoid_inp = jnp.einsum("i,j->ij", position, inv_freq)
-
-        expected_sin = jnp.sin(sinusoid_inp)
-        expected_cos = jnp.cos(sinusoid_inp)
-
-        assert jnp.allclose(pe.sin[...], expected_sin, atol=1e-6)
-        assert jnp.allclose(pe.cos[...], expected_cos, atol=1e-6)
-
-    def test_forward_simple(self):
-        """Test forward pass with a simple input."""
-        batch_size = 1
-        seq_len = 2
-        dim = 4
-
-        # Simple test input
-        x_val = jnp.array([[[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0]]])  # [1, 2, 4]
-
-        key = jax.random.key(0)
-        rngs = nnx.Rngs(default=key)
-        pe = RotaryPositionalEncoding(dim=dim, max_len=10, base=10000, rngs=rngs)
-        pe.eval()
-        y = pe(x_val)
-        assert y.shape == (batch_size, seq_len, dim)
-
-        # Manually verify the computation for the first position
-        for s_idx in range(seq_len):
-            x_s = x_val[0, s_idx, :]
-            x_left = x_s[: dim // 2]  # [1, 2] or [5, 6]
-            x_right = x_s[dim // 2 :]  # [3, 4] or [7, 8]
-
-            sin_pos_s = pe.sin[...][s_idx, :]
-            cos_pos_s = pe.cos[...][s_idx, :]
-
-            expected_left_rotated = x_left * cos_pos_s - x_right * sin_pos_s
-            expected_right_rotated = x_left * sin_pos_s + x_right * cos_pos_s
-
-            assert jnp.allclose(y[0, s_idx, : dim // 2], expected_left_rotated, atol=1e-6)
-            assert jnp.allclose(y[0, s_idx, dim // 2 :], expected_right_rotated, atol=1e-6)
-
-    def test_forward_with_dropout(self):
-        """Test forward pass with dropout."""
-        batch_size = 2
-        seq_len = 5
-        dim = 64
-        dropout_rate = 0.5
-
-        x = jnp.ones((batch_size, seq_len, dim))
-        key = jax.random.key(0)
-        rngs = nnx.Rngs(dropout=key)
-        pe = RotaryPositionalEncoding(dim=dim, max_len=10, dropout_rate=dropout_rate, rngs=rngs)
-
-        pe.eval()
-        y_deterministic = pe(x, rngs=rngs)
-        # Verify deterministic mode produces consistent results
-        y_deterministic2 = pe(x, rngs=rngs)
-        assert jnp.allclose(y_deterministic, y_deterministic2)
-
-        pe.train()
-        y_with_dropout = pe(x, rngs=rngs)
-        assert y_with_dropout.shape == (batch_size, seq_len, dim)
-
-    def test_sequence_length_validation(self):
-        """Test that an error is raised when sequence length exceeds max_len."""
-        dim = 64
-        max_len = 10
-        batch_size = 2
-        seq_len = 15  # > max_len
-
-        x = jnp.ones((batch_size, seq_len, dim))
-        key = jax.random.key(0)
-        rngs = nnx.Rngs(default=key)
-        pe = RotaryPositionalEncoding(dim=dim, max_len=max_len, rngs=rngs)
-        pe.eval()
-        with pytest.raises(ValueError, match="Sequence length.*exceeds maximum length"):
-            pe(x)
-
-    def test_rotation_properties(self):
-        """Test mathematical properties of the rotation."""
-        # Remove unused variables - only dim is actually used
-        dim = 4
-
-        # Create a simple test case
-        x = jnp.array([[[1.0, 0.0, 0.0, 1.0]]])  # Simple pattern with batch=1, seq=1
-        key = jax.random.key(0)
-        rngs = nnx.Rngs(default=key)
-        pe = RotaryPositionalEncoding(dim=dim, max_len=10, rngs=rngs)
-
-        # Apply RoPE
-        pe.eval()
-        y = pe(x)
-
-        # Check that the norm is preserved (RoPE is a rotation, so it preserves norms)
-        x_norm = jnp.linalg.norm(x, axis=-1)
-        y_norm = jnp.linalg.norm(y, axis=-1)
-        assert jnp.allclose(x_norm, y_norm, atol=1e-6)
-
-    def test_different_base_values(self):
-        """Test with different base values."""
-        dim = 64
-        max_len = 10
-
-        key1 = jax.random.key(0)
-        rngs1 = nnx.Rngs(default=key1)
-        pe1 = RotaryPositionalEncoding(dim=dim, max_len=max_len, base=10000, rngs=rngs1)
-        key2 = jax.random.key(1)
-        rngs2 = nnx.Rngs(default=key2)
-        pe2 = RotaryPositionalEncoding(dim=dim, max_len=max_len, base=1000, rngs=rngs2)
-
-        # Different bases should produce different sin/cos values
-        assert not jnp.allclose(pe1.sin[...], pe2.sin[...])
-        assert not jnp.allclose(pe1.cos[...], pe2.cos[...])
-
-
 class TestIntegration:
     """Integration tests for positional encodings."""
 
@@ -558,11 +389,8 @@ class TestIntegration:
         learned_pe.eval()
         y_learned = learned_pe(x)
 
-        # Rotary
-        key3 = jax.random.key(2)
-        rngs3 = nnx.Rngs(default=key3)
-        rotary_pe = RotaryPositionalEncoding(dim=dim, max_len=10, rngs=rngs3)
-        rotary_pe.eval()
+        # Rotary (Flax nnx.RoPE)
+        rotary_pe = nnx.RoPE(embedding_size=dim, max_seq_len=10)
         y_rotary = rotary_pe(x)
 
         # All should have the same shape
@@ -589,10 +417,7 @@ class TestIntegration:
         learned_pe.eval()
         y_learned = learned_pe(x)
 
-        key3 = jax.random.key(2)
-        rngs3 = nnx.Rngs(default=key3)
-        rotary_pe = RotaryPositionalEncoding(dim=dim, max_len=10, rngs=rngs3)
-        rotary_pe.eval()
+        rotary_pe = nnx.RoPE(embedding_size=dim, max_seq_len=10)
         y_rotary = rotary_pe(x)
 
         # They should produce different outputs
@@ -601,7 +426,7 @@ class TestIntegration:
         assert not jnp.allclose(y_learned, y_rotary)
 
 
-@pytest.mark.parametrize("encoding", [SinusoidalPositionalEncoding, RotaryPositionalEncoding])
+@pytest.mark.parametrize("encoding", [SinusoidalPositionalEncoding])
 def test_a_fixed_table_is_not_a_parameter(encoding: type[PositionalEncoding]) -> None:
     """An optimizer over the parameters has nothing to update."""
     module = encoding(dim=8, max_len=4, rngs=nnx.Rngs(0))

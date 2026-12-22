@@ -89,7 +89,6 @@ from artifex.generative_models.core.layers.mlp import (
 from artifex.generative_models.core.layers.positional import (
     LearnedPositionalEncoding,
     PositionalEncoding,
-    RotaryPositionalEncoding,
     SinusoidalPositionalEncoding,
 )
 
@@ -123,7 +122,6 @@ __all__ = [
     "PositionalEncoding",
     "SinusoidalPositionalEncoding",
     "LearnedPositionalEncoding",
-    "RotaryPositionalEncoding",
     # MLP and Tabular ResNet backbones
     "ActivationSpec",
     "get_activation_function",
