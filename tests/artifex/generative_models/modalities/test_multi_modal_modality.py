@@ -667,6 +667,14 @@ def test_modality_dropout_trains_under_jit() -> None:
     assert any(bool(jnp.any(v != 0)) for v in outputs.values())
     assert all(bool(jnp.all(jnp.isfinite(v))) for v in outputs.values())
 
+    # Default-stream nnx.Rngs(seed) must advance/vary across seeds (never freeze to key(0)).
+    many_mods = [f"m{i}" for i in range(16)]
+    many_inputs = {m: jnp.ones((2, 4)) for m in many_mods}
+    drop_default = ModalityDropout(many_mods, dropout_rate=0.5, rngs=nnx.Rngs(1))
+    out_seed_a = forward(drop_default, many_inputs, nnx.Rngs(1))
+    out_seed_b = forward(drop_default, many_inputs, nnx.Rngs(2))
+    assert any(not bool(jnp.array_equal(out_seed_a[m], out_seed_b[m])) for m in many_mods)
+
     # Full dropout_rate=1.0 still keeps the first modality unscaled without dividing by zero,
     # and works under strict dtype promotion + debug_nans + debug_infs.
     with (

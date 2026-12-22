@@ -660,7 +660,7 @@ class ModalityDropout(nnx.Module):
     def _dropout_key(self, rngs: nnx.Rngs | None) -> jax.Array:
         """Draw the per-call dropout key from explicit or stored RNG streams."""
         stream = rngs if rngs is not None else self.rngs
-        return stream.dropout() if "dropout" in stream else jax.random.key(0)
+        return stream.dropout()
 
     def __call__(
         self,

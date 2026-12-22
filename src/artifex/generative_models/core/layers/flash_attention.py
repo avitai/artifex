@@ -1040,6 +1040,46 @@ def _dispatch_flax_weights_attention(
     return _dispatch_with_factored_batch(qkv, bias, mask, _leaf)
 
 
+def _run_xla_nnx_attention_leaf(
+    qkv: tuple[Array, Array, Array],
+    bias: Array | None,
+    mask: Array | None,
+    *,
+    kwargs: dict[str, Any],
+    promote_cpu_bf16: bool,
+) -> Array:
+    """Execute XLA ``nnx.dot_product_attention`` after factored-batch reduction."""
+    sub_q, sub_k, sub_v = qkv
+    batch_shape = sub_q.shape[:-3]
+    b_aligned = _align_leading_batch(bias, batch_shape)
+    m_aligned = _align_leading_batch(mask, batch_shape)
+    # Upstream jax._src.nn.functions._dot_product_attention_core calls unguarded
+    # jnp.promote_types(query.dtype, np.float32) (jax 0.12.1); inputs are already
+    # explicitly promoted above, so scope standard promotion around the upstream call.
+    # On CPU, jaxlib 0.12.1 XLA:CPU LLVM codegen crashes (SIGABRT on v8bf16 VBROADCAST)
+    # for certain bfloat16 shapes inside jax.lax.map, so compute peeled slices in float32.
+    with jax.numpy_dtype_promotion("standard"):
+        if promote_cpu_bf16:
+            f32_kwargs = {**kwargs, "dtype": jnp.float32}
+            out = _nnx_attention(
+                sub_q.astype(jnp.float32),
+                sub_k.astype(jnp.float32),
+                sub_v.astype(jnp.float32),
+                None if b_aligned is None else b_aligned.astype(jnp.float32),
+                m_aligned,
+                **f32_kwargs,
+            )
+            return out.astype(kwargs["dtype"])
+        return _nnx_attention(
+            sub_q,
+            sub_k,
+            sub_v,
+            b_aligned,
+            m_aligned,
+            **kwargs,
+        )
+
+
 def _dispatch_xla_nnx_attention(
     qkv: tuple[Array, Array, Array],
     bias: Array | None,
@@ -1051,47 +1091,27 @@ def _dispatch_xla_nnx_attention(
     stateless = kwargs["module"] is None and (
         kwargs["deterministic"] or kwargs["dropout_rate"] == 0.0
     )
-    compute_dtype = kwargs["dtype"]
-    promote_cpu_bf16 = compute_dtype == jnp.bfloat16 and local_device_profile()[0] == "cpu"
-
-    def _leaf(
-        sub_qkv: tuple[Array, Array, Array],
-        sub_b: Array | None,
-        sub_m: Array | None,
-    ) -> Array:
-        sub_q, sub_k, sub_v = sub_qkv
-        batch_shape = sub_q.shape[:-3]
-        b_aligned = _align_leading_batch(sub_b, batch_shape)
-        m_aligned = _align_leading_batch(sub_m, batch_shape)
-        # Upstream jax._src.nn.functions._dot_product_attention_core calls unguarded
-        # jnp.promote_types(query.dtype, np.float32) (jax 0.12.1); inputs are already
-        # explicitly promoted above, so scope standard promotion around the upstream call.
-        # On CPU, jaxlib 0.12.1 XLA:CPU LLVM codegen crashes (SIGABRT on v8bf16 VBROADCAST)
-        # for certain bfloat16 shapes inside jax.lax.map, so compute in float32 and cast back.
-        with jax.numpy_dtype_promotion("standard"):
-            if promote_cpu_bf16:
-                f32_kwargs = {**kwargs, "dtype": jnp.float32}
-                out = _nnx_attention(
-                    sub_q.astype(jnp.float32),
-                    sub_k.astype(jnp.float32),
-                    sub_v.astype(jnp.float32),
-                    None if b_aligned is None else b_aligned.astype(jnp.float32),
-                    m_aligned,
-                    **f32_kwargs,
-                )
-                return out.astype(compute_dtype)
-            return _nnx_attention(
-                sub_q,
-                sub_k,
-                sub_v,
-                b_aligned,
-                m_aligned,
-                **kwargs,
-            )
-
     if not stateless:
-        return _leaf(qkv, bias, mask)
-    return _dispatch_with_factored_batch(qkv, bias, mask, _leaf)
+        return _run_xla_nnx_attention_leaf(qkv, bias, mask, kwargs=kwargs, promote_cpu_bf16=False)
+
+    qkv_s, bias_s, mask_s, orig_batch = _squeeze_unit_batch_axes(qkv, bias, mask)
+    will_peel = _peelable_factored_axis(qkv_s, bias_s, mask_s) is not None
+    promote_cpu_bf16 = (
+        will_peel and kwargs["dtype"] == jnp.bfloat16 and local_device_profile()[0] == "cpu"
+    )
+    out = _dispatch_with_factored_batch(
+        qkv_s,
+        bias_s,
+        mask_s,
+        lambda sub_qkv, sub_b, sub_m: _run_xla_nnx_attention_leaf(
+            sub_qkv,
+            sub_b,
+            sub_m,
+            kwargs=kwargs,
+            promote_cpu_bf16=promote_cpu_bf16,
+        ),
+    )
+    return out.reshape((*orig_batch, *out.shape[-3:])) if orig_batch is not None else out
 
 
 def flash_dot_product_attention(
@@ -1245,6 +1265,39 @@ def flash_dot_product_attention(
     )
 
 
+class _StrictLayerNorm(nnx.LayerNorm):
+    """``nnx.LayerNorm`` scoping upstream ``_compute_stats`` promotion for strict mode."""
+
+    def __call__(self, x: Array, *, mask: Array | None = None) -> Array:
+        """Apply layer normalization without failing on non-float32 strict promotion."""
+        # Upstream flax 0.12.12 nnx.LayerNorm._compute_stats calls unguarded
+        # jnp.promote_types(dtype, jnp.float32) for non-float32 inputs.
+        with jax.numpy_dtype_promotion("standard"):
+            return super().__call__(x, mask=mask)
+
+
+def _wrap_strict_layer_norm(layer_norm: nnx.LayerNorm) -> _StrictLayerNorm:
+    """Wrap an existing ``nnx.LayerNorm`` preserving its exact parameter state."""
+    wrapped = _StrictLayerNorm(
+        layer_norm.num_features,
+        epsilon=layer_norm.epsilon,
+        dtype=layer_norm.dtype,
+        param_dtype=layer_norm.param_dtype,
+        use_bias=layer_norm.use_bias,
+        use_scale=layer_norm.use_scale,
+        reduction_axes=layer_norm.reduction_axes,
+        feature_axes=layer_norm.feature_axes,
+        axis_name=layer_norm.axis_name,
+        axis_index_groups=layer_norm.axis_index_groups,
+        use_fast_variance=layer_norm.use_fast_variance,
+        promote_dtype=layer_norm.promote_dtype,
+        rngs=nnx.Rngs(0),
+    )
+    wrapped.scale = layer_norm.scale
+    wrapped.bias = layer_norm.bias
+    return wrapped
+
+
 class FlashMultiHeadAttention(nnx.MultiHeadAttention):
     """Multi-head attention that uses the fused cuDNN kernel where it applies.
 
@@ -1300,6 +1353,9 @@ class FlashMultiHeadAttention(nnx.MultiHeadAttention):
             keep_rngs=keep_rngs,
             **kwargs,
         )
+        if self.normalize_qk and self.query_ln is not None and self.key_ln is not None:
+            self.query_ln = _wrap_strict_layer_norm(self.query_ln)
+            self.key_ln = _wrap_strict_layer_norm(self.key_ln)
         self.causal = causal
 
     def __call__(self, *args: Any, is_causal: bool | None = None, **kwargs: Any) -> Array:

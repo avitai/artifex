@@ -1269,20 +1269,28 @@ class TestPairBiasedCudnnPrepAndChunkedAttention:
             jax.debug_nans(True),
             jax.debug_infs(True),
         ):
-            for compute_dt in (jnp.bfloat16, jnp.float64):
+            cases = (
+                (jnp.bfloat16, jnp.bfloat16, jnp.bfloat16, False),
+                (jnp.bfloat16, jnp.bfloat16, jnp.bfloat16, True),
+                (jnp.float64, jnp.float64, jnp.float64, False),
+                (jnp.float64, jnp.float64, jnp.float64, True),
+                (jnp.float64, None, jnp.float64, True),
+            )
+            for input_dt, cfg_dt, expected_dt, normalize_qk in cases:
                 mha = FlashMultiHeadAttention(
                     num_heads=4,
                     in_features=16,
-                    dtype=compute_dt,
+                    dtype=cfg_dt,
                     param_dtype=jnp.float32,
+                    normalize_qk=normalize_qk,
                     decode=False,
                     rngs=nnx.Rngs(7),
                 )
-                x = jax.random.normal(jax.random.key(8), (2, 6, 16), dtype=compute_dt)
+                x = jax.random.normal(jax.random.key(8), (2, 6, 16), dtype=input_dt)
                 y_eager = mha(x, deterministic=True)
                 y_jit = nnx.jit(lambda mod, inp: mod(inp, deterministic=True))(mha, x)
-                assert y_eager.dtype == compute_dt
-                assert y_jit.dtype == compute_dt
+                assert y_eager.dtype == expected_dt
+                assert y_jit.dtype == expected_dt
                 assert bool(jnp.all(jnp.isfinite(y_eager)))
                 assert bool(jnp.all(jnp.isfinite(y_jit)))
 
@@ -1290,3 +1298,19 @@ class TestPairBiasedCudnnPrepAndChunkedAttention:
                     mha, x
                 )
                 assert all(bool(jnp.all(jnp.isfinite(leaf))) for leaf in jax.tree.leaves(grads))
+
+        # Unpeeled bfloat16 sow_weights stays bfloat16 on CPU, matching nnx.MultiHeadAttention.
+        mha_sow = FlashMultiHeadAttention(
+            num_heads=4,
+            in_features=16,
+            dtype=jnp.bfloat16,
+            param_dtype=jnp.bfloat16,
+            decode=False,
+            rngs=nnx.Rngs(9),
+        )
+        x_bf = jax.random.normal(jax.random.key(10), (2, 6, 16), dtype=jnp.bfloat16)
+        _ = mha_sow(x_bf, deterministic=True, sow_weights=True)
+        intermediates = nnx.pop(mha_sow, nnx.Intermediate)
+        sown_leaves = jax.tree.leaves(intermediates)
+        assert sown_leaves
+        assert all(leaf.dtype == jnp.bfloat16 for leaf in sown_leaves)
