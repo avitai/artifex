@@ -108,7 +108,9 @@ class ConvBlock(GenerativeModule):
         n_groups_out = get_num_groups(out_channels)
 
         # GroupNorm and convolutions
-        self.norm1 = nnx.GroupNorm(num_features=in_channels, num_groups=n_groups_in, rngs=rngs)
+        self.norm1 = nnx.GroupNorm(
+            num_features=in_channels, num_groups=n_groups_in, rngs=rngs, use_fast_variance=False
+        )
         self.conv1 = nnx.Conv(
             in_features=in_channels,
             out_features=out_channels,
@@ -117,7 +119,9 @@ class ConvBlock(GenerativeModule):
             rngs=rngs,
         )
 
-        self.norm2 = nnx.GroupNorm(num_features=out_channels, num_groups=n_groups_out, rngs=rngs)
+        self.norm2 = nnx.GroupNorm(
+            num_features=out_channels, num_groups=n_groups_out, rngs=rngs, use_fast_variance=False
+        )
         self.conv2 = nnx.Conv(
             in_features=out_channels,
             out_features=out_channels,
@@ -423,7 +427,10 @@ class UNet(GenerativeModule):
 
         n_groups_final = get_num_groups(hidden_dims[0])
         self.out_norm = nnx.GroupNorm(
-            num_features=hidden_dims[0], num_groups=n_groups_final, rngs=rngs
+            num_features=hidden_dims[0],
+            num_groups=n_groups_final,
+            rngs=rngs,
+            use_fast_variance=False,
         )
         self.out_conv = nnx.Conv(
             in_features=hidden_dims[0],

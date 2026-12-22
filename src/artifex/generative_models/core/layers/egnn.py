@@ -66,7 +66,7 @@ class EGNNBlock(nnx.Module):
             layers.append(nnx.Linear(in_features=in_dim, out_features=out_dim, rngs=rngs))
             # Add norm for all layers except the last
             if i < num_layers - 1 and use_layer_norm:
-                norms.append(nnx.LayerNorm(hidden_features, rngs=rngs))
+                norms.append(nnx.LayerNorm(hidden_features, rngs=rngs, use_fast_variance=False))
 
         self.layers = nnx.List(layers)
         self.norms = nnx.List(norms)

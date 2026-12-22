@@ -96,6 +96,7 @@ class DCGANGenerator(Generator):
                         use_running_average=config.batch_norm_use_running_avg,
                         momentum=config.batch_norm_momentum,
                         rngs=rngs,
+                        use_fast_variance=False,
                     )
                 )
 
@@ -204,6 +205,7 @@ class DCGANDiscriminator(Discriminator):
                         use_running_average=config.batch_norm_use_running_avg,
                         momentum=config.batch_norm_momentum,
                         rngs=rngs,
+                        use_fast_variance=False,
                     )
                 )
 

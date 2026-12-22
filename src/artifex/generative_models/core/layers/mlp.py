@@ -57,6 +57,7 @@ def _make_norm(
             dtype=dtype,
             param_dtype=param_dtype,
             rngs=rngs,
+            use_fast_variance=False,
         )
     if norm == "batch":
         return nnx.BatchNorm(
@@ -67,6 +68,7 @@ def _make_norm(
             dtype=dtype,
             param_dtype=param_dtype,
             rngs=rngs,
+            use_fast_variance=False,
         )
     if norm == "none":
         return None

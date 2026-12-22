@@ -43,9 +43,11 @@ def _norm(options: EnergyBlockOptions, num_features: int, rngs: nnx.Rngs) -> nnx
     """Build the normalization the options name."""
     if options.norm == "group":
         num_groups = min(_MAX_GROUPS, num_features)
-        return nnx.GroupNorm(num_groups=num_groups, num_features=num_features, rngs=rngs)
+        return nnx.GroupNorm(
+            num_groups=num_groups, num_features=num_features, rngs=rngs, use_fast_variance=False
+        )
     if options.norm == "batch":
-        return nnx.BatchNorm(num_features, rngs=rngs)
+        return nnx.BatchNorm(num_features, rngs=rngs, use_fast_variance=False)
     return None
 
 

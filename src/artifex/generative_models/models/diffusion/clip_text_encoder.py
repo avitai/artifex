@@ -117,6 +117,7 @@ class CLIPTextEncoder(nnx.Module):
             num_features=embedding_dim,
             epsilon=1e-5,
             rngs=rngs,
+            use_fast_variance=False,
         )
 
     def __call__(
