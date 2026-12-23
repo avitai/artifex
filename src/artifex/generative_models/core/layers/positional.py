@@ -4,6 +4,7 @@ This module provides various positional encoding implementations that can be
 used with transformer models using Flax NNX.
 """
 
+from abc import abstractmethod
 from collections.abc import Callable
 from typing import Any
 
@@ -62,6 +63,7 @@ class PositionalEncoding(nnx.Module):
         else:
             self.dropout = None
 
+    @abstractmethod
     def __call__(
         self,
         x: jax.Array,

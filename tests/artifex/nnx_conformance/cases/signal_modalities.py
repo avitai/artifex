@@ -108,9 +108,4 @@ def cases() -> dict[str, Case]:
     }
 
 
-EXEMPT: dict[str, str] = {
-    f"{_MODALITIES}.audio.representations.AudioProcessor": (
-        "base class whose to_representation and from_representation raise"
-        " NotImplementedError; WaveformProcessor's and SpectrogramProcessor's cases run it"
-    ),
-}
+EXEMPT: dict[str, str] = {}

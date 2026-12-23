@@ -1,6 +1,7 @@
 """Base class for geometric generative models."""
 
 import dataclasses
+from abc import abstractmethod
 from collections.abc import Mapping
 from typing import Any
 
@@ -54,6 +55,7 @@ class GeometricModel(GenerativeModel):
         super().__init__(rngs=rngs)
         self.extensions: nnx.Dict[Extension] = nnx.Dict(extensions or {})
 
+    @abstractmethod
     def __call__(
         self,
         x: jax.Array,

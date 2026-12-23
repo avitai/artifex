@@ -210,8 +210,4 @@ def cases() -> dict[str, Case]:
     }
 
 
-EXEMPT: dict[str, str] = {
-    f"{_GEOMETRIC}.base.GeometricModel": (
-        "base class whose __call__ raises NotImplementedError; each subclass's case runs it"
-    ),
-}
+EXEMPT: dict[str, str] = {}

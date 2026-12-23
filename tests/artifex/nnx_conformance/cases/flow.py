@@ -222,7 +222,6 @@ def cases() -> dict[str, Case]:
 
 
 EXEMPT: dict[str, str] = {
-    f"{_FLOW}.base.FlowLayer": "base class whose forward and inverse raise NotImplementedError",
     f"{_FLOW}.base.NormalizingFlow": (
         "base class holding an empty layer list; each flow model's case runs its forward,"
         " inverse and log-density"
