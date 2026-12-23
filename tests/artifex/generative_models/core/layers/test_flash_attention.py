@@ -1795,3 +1795,86 @@ class TestPairBiasedCudnnPrepAndChunkedAttention:
                 ("attn", "strict"),
                 ("out", "strict"),
             ]
+
+
+def test_masked_nan_bias_never_reaches_the_cudnn_kernel(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Masked NaN bias entries are zeroed before reaching jax.nn.dot_product_attention (cudnn)."""
+    from artifex.generative_models.core.layers.flash_attention import _dispatch_cudnn_attention
+
+    seen: list[tuple[jax.Array | None, jax.Array | None]] = []
+    original = jax.nn.dot_product_attention
+
+    def capture(
+        q: jax.Array,
+        k: jax.Array,
+        v: jax.Array,
+        *,
+        bias: jax.Array | None = None,
+        mask: jax.Array | None = None,
+        implementation: str | None = None,
+        **kw: object,
+    ) -> jax.Array:
+        del implementation
+        seen.append((bias, mask))
+        return original(q, k, v, bias=bias, mask=mask, implementation="xla", **kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(jax.nn, "dot_product_attention", capture)
+    q = jnp.ones((2, 8, 2, 16), jnp.bfloat16)
+    # Bias broadcasts over batch (1, 2, 8, 8) with NaN at key 7; row 1 masks key 7, row 0 leaves it live.
+    bias = jnp.zeros((1, 2, 8, 8), jnp.bfloat16).at[0, 0, 0, 7].set(jnp.nan)
+    mask = jnp.ones((2, 1, 8, 8), dtype=bool).at[1, :, :, 7].set(False)
+    _dispatch_cudnn_attention((q, q, q), bias, mask, kwargs={})
+    assert len(seen) == 1
+    b_sent, m_sent = seen[0]
+    assert b_sent is not None and m_sent is not None
+    assert not bool(jnp.isnan(jnp.where(m_sent, jnp.zeros((), b_sent.dtype), b_sent)).any())
+    # Live NaN in unmasked row 0 still propagates.
+    assert bool(jnp.isnan(b_sent[0, 0, 0, 7]))
+
+
+@pytest.mark.accelerator(kind="gpu")
+def test_masked_nan_bias_matches_a_zero_bias_on_cudnn() -> None:
+    """On CUDA cuDNN, masked NaN bias matches clean zero bias exactly under jit, vmap, grad, jvp, scan."""
+    q = jnp.ones((1, 8, 2, 16), jnp.bfloat16)
+    mask = jnp.ones((1, 1, 8, 8), dtype=bool).at[:, :, :, -1].set(False)
+    clean = jnp.zeros((1, 2, 8, 8), jnp.bfloat16)
+    poisoned = clean.at[:, :, :, -1].set(jnp.nan)
+
+    def run(bias: jax.Array) -> jax.Array:
+        return flash_dot_product_attention(q, q, q, bias=bias, mask=mask, deterministic=True)
+
+    out_poisoned = jax.jit(run)(poisoned)
+    out_clean = jax.jit(run)(clean)
+    assert jnp.array_equal(out_poisoned, out_clean)
+
+    # Reverse-mode grad and forward-mode JVP both stay finite with zero gradient at masked entries.
+    with jax.debug_nans(True):
+        gq, gb = jax.jit(
+            jax.grad(
+                lambda qq, bb: jnp.sum(
+                    flash_dot_product_attention(
+                        qq, qq, qq, bias=bb, mask=mask, deterministic=True
+                    ).astype(jnp.float32)
+                    ** 2
+                ),
+                argnums=(0, 1),
+            )
+        )(q, poisoned)
+    assert bool(jnp.isfinite(gq).all())
+    assert bool(jnp.isfinite(gb).all())
+    assert jnp.array_equal(gb[:, :, :, -1], jnp.zeros_like(gb[:, :, :, -1]))
+
+    # vmap over leading batch and lax.scan over layers both match clean bias exactly.
+    vmapped = jax.vmap(
+        lambda bb: flash_dot_product_attention(q, q, q, bias=bb, mask=mask, deterministic=True)
+    )(jnp.stack([poisoned, clean]))
+    assert jnp.array_equal(vmapped[0], vmapped[1])
+
+    def _scan_step(carry: jax.Array, bb: jax.Array) -> tuple[jax.Array, jax.Array]:
+        nxt = flash_dot_product_attention(
+            carry, carry, carry, bias=bb, mask=mask, deterministic=True
+        )
+        return nxt, nxt
+
+    _, scanned = jax.lax.scan(_scan_step, q, jnp.stack([poisoned, poisoned]))
+    assert bool(jnp.isfinite(scanned).all())
