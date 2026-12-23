@@ -284,8 +284,6 @@
       "PLR0913": 1
     },
     "src/artifex/generative_models/core/losses/divergence.py": {
-      "ANN001": 2,
-      "ANN202": 1,
       "PLR0913": 5
     },
     "src/artifex/generative_models/core/losses/geometric.py": {

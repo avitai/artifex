@@ -5,6 +5,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from calibrax.metrics.functional.divergence import (
+    energy_distance as calibrax_energy_distance,
     js_divergence as calibrax_js_divergence,
     kl_divergence as calibrax_kl_divergence,
     mmd as calibrax_mmd,
@@ -68,6 +69,26 @@ class TestKLDivergence:
         q = jnp.array([0.1, 0.9])
 
         np.testing.assert_allclose(kl_divergence(p, q), calibrax_kl_divergence(p, q))
+
+    def test_zero_probability_boundaries_and_explicit_eps(self):
+        """KL should preserve exact rel_entr boundaries and delegate explicit eps."""
+        p = jnp.array([[0.0, 1.0], [0.5, 0.5]], dtype=jnp.float32)
+        q = jnp.array([[0.25, 0.75], [0.0, 1.0]], dtype=jnp.float32)
+
+        with jax.numpy_dtype_promotion("strict"), jax.debug_nans(True):
+            per_row = kl_divergence(p, q, reduction="none")
+            clipped = kl_divergence(p, q, eps=1e-6, reduction="none")
+
+        assert jnp.isfinite(per_row[0])
+        assert jnp.isposinf(per_row[1])
+        assert jnp.all(jnp.isfinite(clipped))
+        assert jnp.all(clipped >= 0.0)
+        np.testing.assert_allclose(
+            clipped,
+            calibrax_kl_divergence(p, q, eps=1e-6, reduction="none"),
+            rtol=1e-6,
+            atol=1e-7,
+        )
 
 
 class TestReverseKLDivergence:
@@ -343,6 +364,33 @@ class TestEnergyDistance:
         assert result.shape == ()
         assert jnp.isfinite(result)
         assert result >= 0.0
+
+    def test_energy_distance_matches_calibrax_and_float64_reference(self):
+        """Energy distance should delegate to Calibrax with finite zero-distance gradients."""
+        predictions = jnp.array(
+            [[[0.0, 1.0], [1.0, 0.25], [-0.5, 0.75]], [[2.0, 1.0], [3.0, 0.0], [1.5, -0.5]]],
+            dtype=jnp.float32,
+        )
+        targets = predictions + jnp.asarray(0.5, dtype=jnp.float32)
+
+        with jax.numpy_dtype_promotion("strict"), jax.debug_nans(True):
+            result = energy_distance(predictions, targets, beta=1.5, reduction="none")
+            identical_grad = jax.grad(lambda x: energy_distance(x, predictions, beta=1.0))(
+                predictions
+            )
+
+        with jax.enable_x64(True):
+            p64 = predictions.astype(jnp.float64)
+            t64 = targets.astype(jnp.float64)
+            expected = calibrax_energy_distance(p64, t64, beta=1.5, reduction="none")
+            kappa = mixed_condition_number(
+                lambda p, t: calibrax_energy_distance(p, t, beta=1.5, reduction="none"),
+                p64,
+                t64,
+            )
+
+        assert_forward_error(result, expected, condition=kappa, what="energy_distance(beta=1.5)")
+        assert jnp.isfinite(identical_grad).all()
 
 
 class TestGaussianKLDivergence:

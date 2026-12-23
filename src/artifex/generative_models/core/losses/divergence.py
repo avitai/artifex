@@ -8,6 +8,7 @@ import jax
 import jax.numpy as jnp
 from calibrax.metrics import reduce_values
 from calibrax.metrics.functional.divergence import (
+    energy_distance as _calibrax_energy_distance,
     js_divergence as _calibrax_js_divergence,
     kl_divergence as _calibrax_kl_divergence,
     mmd as _calibrax_mmd,
@@ -23,7 +24,7 @@ def kl_divergence(
     targets: jax.Array | DistraxDistribution,
     log_predictions: jax.Array | None = None,
     log_targets: jax.Array | None = None,
-    eps: float = 1e-8,
+    eps: float | None = None,
     reduction: str = "mean",
     weights: jax.Array | None = None,
     axis: int | tuple[int, ...] | None = None,
@@ -32,12 +33,17 @@ def kl_divergence(
 
     KL(P||Q) = sum(P(x) * log(P(x) / Q(x)))
 
+    Array inputs delegate to :func:`calibrax.metrics.functional.divergence.kl_divergence`,
+    using ``jax.scipy.special.rel_entr`` for exact boundary semantics (``0 * log(0 / q) = 0``
+    and ``p * log(p / 0) = +inf``) when ``eps`` is ``None``. Passing a positive ``eps`` clips
+    and renormalizes probabilities along the distribution axis.
+
     Args:
         predictions: Predicted distribution P(x) or samples
         targets: Target distribution Q(x) or samples
         log_predictions: Optional pre-computed log P(x)
         log_targets: Optional pre-computed log Q(x)
-        eps: Small constant for numerical stability
+        eps: Optional positive probability clipping floor (renormalized after clipping)
         reduction: Reduction method ('none', 'mean', 'sum')
         weights: Optional weights for each element
         axis: Axis or axes over which to reduce
@@ -56,25 +62,16 @@ def kl_divergence(
         kl = jnp.asarray(predictions.kl_divergence(targets))
         return reduce_values(kl, weights=weights, reduction=reduction, axis=axis)
 
-    predictions_array = jnp.asarray(predictions)
-    targets_array = jnp.asarray(targets)
-
-    # Handle array inputs
-    if reduction == "mean" and weights is None and axis is None:
-        return _calibrax_kl_divergence(predictions_array, targets_array)
-
-    if log_predictions is None:
-        predictions_array = jnp.clip(predictions_array, eps, 1.0)
-        log_predictions = jnp.log(predictions_array)
-
-    if log_targets is None:
-        targets_array = jnp.clip(targets_array, eps, 1.0)
-        log_targets = jnp.log(targets_array)
-
-    kl_terms = predictions_array * (log_predictions - log_targets)
-    divergence_axis = axis if axis is not None else -1
-    kl = jnp.sum(kl_terms, axis=divergence_axis)
-    return reduce_values(kl, weights=weights, reduction=reduction)
+    return _calibrax_kl_divergence(
+        jnp.asarray(predictions),
+        jnp.asarray(targets),
+        log_p=log_predictions,
+        log_q=log_targets,
+        eps=eps,
+        axis=axis,
+        reduction=reduction,
+        weights=weights,
+    )
 
 
 def reverse_kl_divergence(
@@ -82,7 +79,7 @@ def reverse_kl_divergence(
     targets: jax.Array | DistraxDistribution,
     log_predictions: jax.Array | None = None,
     log_targets: jax.Array | None = None,
-    eps: float = 1e-8,
+    eps: float | None = None,
     reduction: str = "mean",
     weights: jax.Array | None = None,
     axis: int | tuple[int, ...] | None = None,
@@ -91,12 +88,14 @@ def reverse_kl_divergence(
 
     KL(Q||P) = sum(Q(x) * log(Q(x) / P(x)))
 
+    Array inputs delegate to :func:`calibrax.metrics.functional.divergence.reverse_kl_divergence`.
+
     Args:
         predictions: Predicted distribution P(x) or samples
         targets: Target distribution Q(x) or samples
         log_predictions: Optional pre-computed log P(x)
         log_targets: Optional pre-computed log Q(x)
-        eps: Small constant for numerical stability
+        eps: Optional positive probability clipping floor (renormalized after clipping)
         reduction: Reduction method ('none', 'mean', 'sum')
         weights: Optional weights for each element
         axis: Axis or axes over which to reduce
@@ -115,31 +114,22 @@ def reverse_kl_divergence(
         kl = jnp.asarray(targets.kl_divergence(predictions))
         return reduce_values(kl, weights=weights, reduction=reduction, axis=axis)
 
-    predictions_array = jnp.asarray(predictions)
-    targets_array = jnp.asarray(targets)
-
-    # Handle array inputs
-    if reduction == "mean" and weights is None and axis is None:
-        return _calibrax_reverse_kl_divergence(predictions_array, targets_array)
-
-    if log_predictions is None:
-        predictions_array = jnp.clip(predictions_array, eps, 1.0)
-        log_predictions = jnp.log(predictions_array)
-
-    if log_targets is None:
-        targets_array = jnp.clip(targets_array, eps, 1.0)
-        log_targets = jnp.log(targets_array)
-
-    kl_terms = targets_array * (log_targets - log_predictions)
-    divergence_axis = axis if axis is not None else -1
-    kl = jnp.sum(kl_terms, axis=divergence_axis)
-    return reduce_values(kl, weights=weights, reduction=reduction)
+    return _calibrax_reverse_kl_divergence(
+        jnp.asarray(predictions),
+        jnp.asarray(targets),
+        log_p=log_predictions,
+        log_q=log_targets,
+        eps=eps,
+        axis=axis,
+        reduction=reduction,
+        weights=weights,
+    )
 
 
 def js_divergence(
     predictions: jax.Array | DistraxDistribution,
     targets: jax.Array | DistraxDistribution,
-    eps: float = 1e-8,
+    eps: float | None = None,
     reduction: str = "mean",
     weights: jax.Array | None = None,
     axis: int | tuple[int, ...] | None = None,
@@ -148,16 +138,21 @@ def js_divergence(
 
     JS(P||Q) = 0.5 * (KL(P||M) + KL(Q||M)) where M = 0.5 * (P + Q)
 
+    Array inputs delegate to :func:`calibrax.metrics.functional.divergence.js_divergence`.
+
     Args:
         predictions: Predicted distribution P(x) or samples
         targets: Target distribution Q(x) or samples
-        eps: Small constant for numerical stability
+        eps: Optional positive probability clipping floor (renormalized after clipping)
         reduction: Reduction method ('none', 'mean', 'sum')
         weights: Optional weights for each element
         axis: Axis or axes over which to reduce
 
     Returns:
         JS divergence after specified reduction
+
+    Raises:
+        NotImplementedError: If ``predictions`` and ``targets`` are ``distrax`` distributions.
 
     Example:
         >>> p = jnp.array([0.2, 0.5, 0.3])
@@ -168,65 +163,44 @@ def js_divergence(
     if isinstance(predictions, DistraxDistribution) and isinstance(targets, DistraxDistribution):
         raise NotImplementedError("JS divergence not implemented for Distribution objects")
 
-    predictions_array = jnp.asarray(predictions)
-    targets_array = jnp.asarray(targets)
-
-    if reduction == "mean" and weights is None and axis is None:
-        return _calibrax_js_divergence(predictions_array, targets_array)
-
-    # Clip inputs for numerical stability
-    predictions_array = jnp.clip(predictions_array, eps, 1.0)
-    targets_array = jnp.clip(targets_array, eps, 1.0)
-
-    # Compute the mixture distribution M = 0.5 * (P + Q)
-    mixture = 0.5 * (predictions_array + targets_array)
-    mixture = jnp.clip(mixture, eps, 1.0)
-
-    # Compute log probabilities
-    log_p = jnp.log(predictions_array)
-    log_q = jnp.log(targets_array)
-    log_m = jnp.log(mixture)
-
-    # Compute KL(P||M) and KL(Q||M)
-    kl_p_m = predictions_array * (log_p - log_m)
-    kl_q_m = targets_array * (log_q - log_m)
-
-    # Sum over the specified axis for KL computations
-    # Default to last axis if none specified (distribution axis)
-    sum_axis = axis if axis is not None else -1
-    kl_p_m = jnp.sum(kl_p_m, axis=sum_axis)
-    kl_q_m = jnp.sum(kl_q_m, axis=sum_axis)
-
-    # Compute JS = 0.5 * (KL(P||M) + KL(Q||M))
-    js = 0.5 * (kl_p_m + kl_q_m)
-
-    # Apply final reduction (no axis since already reduced above)
-    return reduce_values(js, weights=weights, reduction=reduction)
+    return _calibrax_js_divergence(
+        jnp.asarray(predictions),
+        jnp.asarray(targets),
+        eps=eps,
+        axis=axis,
+        reduction=reduction,
+        weights=weights,
+    )
 
 
 def wasserstein_distance(
     predictions: jax.Array | DistraxDistribution,
     targets: jax.Array | DistraxDistribution,
-    p: int = 1,
+    p: int | float = 1,
     reduction: str = "mean",
     weights: jax.Array | None = None,
     axis: int | tuple[int, ...] | None = None,
 ) -> jax.Array:
     """Wasserstein distance between empirical distributions (1D only).
 
-    This implements a simple approximation based on sorting samples.
-    For exact solution in higher dimensions, optimal transport methods are needed.
+    Delegates to :func:`calibrax.metrics.functional.divergence.wasserstein_1d`, which computes
+    the exact 1D quantile integral with radix-2 rescaling for scale stability and finite
+    gradients at zero distance.
 
     Args:
         predictions: Predicted distribution samples
         targets: Target distribution samples
-        p: Order of the Wasserstein distance (1 or 2)
+        p: Order of the Wasserstein distance (>= 1)
         reduction: Reduction method ('none', 'mean', 'sum')
         weights: Optional weights for each element
-        axis: Axis along which to compute distance (default: last axis)
+        axis: Single axis along which to compute distance (default: last axis)
 
     Returns:
         Wasserstein distance after specified reduction
+
+    Raises:
+        NotImplementedError: If either input is a ``distrax`` distribution.
+        ValueError: If ``axis`` is a tuple containing more than one axis.
 
     Example:
         >>> p = jnp.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
@@ -237,38 +211,23 @@ def wasserstein_distance(
     if isinstance(predictions, DistraxDistribution) or isinstance(targets, DistraxDistribution):
         raise NotImplementedError("Wasserstein distance not implemented for Distribution objects")
 
-    predictions_array = jnp.asarray(predictions)
-    targets_array = jnp.asarray(targets)
-
-    if p == 1 and reduction == "mean" and weights is None and axis is None:
-        return _calibrax_wasserstein_1d(predictions_array, targets_array)
-
-    # Default to last axis if none specified
-    sort_axis = axis if isinstance(axis, int) else (-1 if axis is None else axis[-1])
-
-    # Sort both distributions along specified axis
-    predictions_sorted = jnp.sort(predictions_array, axis=sort_axis)
-    targets_sorted = jnp.sort(targets_array, axis=sort_axis)
-
-    # Compute Lp distance between sorted samples
-    if p == 1:
-        # L1 Wasserstein distance (Earth Mover's Distance)
-        distance = jnp.abs(predictions_sorted - targets_sorted)
-    elif p == 2:
-        # L2 Wasserstein distance
-        distance = jnp.square(predictions_sorted - targets_sorted)
+    sort_axis: int | None
+    if isinstance(axis, tuple):
+        if len(axis) != 1:
+            msg = f"wasserstein_distance requires a single sample axis, got {axis!r}"
+            raise ValueError(msg)
+        sort_axis = axis[0]
     else:
-        # Lp Wasserstein distance
-        distance = jnp.power(jnp.abs(predictions_sorted - targets_sorted), p)
+        sort_axis = axis
 
-    # Mean over the distribution axis
-    distance = jnp.mean(distance, axis=sort_axis)
-
-    # Apply p-root for p > 1
-    if p > 1:
-        distance = jnp.power(distance, 1.0 / p)
-
-    return reduce_values(distance, weights=weights, reduction=reduction)
+    return _calibrax_wasserstein_1d(
+        jnp.asarray(predictions),
+        jnp.asarray(targets),
+        order=float(p),
+        axis=sort_axis,
+        reduction=reduction,
+        weights=weights,
+    )
 
 
 def maximum_mean_discrepancy(
@@ -329,8 +288,8 @@ def energy_distance(
 ) -> jax.Array:
     """Energy distance between two distributions.
 
-    Energy distance is a metric between probability distributions that
-    generalizes the concept of Euclidean distance.
+    Delegates to :func:`calibrax.metrics.functional.divergence.energy_distance` for vectorized
+    pairwise distance evaluation with radix-2 rescaling and finite gradients at zero distance.
 
     Args:
         predictions: Predicted samples [batch, num_samples, features]
@@ -347,33 +306,13 @@ def energy_distance(
         >>> target = jax.random.normal(jax.random.key(1), (2, 100, 5))
         >>> energy_distance(pred, target)
     """
-    batch_size = predictions.shape[0]
-    energy_batch = []
-
-    for b in range(batch_size):
-        pred_b = predictions[b]  # [num_samples, features]
-        target_b = targets[b]  # [num_samples, features]
-
-        # Compute pairwise distances
-        def pairwise_distance(x, y):
-            squared_distance = jnp.sum((x[:, None, :] - y[None, :, :]) ** 2, axis=-1)
-            return jnp.power(squared_distance + 1e-12, beta / 2.0)
-
-        # E[||X - Y||^beta]
-        d_xy = jnp.mean(pairwise_distance(pred_b, target_b))
-
-        # E[||X - X'||^beta]
-        d_xx = jnp.mean(pairwise_distance(pred_b, pred_b))
-
-        # E[||Y - Y'||^beta]
-        d_yy = jnp.mean(pairwise_distance(target_b, target_b))
-
-        # Energy distance: 2*E[||X-Y||] - E[||X-X'||] - E[||Y-Y'||]
-        energy = 2 * d_xy - d_xx - d_yy
-        energy_batch.append(energy)
-
-    energy_batch = jnp.stack(energy_batch)
-    return reduce_values(energy_batch, weights=weights, reduction=reduction)
+    return _calibrax_energy_distance(
+        predictions,
+        targets,
+        beta=beta,
+        reduction=reduction,
+        weights=weights,
+    )
 
 
 def gaussian_kl_divergence(
