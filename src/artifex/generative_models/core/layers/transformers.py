@@ -683,7 +683,7 @@ class TransformerEncoder(nnx.Module):
         self.max_len = max_len
         self.pos_encoding_type = pos_encoding_type
         self.pos_dropout: nnx.Dropout | None = (
-            nnx.Dropout(rate=dropout_rate, rngs=rngs)
+            nnx.Dropout(rate=dropout_rate)
             if pos_encoding_type == "rotary" and dropout_rate > 0
             else None
         )
@@ -823,7 +823,7 @@ class TransformerDecoder(nnx.Module):
         # Create positional encoding if needed (don't initialize to None)
         self.max_len = max_len
         self.pos_dropout: nnx.Dropout | None = (
-            nnx.Dropout(rate=dropout_rate, rngs=rngs)
+            nnx.Dropout(rate=dropout_rate)
             if pos_encoding_type == "rotary" and dropout_rate > 0
             else None
         )
