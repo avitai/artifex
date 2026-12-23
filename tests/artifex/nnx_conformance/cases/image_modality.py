@@ -12,6 +12,7 @@ from flax import nnx
 from substrax.testing.nnx_conformance import Case
 from substrax.typing import PyTree
 
+from tests.artifex.nnx_conformance.cases.expectations import stored_rngs_view
 from tests.artifex.nnx_conformance.cases.inputs import uniform
 
 
@@ -48,24 +49,28 @@ def cases() -> dict[str, Case]:
             inputs=_images,
             call=lambda module, images: module.process(images),
             is_differentiable=False,
+            expectations=stored_rngs_view(),
         ),
         f"{_IMAGE}.representations.ImageProcessor": Case(
             build=lambda r: representations.ImageProcessor(config, rngs=r),
             inputs=_images,
             call=_processed,
             is_differentiable=False,
+            expectations=stored_rngs_view(),
         ),
         f"{_IMAGE}.representations.AugmentationProcessor": Case(
             build=lambda r: representations.AugmentationProcessor(config, rngs=r),
             inputs=_images,
             call=lambda module, images: module.augment_batch(images),
             is_differentiable=False,
+            expectations=stored_rngs_view(),
         ),
         f"{_IMAGE}.representations.MultiScaleProcessor": Case(
             build=lambda r: representations.MultiScaleProcessor(config, rngs=r),
             inputs=_images,
             call=_pyramid,
             is_differentiable=False,
+            expectations=stored_rngs_view(),
         ),
     }
 

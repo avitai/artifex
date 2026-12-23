@@ -8,6 +8,7 @@ from __future__ import annotations
 import jax
 from substrax.testing.nnx_conformance import Case
 
+from tests.artifex.nnx_conformance.cases.expectations import stored_rngs_view
 from tests.artifex.nnx_conformance.cases.inputs import BATCH, normal
 
 
@@ -46,6 +47,16 @@ def cases() -> dict[str, Case]:
         f"{_AUDIO}.wavenet.WaveNetAudioModel": Case(
             build=lambda r: wavenet.WaveNetAudioModel(config, rngs=r),
             inputs=_quantized,
+            expectations=stored_rngs_view(
+                not_applicable={
+                    "gradient_matches_finite_differences": (
+                        "WaveNetAudioModel hardcodes nnx.relu on zero-bias post-processing"
+                        " convolutions (audio/wavenet.py:335-336), sitting on ReLU's"
+                        " non-differentiable kink where central finite differences diverge"
+                        " from subgradient AD"
+                    ),
+                }
+            ),
         ),
     }
 

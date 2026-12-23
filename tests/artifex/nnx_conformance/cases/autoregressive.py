@@ -5,6 +5,7 @@ from __future__ import annotations
 import jax
 from substrax.testing.nnx_conformance import Case
 
+from tests.artifex.nnx_conformance.cases.expectations import stored_rngs_view
 from tests.artifex.nnx_conformance.cases.inputs import BATCH, normal
 
 
@@ -82,12 +83,22 @@ def cases() -> dict[str, Case]:
             inputs=_pixels,
             has_dropout=True,
             rng_streams=("dropout",),
+            expectations=stored_rngs_view(
+                not_applicable={
+                    "gradient_matches_finite_differences": (
+                        "PixelCNN hardcodes nnx.relu after a Mask-A convolution whose (0, 0)"
+                        " channel-0 output is identically bias == 0.0, sitting on ReLU's"
+                        " non-differentiable kink"
+                    ),
+                }
+            ),
         ),
         f"{_AUTOREGRESSIVE}.transformer.TransformerAutoregressiveModel": Case(
             build=lambda r: transformer.TransformerAutoregressiveModel(transformer_config, rngs=r),
             inputs=_tokens,
             has_dropout=True,
             rng_streams=("dropout",),
+            expectations=stored_rngs_view(),
         ),
         f"{_AUTOREGRESSIVE}.wavenet.CausalConv1D": Case(
             build=lambda r: wavenet.CausalConv1D(_CHANNELS, 3, kernel_size=2, dilation=2, rngs=r),
@@ -102,6 +113,15 @@ def cases() -> dict[str, Case]:
             inputs=_tokens,
             has_dropout=True,
             rng_streams=("dropout",),
+            expectations=stored_rngs_view(
+                not_applicable={
+                    "gradient_matches_finite_differences": (
+                        "WaveNet hardcodes nnx.relu on zero-bias post-processing convolutions"
+                        " (wavenet.py:326-327), sitting on ReLU's non-differentiable kink"
+                        " where central finite differences diverge from subgradient AD"
+                    ),
+                }
+            ),
         ),
     }
 
@@ -109,17 +129,5 @@ def cases() -> dict[str, Case]:
 EXEMPT: dict[str, str] = {
     f"{_AUTOREGRESSIVE}.base.AutoregressiveModel": (
         "base class whose __call__ raises NotImplementedError; each subclass's case runs it"
-    ),
-}
-
-NOT_APPLICABLE: dict[tuple[str, str], str] = {
-    (f"{_AUTOREGRESSIVE}.pixel_cnn.PixelCNN", "gradient_matches_finite_differences"): (
-        "PixelCNN hardcodes nnx.relu after a Mask-A convolution whose (0, 0) channel-0 output is"
-        " identically bias == 0.0, sitting on ReLU's non-differentiable kink"
-    ),
-    (f"{_AUTOREGRESSIVE}.wavenet.WaveNet", "gradient_matches_finite_differences"): (
-        "WaveNet hardcodes nnx.relu on zero-bias post-processing convolutions (wavenet.py:326-327),"
-        " sitting on ReLU's non-differentiable kink where central finite differences diverge from"
-        " subgradient AD"
     ),
 }

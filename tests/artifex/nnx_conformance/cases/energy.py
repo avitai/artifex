@@ -6,6 +6,7 @@ import jax
 from flax import nnx
 from substrax.testing.nnx_conformance import Case
 
+from tests.artifex.nnx_conformance.cases.expectations import stored_rngs_view
 from tests.artifex.nnx_conformance.cases.inputs import normal
 
 
@@ -85,6 +86,7 @@ def cases() -> dict[str, Case]:
             inputs=normal(_FEATURES),
             has_dropout=True,
             rng_streams=("dropout",),
+            expectations=stored_rngs_view(),
         ),
         f"{_ENERGY}.blocks.EnergyBlock": Case(
             build=lambda r: blocks.conv_block((_CHANNELS, 4), block_options, stride=2, rngs=r),
@@ -101,10 +103,12 @@ def cases() -> dict[str, Case]:
             inputs=normal(_FEATURES),
             has_dropout=True,
             rng_streams=("dropout",),
+            expectations=stored_rngs_view(),
         ),
         f"{_ENERGY}.ebm.DeepEBM": Case(
             build=lambda r: ebm.DeepEBM(deep_config, rngs=r),
             inputs=normal(*_IMAGE),
+            expectations=stored_rngs_view(),
         ),
         f"{_ENERGY}.mcmc.SampleBuffer": Case(
             build=lambda r: mcmc.SampleBuffer((_FEATURES,), capacity=16),

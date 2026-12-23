@@ -1,10 +1,10 @@
 """artifex's ``nnx.Module`` classes against substrax's NNX conformance checks.
 
-The ``cases`` package says how to build and call each class, one module per family;
-``known_failures.py`` lists the checks a case is known to fail, each with its defect, as strict
-expected failures: the check must fail with a ``ConformanceError``, not crash, and the fix that
-repairs a defect must delete its entries. ``cases.NOT_APPLICABLE`` names the checks a module does
-not owe by design, each skipped with its reason. The checks are ``substrax.testing.nnx_conformance.CHECKS``.
+The ``cases`` package says how to build and call each class, one module per family, and attaches
+co-located :class:`substrax.testing.nnx_conformance.CaseExpectations` directly on each ``Case``
+for tracked expected failures (strict xfail with issue and ``ConformanceError`` match pattern)
+and checks a module does not owe by design. The shared registry validation and parametrization
+live in :mod:`substrax.testing.conformance_registry`.
 """
 
 from __future__ import annotations
@@ -16,68 +16,52 @@ from pathlib import Path
 import pytest
 from flax import nnx
 from substrax.rng import rngs_from_seed
-from substrax.testing.nnx_conformance import CHECKS, ConformanceError, module_classes, STREAMS
+from substrax.testing.conformance_registry import (
+    assert_conformance_registry_valid,
+    build_conformance_params,
+)
+from substrax.testing.nnx_conformance import Case, CHECKS, STREAMS
 
 import artifex
-from tests.artifex.nnx_conformance.cases import all_cases, EXEMPT, NOT_APPLICABLE
-from tests.artifex.nnx_conformance.known_failures import KNOWN_FAILURES
+from tests.artifex.nnx_conformance.cases import all_cases, EXEMPT
 
 
 CASES = all_cases()
 DURATIONS = Path(__file__).resolve().parents[3] / ".test_durations"
 
-
-def _class_of(name: str) -> str:
-    """The qualified class name of a case: a method's case is keyed ``<class>#<method>``."""
-    return name.partition("#")[0]
-
-
-def _parameters() -> list[pytest.param]:
-    parameters = []
-    for name, case in sorted(CASES.items()):
-        for check, (_, applies) in sorted(CHECKS.items()):
-            if not applies(case):
-                continue
-            reason = KNOWN_FAILURES.get((name, check))
-            xfail = pytest.mark.xfail(strict=True, raises=ConformanceError, reason=reason)
-            marks = [xfail] if reason else []
-            if (name, check) in NOT_APPLICABLE:
-                marks = [pytest.mark.skip(reason=NOT_APPLICABLE[name, check])]
-            parameters.append(
-                pytest.param(name, check, id=f"{name.rsplit('.', 1)[1]}-{check}", marks=marks)
-            )
-    return parameters
+ALLOWED_NESTED_MODULES = (
+    "artifex.generative_models.inference.optimization.production."
+    "ProductionOptimizer._apply_compilation_optimization.<locals>.CompiledModel",
+    "artifex.generative_models.models.geometric.voxel.VoxelModel.__init__.<locals>.Reshape",
+)
+ALLOWED_MISSING_INIT_DIRS = (
+    "artifex.configs.utils",
+    "artifex.visualization",
+)
 
 
-@pytest.mark.parametrize(("name", "check"), _parameters())
-def test_module_conforms(name: str, check: str) -> None:
+@pytest.mark.parametrize(("name", "case", "check"), build_conformance_params(CASES))
+def test_module_conforms(name: str, case: Case, check: str) -> None:
     """The case's module has the property the check requires."""
     run, _ = CHECKS[check]
-    run(CASES[name])
+    run(case)
 
 
-@pytest.mark.parametrize(
-    "entries", [KNOWN_FAILURES, NOT_APPLICABLE], ids=["known_failures", "not_applicable"]
-)
-def test_every_entry_names_a_case_and_a_check_that_runs(
-    entries: dict[tuple[str, str], str],
-) -> None:
-    """An entry for a case or check that no longer exists, or that never runs, is stale."""
-    stale = [
-        (name, check)
-        for name, check in entries
-        if name not in CASES or check not in CHECKS or not CHECKS[check][1](CASES[name])
-    ]
-
-    assert stale == []
+def test_conformance_registry_is_complete_and_valid() -> None:
+    """Every concrete nnx.Module is covered or exempted, and all annotations/claims are valid."""
+    assert_conformance_registry_valid(
+        artifex,
+        CASES,
+        exempt=EXEMPT,
+        allowed_nested=ALLOWED_NESTED_MODULES,
+        allowed_missing_init=ALLOWED_MISSING_INIT_DIRS,
+        check_live_claims=True,
+    )
 
 
 def test_every_recorded_duration_names_a_case_and_a_check_that_runs() -> None:
-    """A duration whose case is gone stays in the file: no test id of it is ever run again.
-
-    Two classes of one name give the same id twice, and pytest numbers those ids.
-    """
-    ids = Counter(parameter.id for parameter in _parameters())
+    """A duration whose case is gone stays in the file: no test id of it is ever run again."""
+    ids = Counter(parameter.id for parameter in build_conformance_params(CASES))
     runs = {
         f"{name}{index}" if count > 1 else name
         for name, count in ids.items()
@@ -92,29 +76,6 @@ def test_every_recorded_duration_names_a_case_and_a_check_that_runs() -> None:
 
     assert recorded, "no duration is recorded"
     assert sorted(set(recorded) - runs) == []
-
-
-def test_no_check_is_both_a_known_failure_and_not_applicable() -> None:
-    """A defect to fix and a property not owed are different claims about one check."""
-    assert sorted(set(KNOWN_FAILURES) & set(NOT_APPLICABLE)) == []
-
-
-def test_every_nnx_module_in_the_package_has_a_case_or_an_exemption() -> None:
-    """A new module class is checked from the moment it exists, or says why it is not."""
-    classes = set(module_classes(artifex))
-
-    assert "artifex.generative_models.core.layers.mlp.MLP" in classes
-    covered = {_class_of(name) for name in CASES}
-    assert sorted(classes - covered - set(EXEMPT)) == []
-    assert sorted(covered & set(EXEMPT)) == []
-
-
-def test_every_case_and_exemption_names_a_class_of_its_own() -> None:
-    """A case keyed by a second name for a class runs that class twice."""
-    classes = set(module_classes(artifex))
-
-    assert "artifex.generative_models.core.layers.mlp.MLP" in classes
-    assert sorted(({_class_of(name) for name in CASES} | set(EXEMPT)) - classes) == []
 
 
 def _holds_dropout(module: nnx.Module) -> bool:
