@@ -19,7 +19,7 @@ from flax import nnx
 
 from artifex.generative_models.core.configuration import NeuralSplineConfig
 
-from .base import FlowLayer, NormalizingFlow, parse_coupling_mask
+from .base import create_coupling_mask, FlowLayer, NormalizingFlow, parse_coupling_mask
 
 
 class SplineCouplingLayer(FlowLayer):
@@ -167,8 +167,8 @@ class NeuralSplineFlow(NormalizingFlow):
         super().__init__(config, rngs=rngs)
 
         for i in range(self.num_layers):
-            # Alternate mask pattern using static NumPy so eval_shape does not trace mask indices
-            mask = np.arange(self.input_dim) % 2 == (i % 2)
+            # layer_index=i+1 preserves even-index masking on layer 0 via create_coupling_mask
+            mask = create_coupling_mask(self.input_dim, "checkerboard", i + 1)
             self.flow_layers.append(
                 SplineCouplingLayer(
                     mask=mask,
