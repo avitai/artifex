@@ -161,21 +161,18 @@ _VIEW_RNGS_PATHS = {
     "modalities.text.representations.TextProcessor": "rngs",
     "modalities.timeseries.representations.TimeseriesProcessor": "rngs",
     "models.audio.wavenet.WaveNetAudioModel": "rngs",
-    "models.autoregressive.pixel_cnn.PixelCNN": "_rngs",
-    "models.energy.base.CNNEnergyFunction": "rngs",
+    "models.autoregressive.pixel_cnn.PixelCNN": "rngs",
     "models.geometric.graph.GraphModel": "rngs",
     "models.geometric.mesh.MeshModel": "rngs",
     "models.geometric.point_cloud.PointCloudModel": "rngs",
     "models.geometric.protein_graph.ProteinGraphModel": "rngs",
     "models.geometric.protein_point_cloud.ProteinPointCloudModel": "rngs",
     "models.geometric.voxel.VoxelModel": "rngs",
-    "models.energy.base.EnergyBasedModel": "energy_fn.rngs",
-    "models.energy.base.MLPEnergyFunction": "rngs",
-    "models.energy.ebm.DeepCNNEnergyFunction": "rngs",
-    "models.energy.ebm.DeepEBM": "energy_fn.rngs",
-    "models.energy.ebm.EBM": "energy_fn.rngs",
-    "models.autoregressive.transformer.TransformerAutoregressiveModel": "_rngs",
-    "models.autoregressive.wavenet.WaveNet": "_rngs",
+    "models.energy.base.EnergyBasedModel": "rngs",
+    "models.energy.ebm.DeepEBM": "rngs",
+    "models.energy.ebm.EBM": "rngs",
+    "models.autoregressive.transformer.TransformerAutoregressiveModel": "rngs",
+    "models.autoregressive.wavenet.WaveNet": "rngs",
     "models.diffusion.base.DiffusionModel": "rngs",
     "models.diffusion.ddim.DDIMModel": "rngs",
     "models.diffusion.ddpm.DDPMModel": "rngs",
@@ -275,15 +272,12 @@ def _flow() -> dict[tuple[str, str], str]:
     glow = f"{_FLOW}.glow"
     lazy = ("state_structure", "jit_matches_eager")
     gradients = ("gradient_finite", "gradient_matches_finite_differences")
-    failures: dict[tuple[str, str], str] = {
+    return {
         **{(f"{glow}.ActNormLayer", check): ACTNORM for check in (*lazy, *gradients)},
         **{(f"{glow}.AffineCouplingLayer", check): GLOW_COUPLING for check in (*lazy, *gradients)},
         **{(f"{glow}.GlowBlock", check): GLOW_LAZY.format("R112, R113") for check in lazy},
         **{(f"{glow}.Glow", check): GLOW_LAZY.format("R112, R113") for check in lazy},
     }
-    for module in ("maf.MAFLayer", "maf.MAF", "iaf.IAFLayer", "iaf.IAF"):
-        failures[(f"{_FLOW}.{module}", "gradient_matches_finite_differences")] = MADE_DEAD_UNITS
-    return failures
 
 
 def _diffusion() -> dict[tuple[str, str], str]:
@@ -311,35 +305,20 @@ def _diffusion() -> dict[tuple[str, str], str]:
 
 
 def _autoregressive() -> dict[tuple[str, str], str]:
-    failures: dict[tuple[str, str], str] = {
-        (f"{_AUTOREGRESSIVE}.{model}", check): AUTOREGRESSIVE_SHARED_RNGS
-        for model in (
-            "pixel_cnn.PixelCNN",
-            "transformer.TransformerAutoregressiveModel",
-            "wavenet.WaveNet",
-        )
-        for check in ("tree_mode_split", "gradient_matches_finite_differences")
+    return {
+        (
+            f"{_AUTOREGRESSIVE}.transformer.TransformerAutoregressiveModel",
+            "gradient_matches_finite_differences",
+        ): EMBED_LOOKUP.format(embed="its token_embedding (autoregressive/transformer.py)"),
     }
-    return failures
 
 
 def _energy() -> dict[tuple[str, str], str]:
-    failures: dict[tuple[str, str], str] = {}
-    for model in ("base.EnergyBasedModel", "ebm.EBM", "ebm.DeepEBM"):
-        for check in ("tree_mode_split", "gradient_matches_finite_differences"):
-            failures[(f"{_ENERGY}.{model}", check)] = ENERGY_SHARED_RNGS
-    return failures
+    return {}
 
 
 def _geometric() -> dict[tuple[str, str], str]:
     failures: dict[tuple[str, str], str] = {}
-    for model, moved in (
-        ("graph.GraphModel", "0.58"),
-        ("protein_graph.ProteinGraphModel", "0.63"),
-    ):
-        failures[(f"{_GEOMETRIC}.{model}", "rows_independent")] = GRAPH_COUPLED_ROWS.format(
-            moved=moved
-        )
     failures[
         (f"{_GEOMETRIC}.protein_graph.ProteinGraphModel", "gradient_matches_finite_differences")
     ] = EMBED_LOOKUP.format(embed="its aatype_embedding (protein_graph.py:67)")
@@ -350,11 +329,6 @@ def _geometric() -> dict[tuple[str, str], str]:
         failures[(f"{_GEOMETRIC}.{model}", "gradient_matches_finite_differences")] = (
             POINT_CLOUD_EMBED.format(spread=spread)
         )
-    for check in ("state_structure", "jit_matches_eager"):
-        failures[(f"{_GEOMETRIC}.protein_point_cloud.ProteinPointCloudModel", check)] = (
-            PROTEIN_AA_PROJ
-        )
-    failures[(f"{_GEOMETRIC}.mesh.MeshModel", "rows_independent")] = MESH_FACES
     return failures
 
 

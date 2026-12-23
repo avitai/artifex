@@ -109,16 +109,23 @@ class MADE(nnx.Module):
         return degrees
 
     def _create_masks(self, dims: list[int]) -> nnx.List:
-        """Create masks for each layer to enforce autoregressive property."""
+        """Create masks for each layer to enforce the autoregressive property.
+
+        Following Germain et al. (2015, Eq. 12-13), hidden layers connect
+        ``input_degree <= output_degree`` while the output layer enforces the
+        strict inequality ``input_degree < output_degree``.
+        """
         masks = nnx.List([])
+        last_layer = len(dims) - 2
 
         for i in range(len(dims) - 1):
-            # Create mask: connection exists if input_degree < output_degree
             input_degrees = self.degrees[i]
             output_degrees = self.degrees[i + 1]
 
-            # Broadcast to create mask matrix
-            mask = input_degrees[:, None] < output_degrees[None, :]
+            if i < last_layer:
+                mask = input_degrees[:, None] <= output_degrees[None, :]
+            else:
+                mask = input_degrees[:, None] < output_degrees[None, :]
             masks.append(mask.astype(jnp.float32))
 
         return masks

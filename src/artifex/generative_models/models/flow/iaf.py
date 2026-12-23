@@ -45,6 +45,7 @@ class IAFLayer(FlowLayer):
             rngs=rngs,
             order=order,
         )
+        self._inv_order: tuple[int, ...] = tuple(int(i) for i in jnp.argsort(self.made.order))
 
     def forward(self, z: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
         """Forward transformation (z -> x).
@@ -94,24 +95,21 @@ class IAFLayer(FlowLayer):
         z = jnp.zeros_like(x)
         log_det_jac = jnp.zeros(batch_size)
 
-        # Sequential computation for inverse (autoregressive property)
-        # Each z_i depends on previously computed z_{1...i-1}
-        for i in range(self.input_dim):
+        # Sequential computation for inverse in ascending autoregressive degree order:
+        # each z_{idx} depends only on variables with strictly smaller degree in self.made.order.
+        for idx in self._inv_order:
             # Get parameters from MADE using current partial z
-            # This is key: we use the current state of z (with zeros for future variables)
             mean, log_scale = self.made(z)
 
-            # Inverse transformation: z_i = (x_i - mean_i) / exp(log_scale_i)
-            # Following benchmark_VAE: y[:, i] = (x[:, i] - m[:, i]) * (-s[:, i]).exp()
-            # Which is equivalent to: (x[:, i] - m[:, i]) / exp(s[:, i])
-            z_i = (x[:, i] - mean[:, i]) * jnp.exp(-log_scale[:, i])
+            # Inverse transformation: z_idx = (x_idx - mean_idx) * exp(-log_scale_idx)
+            z_i = (x[:, idx] - mean[:, idx]) * jnp.exp(-log_scale[:, idx])
 
-            # Update z at position i
-            z = z.at[:, i].set(z_i)
+            # Update z at position idx
+            z = z.at[:, idx].set(z_i)
 
             # Accumulate log determinant
             # For inverse: log|det(J^-1)| = -log|det(J)| = -sum(log_scale)
-            log_det_jac -= log_scale[:, i]
+            log_det_jac -= log_scale[:, idx]
 
         return z, log_det_jac
 

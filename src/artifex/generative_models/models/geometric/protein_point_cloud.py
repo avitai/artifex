@@ -53,6 +53,13 @@ class ProteinPointCloudModel(PointCloudModel):
         # Initialize base PointCloudModel with extensions
         super().__init__(config, extensions=extensions, rngs=rngs)
 
+        # Eagerly initialize amino acid projection layer (20 standard amino acids)
+        self.aa_proj = nnx.Linear(
+            in_features=20,
+            out_features=self.embed_dim,
+            rngs=rngs,
+        )
+
     def _prepare_protein_inputs(
         self,
         x: jax.Array | dict[str, jax.Array] | None,
@@ -172,16 +179,7 @@ class ProteinPointCloudModel(PointCloudModel):
         # One-hot encode amino acid types (20 standard amino acids)
         one_hot = jax.nn.one_hot(aatype, num_classes=20)  # [batch, num_residues, 20]
 
-        # Project to embedding dimension
-        if not hasattr(self, "aa_proj"):
-            # Create projection layer if not already created
-            self.aa_proj = nnx.Linear(
-                in_features=20,
-                out_features=self.embed_dim,
-                rngs=nnx.Rngs(params=jax.random.PRNGKey(0)),
-            )
-
-        # Apply projection
+        # Apply eagerly initialized projection
         aa_embeddings = self.aa_proj(one_hot)  # [batch, num_residues, embed_dim]
 
         # Note: The actual broadcasting to atoms is now handled in __call__

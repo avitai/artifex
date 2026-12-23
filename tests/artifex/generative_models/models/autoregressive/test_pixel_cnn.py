@@ -347,7 +347,7 @@ class TestPixelCNNInitialization:
         model = PixelCNN(pixel_cnn_config, rngs=None)
 
         assert model is not None
-        assert model._rngs is not None
+        assert model.rngs is not None
 
     def test_initialization_with_invalid_config_type(self, rngs: nnx.Rngs):
         """Test that invalid config type raises TypeError."""

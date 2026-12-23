@@ -200,8 +200,16 @@ class MeshModel(GeometricModel):
         # Expand template to batch size
         template = jnp.tile(self.template_vertices[None], (batch_size, 1, 1))
         vertices = template + deformations
+        batched_faces = self._batch_faces(faces, batch_size)
 
-        return {"vertices": vertices, "latent": latent, "faces": faces}
+        return {"vertices": vertices, "latent": latent, "faces": batched_faces}
+
+    @staticmethod
+    def _batch_faces(faces: jax.Array, batch_size: int) -> jax.Array:
+        """Broadcast template ``(F, 3)`` faces to ``(batch_size, F, 3)``."""
+        if faces.ndim == 2:
+            return jnp.broadcast_to(faces[None], (batch_size, *faces.shape))
+        return faces
 
     def sample(self, n_samples: int, *, rngs: nnx.Rngs | None = None) -> jax.Array:
         """Generate mesh samples.

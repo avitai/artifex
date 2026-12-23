@@ -360,7 +360,7 @@ class WaveNet(AutoregressiveModel):
             Generated sequences [n_samples, total_length]
         """
         if rngs is None:
-            rngs = self._rngs
+            rngs = self.rngs
 
         conditioning_length = len(conditioning)
         total_length = conditioning_length + max_new_tokens
