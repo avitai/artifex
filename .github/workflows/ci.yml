@@ -85,16 +85,6 @@ jobs:
       - name: Documented model surface matches the tree
         run: uv run python scripts/derive_status.py --check
 
-      - name: Conformance ratchet (no new expected failures, skips, or exemptions)
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          git fetch --no-tags --depth=1 origin "$BASE_REF"
-          uv run python scripts/check_conformance_ratchet.py --base FETCH_HEAD
-
   unit_tests:
     name: Unit Tests (ubuntu-latest, Python ${{ matrix.python-version }}, shard ${{ matrix.group }})
     needs: [quality, already_tested]
@@ -206,6 +196,16 @@ jobs:
           python-version: "3.12"
           cache-suffix: integration
           linux-editable-target: ".[dev,test]"
+
+      - name: Conformance ratchet (no new expected failures, skips, or exemptions)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          uv run python scripts/check_conformance_ratchet.py --base FETCH_HEAD
 
       - name: Run integration tests
         shell: bash
