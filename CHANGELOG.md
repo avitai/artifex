@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.eval()` / `nnx.view`.
 - `artifex.generative_models.core.layers.positional.RotaryPositionalEncoding`: removed in favor
   of `flax.nnx.RoPE` (retaining `rotary_dot_product_attention`; downstream `DiffBio` pins
-  `<0.1.27` and is tracked separately for migration).
+  `avitai-artifex==0.1.20` and migration is tracked in `avitai/DiffBio#72`).
 - `artifex.generative_models.core.layers.positional.PositionalEncoding`,
   `artifex.generative_models.models.flow.base.FlowLayer`, `audio.representations`, and
   `geometric.base`: abstract interface methods now carry `@abstractmethod` and cannot be
@@ -38,8 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   normalized `weights` as a softmax property).
 - `artifex.generative_models.models.flow`: coupling layers, `MADE`, `MAFLayer`, and `IAFLayer`
   require concrete host-side binary masks (`0` / `1`) and permutation orderings (`0..D-1`),
-  rejecting traced masks/orders and non-binary or non-permutation inputs; `RealNVP._create_mask`
-  and `ConditionalNormalizingFlow._create_mask` are replaced by shared
+  rejecting traced masks/orders and non-binary or non-permutation inputs; `MADE.order` is now
+  a `tuple[int, ...]` rather than a `jax.Array` and `MADE.inverse_order` was added;
+  `RealNVP._create_mask`, `ConditionalNormalizingFlow._create_mask`, and
+  `NeuralSplineFlow`'s inline alternating mask are unified in
   `artifex.generative_models.models.flow.base.create_coupling_mask`.
 - `artifex.generative_models.core.noise_schedule.NoiseSchedule`: `_compute_betas` now returns a
   concrete float64 `numpy.ndarray`, and `_compute_derived_values(betas)` requires the float64
