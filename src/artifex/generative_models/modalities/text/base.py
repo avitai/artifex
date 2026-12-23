@@ -310,36 +310,25 @@ class TextModality(nnx.Module):
             Processed text features as flattened array
         """
         # Ensure we have a batch dimension
-        if data.ndim == 1:
+        was_unbatched = data.ndim == 1
+        if was_unbatched:
             data = data[jnp.newaxis, ...]
 
-        batch_size, seq_len = data.shape
+        _, seq_len = data.shape
 
         # Simple processing: flatten the sequence and pad/truncate to consistent size
         # This creates a basic feature representation for multi-modal fusion
         target_size = 50  # Fixed size for multi-modal compatibility
+        features = data.astype(jnp.float32)
+        if seq_len > target_size:
+            result = features[:, :target_size]
+        elif seq_len < target_size:
+            result = jnp.pad(features, ((0, 0), (0, target_size - seq_len)))
+        else:
+            result = features
 
-        processed_batch = []
-        for i in range(batch_size):
-            sequence = data[i]
-
-            # Convert to float for processing
-            features = sequence.astype(jnp.float32)
-
-            # Pad or truncate to target size
-            if seq_len > target_size:
-                features = features[:target_size]
-            elif seq_len < target_size:
-                # Pad with zeros
-                padding = jnp.zeros(target_size - seq_len)
-                features = jnp.concatenate([features, padding])
-
-            processed_batch.append(features)
-
-        result = jnp.stack(processed_batch)
-
-        # If batch size is 1, return without batch dimension for compatibility
-        if batch_size == 1:
+        # Return unbatched output only when the input itself was unbatched
+        if was_unbatched:
             return result[0]
 
         return result

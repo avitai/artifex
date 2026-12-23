@@ -255,7 +255,8 @@ class ImageModality(GenerativeModel):
             Processed image features as flattened array
         """
         # Ensure we have a batch dimension
-        if data.ndim == 3:
+        was_unbatched = data.ndim == 3
+        if was_unbatched:
             data = data[jnp.newaxis, ...]
 
         # Normalize to expected range
@@ -272,8 +273,8 @@ class ImageModality(GenerativeModel):
         batch_size = data.shape[0]
         flattened = data.reshape(batch_size, -1)
 
-        # If batch size is 1, return without batch dimension for compatibility
-        if batch_size == 1:
+        # Return unbatched output only when the input itself was unbatched
+        if was_unbatched:
             return flattened[0]
 
         return flattened

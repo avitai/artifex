@@ -20,6 +20,8 @@ class ProteinMixinExtension(ModelExtension):
     and protein-specific metadata handling.
     """
 
+    extension_type: str = "protein_mixin"
+
     def __init__(
         self,
         config: ProteinMixinConfig,
@@ -67,7 +69,7 @@ class ProteinMixinExtension(ModelExtension):
         # Extract amino acid types from inputs
         aatype = inputs.get("aatype", None)
 
-        result: dict[str, Any] = {"extension_type": "protein_mixin"}
+        result: dict[str, Any] = {}
 
         # If aatype is available, create embeddings
         if aatype is not None:

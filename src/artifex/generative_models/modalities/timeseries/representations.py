@@ -407,22 +407,18 @@ class TrendDecompositionProcessor(nnx.Module):
         Returns:
             Seasonal component
         """
-        batch_size, seq_len, num_features = x.shape
+        _, seq_len, _ = x.shape
 
         if self.period >= seq_len:
             # No seasonal pattern if period is too large
             return jnp.zeros_like(x)
 
-        # Create seasonal indices
-        seasonal_indices = jnp.arange(seq_len) % self.period
-
-        # Compute seasonal pattern by averaging over cycles
-        seasonal_pattern = jnp.zeros((batch_size, self.period, num_features))
-
-        for i in range(self.period):
-            mask = seasonal_indices == i
-            if jnp.sum(mask) > 0:
-                seasonal_pattern = seasonal_pattern.at[:, i, :].set(jnp.mean(x[:, mask, :], axis=1))
+        # Compute seasonal pattern by averaging over cycles. Because self.period < seq_len,
+        # every phase slice i::self.period is statically non-empty.
+        seasonal_pattern = jnp.stack(
+            [jnp.mean(x[:, i :: self.period, :], axis=1) for i in range(self.period)],
+            axis=1,
+        )
 
         # Repeat seasonal pattern to match sequence length
         num_cycles = seq_len // self.period

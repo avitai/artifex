@@ -75,9 +75,10 @@ class WaveformProcessor(AudioProcessor):
             Same waveform, optionally normalized
         """
         if self.config.normalize:
-            # Normalize to [-1, 1] range
-            max_val = jnp.max(jnp.abs(audio))
-            return jnp.where(max_val > 0, audio / max_val, audio)
+            # Normalize each waveform independently to [-1, 1]
+            max_val = jnp.max(jnp.abs(audio), axis=-1, keepdims=True)
+            safe_max = jnp.where(max_val > 0, max_val, 1.0)
+            return jnp.where(max_val > 0, audio / safe_max, audio)
         return audio
 
     def from_representation(
