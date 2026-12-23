@@ -177,7 +177,7 @@ class ResNetBlock(nnx.Module):
         self,
         x: jax.Array,
         *,
-        deterministic: bool = True,
+        deterministic: bool | None = None,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Apply ResNet block to the input.
@@ -426,7 +426,7 @@ class BottleneckBlock(nnx.Module):
         self,
         x: jax.Array,
         *,
-        deterministic: bool = True,
+        deterministic: bool | None = None,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Apply bottleneck block to the input.

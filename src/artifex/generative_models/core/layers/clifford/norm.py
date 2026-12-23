@@ -40,6 +40,7 @@ class CliffordBatchNorm(nnx.Module):
         momentum: float = 0.1,
         use_affine: bool = True,
         use_running_stats: bool = True,
+        use_running_average: bool = False,
         *,
         rngs: nnx.Rngs,
     ) -> None:
@@ -49,6 +50,7 @@ class CliffordBatchNorm(nnx.Module):
         self.channels = channels
         self.epsilon = epsilon
         self.momentum = momentum
+        self.use_running_average = use_running_average
 
         if use_affine:
             # Identity transform at init — weight: (I, I, C), bias: (I, C)
@@ -71,12 +73,53 @@ class CliffordBatchNorm(nnx.Module):
             self.running_mean = None
             self.running_cov = None
 
-    def __call__(self, x: jax.Array, *, deterministic: bool = False) -> jax.Array:
+    def set_view(self, use_running_average: bool | None = None) -> None:
+        """Configure running-average mode for ``nnx.view``, ``.train()``, and ``.eval()``.
+
+        Args:
+            use_running_average: If ``True``, normalize with stored running statistics.
+        """
+        if use_running_average is not None:
+            self.use_running_average = use_running_average
+
+    def _resolve_use_running_average(
+        self,
+        use_running_average: bool | None,
+        deterministic: bool | None,
+    ) -> bool:
+        """Resolve whether this call normalizes with running statistics."""
+        if deterministic is not None:
+            return deterministic
+        if use_running_average is not None:
+            return use_running_average
+        return self.use_running_average
+
+    def _update_running_stats(
+        self,
+        new_running_mean: jax.Array | None,
+        new_running_cov: jax.Array | None,
+    ) -> None:
+        """Persist updated running mean and covariance when tracked."""
+        if self.running_mean is not None and new_running_mean is not None:
+            self.running_mean[...] = new_running_mean
+        if self.running_cov is not None and new_running_cov is not None:
+            self.running_cov[...] = new_running_cov
+
+    def __call__(
+        self,
+        x: jax.Array,
+        *,
+        use_running_average: bool | None = None,
+        deterministic: bool | None = None,
+    ) -> jax.Array:
         """Forward pass.
 
         Args:
             x: Input ``(B, *D, C, I)``.
-            deterministic: If True, use running stats; if False, compute from batch.
+            use_running_average: If ``True``, use running stats; defaults to
+                ``self.use_running_average`` (set by ``.train()`` / ``.eval()``).
+            deterministic: Legacy alias for ``use_running_average`` taking precedence when
+                explicitly provided.
 
         Returns:
             Normalized output ``(B, *D, C, I)``.
@@ -85,7 +128,7 @@ class CliffordBatchNorm(nnx.Module):
         if n_blades != self.n_blades:
             raise ValueError(f"Input has {n_blades} blades, expected {self.n_blades}.")
 
-        training = not deterministic
+        training = not self._resolve_use_running_average(use_running_average, deterministic)
         rm = self.running_mean[...] if self.running_mean is not None else None
         rc = self.running_cov[...] if self.running_cov is not None else None
 
@@ -98,13 +141,9 @@ class CliffordBatchNorm(nnx.Module):
             eps=self.epsilon,
         )
 
-        # Update running stats in training mode
-        if training and self.running_mean is not None and new_rm is not None:
-            self.running_mean[...] = new_rm
-        if training and self.running_cov is not None and new_rc is not None:
-            self.running_cov[...] = new_rc
+        if training:
+            self._update_running_stats(new_rm, new_rc)
 
-        # Affine transform
         if self.weight is not None and self.bias is not None:
             x_norm = self._apply_affine(x_norm)
 
@@ -198,12 +237,19 @@ class CliffordGroupNorm(nnx.Module):
         # Split channels into groups: (B, *D, C, I) -> (B, *D, G, C_pg, I)
         x = x.reshape(batch, *spatial, self.num_groups, self.channels_per_group, n_blades)
 
-        # Move G after B: (B, *D, G, C_pg, I) -> (B, G, *D, C_pg, I) -> (B*G, *D, C_pg, I)
-        perm_fwd = [0, 1 + n_spatial, *range(1, 1 + n_spatial), 2 + n_spatial, 3 + n_spatial]
+        # Whiten each (sample, group) independently over (*D, C_pg):
+        # (B, *D, G, C_pg, I) -> (*D, C_pg, B, G, I) -> (1, *D, C_pg, B*G, I)
+        perm_fwd = [
+            *range(1, 1 + n_spatial),
+            2 + n_spatial,
+            0,
+            1 + n_spatial,
+            3 + n_spatial,
+        ]
         x = jnp.transpose(x, perm_fwd)
-        x = x.reshape(batch * self.num_groups, *spatial, self.channels_per_group, n_blades)
+        x = x.reshape(1, *spatial, self.channels_per_group, batch * self.num_groups, n_blades)
 
-        # Whiten (always from data, no running stats)
+        # Whiten (always from per-sample group data, no running stats)
         x_norm, _, _ = whiten_data(
             x,
             training=True,
@@ -213,9 +259,15 @@ class CliffordGroupNorm(nnx.Module):
             eps=self.epsilon,
         )
 
-        # Reshape back: (B*G, *D, C_pg, I) -> (B, G, *D, C_pg, I) -> (B, *D, G, C_pg, I)
-        x_norm = x_norm.reshape(batch, self.num_groups, *spatial, self.channels_per_group, n_blades)
-        perm_bwd = [0, *range(2, 2 + n_spatial), 1, 2 + n_spatial, 3 + n_spatial]
+        # Reshape back: (1, *D, C_pg, B*G, I) -> (*D, C_pg, B, G, I) -> (B, *D, G, C_pg, I)
+        x_norm = x_norm.reshape(*spatial, self.channels_per_group, batch, self.num_groups, n_blades)
+        perm_bwd = [
+            1 + n_spatial,
+            *range(n_spatial),
+            2 + n_spatial,
+            n_spatial,
+            3 + n_spatial,
+        ]
         x_norm = jnp.transpose(x_norm, perm_bwd)
 
         # (B, *D, G, C_pg, I) -> (B, *D, C, I)

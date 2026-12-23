@@ -243,26 +243,15 @@ def _eval_draws_held_keys(name: str, defect: str, draws: str) -> dict[tuple[str,
 
 
 def _clifford() -> dict[tuple[str, str], str]:
-    batch_norm = f"{_LAYERS}.clifford.norm.CliffordBatchNorm"
-    return {
-        (batch_norm, check): CLIFFORD_BATCH_NORM for check in ("batch_stats", *_EVAL_CASCADE)
-    } | {(f"{_LAYERS}.clifford.norm.CliffordGroupNorm", "rows_independent"): CLIFFORD_GROUP_NORM}
+    return {}
 
 
 def _resnet() -> dict[tuple[str, str], str]:
-    return {
-        (f"{_LAYERS}.resnet.ResNetBlock", "batch_stats"): RESNET_BATCH_NORM.format(line=180),
-        (f"{_LAYERS}.resnet.BottleneckBlock", "batch_stats"): RESNET_BATCH_NORM.format(line=429),
-    }
+    return {}
 
 
 def _backbones() -> dict[tuple[str, str], str]:
     failures: dict[tuple[str, str], str] = {}
-    for module in ("DiTBlock", "LabelEmbedder", "DiffusionTransformer"):
-        failures |= _eval_dropout_on(f"{_BACKBONES}.dit.{module}", DIT)
-        failures[(f"{_BACKBONES}.dit.{module}", "rows_independent")] = EVAL_DROPOUT_ROWS.format(
-            defect=DIT
-        )
     for module, owner in (("LabelEmbedder", ""), ("DiffusionTransformer", "its LabelEmbedder's ")):
         failures[(f"{_BACKBONES}.dit.{module}", "gradient_matches_finite_differences")] = (
             EMBED_LOOKUP.format(embed=f"{owner}embedding_table (backbones/dit.py:157)")
@@ -378,10 +367,7 @@ def _audio() -> dict[tuple[str, str], str]:
 
 
 def _objectives() -> dict[tuple[str, str], str]:
-    return {
-        (f"{_LOSSES}.perceptual.PerceptualLoss", check): PERCEPTUAL_WEIGHTS
-        for check in ("gradient_finite", "gradient_matches_finite_differences")
-    }
+    return {}
 
 
 def _distributions() -> dict[tuple[str, str], str]:

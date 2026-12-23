@@ -97,7 +97,7 @@ def create_norm_layer(
     """
     if norm_type == "batch":
         return nnx.BatchNorm(
-            num_features=num_features, use_running_average=True, rngs=rngs, use_fast_variance=False
+            num_features=num_features, use_running_average=False, rngs=rngs, use_fast_variance=False
         )
     if norm_type == "layer":
         return nnx.LayerNorm(num_features=num_features, rngs=rngs, use_fast_variance=False)
@@ -121,7 +121,7 @@ def apply_norm(
     norm_layer: nnx.Module | None,
     norm_type: str,
     *,
-    deterministic: bool,
+    deterministic: bool | None = None,
 ) -> jax.Array:
     """Apply a normalization layer with proper dispatch for batch vs. layer/group norm.
 
@@ -129,7 +129,8 @@ def apply_norm(
         x: Input tensor.
         norm_layer: Normalization layer instance, or ``None`` to skip.
         norm_type: Type of normalization (``'batch'``, ``'layer'``, or ``'group'``).
-        deterministic: If ``True``, use running averages for batch norm.
+        deterministic: If ``True``, use running averages for batch norm; if ``None``,
+            defer to the layer's ``use_running_average`` mode set by ``.train()`` / ``.eval()``.
 
     Returns:
         Normalized tensor, or input unchanged if ``norm_layer`` is ``None``.

@@ -313,7 +313,7 @@ class PerceptualLoss(nnx.Module):
         """
         super().__init__()
         self.feature_extractor = feature_extractor
-        self.layer_weights = layer_weights or {}
+        self.layer_weights = layer_weights
         self.content_weight = content_weight
         self.style_weight = style_weight
         self.contextual_weight = contextual_weight
