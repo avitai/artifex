@@ -57,6 +57,7 @@ def cases() -> dict[str, Case]:
         num_blocks=1,
         layers_per_block=2,
         dropout_rate=0.5,
+        activation="silu",
     )
     pixel_config = PixelCNNConfig(
         name="pixel_cnn",
@@ -65,6 +66,7 @@ def cases() -> dict[str, Case]:
         num_layers=2,
         num_residual_blocks=1,
         dropout_rate=0.5,
+        activation="silu",
     )
     image = (4, 4, _CHANNELS)
     return {
@@ -83,15 +85,7 @@ def cases() -> dict[str, Case]:
             inputs=_pixels,
             has_dropout=True,
             rng_streams=("dropout",),
-            expectations=stored_rngs_view(
-                not_applicable={
-                    "gradient_matches_finite_differences": (
-                        "PixelCNN hardcodes nnx.relu after a Mask-A convolution whose (0, 0)"
-                        " channel-0 output is identically bias == 0.0, sitting on ReLU's"
-                        " non-differentiable kink"
-                    ),
-                }
-            ),
+            expectations=stored_rngs_view(),
         ),
         f"{_AUTOREGRESSIVE}.transformer.TransformerAutoregressiveModel": Case(
             build=lambda r: transformer.TransformerAutoregressiveModel(transformer_config, rngs=r),
@@ -113,15 +107,7 @@ def cases() -> dict[str, Case]:
             inputs=_tokens,
             has_dropout=True,
             rng_streams=("dropout",),
-            expectations=stored_rngs_view(
-                not_applicable={
-                    "gradient_matches_finite_differences": (
-                        "WaveNet hardcodes nnx.relu on zero-bias post-processing convolutions"
-                        " (wavenet.py:326-327), sitting on ReLU's non-differentiable kink"
-                        " where central finite differences diverge from subgradient AD"
-                    ),
-                }
-            ),
+            expectations=stored_rngs_view(),
         ),
     }
 

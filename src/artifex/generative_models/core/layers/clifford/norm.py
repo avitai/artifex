@@ -82,18 +82,6 @@ class CliffordBatchNorm(nnx.Module):
         if use_running_average is not None:
             self.use_running_average = use_running_average
 
-    def _resolve_use_running_average(
-        self,
-        use_running_average: bool | None,
-        deterministic: bool | None,
-    ) -> bool:
-        """Resolve whether this call normalizes with running statistics."""
-        if deterministic is not None:
-            return deterministic
-        if use_running_average is not None:
-            return use_running_average
-        return self.use_running_average
-
     def _update_running_stats(
         self,
         new_running_mean: jax.Array | None,
@@ -110,7 +98,6 @@ class CliffordBatchNorm(nnx.Module):
         x: jax.Array,
         *,
         use_running_average: bool | None = None,
-        deterministic: bool | None = None,
     ) -> jax.Array:
         """Forward pass.
 
@@ -118,8 +105,6 @@ class CliffordBatchNorm(nnx.Module):
             x: Input ``(B, *D, C, I)``.
             use_running_average: If ``True``, use running stats; defaults to
                 ``self.use_running_average`` (set by ``.train()`` / ``.eval()``).
-            deterministic: Legacy alias for ``use_running_average`` taking precedence when
-                explicitly provided.
 
         Returns:
             Normalized output ``(B, *D, C, I)``.
@@ -128,7 +113,10 @@ class CliffordBatchNorm(nnx.Module):
         if n_blades != self.n_blades:
             raise ValueError(f"Input has {n_blades} blades, expected {self.n_blades}.")
 
-        training = not self._resolve_use_running_average(use_running_average, deterministic)
+        use_running = (
+            self.use_running_average if use_running_average is None else use_running_average
+        )
+        training = not use_running
         rm = self.running_mean[...] if self.running_mean is not None else None
         rc = self.running_cov[...] if self.running_cov is not None else None
 

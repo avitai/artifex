@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import jax
@@ -9,6 +10,7 @@ import jax.numpy as jnp
 from flax import nnx
 
 from artifex.generative_models.core.configuration import PixelCNNConfig
+from artifex.generative_models.core.layers._utils import get_activation_function
 from artifex.generative_models.core.sampling.inference import run_in_inference_mode
 from artifex.generative_models.core.sampling.tokens import sample_token
 from artifex.generative_models.models.autoregressive.base import AutoregressiveModel
@@ -154,13 +156,14 @@ class MaskedConv2D(nnx.Module):
 class PixelCNNResidualBlock(nnx.Module):
     """Residual block of two masked convolutions, for features that mask type "A" has passed."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         channels: int,
         kernel_size: tuple[int, int] = (3, 3),
         image_channels: int = 1,
         dropout_rate: float = 0.0,
         *,
+        activation: str | Callable[[jax.Array], jax.Array] = "relu",
         rngs: nnx.Rngs,
     ) -> None:
         """Initialize the PixelCNN residual block.
@@ -170,10 +173,12 @@ class PixelCNNResidualBlock(nnx.Module):
             kernel_size: Size of the convolution kernels
             image_channels: Number of image channels that the features are divided between
             dropout_rate: Dropout rate between the two convolutions, as in PixelCNN++
+            activation: Activation function or name (default ``"relu"``)
             rngs: Random number generators
         """
         super().__init__()
         self.dropout = nnx.Dropout(rate=dropout_rate)
+        self.activation_fn = get_activation_function(activation)
         self.channels = channels
         self.kernel_size = kernel_size
         self.conv1 = MaskedConv2D(
@@ -196,7 +201,7 @@ class PixelCNNResidualBlock(nnx.Module):
     def __call__(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> jax.Array:
         """Apply the residual block to inputs."""
         residual = x
-        x = nnx.relu(self.conv1(x))
+        x = self.activation_fn(self.conv1(x))
         x = self.conv2(self.dropout(x, rngs=rngs))
         return residual + x
 
@@ -251,6 +256,7 @@ class PixelCNN(AutoregressiveModel):
         self.num_layers = config.num_layers
         self.hidden_channels = config.hidden_channels
         self.num_residual_blocks = config.num_residual_blocks
+        self.activation_fn = get_activation_function(config.activation)
 
         # First layer with mask type A
         self.first_conv = MaskedConv2D(
@@ -287,6 +293,7 @@ class PixelCNN(AutoregressiveModel):
                     kernel_size=kernel_size,
                     image_channels=channels,
                     dropout_rate=config.dropout_rate,
+                    activation=config.activation,
                     rngs=rngs,
                 )
             )
@@ -326,12 +333,12 @@ class PixelCNN(AutoregressiveModel):
 
         # First masked convolution
         h = self.first_conv(x_float)
-        h = nnx.relu(h)
+        h = self.activation_fn(h)
 
         # Hidden layers
         for conv in self.hidden_convs:
             h = conv(h)
-            h = nnx.relu(h)
+            h = self.activation_fn(h)
 
         # Residual blocks
         for block in self.residual_blocks:

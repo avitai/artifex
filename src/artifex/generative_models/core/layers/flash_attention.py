@@ -1451,10 +1451,8 @@ class FlashMultiHeadAttention(nnx.MultiHeadAttention):
         self.causal = causal
         if self.normalize_qk:
             if isinstance(self.query_ln, nnx.LayerNorm):
-                self.query_ln.use_fast_variance = False
                 self.query_ln = StrictLayerNorm(self.query_ln)  # type: ignore[assignment]
             if isinstance(self.key_ln, nnx.LayerNorm):
-                self.key_ln.use_fast_variance = False
                 self.key_ln = StrictLayerNorm(self.key_ln)  # type: ignore[assignment]
 
     def __call__(self, *args: Any, is_causal: bool | None = None, **kwargs: Any) -> Array:

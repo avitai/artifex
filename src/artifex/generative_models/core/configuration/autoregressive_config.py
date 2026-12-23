@@ -174,6 +174,7 @@ class PixelCNNConfig(BaseConfig):
         num_residual_blocks: Number of residual blocks
         kernel_size: Size of convolution kernels
         dropout_rate: Dropout rate for regularization
+        activation: Activation function name (default ``"relu"``)
     """
 
     model_type: Literal["pixel_cnn"] = dataclasses.field(default="pixel_cnn", init=False)
@@ -187,6 +188,7 @@ class PixelCNNConfig(BaseConfig):
     num_residual_blocks: int = 5
     kernel_size: int = 3
     dropout_rate: float = 0.0
+    activation: str = "relu"
 
     def __post_init__(self) -> None:
         """Validate PixelCNN configuration."""
@@ -243,6 +245,7 @@ class WaveNetConfig(AutoregressiveConfig):
         kernel_size: Convolution kernel size
         dilation_base: Base for exponential dilation (typically 2)
         use_gated_activation: Whether to use gated activation units
+        activation: Post-processing activation function name (default ``"relu"``)
     """
 
     model_type: Literal["wavenet"] = dataclasses.field(default="wavenet", init=False)
@@ -255,6 +258,7 @@ class WaveNetConfig(AutoregressiveConfig):
     kernel_size: int = 2
     dilation_base: int = 2
     use_gated_activation: bool = True
+    activation: str = "relu"
 
     def __post_init__(self) -> None:
         """Validate WaveNet configuration."""

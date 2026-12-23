@@ -7,6 +7,8 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 
+from artifex.generative_models.core.layers._utils import get_activation_function
+
 from .base import AudioModelConfig, BaseAudioModel
 
 
@@ -23,6 +25,7 @@ class WaveNetConfig(AudioModelConfig):
         kernel_size: Convolution kernel size
         dilation_rates: List of dilation rates for each block
         quantization_levels: Number of quantization levels for mu-law
+        activation: Post-processing activation function name (default ``"relu"``)
     """
 
     n_dilated_blocks: int = 10
@@ -32,6 +35,7 @@ class WaveNetConfig(AudioModelConfig):
     kernel_size: int = 2
     dilation_rates: list[int] | None = None
     quantization_levels: int = 256
+    activation: str = "relu"
 
     def __post_init__(self):
         """Set default dilation rates if not provided."""
@@ -203,6 +207,7 @@ class WaveNetAudioModel(BaseAudioModel):
         """
         super().__init__(config, rngs=rngs)
         self.wavenet_config = config
+        self.activation_fn = get_activation_function(config.activation)
 
         # Input embedding for quantized audio
         self.input_embedding = nnx.Embed(
@@ -331,9 +336,9 @@ class WaveNetAudioModel(BaseAudioModel):
         # Sum skip connections
         skip_sum = jnp.sum(jnp.stack(skip_outputs), axis=0)
 
-        # Final convolutions with ReLU activations
-        output = nnx.relu(skip_sum)
-        output = nnx.relu(self.final_conv1(output))
+        # Final convolutions with configured post-processing activation
+        output = self.activation_fn(skip_sum)
+        output = self.activation_fn(self.final_conv1(output))
         logits = self.final_conv2(output)
 
         return {

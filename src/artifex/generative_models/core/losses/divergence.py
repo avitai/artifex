@@ -279,12 +279,13 @@ def maximum_mean_discrepancy(
     return reduce_values(mmd_batch, weights=weights, reduction=reduction)
 
 
-def energy_distance(
+def energy_distance(  # noqa: PLR0913
     predictions: jax.Array,
     targets: jax.Array,
     beta: float = 1.0,
     reduction: str = "mean",
     weights: jax.Array | None = None,
+    chunk_size: int | None = None,
 ) -> jax.Array:
     """Energy distance between two distributions.
 
@@ -297,6 +298,8 @@ def energy_distance(
         beta: Power parameter (0 < beta <= 2)
         reduction: Reduction method ('none', 'mean', 'sum')
         weights: Optional weights for batch elements
+        chunk_size: Optional row chunk size forwarded to calibrax for bounded-memory pairwise
+            evaluation.
 
     Returns:
         Energy distance after specified reduction
@@ -312,6 +315,7 @@ def energy_distance(
         beta=beta,
         reduction=reduction,
         weights=weights,
+        chunk_size=chunk_size,
     )
 
 

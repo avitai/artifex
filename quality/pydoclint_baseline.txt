@@ -22,10 +22,6 @@ src/artifex/benchmarks/metrics/audio.py
     DOC107: Method `MelCepstralMetric.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
     DOC103: Method `MelCepstralMetric.validate_inputs`: Docstring arguments are different from function arguments. (Or could be other formatting issues: https://jsh9.github.io/pydoclint/violation_codes.html#notes-on-doc103 ). Arguments in the function signature but not in the docstring: [generated_data: , real_data: ].
 --------------------
-src/artifex/benchmarks/metrics/image.py
-    DOC501: Method `LPIPSMetric.compute` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `LPIPSMetric.compute` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['RuntimeError'].
---------------------
 src/artifex/benchmarks/metrics/style_metrics.py
     DOC106: Method `StyleMixingMetric.compute`: The option `--arg-type-hints-in-signature` is `True` but there are no argument type hints in the signature
     DOC107: Method `StyleMixingMetric.compute`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints

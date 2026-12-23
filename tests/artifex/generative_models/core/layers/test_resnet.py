@@ -684,3 +684,37 @@ class TestIntegration:
         for block in blocks:
             x = block(x, deterministic=True)
             assert x.shape == (2, 32, 32, 64)
+
+    @pytest.mark.parametrize("block_type", ["basic", "bottleneck"])
+    def test_batch_norm_default_trains_and_eval_freezes_batch_stats(self, block_type, rng_keys):
+        """Fresh batch-norm ResNet blocks update batch_stats; .eval() and nnx.view freeze them."""
+        rngs = nnx.Rngs(params=rng_keys["params"])
+        block = create_resnet_block(
+            block_type=block_type,
+            in_features=16,
+            out_features=16,
+            norm_type="batch",
+            rngs=rngs,
+        )
+        x = jax.random.normal(jax.random.key(9), (4, 8, 8, 16)) + 3.0
+
+        before = jax.tree.map(jnp.array, nnx.state(block, nnx.BatchStat))
+        _ = block(x)
+        after_train = jax.tree.map(jnp.array, nnx.state(block, nnx.BatchStat))
+        assert any(
+            not jnp.array_equal(a, b)
+            for a, b in zip(jax.tree.leaves(before), jax.tree.leaves(after_train), strict=True)
+        )
+
+        view = nnx.view(block, use_running_average=True)
+        viewed_out = view(x)
+        after_view = nnx.state(block, nnx.BatchStat)
+        for a, b in zip(jax.tree.leaves(after_train), jax.tree.leaves(after_view), strict=True):
+            assert jnp.array_equal(a, b)
+
+        block.eval()
+        eval_out = block(x)
+        after_eval = nnx.state(block, nnx.BatchStat)
+        assert jnp.allclose(viewed_out, eval_out)
+        for a, b in zip(jax.tree.leaves(after_train), jax.tree.leaves(after_eval), strict=True):
+            assert jnp.array_equal(a, b)
