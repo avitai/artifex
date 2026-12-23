@@ -7,6 +7,7 @@ import math
 import jax
 import jax.numpy as jnp
 import pytest
+from substrax.testing.accuracy import assert_forward_error
 
 from artifex.generative_models.core.sampling import effective_sample_size
 
@@ -97,7 +98,10 @@ class TestEffectiveSampleSize:
         self, bad_val: float
     ) -> None:
         clean_neighbor = _ar1_chain(0.5, 2000)
-        ref_neighbor = float(effective_sample_size(clean_neighbor))
+        ref_single = effective_sample_size(clean_neighbor)
+        clean_pair = jnp.stack([jnp.linspace(0.0, 1.0, 2000), clean_neighbor], axis=-1)
+        ref_pair = effective_sample_size(clean_pair)
+        ref_pair_jit = jax.jit(effective_sample_size)(clean_pair)
         contaminated = jnp.linspace(0.0, 1.0, 2000).at[0].set(bad_val)
         draws = jnp.stack([contaminated, clean_neighbor], axis=-1)
 
@@ -106,8 +110,23 @@ class TestEffectiveSampleSize:
 
         assert bool(jnp.isnan(ess[0]))
         assert bool(jnp.isnan(ess_jit[0]))
-        assert float(ess[1]) == pytest.approx(ref_neighbor, rel=1e-6)
-        assert float(ess_jit[1]) == pytest.approx(ref_neighbor, rel=1e-6)
+        # Within the same 2-column batched FFT layout, an infinite neighbour changes zero bits.
+        assert jnp.array_equal(ess[1], ref_pair[1])
+        assert jnp.array_equal(ess_jit[1], ref_pair_jit[1])
+        # Against the single-column FFT path (reordered butterfly sums), error stays within
+        # the unit-roundoff forward bound (30 * u, condition=1.0).
+        assert_forward_error(
+            ess[1],
+            ref_single,
+            condition=1.0,
+            what="ESS clean neighbour eager vs single-column",
+        )
+        assert_forward_error(
+            ess_jit[1],
+            ref_single,
+            condition=1.0,
+            what="ESS clean neighbour jit vs single-column",
+        )
 
     def test_a_chain_shorter_than_four_draws_is_refused(self) -> None:
         with pytest.raises(ValueError, match="at least 4"):
