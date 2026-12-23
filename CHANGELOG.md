@@ -7,10 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.27] - 2026-12-23
+
+### Added
+
+- `artifex.generative_models.core.layers`: re-exported `StrictLayerNorm` and
+  `call_strict_layer_norm` at the package level.
+- `scripts/check_conformance_ratchet.py` and `.github/workflows/ci.yml`: added a PR-diff
+  monotonic conformance ratchet enforcing that NNX conformance expected failures, inapplicable
+  skips, and exemptions never grow relative to the base branch.
+
 ### Changed
 
-- Updated sibling dependency pins to `substrax>=0.1.51,<0.1.52`, `calibrax>=0.1.38,<0.1.39`, and
-  `datarax>=0.1.26,<0.1.27`.
+- Updated sibling dependency pins to `substrax>=0.1.53,<0.1.54`, `calibrax>=0.1.39,<0.1.40`, and
+  `datarax>=0.1.27,<0.1.28`, and upgraded locked `sqlparse` (`0.6.0 -> 0.6.1`).
+- `artifex.generative_models.core.layers.conditioning.StrictLayerNorm`: replaced the
+  dtype-promotion mode toggle with a pure-strict two-pass normalization path defaulting to
+  `use_fast_variance=False`.
+- `artifex.generative_models.core.losses.divergence`: delegated all array paths of
+  `kl_divergence`, `reverse_kl_divergence`, `js_divergence`, `wasserstein_distance`, and
+  `energy_distance` to `calibrax` `0.1.39` (`eps=None` by default, using exact
+  `jax.scipy.special.rel_entr` boundary semantics unless `eps` is explicitly specified).
+- `artifex.generative_models.core.losses.regularization`: removed the no-op
+  `DropoutRegularization` and unused `SpectralNormRegularization` classes; simplified state
+  flattening and parameter counting to `jax.tree.leaves` / `nnx.to_flat_state`.
+- `artifex.generative_models.core.layers.positional`: retired the redundant
+  `RotaryPositionalEncoding` wrapper in favor of `flax.nnx.RoPE` while retaining
+  `rotary_dot_product_attention`.
+- `artifex.benchmarks.metrics.image.LPIPSMetric`: delegated directly to
+  `calibrax.metrics.plugins.image.LPIPSMetric` and retired the mock stub.
+- `artifex.benchmarks.metrics` and `artifex.benchmarks.suites`: removed `nnx.Module`
+  inheritance from host-side evaluation metrics and suites that hold no JAX parameters.
+- `artifex.generative_models.core.base`, `audio.representations`, `flow.base`, and
+  `geometric.base`: marked abstract interface methods with `@abstractmethod`.
+- `artifex.generative_models.models.diffusion.consistency`, `core.losses`, and `modalities`:
+  negative numeric mask entries now evaluate to `False` via `substrax.math.as_bool_mask`.
+- `pyproject.toml` and `tests/artifex/nnx_conformance/`: enabled `xfail_strict = true`, removed
+  stale optional-dependency skips, and replaced `known_failures.py` with co-located
+  `CaseExpectations` validated by `substrax.testing.conformance_registry` (reducing expected
+  failures from 334 to 82 and exemptions from 36 to 24).
 - Adopted `substrax.math` strict-promotion helpers (`promote_dtype`, `promote_dtypes`,
   `working_float_dtype`) in `flash_attention`, `conditioning` (`modulate`,
   `AdaptiveLayerNormModulation`, `AdaLN`, `SwiGLU`), and `sampling.tokens`, with a single
@@ -29,6 +64,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Disabled fast-variance normalization (`use_fast_variance=False`) across `LayerNorm`,
+  `GroupNorm`, `BatchNorm`, and `RMSNorm` layers to prevent `float32` variance cancellation.
+- Replaced raw boolean mask casts with `substrax.math.as_bool_mask` across losses, modalities,
+  and diffusion models so `NaN` mask entries evaluate to `False` instead of `True`.
+- `artifex.generative_models.models.flow`: fixed `MADE` hidden-unit degree bounds so no unit
+  starts disconnected, and fixed `MAFLayer.inverse` and `IAFLayer.inverse` to iterate in
+  ascending `made.order` rather than raw index order (eliminating reversed-order invertibility
+  errors).
+- `artifex.generative_models.core.layers.clifford`, `resnet`, `models.backbones.dit`, and
+  `core.losses.perceptual`: honored NNX `.train()`/`.eval()` mode views, fixed
+  `CliffordGroupNorm` per-sample normalization, and fixed `PerceptualLoss` default layer
+  weights when `layer_weights` is omitted.
+- `artifex.generative_models.core.distributions`: removed host-cached distribution state and
+  exposed `MixtureOfGaussians` parameters as `nnx.Param`.
+- `artifex.generative_models.models.autoregressive`, `energy`, `geometric`, `extensions`, and
+  `modalities`: removed duplicate `nnx.Rngs` storage, per-batch coordinate coupling in
+  `GraphModel`, lazy `aa_proj` construction in `ProteinPointCloudModel`, unbatched template
+  faces in `MeshModel`, non-JAX string keys in protein extension outputs, and batch-of-one rank
+  drops in `ImageModality`, `TextModality`, `WaveformProcessor`, and
+  `TrendDecompositionProcessor`.
+- `artifex.generative_models.models.diffusion.consistency` and macOS numerical tests: fixed
+  strict dtype promotion in consistency scheduling and tightened problem-conditioned tolerances.
 - `artifex.generative_models.core.layers.flash_attention`: unified unit leading batch axis
   squeezing (`B=(1,)`, `B=(1, 2)`, `(1, 1)`) and factored-batch peeling (`jax.vmap` on XLA,
   explicit-weights, and chunked paths; `jax.lax.map` on cuDNN) across all stateless attention
