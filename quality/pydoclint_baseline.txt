@@ -250,12 +250,6 @@ src/artifex/generative_models/core/layers/transformers.py
     DOC501: Function `create_transformer` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Function `create_transformer` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------
-src/artifex/generative_models/core/losses/divergence.py
-    DOC501: Function `js_divergence` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Function `js_divergence` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['NotImplementedError'].
-    DOC501: Function `wasserstein_distance` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Function `wasserstein_distance` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['NotImplementedError'].
---------------------
 src/artifex/generative_models/core/losses/geometric.py
     DOC501: Function `get_point_cloud_loss` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Function `get_point_cloud_loss` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
