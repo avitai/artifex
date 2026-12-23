@@ -144,17 +144,45 @@ def _is_wider_than_float32(dtype: Dtype) -> bool:
     return working_float_dtype(dtype) != jnp.float32
 
 
-def _uses_flax_weights_path(compute_dtype: Dtype) -> bool:
+def _uses_flax_weights_path(compute_dtype: Dtype, precision: PrecisionLike) -> bool:
     """Whether XLA attention must bypass ``jax.nn.dot_product_attention``.
 
-    Required for dtypes wider than ``float32`` (to keep ``float64`` softmax) and for narrow
-    dtypes (``bfloat16``/``float16``) under ``jax_numpy_dtype_promotion="strict"``, where
-    JAX's XLA ``dot_product_attention`` reverse-mode transpose lowers a mixed ``(f32, bf16)``
+    Required for an explicit ``precision``, which ``jax.nn.dot_product_attention`` does not
+    accept: flax's ``dot_product_attention`` calls it whenever dropout is off and no weights
+    are sown and drops the argument there (``flax/nnx/nn/attention.py`` at flax 0.12.12), so
+    float32 matmuls would run at the default precision, TF32 on GPUs from Ampere on. Required
+    too for dtypes wider than ``float32`` (to keep ``float64`` softmax) and for narrow dtypes
+    (``bfloat16``/``float16``) under ``jax_numpy_dtype_promotion="strict"``, where JAX's XLA
+    ``dot_product_attention`` reverse-mode transpose lowers a mixed ``(f32, bf16)``
     ``dot_general`` that raises ``TypePromotionError`` during outer ``jit(grad(...))``.
     """
-    if _is_wider_than_float32(compute_dtype):
+    if precision is not None or _is_wider_than_float32(compute_dtype):
         return True
     return jax.config.jax_numpy_dtype_promotion == "strict" and compute_dtype != jnp.float32
+
+
+def _check_dropout_arguments(
+    dropout_rate: float, *, deterministic: bool, dropout_rng: Array | None
+) -> None:
+    """Refuse a dropout rate outside ``[0, 1)`` and live dropout without a key.
+
+    The checks and messages of flax's ``dot_product_attention_weights`` (flax 0.12.9 and
+    later), made once before a backend is chosen so that every backend refuses the same
+    arguments.
+
+    Args:
+        dropout_rate: Attention dropout rate.
+        deterministic: Whether dropout is disabled.
+        dropout_rng: Key for the dropout mask, or ``None``.
+
+    Raises:
+        ValueError: If ``dropout_rate`` is outside ``[0, 1)`` (NaN included), or if dropout
+            is live (``deterministic=False`` and a nonzero rate) and ``dropout_rng`` is None.
+    """
+    if not 0.0 <= dropout_rate < 1.0:
+        raise ValueError(f"dropout_rate must be in the range [0, 1), got {dropout_rate!r}.")
+    if not deterministic and dropout_rate > 0.0 and dropout_rng is None:
+        raise ValueError("dropout_rng is required when dropout_rate > 0 and deterministic=False.")
 
 
 def _pad_leading_to_batch(tensor: Array, batch_ndim: int) -> Array:
@@ -1055,23 +1083,17 @@ def _apply_narrow_attention_dropout(
     kwargs: dict[str, Any],
     acc_dtype: Dtype,
 ) -> Array:
-    """Validate dropout arguments and apply inverted dropout to narrow-dtype weights."""
+    """Apply inverted dropout to narrow-dtype weights; the arguments were checked on entry."""
     dropout_rate = kwargs["dropout_rate"]
-    deterministic = kwargs["deterministic"]
-    dropout_rng = kwargs["dropout_rng"]
-    if not 0.0 <= dropout_rate < 1.0:
-        raise ValueError(f"dropout_rate must be in the range [0, 1), got {dropout_rate!r}.")
-    if deterministic or dropout_rate == 0.0:
+    if kwargs["deterministic"] or dropout_rate == 0.0:
         return weights
-    if dropout_rng is None:
-        raise ValueError("dropout_rng is required when dropout_rate > 0 and deterministic=False.")
     keep_prob = 1.0 - dropout_rate
     dropout_shape = (
         (*((1,) * (weights.ndim - 2)), *weights.shape[-2:])
         if kwargs["broadcast_dropout"]
         else weights.shape
     )
-    keep = jax.random.bernoulli(dropout_rng, keep_prob, dropout_shape)
+    keep = jax.random.bernoulli(kwargs["dropout_rng"], keep_prob, dropout_shape)
     scale_factor = jnp.asarray(1.0 / keep_prob, dtype=acc_dtype)
     multiplier = jnp.where(keep, scale_factor, jnp.zeros((), dtype=acc_dtype)).astype(
         kwargs["dtype"]
@@ -1212,7 +1234,11 @@ def _dispatch_xla_nnx_attention(
     *,
     kwargs: dict[str, Any],
 ) -> Array:
-    """Run XLA ``nnx.dot_product_attention`` without tiling factored leading bias axes."""
+    """Run XLA ``nnx.dot_product_attention`` without tiling factored leading bias axes.
+
+    Reached only without an explicit ``precision``: flax's fast path would drop one, so
+    :func:`_uses_flax_weights_path` sends those calls to the weights path instead.
+    """
     stateless = kwargs["module"] is None and (
         kwargs["deterministic"] or kwargs["dropout_rate"] == 0.0
     )
@@ -1282,7 +1308,8 @@ def flash_dot_product_attention(
         dropout_rate: Attention dropout rate.
         deterministic: Disable dropout when ``True``.
         dtype: Computation dtype; inferred from the inputs when ``None``.
-        precision: Matmul precision for the portable path.
+        precision: Matmul precision. An explicit value selects the portable path, where it
+            reaches every matmul.
         module: Module that sows the attention weights, or ``None``.
         promote_dtype: Function promoting the query, key and value dtypes.
         is_causal: Apply causal masking.
@@ -1295,8 +1322,11 @@ def flash_dot_product_attention(
             chunked XLA attention on the portable path.
 
     Returns:
-        Attention output with the same shape as ``query``.
+        Attention output with the same shape as ``query``. A ``dropout_rate`` outside
+        ``[0, 1)``, or live dropout without ``dropout_rng``, raises ``ValueError`` before a
+        backend is chosen.
     """
+    _check_dropout_arguments(dropout_rate, deterministic=deterministic, dropout_rng=dropout_rng)
     query, key, value = promote_dtype((query, key, value), dtype=dtype)
     compute_dtype = query.dtype
     query_length, key_length = query.shape[SEQUENCE_AXIS], key.shape[SEQUENCE_AXIS]
@@ -1356,9 +1386,10 @@ def flash_dot_product_attention(
     if scale is not None:
         query = query * jnp.asarray(scale * (query.shape[-1] ** 0.5), dtype=compute_dtype)
 
-    if _uses_flax_weights_path(compute_dtype):
-        # flax's own weights path preserves float64 softmax and avoids JAX XLA's mixed
-        # (f32, bf16) transpose lowering error under jax_numpy_dtype_promotion="strict".
+    if _uses_flax_weights_path(compute_dtype, precision):
+        # flax's own weights path honours an explicit precision, preserves float64 softmax
+        # and avoids JAX XLA's mixed (f32, bf16) transpose lowering error under
+        # jax_numpy_dtype_promotion="strict".
         return _dispatch_flax_weights_attention(
             (query, key, value),
             bias,
@@ -1386,7 +1417,6 @@ def flash_dot_product_attention(
             "dropout_rate": dropout_rate,
             "deterministic": deterministic,
             "dtype": compute_dtype,
-            "precision": precision,
             "module": module,
             "is_causal": is_causal,
         },
