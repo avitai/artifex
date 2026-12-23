@@ -349,79 +349,27 @@ def _distributions() -> dict[tuple[str, str], str]:
 
 
 def _extensions() -> dict[tuple[str, str], str]:
-    failures: dict[tuple[str, str], str] = {}
-    string_checks = {
-        "eval_deterministic",
-        "jit_matches_eager",
-        "rows_independent",
-        "state_structure",
-        "tree_mode_split",
-        "view_matches_modes",
-        "train_dropout_varies",
-        "gradient_finite",
-        "gradient_matches_finite_differences",
-    }
-    measured = {
-        "protein.mixin.ProteinMixinExtension": string_checks - {"train_dropout_varies"},
-    }
-    for name in (
-        "protein.backbone.BondLengthExtension",
-        "protein.backbone.BondAngleExtension",
-        "protein.constraints.ProteinBackboneConstraint",
-        "protein.constraints.ProteinDihedralConstraint",
-    ):
-        measured[name] = string_checks - {
-            "rows_independent",
-            "train_dropout_varies",
-            "gradient_finite",
-            "gradient_matches_finite_differences",
-        }
-    for name, checks in measured.items():
-        defect = EXTENSION_STRINGS.format(
-            name=name.rsplit(".", 1)[1], where=_EXTENSION_TYPE_LINES[name]
-        )
-        failures |= {(f"{_EXTENSIONS}.{name}", check): defect for check in checks}
     embeddings = f"{_EXTENSIONS}.nlp.embeddings.TextEmbeddings"
-    failures[(embeddings, "gradient_matches_finite_differences")] = EMBED_LOOKUP.format(
-        embed="its token_embedding and position_embedding (nlp/embeddings.py:78-80)"
-    )
-    return failures
+    return {
+        (embeddings, "gradient_matches_finite_differences"): EMBED_LOOKUP.format(
+            embed="its token_embedding and position_embedding (nlp/embeddings.py:78-80)"
+        ),
+    }
 
 
 def _modalities() -> dict[tuple[str, str], str]:
-    failures: dict[tuple[str, str], str] = {}
-    failures[(f"{_MODALITIES}.image.base.ImageModality", "rows_independent")] = BATCH_OF_ONE.format(
-        row="R430", name="ImageModality.process", where="image/base.py:255-257", extra=""
-    )
-    failures[(f"{_MODALITIES}.text.base.TextModality", "rows_independent")] = BATCH_OF_ONE.format(
-        row="R543", name="TextModality.process", where="text/base.py:343-344", extra=""
-    )
-    failures[
+    return {
         (
             f"{_MODALITIES}.text.representations.PositionEncodingProcessor",
             "gradient_matches_finite_differences",
+        ): EMBED_LOOKUP.format(
+            embed="PositionEncodingProcessor's pos_embedding (text/representations.py:384)"
         )
-    ] = EMBED_LOOKUP.format(
-        embed="PositionEncodingProcessor's pos_embedding (text/representations.py:384)"
-    ) + (
-        "; only that table's finite differences fail to converge (FD-AD -2.5e-2 at step 1e-5,"
-        " -7.9e-1 at 1e-7)"
-    )
-    audio = f"{_MODALITIES}.audio.representations"
-    failures[(f"{audio}.WaveformProcessor", "rows_independent")] = (
-        "R370 WaveformProcessor normalises by the largest magnitude in the whole batch"
-        " (audio/representations.py:69-70), so a row's output depends on the others"
-    )
-    failures[
-        (
-            f"{_MODALITIES}.timeseries.representations.TrendDecompositionProcessor",
-            "jit_matches_eager",
-        )
-    ] = (
-        "R294 (reopened 2026-11-23) _extract_seasonal_pattern branches in Python on"
-        " jnp.sum(mask) > 0 (timeseries/representations.py:425), which jit traces"
-    )
-    return failures
+        + (
+            "; only that table's finite differences fail to converge (FD-AD -2.5e-2 at step 1e-5,"
+            " -7.9e-1 at 1e-7)"
+        ),
+    }
 
 
 def _benchmarks() -> dict[tuple[str, str], str]:

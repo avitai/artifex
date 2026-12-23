@@ -98,6 +98,8 @@ def _extract_protein_coordinates(
 class ProteinBackboneConstraint(ConstraintExtension):
     """Enforces backbone constraints for protein models."""
 
+    extension_type: str = "protein_backbone"
+
     def __init__(
         self,
         config: ProteinExtensionConfig,
@@ -177,7 +179,6 @@ class ProteinBackboneConstraint(ConstraintExtension):
         ca_c_n_angle_mean = jnp.mean(angle_metrics["bond_angles"]["CA-C-N"])
 
         return {
-            "extension_type": "protein_backbone",
             "distances": bond_metrics["distances"],
             "ideal_lengths": bond_metrics["ideal_lengths"],
             "deviations": bond_metrics["deviations"],
@@ -273,11 +274,11 @@ class ProteinBackboneConstraint(ConstraintExtension):
         # Calculate bond lengths
         distances = calculate_bond_lengths(coords, mask if use_mask else None)
 
-        # Calculate ideal values
+        # Calculate ideal values as JAX scalars matching coords.dtype
         ideal_lengths = {
-            "N-CA": self.ideal_bond_lengths["N-CA"],
-            "CA-C": self.ideal_bond_lengths["CA-C"],
-            "C-N": self.ideal_bond_lengths["C-N"],
+            "N-CA": jnp.asarray(self.ideal_bond_lengths["N-CA"], dtype=coords.dtype),
+            "CA-C": jnp.asarray(self.ideal_bond_lengths["CA-C"], dtype=coords.dtype),
+            "C-N": jnp.asarray(self.ideal_bond_lengths["C-N"], dtype=coords.dtype),
         }
 
         # Calculate deviations
@@ -299,7 +300,6 @@ class ProteinBackboneConstraint(ConstraintExtension):
             "deviations": deviations,
             "mean_deviations": mean_deviations,
             "deviation_sum": deviation_sum,
-            "extension_type": "protein_backbone",
         }
 
     def _calculate_angle_metrics(
@@ -753,6 +753,8 @@ def _calculate_angle(v1: jax.Array, v2: jax.Array) -> jax.Array:
 class ProteinDihedralConstraint(ConstraintExtension):
     """Enforces dihedral angle constraints for protein backbones."""
 
+    extension_type: str = "protein_dihedral"
+
     def __init__(
         self,
         config: ProteinDihedralConfig,
@@ -834,7 +836,6 @@ class ProteinDihedralConstraint(ConstraintExtension):
         omega_std = jnp.std(omega_angles)
 
         return {
-            "extension_type": "protein_dihedral",
             "dihedrals": dihedrals,
             "omega_angles": omega_angles,
             "dihedral_violations": violations,

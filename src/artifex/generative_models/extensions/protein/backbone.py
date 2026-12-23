@@ -20,6 +20,8 @@ from artifex.generative_models.extensions.protein.constraints import (
 class BondLengthExtension(ConstraintExtension):
     """Enforces bond length constraints for protein backbones."""
 
+    extension_type: str = "bond_length"
+
     def __init__(
         self,
         config: ProteinExtensionConfig,
@@ -78,7 +80,6 @@ class BondLengthExtension(ConstraintExtension):
         return {
             "bond_distances": distances,
             "bond_violations": violations,
-            "extension_type": "bond_length",
         }
 
     def loss_fn(self, batch: dict[str, Any], model_outputs: Any) -> jax.Array:
@@ -246,6 +247,8 @@ class BondLengthExtension(ConstraintExtension):
 class BondAngleExtension(ConstraintExtension):
     """Enforces bond angle constraints for protein backbones."""
 
+    extension_type: str = "bond_angle"
+
     def __init__(
         self,
         config: ProteinExtensionConfig,
@@ -302,7 +305,6 @@ class BondAngleExtension(ConstraintExtension):
         return {
             "bond_angles": angles,
             "angle_violations": violations,
-            "extension_type": "bond_angle",
         }
 
     def loss_fn(self, batch: dict[str, Any], model_outputs: Any) -> jax.Array:

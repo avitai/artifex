@@ -142,7 +142,9 @@ def test_bond_length_extension_call(
     result = extension(inputs, model_outputs)
 
     assert isinstance(result, dict)
-    assert result["extension_type"] == "bond_length"
+    assert extension.extension_type == "bond_length"
+    assert "bond_distances" in result
+    assert "bond_violations" in result
 
 
 def test_bond_angle_extension_call(
@@ -160,7 +162,9 @@ def test_bond_angle_extension_call(
     result = extension(inputs, model_outputs)
 
     assert isinstance(result, dict)
-    assert result["extension_type"] == "bond_angle"
+    assert extension.extension_type == "bond_angle"
+    assert "bond_angles" in result
+    assert "angle_violations" in result
 
 
 def test_protein_mixin_extension_call(protein_mixin_config, mock_rngs):
