@@ -9,6 +9,7 @@ from flax import nnx
 from substrax.testing.nnx_conformance import Case
 from substrax.typing import PyTree
 
+from tests.artifex.nnx_conformance.cases.expectations import stored_rngs_view
 from tests.artifex.nnx_conformance.cases.inputs import arrays, labels, normal
 
 
@@ -307,6 +308,7 @@ def cases() -> dict[str, Case]:
             has_dropout=True,
             rng_streams=("dropout",),
             has_batch_stats=True,
+            expectations=stored_rngs_view(),
         ),
         f"{_GAN}.dcgan.DCGANGenerator": Case(
             build=lambda r: dcgan.DCGANGenerator(_conv_generator(hidden_dims=(8, 6, 4)), rngs=r),
@@ -330,6 +332,7 @@ def cases() -> dict[str, Case]:
             inputs=_data_and_latents(_GAN_IMAGE),
             call=_gan_forward_and_samples,
             has_batch_stats=True,
+            expectations=stored_rngs_view(),
         ),
         f"{_GAN}.wgan.WGANGenerator": Case(
             build=lambda r: wgan.WGANGenerator(_conv_generator(_CRITIC_IMAGE), rngs=r),
@@ -355,6 +358,7 @@ def cases() -> dict[str, Case]:
             inputs=_data_and_latents(_CRITIC_IMAGE),
             call=_scores_and_samples,
             has_batch_stats=True,
+            expectations=stored_rngs_view(),
         ),
         f"{_GAN}.lsgan.LSGANGenerator": Case(
             build=lambda r: lsgan.LSGANGenerator(_conv_generator(), rngs=r),
@@ -410,6 +414,7 @@ def cases() -> dict[str, Case]:
             has_dropout=True,
             rng_streams=("dropout",),
             has_batch_stats=True,
+            expectations=stored_rngs_view(),
         ),
         f"{_GAN}.cyclegan.CycleGANGenerator": Case(
             build=lambda r: cyclegan.CycleGANGenerator(_cycle_generator(), rngs=r),
@@ -428,6 +433,7 @@ def cases() -> dict[str, Case]:
             inputs=arrays(_CYCLE_IMAGE, _CYCLE_IMAGE),
             call=_translations,
             has_batch_stats=True,
+            expectations=stored_rngs_view(),
         ),
         f"{_GAN}.patchgan.PatchGANDiscriminator": Case(
             build=lambda r: patchgan.PatchGANDiscriminator(

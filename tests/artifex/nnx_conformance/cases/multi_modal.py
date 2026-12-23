@@ -18,6 +18,7 @@ from flax import nnx
 from substrax.testing.nnx_conformance import Case
 from substrax.typing import PyTree
 
+from tests.artifex.nnx_conformance.cases.expectations import stored_rngs_view
 from tests.artifex.nnx_conformance.cases.inputs import BATCH, each_row
 
 
@@ -128,6 +129,7 @@ def cases() -> dict[str, Case]:
             is_differentiable=False,
             has_dropout=True,
             rng_streams=("dropout",),
+            expectations=stored_rngs_view(),
         ),
         f"{_MULTI_MODAL}.adapters.MultiModalAdapter": Case(
             build=lambda r: adapters.MultiModalAdapter(adapter_config, rngs=r),

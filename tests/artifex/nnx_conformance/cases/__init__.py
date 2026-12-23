@@ -90,14 +90,3 @@ EXEMPT: dict[str, str] = {
     **training.EXEMPT,
 }
 """Classes with no case of their own, each with the reason."""
-
-NOT_APPLICABLE: dict[tuple[str, str], str] = {
-    **autoregressive.NOT_APPLICABLE,
-    **vae.NOT_APPLICABLE,
-    **distributions.NOT_APPLICABLE,
-}
-"""Checks a case's module does not owe, keyed like the known failures, each with the reason.
-
-A check belongs here when the method the module implements makes the property false by design.
-A defect belongs in ``known_failures.py``, which a fix empties.
-"""

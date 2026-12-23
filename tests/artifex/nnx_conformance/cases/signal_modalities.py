@@ -10,6 +10,7 @@ from flax import nnx
 from substrax.testing.nnx_conformance import Case
 from substrax.typing import PyTree
 
+from tests.artifex.nnx_conformance.cases.expectations import stored_rngs_view
 from tests.artifex.nnx_conformance.cases.inputs import arrays, normal
 
 
@@ -63,6 +64,7 @@ def cases() -> dict[str, Case]:
             inputs=normal(_STEPS, _FEATURES),
             call=lambda module, x: (module(x), module.reverse(module(x))),
             is_differentiable=False,
+            expectations=stored_rngs_view(),
         ),
         f"{ts}.representations.FourierProcessor": Case(
             build=lambda r: timeseries.FourierProcessor(num_frequencies=4, rngs=r),
@@ -104,6 +106,7 @@ def cases() -> dict[str, Case]:
             is_differentiable=False,
             # The loss is a mean over the batch.
             is_rowwise=False,
+            expectations=stored_rngs_view(),
         ),
     }
 
