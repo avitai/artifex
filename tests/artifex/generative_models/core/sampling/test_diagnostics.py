@@ -95,3 +95,50 @@ class TestEffectiveSampleSize:
     def test_a_chain_shorter_than_four_draws_is_refused(self) -> None:
         with pytest.raises(ValueError, match="at least 4"):
             effective_sample_size(jnp.zeros((3,)))
+
+    @pytest.mark.parametrize("dtype", [jnp.bfloat16, jnp.float16])
+    def test_narrow_draws_give_the_estimate_of_the_same_draws_in_float32(
+        self, dtype: jnp.dtype
+    ) -> None:
+        chains = jax.random.normal(jax.random.key(0), (4, 256, 3)).astype(dtype)
+        chains_f32 = chains.astype(jnp.float32)
+
+        narrow = effective_sample_size(chains, chain_axis=0, sample_axis=1)
+        wide = effective_sample_size(chains_f32, chain_axis=0, sample_axis=1)
+
+        assert narrow.dtype == jnp.float32
+        assert jnp.array_equal(narrow, wide)
+
+        # Jitted narrow matches jitted float32 identically.
+        jitted = jax.jit(lambda c: effective_sample_size(c, chain_axis=0, sample_axis=1))
+        assert jnp.array_equal(jitted(chains), jitted(chains_f32))
+
+        # Constant narrow draws still return 0.0, and vmap/grad stay finite.
+        const = jnp.ones((4, 32, 2), dtype=dtype)
+        assert jnp.array_equal(
+            effective_sample_size(const, chain_axis=0, sample_axis=1),
+            jnp.zeros((2,), dtype=jnp.float32),
+        )
+        batched = jax.vmap(lambda c: effective_sample_size(c, chain_axis=0, sample_axis=1))(
+            jnp.stack([chains, chains])
+        )
+        batched_wide = jax.vmap(lambda c: effective_sample_size(c, chain_axis=0, sample_axis=1))(
+            jnp.stack([chains_f32, chains_f32])
+        )
+        assert batched.shape == (2, 3)
+        assert jnp.array_equal(batched, batched_wide)
+        grad_narrow = jax.grad(
+            lambda c: jnp.sum(effective_sample_size(c, chain_axis=0, sample_axis=1))
+        )(chains)
+        assert bool(jnp.all(jnp.isfinite(grad_narrow)))
+
+    def test_strict_promotion_under_x64_gives_the_float64_estimate(self) -> None:
+        chains = jax.random.normal(jax.random.key(0), (4, 256, 3), dtype=jnp.float32)
+        with jax.enable_x64(True), jax.numpy_dtype_promotion("strict"):
+            got = effective_sample_size(chains, chain_axis=0, sample_axis=1)
+            reference = effective_sample_size(
+                chains.astype(jnp.float64), chain_axis=0, sample_axis=1
+            )
+
+        assert got.dtype == jnp.float64
+        assert jnp.array_equal(got, reference)
