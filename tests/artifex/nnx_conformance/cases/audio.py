@@ -34,6 +34,7 @@ def cases() -> dict[str, Case]:
         n_skip_channels=6,
         n_end_channels=8,
         quantization_levels=_LEVELS,
+        activation="silu",
     )
     return {
         f"{_AUDIO}.wavenet.DilatedConv1D": Case(
@@ -47,16 +48,7 @@ def cases() -> dict[str, Case]:
         f"{_AUDIO}.wavenet.WaveNetAudioModel": Case(
             build=lambda r: wavenet.WaveNetAudioModel(config, rngs=r),
             inputs=_quantized,
-            expectations=stored_rngs_view(
-                not_applicable={
-                    "gradient_matches_finite_differences": (
-                        "WaveNetAudioModel hardcodes nnx.relu on zero-bias post-processing"
-                        " convolutions (audio/wavenet.py:335-336), sitting on ReLU's"
-                        " non-differentiable kink where central finite differences diverge"
-                        " from subgradient AD"
-                    ),
-                }
-            ),
+            expectations=stored_rngs_view(),
         ),
     }
 

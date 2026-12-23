@@ -8,6 +8,7 @@ from flax import nnx
 
 from artifex.generative_models.core.configuration.autoregressive_config import WaveNetConfig
 from artifex.generative_models.core.layers import Conv1DResidualBlock
+from artifex.generative_models.core.layers._utils import get_activation_function
 from artifex.generative_models.models.autoregressive.base import AutoregressiveModel
 
 
@@ -158,6 +159,7 @@ class WaveNet(AutoregressiveModel):
         self.kernel_size = config.kernel_size
         self.dilation_base = config.dilation_base
         self.use_gated_activation = config.use_gated_activation
+        self.activation_fn = get_activation_function(config.activation)
 
         # Input embedding
         self.input_embedding = nnx.Embed(
@@ -323,8 +325,8 @@ class WaveNet(AutoregressiveModel):
             skip_outputs.append(skip)
 
         skip_sum = jnp.sum(jnp.stack(skip_outputs, axis=0), axis=0)
-        post1 = self.post_conv1(nnx.relu(skip_sum))
-        post2 = nnx.relu(post1)
+        post1 = self.post_conv1(self.activation_fn(skip_sum))
+        post2 = self.activation_fn(post1)
 
         return {
             "embedded": embedded,

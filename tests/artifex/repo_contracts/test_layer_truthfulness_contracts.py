@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import textwrap
 from pathlib import Path
 from typing import cast
@@ -308,3 +309,29 @@ def test_layers_package_purpose_covers_backbones_no_model_uses_yet() -> None:
     assert "backbone" in doc
     assert "kolmogorov-arnold" in doc
     assert "clifford" in doc
+
+
+def test_norm_layers_disable_fast_variance() -> None:
+    """Every nnx.BatchNorm / nnx.LayerNorm / nnx.GroupNorm in src/ must disable fast variance.
+
+    Flax's default ``use_fast_variance=True`` evaluates ``E[x^2] - E[x]^2``, which suffers
+    catastrophic float32 cancellation on shifted inputs. This AST contract prevents new norm
+    sites from silently reintroducing the default.
+    """
+    norm_names = frozenset({"BatchNorm", "LayerNorm", "GroupNorm"})
+    src_root = REPO_ROOT / "src/artifex"
+    offenders: list[str] = []
+    for path in sorted(src_root.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if not (isinstance(func, ast.Attribute) and func.attr in norm_names):
+                continue
+            kw = next((k for k in node.keywords if k.arg == "use_fast_variance"), None)
+            if kw is None or not (isinstance(kw.value, ast.Constant) and kw.value.value is False):
+                rel = path.relative_to(REPO_ROOT)
+                offenders.append(f"{rel}:{node.lineno} ({func.attr})")
+
+    assert offenders == [], f"Norm calls missing use_fast_variance=False: {offenders}"

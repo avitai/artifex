@@ -48,26 +48,31 @@ class MixtureOfGaussians(Distribution):
         # Infer number of components from locs
         self.num_components = locs.shape[-2]
 
-        # Set weights (uniform if not provided)
+        # Store unconstrained mixture logits so gradient steps keep weights on the simplex.
         if weights is None:
-            normalized_weights = jnp.ones(locs.shape[:-1]) / self.num_components
+            logits = jnp.zeros(locs.shape[:-1], dtype=self.locs[...].dtype)
         else:
-            # Normalize weights to sum to 1
-            normalized_weights = weights / jnp.sum(weights, axis=-1, keepdims=True)
-        self.weights = nnx.Param(normalized_weights)
+            weights_arr = jnp.asarray(weights, dtype=self.locs[...].dtype)
+            normalized_weights = weights_arr / jnp.sum(weights_arr, axis=-1, keepdims=True)
+            logits = jnp.log(normalized_weights)
+        self.logits = nnx.Param(logits)
+
+    @property
+    def weights(self) -> jax.Array:
+        """Normalized mixture component probabilities derived from ``logits``."""
+        return jax.nn.softmax(self._materialize_array(self.logits), axis=-1)
 
     def _distribution(self) -> distrax.MixtureSameFamily:
         """Construct the current MixtureSameFamily from NNX parameters."""
         locs = self._materialize_array(self.locs)
         scales = self._materialize_array(self.scales)
-        raw_weights = self._materialize_array(self.weights)
-        probs = raw_weights / jnp.sum(raw_weights, axis=-1, keepdims=True)
+        logits = self._materialize_array(self.logits)
         components_dist = distrax.Independent(
             distrax.Normal(loc=locs, scale=scales),
             reinterpreted_batch_ndims=1,
         )
         return distrax.MixtureSameFamily(
-            mixture_distribution=distrax.Categorical(probs=probs),
+            mixture_distribution=distrax.Categorical(logits=logits),
             components_distribution=components_dist,
         )
 

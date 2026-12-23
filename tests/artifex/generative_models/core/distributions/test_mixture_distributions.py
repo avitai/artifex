@@ -98,6 +98,28 @@ class TestMixtureOfGaussians:
         # Check shape
         assert samples.shape == (10, 3)
 
+    def test_sgd_step_keeps_weights_on_simplex_and_log_prob_finite(self):
+        """Unconstrained gradient updates on logits must keep mixture weights valid."""
+        import optax
+
+        mog = MixtureOfGaussians(
+            locs=jnp.array([[0.0, 0.0], [3.0, 3.0]]),
+            scales=jnp.array([[1.0, 1.0], [1.0, 1.0]]),
+        )
+        optimizer = nnx.Optimizer(mog, optax.sgd(1.0), wrt=nnx.Param)
+        batch = jnp.array([[0.0, 0.0], [0.1, -0.1]])
+
+        def nll(model: MixtureOfGaussians) -> jax.Array:
+            return -jnp.mean(model.log_prob(batch))
+
+        for _ in range(3):
+            loss, grads = nnx.value_and_grad(nll)(mog)
+            assert jnp.isfinite(loss)
+            optimizer.update(mog, grads)
+            assert jnp.all(mog.weights > 0.0)
+            assert jnp.allclose(jnp.sum(mog.weights), 1.0, atol=1e-6)
+        assert jnp.all(jnp.isfinite(mog.log_prob(batch)))
+
 
 class TestMixture:
     """Test suite for general Mixture distribution."""

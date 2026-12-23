@@ -137,35 +137,18 @@ class TestImageMetricsUnifiedConfig:
         with pytest.raises(TypeError):
             LPIPSMetric(rngs=rngs, config={"name": "lpips"})
 
-    def test_lpips_metric_delegates_feature_extractor_to_calibrax(self, rngs, test_images):
-        """Non-demo LPIPSMetric delegates per-layer features to calibrax's LPIPSMetric."""
+    def test_lpips_metric_rejects_non_demo_without_reference_backend(self, rngs):
+        """Non-demo LPIPSMetric fails explicitly until calibrax implements reference LPIPS."""
         from artifex.benchmarks.metrics.image import LPIPSMetric
 
-        real_images, generated_images = test_images
-
-        def extract(images):
-            return [images, images * 0.5]
-
         config = EvaluationConfig(
-            name="lpips_calibrax",
+            name="lpips_non_demo",
             metrics=("lpips",),
-            metric_params={
-                "lpips": {
-                    "feature_extractor": extract,
-                    "feature_channels": (real_images.shape[-1], real_images.shape[-1]),
-                    "higher_is_better": False,
-                }
-            },
+            metric_params={"lpips": {"higher_is_better": False}},
             eval_batch_size=16,
         )
-        metric = LPIPSMetric(rngs=rngs, config=config)
-        result = metric.compute(real_images, generated_images)
-        per_sample = metric.compute_distance(real_images, generated_images)
-
-        assert "lpips_distance" in result
-        assert per_sample.shape == (real_images.shape[0],)
-        assert float(jnp.mean(per_sample)) == pytest.approx(result["lpips_distance"], rel=1e-6)
-        assert float(metric.compute(real_images, real_images)["lpips_distance"]) == 0.0
+        with pytest.raises(RuntimeError, match="calibrax#140"):
+            LPIPSMetric(rngs=rngs, config=config)
 
     def test_metric_factory_functions(self, rngs, test_images):
         """Test metric factory functions."""
