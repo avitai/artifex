@@ -1,5 +1,6 @@
 """Base Normalizing Flow model implementation."""
 
+import math
 from abc import abstractmethod
 from collections.abc import Sequence
 from typing import Any
@@ -13,18 +14,73 @@ from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.configuration import FlowConfig
 
 
+def create_coupling_mask(
+    input_dim: int | Sequence[int],
+    mask_type: str,
+    layer_index: int,
+) -> np.ndarray:
+    """Create a host-side binary NumPy mask for a coupling layer.
+
+    Args:
+        input_dim: Total feature dimension or spatial shape ``(H, W, C)``.
+        mask_type: ``"checkerboard"`` or ``"channel-wise"``.
+        layer_index: Coupling layer index; odd layers invert the base mask.
+
+    Returns:
+        1D binary NumPy mask of length ``math.prod(input_dim)`` (or ``input_dim``).
+
+    Raises:
+        ValueError: If ``mask_type`` is unknown or ``channel-wise`` is requested
+            for a non-3D ``input_dim``.
+    """
+    if mask_type == "checkerboard":
+        total_dim = int(math.prod(input_dim)) if isinstance(input_dim, Sequence) else int(input_dim)
+        base_mask = (np.arange(total_dim, dtype=np.int32) % 2).astype(np.float32)
+    elif mask_type == "channel-wise":
+        if not isinstance(input_dim, Sequence) or len(input_dim) < 3:
+            raise ValueError(
+                "Channel-wise masking requires input_dim to be a tuple with "
+                "at least 3 dimensions (height, width, channels)"
+            )
+        channels = input_dim[-1]
+        mask_dim = channels // 2
+        base_mask = np.concatenate(
+            [
+                np.ones(mask_dim, dtype=np.float32),
+                np.zeros(channels - mask_dim, dtype=np.float32),
+            ]
+        )
+        spatial_size = input_dim[0] * input_dim[1]
+        base_mask = np.tile(base_mask, spatial_size)
+    else:
+        raise ValueError(f"Unknown mask type: {mask_type}")
+
+    return base_mask if layer_index % 2 == 0 else np.float32(1.0) - base_mask
+
+
 def parse_coupling_mask(
     mask: jax.Array | np.ndarray | Sequence[float | int],
 ) -> tuple[jax.Array, tuple[int, ...], tuple[int, ...]]:
-    """Extract static masked/unmasked index tuples and a JAX mask array.
+    """Validate a binary coupling mask and extract static index tuples.
 
     Using NumPy for static index extraction avoids concretizing JAX tracers
     when coupling layers are instantiated inside ``nnx.eval_shape`` or ``jax.jit``.
+
+    Args:
+        mask: 1D binary mask whose entries are strictly ``0`` or ``1``.
+
+    Returns:
+        Tuple ``(mask_array, masked_indices, unmasked_indices)``.
+
+    Raises:
+        ValueError: If ``mask`` contains values other than ``0`` or ``1``.
     """
     mask_np = np.asarray(mask)
-    masked_indices = tuple(int(i) for i in np.flatnonzero(mask_np > 0))
-    unmasked_indices = tuple(int(i) for i in np.flatnonzero(mask_np <= 0))
-    return jnp.asarray(mask), masked_indices, unmasked_indices
+    if not np.all((mask_np == 0) | (mask_np == 1)):
+        raise ValueError("Coupling mask must be binary with entries equal to 0 or 1")
+    masked_indices = tuple(int(i) for i in np.flatnonzero(mask_np == 1))
+    unmasked_indices = tuple(int(i) for i in np.flatnonzero(mask_np == 0))
+    return jnp.asarray(mask_np), masked_indices, unmasked_indices
 
 
 class FlowLayer(nnx.Module):

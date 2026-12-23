@@ -10,6 +10,7 @@ from flax import nnx
 
 from artifex.generative_models.core.layers import get_activation_function
 from artifex.generative_models.models.flow.base import (
+    create_coupling_mask,
     FlowLayer,
     NormalizingFlow,
     parse_coupling_mask,
@@ -260,42 +261,6 @@ class ConditionalNormalizingFlow(NormalizingFlow):
         # Initialize conditional coupling layers
         self._init_conditional_layers(rngs=rngs)
 
-    def _create_static_mask(self, layer_index: int) -> np.ndarray:
-        """Create a host-side NumPy binary mask for a conditional coupling layer."""
-        if self.mask_type == "checkerboard":
-            base_mask = np.arange(self.total_dim, dtype=np.int32) % 2
-        elif self.mask_type == "channel-wise":
-            if not isinstance(self.input_dim, (tuple, list)) or len(self.input_dim) < 3:
-                raise ValueError(
-                    "Channel-wise masking requires input_dim to be a tuple with "
-                    "at least 3 dimensions (height, width, channels)"
-                )
-            channels = self.input_dim[-1]
-            mask_dim = channels // 2
-            base_mask = np.concatenate(
-                [
-                    np.ones(mask_dim, dtype=np.float32),
-                    np.zeros(channels - mask_dim, dtype=np.float32),
-                ]
-            )
-            spatial_size = self.input_dim[0] * self.input_dim[1]
-            base_mask = np.tile(base_mask, spatial_size)
-        else:
-            raise ValueError(f"Unknown mask type: {self.mask_type}")
-
-        return base_mask if layer_index % 2 == 0 else 1 - base_mask
-
-    def _create_mask(self, layer_index: int) -> jax.Array:
-        """Create mask for coupling layer.
-
-        Args:
-            layer_index: Index of the coupling layer
-
-        Returns:
-            Binary mask array
-        """
-        return jnp.asarray(self._create_static_mask(layer_index))
-
     def _init_conditional_layers(self, *, rngs: nnx.Rngs | None = None) -> None:
         """Initialize conditional coupling layers.
 
@@ -306,7 +271,7 @@ class ConditionalNormalizingFlow(NormalizingFlow):
 
         for i in range(self.num_coupling_layers):
             # Create static mask (avoids tracer concretization under eval_shape)
-            mask = self._create_static_mask(i)
+            mask = create_coupling_mask(self.input_dim, self.mask_type, i)
 
             # Create layer-specific RNG
             layer_rngs = None

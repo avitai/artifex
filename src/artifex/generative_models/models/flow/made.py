@@ -42,6 +42,9 @@ class MADE(nnx.Module):
             rngs: Random number generators
             order: Variable ordering (if None, uses natural ordering)
             activation: Activation function name
+
+        Raises:
+            ValueError: If ``order`` is not a 1D integer permutation of ``0..input_dim - 1``.
         """
         super().__init__()
         self.input_dim = input_dim
@@ -49,25 +52,35 @@ class MADE(nnx.Module):
         self.output_multiplier = output_multiplier
         self.output_dim = input_dim * output_multiplier
 
-        # Set up variable ordering (keep static tuple for trace-safe degree assignment)
+        # Validate and store one host-side variable ordering (permutation of 0..input_dim-1).
         if order is None:
-            self._static_order: tuple[int, ...] = tuple(range(input_dim))
+            order_np = np.arange(input_dim, dtype=np.int32)
         else:
-            self._static_order = tuple(int(i) for i in np.asarray(order).tolist())
-        self.order = jnp.asarray(self._static_order, dtype=jnp.int32)
+            order_np = np.asarray(order)
+            if order_np.ndim != 1 or order_np.shape[0] != input_dim:
+                raise ValueError(
+                    f"order must be a 1D permutation of 0..{input_dim - 1}, "
+                    f"got shape {order_np.shape}"
+                )
+            if not np.issubdtype(order_np.dtype, np.integer):
+                raise ValueError(f"order must contain integers, got dtype {order_np.dtype}")
+            order_np = order_np.astype(np.int32)
+            if not np.array_equal(np.sort(order_np), np.arange(input_dim, dtype=np.int32)):
+                raise ValueError(
+                    f"order must be a permutation of 0..{input_dim - 1}, got {order_np.tolist()}"
+                )
+        self.order: tuple[int, ...] = tuple(int(i) for i in order_np.tolist())
+        self.inverse_order: tuple[int, ...] = tuple(int(i) for i in np.argsort(order_np).tolist())
 
-        # Build the network with masking
-        self._build_network(rngs, activation)
+        # Build the network with host-computed degrees and masks
+        self._build_network(rngs, activation, order_np)
 
-    def _build_network(self, rngs: nnx.Rngs, activation: str):
+    def _build_network(self, rngs: nnx.Rngs, activation: str, order_np: np.ndarray) -> None:
         """Build the masked network."""
-        # Create layer dimensions
         dims = [self.input_dim, *self.hidden_dims, self.output_dim]
+        host_degrees = self._assign_degrees(dims, order_np)
+        self.degrees = nnx.List([jnp.asarray(d, dtype=jnp.int32) for d in host_degrees])
 
-        # Assign degrees to each unit
-        self.degrees = self._assign_degrees(dims)
-
-        # Create masked layers
         self.layers = nnx.List([])
         for i in range(len(dims) - 1):
             layer = nnx.Linear(
@@ -78,38 +91,25 @@ class MADE(nnx.Module):
             )
             self.layers.append(layer)
 
-        # Create masks for each layer
-        self.masks = self._create_masks(dims)
-
-        # Set activation function
+        self.masks = self._create_masks(host_degrees)
         self.activation_name = activation
 
-    def _assign_degrees(self, dims: list[int]) -> nnx.List:
-        """Assign degrees to each unit in the network."""
-        degrees = nnx.List([])
-
-        # Input layer degrees (based on ordering)
-        degrees.append(self.order)
-
-        # Hidden layer degrees
-        min_degree = min(self._static_order)
-        max_degree = max(self._static_order) - 1
-        degree_range = max_degree - min_degree + 1
+    def _assign_degrees(self, dims: list[int], order_np: np.ndarray) -> list[np.ndarray]:
+        """Assign host NumPy degrees to each unit in the network."""
+        degrees: list[np.ndarray] = [order_np]
+        min_degree = int(order_np.min())
+        max_degree = int(order_np.max()) - 1
+        degree_range = max(max_degree - min_degree + 1, 1)
         for dim in dims[1:-1]:
-            # Create uniform distribution of degrees
-            hidden_degrees = jnp.tile(
-                jnp.arange(min_degree, max_degree + 1, dtype=jnp.int32),
-                (dim // degree_range + 1),
-            )[:dim]
+            base = np.arange(min_degree, min_degree + degree_range, dtype=np.int32)
+            hidden_degrees = np.tile(base, dim // degree_range + 1)[:dim]
             degrees.append(hidden_degrees)
 
-        # Output layer degrees (repeated for each output multiplier)
-        output_degrees = jnp.tile(self.order, self.output_multiplier)
+        output_degrees = np.tile(order_np, self.output_multiplier)
         degrees.append(output_degrees)
-
         return degrees
 
-    def _create_masks(self, dims: list[int]) -> nnx.List:
+    def _create_masks(self, host_degrees: list[np.ndarray]) -> nnx.List:
         """Create masks for each layer to enforce the autoregressive property.
 
         Following Germain et al. (2015, Eq. 12-13), hidden layers connect
@@ -117,17 +117,16 @@ class MADE(nnx.Module):
         strict inequality ``input_degree < output_degree``.
         """
         masks = nnx.List([])
-        last_layer = len(dims) - 2
+        last_layer = len(host_degrees) - 2
 
-        for i in range(len(dims) - 1):
-            input_degrees = self.degrees[i]
-            output_degrees = self.degrees[i + 1]
-
+        for i in range(len(host_degrees) - 1):
+            input_degrees = host_degrees[i]
+            output_degrees = host_degrees[i + 1]
             if i < last_layer:
                 mask = input_degrees[:, None] <= output_degrees[None, :]
             else:
                 mask = input_degrees[:, None] < output_degrees[None, :]
-            masks.append(mask.astype(jnp.float32))
+            masks.append(jnp.asarray(mask, dtype=jnp.float32))
 
         return masks
 

@@ -593,30 +593,36 @@ class TestConditionalRealNVP:
 
 
 class TestMaskCreation:
-    """Test mask creation for ConditionalNormalizingFlow."""
+    """Test shared coupling mask creation and validation."""
 
-    def test_checkerboard_mask_pattern(self, base_rngs):
+    def test_checkerboard_mask_pattern(self):
         """Test checkerboard mask has correct pattern."""
-        config = create_conditional_flow_config(input_dim=8)
-        # mask_type is already set to "checkerboard" by default in create_conditional_flow_config
-        model = ConditionalNormalizingFlow(config, rngs=base_rngs)
+        from artifex.generative_models.models.flow.base import create_coupling_mask
 
-        mask = model._create_mask(0)
+        mask = create_coupling_mask(8, "checkerboard", 0)
 
         # Checkerboard pattern: alternating 0s and 1s
         expected = jnp.array([0, 1, 0, 1, 0, 1, 0, 1], dtype=jnp.float32)
         assert jnp.array_equal(mask, expected)
 
-    def test_alternating_masks(self, base_rngs):
+    def test_alternating_masks(self):
         """Test that masks alternate between layers."""
-        config = create_conditional_flow_config(input_dim=8)
-        model = ConditionalNormalizingFlow(config, rngs=base_rngs)
+        from artifex.generative_models.models.flow.base import create_coupling_mask
 
-        mask_even = model._create_mask(0)
-        mask_odd = model._create_mask(1)
+        mask_even = create_coupling_mask(8, "checkerboard", 0)
+        mask_odd = create_coupling_mask(8, "checkerboard", 1)
 
         # Should be complements
         assert jnp.allclose(mask_even, 1 - mask_odd)
+
+    def test_parse_coupling_mask_rejects_non_binary_values(self):
+        """Non-binary masks such as 0.5 or -1 must be rejected."""
+        from artifex.generative_models.models.flow.base import parse_coupling_mask
+
+        with pytest.raises(ValueError, match="binary"):
+            parse_coupling_mask([0.0, 0.5, 1.0, 0.0])
+        with pytest.raises(ValueError, match="binary"):
+            parse_coupling_mask([0, -1, 1, 0])
 
 
 class TestEdgeCases:

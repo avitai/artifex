@@ -21,7 +21,6 @@ import abc
 import jax.numpy as jnp
 import numpy as np
 from flax import nnx
-from jax.core import Tracer
 from substrax.math import safe_divide
 
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
@@ -30,10 +29,10 @@ from artifex.generative_models.core.configuration.diffusion_config import Diffus
 
 
 def derive_schedule_quantities(
-    betas: np.ndarray | jnp.ndarray,
+    betas: np.ndarray,
     clip_min: float,
 ) -> dict[str, jnp.ndarray]:
-    """Derive every schedule quantity from betas in float64, then narrow to float32.
+    """Derive every schedule quantity from float64 betas, then narrow to float32.
 
     `alphas_cumprod` approaches one at low timesteps, so forming `1 - alphas_cumprod`
     in float32 cancels away most of the significand: with beta_start=1e-4 the first
@@ -53,43 +52,12 @@ def derive_schedule_quantities(
     inside an `nnx.Module`, and it evaluates once at construction, never under trace.
 
     Args:
-        betas: Beta values for each timestep.
+        betas: Float64 beta values for each timestep.
         clip_min: Lower clip applied before taking logs of (1 - alphas_cumprod).
 
     Returns:
         Mapping of schedule attribute name to its float32 array.
     """
-    if isinstance(betas, Tracer):
-        betas_f = jnp.asarray(betas, dtype=jnp.float32)
-        alphas_j = 1.0 - betas_f
-        alphas_cumprod_j = jnp.cumprod(alphas_j)
-        alphas_cumprod_prev_j = jnp.concatenate(
-            [jnp.ones((1,), dtype=jnp.float32), alphas_cumprod_j[:-1]]
-        )
-        one_minus_ac_j = 1.0 - alphas_cumprod_j
-        one_minus_ac_prev_j = 1.0 - alphas_cumprod_prev_j
-        post_var_j = betas_f * one_minus_ac_prev_j / one_minus_ac_j
-        head_idx = min(1, post_var_j.shape[0] - 1)
-        log_var_head_j = post_var_j[head_idx : head_idx + 1]
-        return {
-            "alphas": alphas_j,
-            "alphas_cumprod": alphas_cumprod_j,
-            "alphas_cumprod_prev": alphas_cumprod_prev_j,
-            "one_minus_alphas_cumprod": one_minus_ac_j,
-            "one_minus_alphas_cumprod_prev": one_minus_ac_prev_j,
-            "sqrt_alphas_cumprod": jnp.sqrt(alphas_cumprod_j),
-            "sqrt_one_minus_alphas_cumprod": jnp.sqrt(one_minus_ac_j),
-            "log_one_minus_alphas_cumprod": jnp.log(jnp.clip(one_minus_ac_j, clip_min, None)),
-            "sqrt_recip_alphas_cumprod": jnp.sqrt(1.0 / alphas_cumprod_j),
-            "sqrt_recipm1_alphas_cumprod": jnp.sqrt(1.0 / alphas_cumprod_j - 1.0),
-            "posterior_variance": post_var_j,
-            "posterior_log_variance_clipped": jnp.log(
-                jnp.concatenate([log_var_head_j, post_var_j[1:]])
-            ),
-            "posterior_mean_coef1": betas_f * jnp.sqrt(alphas_cumprod_prev_j) / one_minus_ac_j,
-            "posterior_mean_coef2": (one_minus_ac_prev_j * jnp.sqrt(alphas_j) / one_minus_ac_j),
-        }
-
     betas_64 = np.asarray(betas, dtype=np.float64)
 
     alphas = 1.0 - betas_64
@@ -224,21 +192,21 @@ class NoiseSchedule(nnx.Module, abc.ABC):
         self.num_timesteps = config.num_timesteps
         self.clip_min = config.clip_min
 
-        # Compute betas in host NumPy float64, narrow to float32 so stored betas
-        # and derived float64 schedule quantities stay mutually consistent, and
-        # keep the host array concrete so nnx.eval_shape / nnx.jit never trace it.
-        betas_raw = self._compute_betas(
-            config.beta_start,
-            config.beta_end,
-            config.num_timesteps,
+        # Compute betas in host NumPy float64 so derived quantities keep full
+        # float64 precision before narrowing each table to float32, and keep
+        # construction concrete under nnx.eval_shape / nnx.jit.
+        betas_64 = np.asarray(
+            self._compute_betas(
+                config.beta_start,
+                config.beta_end,
+                config.num_timesteps,
+            ),
+            dtype=np.float64,
         )
-        betas_f32 = (
-            betas_raw if isinstance(betas_raw, Tracer) else np.asarray(betas_raw, dtype=np.float32)
-        )
-        self.betas = jnp.asarray(betas_f32, dtype=jnp.float32)
+        self.betas = jnp.asarray(betas_64, dtype=jnp.float32)
 
-        # Compute derived values in float64 from the exact float32 betas stored above
-        self._compute_derived_values(betas_f32)
+        # Derive every schedule table from the float64 betas before narrowing
+        self._compute_derived_values(betas_64)
 
     @abc.abstractmethod
     def _compute_betas(
@@ -246,8 +214,8 @@ class NoiseSchedule(nnx.Module, abc.ABC):
         beta_start: float,
         beta_end: float,
         num_timesteps: int,
-    ) -> np.ndarray | jnp.ndarray:
-        """Compute beta values for the schedule.
+    ) -> np.ndarray:
+        """Compute float64 beta values for the schedule.
 
         Args:
             beta_start: Starting beta value
@@ -255,23 +223,20 @@ class NoiseSchedule(nnx.Module, abc.ABC):
             num_timesteps: Number of timesteps
 
         Returns:
-            Array of beta values (NumPy float64 preferred for trace-safe float64 derivation)
+            Float64 NumPy array of beta values
         """
         pass
 
     def _compute_derived_values(
         self,
-        betas: np.ndarray | jnp.ndarray | None = None,
+        betas: np.ndarray,
     ) -> None:
-        """Compute derived values from betas.
+        """Compute derived values from float64 betas.
 
         The derivation runs in float64 and is stored as float32; see
         `derive_schedule_quantities` for why the precision matters.
         """
-        derived = derive_schedule_quantities(
-            self.betas if betas is None else betas,
-            self.clip_min,
-        )
+        derived = derive_schedule_quantities(betas, self.clip_min)
 
         # Assigned explicitly rather than through setattr so the attributes stay
         # visible to the type checker and to nnx's attribute tracking.

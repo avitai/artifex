@@ -24,7 +24,6 @@ from datarax.core.index_words import low_words
 from datarax.core.spec import array_to_spec_strip_leading, device_spec
 from datarax.sources.eager_source import read_host_batch
 from flax import struct
-from jax.core import Tracer
 from jax.typing import ArrayLike
 
 
@@ -245,12 +244,9 @@ class ProteinDataset(DataSourceModule):
         super().__init__(config, rngs=rngs, name=name or "ProteinDataset")
         raw_structures = _load_raw_structures(data_or_path, data_dir)
         self.structures = [ProteinStructure.from_numpy(d) for d in raw_structures]
-        self._indexed_arrays = _build_indexed_arrays(self)
-        if any(isinstance(leaf, Tracer) for leaf in jax.tree.leaves(self._indexed_arrays)):
-            host_columns = _build_host_indexed_arrays(raw_structures, self.config)
-        else:
-            host_columns = jax.tree.map(np.asarray, self._indexed_arrays)
+        host_columns = _build_host_indexed_arrays(raw_structures, self.config)
         self._host_indexed_arrays = HostColumns(host_columns)
+        self._indexed_arrays = {name: jnp.asarray(value) for name, value in host_columns.items()}
 
     @property
     def record_identity(self) -> RecordIdentity:
@@ -320,7 +316,7 @@ class ProteinDataset(DataSourceModule):
         """Process a protein structure for use with generative models.
 
         Applies backbone extraction, truncation, centering, and normalization
-        based on the dataset configuration.
+        on host NumPy arrays via the shared preprocessing helper.
 
         Args:
             structure: Input protein structure.
@@ -328,60 +324,22 @@ class ProteinDataset(DataSourceModule):
         Returns:
             Processed protein structure.
         """
-        atom_positions = structure.atom_positions
-        atom_mask = structure.atom_mask
-        cfg = self.config
-
-        # Extract backbone atoms
-        if cfg.backbone_atom_indices:
-            indices = list(cfg.backbone_atom_indices)
-            atom_positions = atom_positions[:, indices]
-            atom_mask = atom_mask[:, indices]
-
-        # Truncate sequence
-        seq_length = atom_positions.shape[0]
-        if seq_length > cfg.max_seq_length:
-            atom_positions = atom_positions[: cfg.max_seq_length]
-            atom_mask = atom_mask[: cfg.max_seq_length]
-            aatype = (
-                structure.aatype[: cfg.max_seq_length] if structure.aatype is not None else None
-            )
-        else:
-            aatype = structure.aatype
-
-        # Center positions on center of mass
-        if cfg.center_positions:
-            masked_positions = atom_positions * atom_mask[:, :, None]
-            mask_sum = atom_mask.sum()
-            safe_sum = jnp.where(mask_sum > 0, mask_sum, 1.0)
-            center = jnp.where(mask_sum > 0, masked_positions.sum(axis=(0, 1)) / safe_sum, 0.0)
-            atom_positions = atom_positions - center
-
-        # Normalize positions by standard deviation
-        if cfg.normalize_positions:
-            masked_positions = atom_positions * atom_mask[:, :, None]
-            mask_sum = atom_mask.sum()
-            safe_sum = jnp.where(mask_sum > 0, mask_sum, 1.0)
-            std = jnp.sqrt(jnp.sum(jnp.sum(masked_positions**2, axis=-1) * atom_mask) / safe_sum)
-            atom_positions = jnp.where(mask_sum > 0, atom_positions / (std + 1e-6), atom_positions)
-
-        # Create residue indices if not provided
-        seq_length = atom_positions.shape[0]
-        residue_index = (
-            structure.residue_index
-            if structure.residue_index is not None
-            else jnp.arange(seq_length)
+        processed = _process_arrays_host(
+            atom_positions=structure.atom_positions,
+            atom_mask=structure.atom_mask,
+            aatype=structure.aatype,
+            residue_index=structure.residue_index,
+            cfg=self.config,
         )
-
         return ProteinStructure(
-            atom_positions=atom_positions,
-            atom_mask=atom_mask,
-            aatype=aatype,
-            residue_index=residue_index,
+            atom_positions=jnp.asarray(processed["atom_positions"]),
+            atom_mask=jnp.asarray(processed["atom_mask"]),
+            aatype=(jnp.asarray(processed["aatype"]) if processed["aatype"] is not None else None),
+            residue_index=jnp.asarray(processed["residue_index"]),
             chain_index=structure.chain_index,
             b_factors=structure.b_factors,
             resolution=structure.resolution,
-            seq_length=seq_length,
+            seq_length=processed["seq_length"],
             sequence=structure.sequence,
             pdb_id=structure.pdb_id,
         )
@@ -544,6 +502,49 @@ class ProteinDataset(DataSourceModule):
 # ---------------------------------------------------------------------------
 
 
+def _collate_host_examples(
+    examples: list[dict[str, Any]],
+    max_seq_length: int = MAX_SEQ_LENGTH,
+    pad_to: int | None = None,
+) -> dict[str, np.ndarray]:
+    """Collate protein example dicts into padded host NumPy arrays."""
+    batch_size = len(examples)
+    if batch_size == 0:
+        raise ValueError("Cannot collate an empty protein batch")
+
+    if pad_to is not None:
+        max_len = pad_to
+    else:
+        max_len = min(
+            max(ex["seq_length"] for ex in examples),
+            max_seq_length,
+        )
+    num_atom_types = examples[0]["atom_positions"].shape[1]
+
+    batch_positions = np.zeros((batch_size, max_len, num_atom_types, 3), dtype=np.float32)
+    batch_mask = np.zeros((batch_size, max_len, num_atom_types), dtype=np.float32)
+    batch_aatype = np.zeros((batch_size, max_len), dtype=np.int32)
+    batch_residue_index = np.zeros((batch_size, max_len), dtype=np.int32)
+
+    for i, ex in enumerate(examples):
+        seq_len = min(ex["seq_length"], max_len)
+        batch_positions[i, :seq_len] = np.asarray(ex["atom_positions"][:seq_len], dtype=np.float32)
+        batch_mask[i, :seq_len] = np.asarray(ex["atom_mask"][:seq_len], dtype=np.float32)
+        if ex["aatype"] is not None:
+            batch_aatype[i, :seq_len] = np.asarray(ex["aatype"][:seq_len], dtype=np.int32)
+        if ex["residue_index"] is not None:
+            batch_residue_index[i, :seq_len] = np.asarray(
+                ex["residue_index"][:seq_len], dtype=np.int32
+            )
+
+    return {
+        "atom_positions": batch_positions,
+        "atom_mask": batch_mask,
+        "aatype": batch_aatype,
+        "residue_index": batch_residue_index,
+    }
+
+
 def protein_collate_fn(
     examples: list[dict[str, Any]],
     max_seq_length: int = MAX_SEQ_LENGTH,
@@ -565,41 +566,8 @@ def protein_collate_fn(
     Returns:
         Batched data as JAX arrays with shape [batch, seq_len, ...].
     """
-    batch_size = len(examples)
-    if batch_size == 0:
-        raise ValueError("Cannot collate an empty protein batch")
-
-    if pad_to is not None:
-        max_len = pad_to
-    else:
-        max_len = min(
-            max(ex["seq_length"] for ex in examples),
-            max_seq_length,
-        )
-    num_atom_types = examples[0]["atom_positions"].shape[1]
-
-    batch_positions = jnp.zeros((batch_size, max_len, num_atom_types, 3), dtype=jnp.float32)
-    batch_mask = jnp.zeros((batch_size, max_len, num_atom_types), dtype=jnp.float32)
-    batch_aatype = jnp.zeros((batch_size, max_len), dtype=jnp.int32)
-    batch_residue_index = jnp.zeros((batch_size, max_len), dtype=jnp.int32)
-
-    for i, ex in enumerate(examples):
-        seq_len = min(ex["seq_length"], max_len)
-        batch_positions = batch_positions.at[i, :seq_len].set(ex["atom_positions"][:seq_len])
-        batch_mask = batch_mask.at[i, :seq_len].set(ex["atom_mask"][:seq_len])
-        if ex["aatype"] is not None:
-            batch_aatype = batch_aatype.at[i, :seq_len].set(ex["aatype"][:seq_len])
-        if ex["residue_index"] is not None:
-            batch_residue_index = batch_residue_index.at[i, :seq_len].set(
-                ex["residue_index"][:seq_len]
-            )
-
-    return {
-        "atom_positions": batch_positions,
-        "atom_mask": batch_mask,
-        "aatype": batch_aatype,
-        "residue_index": batch_residue_index,
-    }
+    host_batch = _collate_host_examples(examples, max_seq_length=max_seq_length, pad_to=pad_to)
+    return {name: jnp.asarray(value) for name, value in host_batch.items()}
 
 
 # ---------------------------------------------------------------------------
@@ -607,73 +575,62 @@ def protein_collate_fn(
 # ---------------------------------------------------------------------------
 
 
-def _build_indexed_arrays(dataset: ProteinDataset) -> BatchType:
-    """Build the fixed-shape tensor cache used by Datarax indexed batching."""
-    if not dataset.structures:
-        return {}
-
-    examples = [dataset[idx] for idx in range(len(dataset.structures))]
-    return protein_collate_fn(
-        examples,
-        max_seq_length=dataset.config.max_seq_length,
-        pad_to=dataset.config.max_seq_length,
-    )
-
-
-def _process_raw_structure_host(
-    raw: NpExampleType,
+def _process_arrays_host(
+    *,
+    atom_positions: Any,
+    atom_mask: Any,
+    aatype: Any | None,
+    residue_index: Any | None,
     cfg: ProteinDatasetConfig,
 ) -> dict[str, Any]:
-    """Process one host protein dict into NumPy arrays without JAX tracing."""
-    atom_positions = np.asarray(raw["atom_positions"], dtype=np.float32)
-    atom_mask = np.asarray(raw["atom_mask"], dtype=np.float32)
+    """Process one protein structure into host NumPy arrays."""
+    positions_np = np.asarray(atom_positions, dtype=np.float32)
+    mask_np = np.asarray(atom_mask, dtype=np.float32)
 
     if cfg.backbone_atom_indices:
         indices = list(cfg.backbone_atom_indices)
-        atom_positions = atom_positions[:, indices]
-        atom_mask = atom_mask[:, indices]
+        positions_np = positions_np[:, indices]
+        mask_np = mask_np[:, indices]
 
-    seq_length = atom_positions.shape[0]
-    raw_aatype = raw.get("aatype")
-    aatype = np.asarray(raw_aatype, dtype=np.int32) if raw_aatype is not None else None
+    seq_length = positions_np.shape[0]
+    aatype_np = np.asarray(aatype, dtype=np.int32) if aatype is not None else None
     if seq_length > cfg.max_seq_length:
-        atom_positions = atom_positions[: cfg.max_seq_length]
-        atom_mask = atom_mask[: cfg.max_seq_length]
-        if aatype is not None:
-            aatype = aatype[: cfg.max_seq_length]
+        positions_np = positions_np[: cfg.max_seq_length]
+        mask_np = mask_np[: cfg.max_seq_length]
+        if aatype_np is not None:
+            aatype_np = aatype_np[: cfg.max_seq_length]
         seq_length = cfg.max_seq_length
 
     if cfg.center_positions:
-        masked_positions = atom_positions * atom_mask[:, :, None]
-        mask_sum = np.sum(atom_mask, dtype=np.float32)
+        masked_positions = positions_np * mask_np[:, :, None]
+        mask_sum = np.sum(mask_np, dtype=np.float32)
         if mask_sum > 0:
             center = np.sum(masked_positions, axis=(0, 1), dtype=np.float32) / mask_sum
-            atom_positions = atom_positions - center
+            positions_np = positions_np - center
 
     if cfg.normalize_positions:
-        masked_positions = atom_positions * atom_mask[:, :, None]
-        mask_sum = np.sum(atom_mask, dtype=np.float32)
+        masked_positions = positions_np * mask_np[:, :, None]
+        mask_sum = np.sum(mask_np, dtype=np.float32)
         if mask_sum > 0:
             std = np.sqrt(
                 np.sum(
-                    np.sum(masked_positions**2, axis=-1, dtype=np.float32) * atom_mask,
+                    np.sum(masked_positions**2, axis=-1, dtype=np.float32) * mask_np,
                     dtype=np.float32,
                 )
                 / mask_sum
             )
-            atom_positions = atom_positions / (std + np.float32(1e-6))
+            positions_np = positions_np / (std + np.float32(1e-6))
 
-    raw_res_idx = raw.get("residue_index")
-    residue_index = (
-        np.asarray(raw_res_idx, dtype=np.int32)[:seq_length]
-        if raw_res_idx is not None
+    residue_index_np = (
+        np.asarray(residue_index, dtype=np.int32)[:seq_length]
+        if residue_index is not None
         else np.arange(seq_length, dtype=np.int32)
     )
     return {
-        "atom_positions": atom_positions,
-        "atom_mask": atom_mask,
-        "aatype": aatype,
-        "residue_index": residue_index,
+        "atom_positions": positions_np,
+        "atom_mask": mask_np,
+        "aatype": aatype_np,
+        "residue_index": residue_index_np,
         "seq_length": seq_length,
     }
 
@@ -686,31 +643,21 @@ def _build_host_indexed_arrays(
     if not raw_structures:
         return {}
 
-    examples = [_process_raw_structure_host(raw, cfg) for raw in raw_structures]
-    batch_size = len(examples)
-    max_len = cfg.max_seq_length
-    num_atom_types = examples[0]["atom_positions"].shape[1]
-
-    batch_positions = np.zeros((batch_size, max_len, num_atom_types, 3), dtype=np.float32)
-    batch_mask = np.zeros((batch_size, max_len, num_atom_types), dtype=np.float32)
-    batch_aatype = np.zeros((batch_size, max_len), dtype=np.int32)
-    batch_residue_index = np.zeros((batch_size, max_len), dtype=np.int32)
-
-    for i, ex in enumerate(examples):
-        seq_len = min(ex["seq_length"], max_len)
-        batch_positions[i, :seq_len] = ex["atom_positions"][:seq_len]
-        batch_mask[i, :seq_len] = ex["atom_mask"][:seq_len]
-        if ex["aatype"] is not None:
-            batch_aatype[i, :seq_len] = ex["aatype"][:seq_len]
-        if ex["residue_index"] is not None:
-            batch_residue_index[i, :seq_len] = ex["residue_index"][:seq_len]
-
-    return {
-        "atom_positions": batch_positions,
-        "atom_mask": batch_mask,
-        "aatype": batch_aatype,
-        "residue_index": batch_residue_index,
-    }
+    examples = [
+        _process_arrays_host(
+            atom_positions=raw["atom_positions"],
+            atom_mask=raw["atom_mask"],
+            aatype=raw.get("aatype"),
+            residue_index=raw.get("residue_index"),
+            cfg=cfg,
+        )
+        for raw in raw_structures
+    ]
+    return _collate_host_examples(
+        examples,
+        max_seq_length=cfg.max_seq_length,
+        pad_to=cfg.max_seq_length,
+    )
 
 
 def _load_raw_structures(

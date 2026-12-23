@@ -127,10 +127,6 @@ src/artifex/configs/utils/config_loader.py
 src/artifex/configs/utils/error_handling.py
     DOC503: Function `safe_load_config` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: ['ConfigError']. Raised exceptions in the body: ['ConfigError', 'load_error', 'not_found_error', 'validation_error'].
 --------------------
-src/artifex/data/protein/dataset.py
-    DOC501: Function `protein_collate_fn` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Function `protein_collate_fn` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
---------------------
 src/artifex/generative_models/core/base.py
     DOC501: Method `GenerativeModule.__call__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `GenerativeModule.__call__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['NotImplementedError'].
