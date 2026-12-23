@@ -1008,6 +1008,8 @@ def _run_cudnn_attention_leaf(
     q_c, k_c, v_c, b_c, m_c, batch_shape, orig_q_len = _prepare_cudnn_inputs(
         query, key, value, bias, mask
     )
+    if b_c is not None and m_c is not None:
+        b_c = jnp.where(m_c, b_c, jnp.zeros((), b_c.dtype))
     with jax.numpy_dtype_promotion("standard"):
         out = jax.nn.dot_product_attention(
             q_c, k_c, v_c, bias=b_c, mask=m_c, implementation="cudnn", **kwargs

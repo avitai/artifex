@@ -81,6 +81,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `-inf` overflow and `NaN` gradients in `float16`; fixed `CLIPTextEncoder` to pass a boolean
   keep-mask to `TransformerEncoder` (`nnx.MultiHeadAttention` applies `jnp.finfo(dtype).min`
   internally) instead of an inverted additive `-1e9` bias.
+- `artifex.generative_models.core.layers.flash_attention`: zero masked bias entries before invoking the cuDNN FlashAttention kernel so `NaN` or `inf` values at masked key positions cannot poison outputs or gradients (#151).
 
 ## [0.1.27] - 2026-12-23
 
