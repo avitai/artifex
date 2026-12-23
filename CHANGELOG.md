@@ -9,6 +9,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.27] - 2026-12-23
 
+### Breaking
+
+- `artifex.generative_models.core.losses.divergence`: `kl_divergence`, `reverse_kl_divergence`,
+  and `js_divergence` now default to `reduction="mean"` over the batch instead of summing, and
+  `kl_divergence` with `eps=None` returns `inf` where `p > 0` and `q == 0` via exact
+  `jax.scipy.special.rel_entr`. `wasserstein_distance` is now computed per row across batched
+  inputs instead of flattening.
+- `artifex.generative_models.core.layers._utils.create_norm_layer`: `"batch"` now initializes
+  `nnx.BatchNorm(use_running_average=False)` (training mode by default).
+- `artifex.generative_models.core.layers.resnet`: `ResNetBlock` and `BottleneckBlock` now
+  default to `deterministic=None`, deferring to the module's `.train()` / `.eval()` mode so
+  fresh blocks update `batch_stats` during training calls.
+- `artifex.generative_models.core.layers.clifford.CliffordBatchNorm`: removed the legacy
+  `deterministic` call-time keyword alias in favor of `use_running_average` and `.train()` /
+  `.eval()` / `nnx.view`.
+- `artifex.generative_models.core.layers.positional.RotaryPositionalEncoding`: removed in favor
+  of `flax.nnx.RoPE` (retaining `rotary_dot_product_attention`; downstream `DiffBio` pins
+  `<0.1.27` and is tracked separately for migration).
+- `artifex.generative_models.core.layers.positional.PositionalEncoding`,
+  `artifex.generative_models.models.flow.base.FlowLayer`, `audio.representations`, and
+  `geometric.base`: abstract interface methods now carry `@abstractmethod` and cannot be
+  instantiated directly without subclassing.
+- `artifex.generative_models.core.protocols.metrics.MetricBase` and modality evaluation suites:
+  no longer inherit from `nnx.Module`.
+- `artifex.generative_models.core.distributions.MixtureOfGaussians`: stores unconstrained
+  `self.logits = nnx.Param(...)` instead of raw simplex `self.weights` parameters (exposing
+  normalized `weights` as a softmax property).
+- `artifex.generative_models.models.flow`: coupling layers, `MADE`, `MAFLayer`, and `IAFLayer`
+  require concrete host-side binary masks (`0` / `1`) and permutation orderings (`0..D-1`),
+  rejecting traced masks/orders and non-binary or non-permutation inputs; `RealNVP._create_mask`
+  and `ConditionalNormalizingFlow._create_mask` are replaced by shared
+  `artifex.generative_models.models.flow.base.create_coupling_mask`.
+- `artifex.generative_models.core.noise_schedule.NoiseSchedule`: `_compute_betas` now returns a
+  concrete float64 `numpy.ndarray`, and `_compute_derived_values(betas)` requires the float64
+  array directly so derived float32 schedule tables stay within half a ULP.
+
 ### Added
 
 - `artifex.generative_models.core.layers`: re-exported `StrictLayerNorm` and
@@ -30,9 +66,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `jax.scipy.special.rel_entr` boundary semantics unless `eps` is explicitly specified).
 - `artifex.generative_models.core.losses.regularization`: simplified state flattening and
   parameter counting to `jax.tree.leaves` / `nnx.to_flat_state`.
-- `artifex.benchmarks.metrics.image.LPIPSMetric`: wired real-feature perceptual distance
-  computation to `calibrax.metrics.plugins.image.LPIPSMetric` while keeping explicit demo mode
-  separate.
+- `artifex.benchmarks.metrics.image.LPIPSMetric`: vectorized per-sample demo-mode perceptual
+  distance calculation while keeping non-demo construction explicitly guarded until `calibrax`
+  implements the reference Zhang et al. (2018) formula (`avitai/calibrax#140`).
 - `artifex.generative_models.core.protocols.metrics.MetricBase` and
   `artifex.generative_models.modalities.{base,image.evaluation,multi_modal.evaluation,text.evaluation}`:
   removed `nnx.Module` inheritance from host-side evaluation metrics and suites that hold no
@@ -86,7 +122,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CliffordGroupNorm` per-sample normalization, and fixed `PerceptualLoss` default layer
   weights when `layer_weights` is omitted.
 - `artifex.generative_models.core.distributions`: removed host-cached distribution state and
-  exposed `MixtureOfGaussians` parameters as `nnx.Param`.
+  exposed `MixtureOfGaussians` parameters (`locs`, `scales`, unconstrained `logits`) as
+  `nnx.Param`.
 - `artifex.generative_models.models.autoregressive`, `energy`, `geometric`, `extensions`, and
   `modalities`: removed duplicate `nnx.Rngs` storage, per-batch coordinate coupling in
   `GraphModel`, lazy `aa_proj` construction in `ProteinPointCloudModel`, unbatched template
