@@ -32,8 +32,8 @@ def effective_sample_size(
     ArviZ apply as well: the estimator itself becomes erratic once single-lag correlations
     stay large while the paired ones vanish, not because more draws are impossible.
 
-    A component whose draws never move is worth no draws and reads 0.0, and one holding a NaN
-    is undefined and reads NaN.
+    A component whose draws never move is worth no draws and reads 0.0, and one holding a
+    non-finite value (``NaN`` or ``±inf``) is undefined and reads ``NaN``.
 
     Args:
         samples: Draws of shape ``(draws, *parameters)``, or of
@@ -44,7 +44,7 @@ def effective_sample_size(
     Returns:
         The effective sample size of each parameter in the working floating dtype
         (``float32`` when ``jax_enable_x64`` is off, ``float64`` when enabled), shaped like
-        one draw: 0.0 where the draws never move, NaN where they hold one.
+        one draw: 0.0 where the draws never move, ``NaN`` where any draw is non-finite.
 
     Raises:
         ValueError: If the chains hold fewer than four draws.
@@ -73,7 +73,7 @@ def effective_sample_size(
     # until that release, the two components are answered here.
     axes = (chain_axis, sample_axis)
     unmoving = ~(jnp.var(chains, axis=axes) > jnp.zeros((), dtype=chains.dtype))
-    undefined = jnp.any(jnp.isnan(chains), axis=axes)
+    undefined = jnp.any(~jnp.isfinite(chains), axis=axes)
     zero = jnp.zeros((), dtype=ess.dtype)
     ess = jnp.where(jnp.reshape(unmoving, parameters), zero, ess)
     return nan_when_false(~jnp.reshape(undefined, parameters), ess)

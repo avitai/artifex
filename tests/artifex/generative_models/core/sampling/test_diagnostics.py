@@ -92,6 +92,23 @@ class TestEffectiveSampleSize:
         assert bool(jnp.isnan(ess[0]))
         assert float(ess[1]) > 0.0
 
+    @pytest.mark.parametrize("bad_val", [jnp.inf, -jnp.inf])
+    def test_a_component_holding_an_infinite_draw_is_undefined_and_leaves_its_neighbour_alone(
+        self, bad_val: float
+    ) -> None:
+        clean_neighbor = _ar1_chain(0.5, 2000)
+        ref_neighbor = float(effective_sample_size(clean_neighbor))
+        contaminated = jnp.linspace(0.0, 1.0, 2000).at[0].set(bad_val)
+        draws = jnp.stack([contaminated, clean_neighbor], axis=-1)
+
+        ess = effective_sample_size(draws)
+        ess_jit = jax.jit(effective_sample_size)(draws)
+
+        assert bool(jnp.isnan(ess[0]))
+        assert bool(jnp.isnan(ess_jit[0]))
+        assert float(ess[1]) == pytest.approx(ref_neighbor, rel=1e-6)
+        assert float(ess_jit[1]) == pytest.approx(ref_neighbor, rel=1e-6)
+
     def test_a_chain_shorter_than_four_draws_is_refused(self) -> None:
         with pytest.raises(ValueError, match="at least 4"):
             effective_sample_size(jnp.zeros((3,)))

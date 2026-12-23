@@ -82,7 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keep-mask to `TransformerEncoder` (`nnx.MultiHeadAttention` applies `jnp.finfo(dtype).min`
   internally) instead of an inverted additive `-1e9` bias.
 - `artifex.generative_models.core.layers.flash_attention`: zero masked bias entries before invoking the cuDNN FlashAttention kernel so `NaN` or `inf` values at masked key positions cannot poison outputs or gradients (#151).
-- `artifex.generative_models.core.sampling.effective_sample_size`: cast input chains via `substrax.math.working_float_dtype(..., min_dtype=jnp.float64)` before BlackJAX RFFT evaluation so `bfloat16`/`float16` chains and strict `x64` runs succeed cleanly (#152).
+- `artifex.generative_models.core.sampling.effective_sample_size`: cast input chains via `substrax.math.working_float_dtype(..., min_dtype=jnp.float64)` before BlackJAX RFFT evaluation so `bfloat16`/`float16` chains and strict `x64` runs succeed cleanly, and mark any parameter containing non-finite draws (`NaN` or `±inf`) as `NaN` rather than `0.0` (#152).
 - `artifex.generative_models.extensions.base.constraints.PotentialGuidanceExtension.clip`: switched from `safe_norm` to `substrax.math.scaled_norm` so gradients with norms above `1.8e19` in `float32` scale cleanly instead of overflowing to `inf` and zeroing out (#153).
 
 ## [0.1.27] - 2026-12-23
