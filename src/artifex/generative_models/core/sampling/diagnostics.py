@@ -9,6 +9,8 @@ from __future__ import annotations
 import jax
 import jax.numpy as jnp
 from blackjax.diagnostics import effective_sample_size as _blackjax_effective_sample_size
+from substrax.math import working_float_dtype
+from substrax.solver import nan_when_false
 
 
 # The estimator needs a few draws before its autocorrelations mean anything.
@@ -40,13 +42,15 @@ def effective_sample_size(
         sample_axis: The axis holding the draws of a chain.
 
     Returns:
-        The effective sample size of each parameter, shaped like one draw: 0.0 where the
-        draws never move, NaN where they hold one.
+        The effective sample size of each parameter in the working floating dtype
+        (``float32`` when ``jax_enable_x64`` is off, ``float64`` when enabled), shaped like
+        one draw: 0.0 where the draws never move, NaN where they hold one.
 
     Raises:
         ValueError: If the chains hold fewer than four draws.
     """
     chains = samples if chain_axis is not None else samples[jnp.newaxis, ...]
+    chains = chains.astype(working_float_dtype(chains, min_dtype=jnp.float64))
     chain_axis, sample_axis = (0, 1) if chain_axis is None else (chain_axis, sample_axis)
     if chains.shape[sample_axis] < _MINIMUM_DRAWS:
         msg = (
@@ -68,7 +72,8 @@ def effective_sample_size(
     # (blackjax-devs/blackjax, `is_numerically_degenerate` and `has_nan` in diagnostics.py);
     # until that release, the two components are answered here.
     axes = (chain_axis, sample_axis)
-    unmoving = ~(jnp.var(chains, axis=axes) > 0)
+    unmoving = ~(jnp.var(chains, axis=axes) > jnp.zeros((), dtype=chains.dtype))
     undefined = jnp.any(jnp.isnan(chains), axis=axes)
-    ess = jnp.where(jnp.reshape(unmoving, parameters), 0.0, ess)
-    return jnp.where(jnp.reshape(undefined, parameters), jnp.nan, ess)
+    zero = jnp.zeros((), dtype=ess.dtype)
+    ess = jnp.where(jnp.reshape(unmoving, parameters), zero, ess)
+    return nan_when_false(~jnp.reshape(undefined, parameters), ess)
