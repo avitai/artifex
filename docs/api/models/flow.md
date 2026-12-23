@@ -260,13 +260,20 @@ Base class for flow layer transformations.
 from artifex.generative_models.models.flow.base import FlowLayer
 ```
 
-**Initialization:**
+**Subclassing:**
+
+`FlowLayer` is an abstract base class (`@abstractmethod` on `forward` and `inverse`). Subclass it to define custom bijective layers:
 
 ```python
-layer = FlowLayer(
-    *,
-    rngs: nnx.Rngs
-)
+class CustomFlowLayer(FlowLayer):
+    def __init__(self, *, rngs: nnx.Rngs):
+        super().__init__(rngs=rngs)
+
+    def forward(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+        return x, jnp.zeros(x.shape[:1], dtype=x.dtype)
+
+    def inverse(self, y: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+        return y, jnp.zeros(y.shape[:1], dtype=y.dtype)
 ```
 
 **Abstract Methods:**
