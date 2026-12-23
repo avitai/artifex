@@ -146,6 +146,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `artifex.generative_models.models.gan.CycleGANGenerator`: wired `dropout_rate` into each
   residual block's branch (`Conv2DResidualBlock`), accepted keyword-only `rngs` in `__call__`,
   and forwarded `rngs` from `CycleGAN` losses and objectives.
+- `artifex.generative_models.core.layers.flash_attention.flash_dot_product_attention`: an
+  explicit `precision` now reaches every matmul. Calls with one take flax's weights path,
+  because `jax.nn.dot_product_attention` has no `precision` argument and flax's fast path drops
+  it, so float32 attention had run at the default matmul precision (TF32 on GPUs from Ampere
+  on). Calls without `precision` compile to the same program as before (#142).
+- `artifex.generative_models.core.layers.flash_attention.flash_dot_product_attention`: a
+  `dropout_rate` outside `[0, 1)`, or live dropout without `dropout_rng`, now raises
+  `ValueError` on every backend, with flax's checks and messages. The fused cuDNN and chunked
+  paths had accepted them (#142).
 
 ## [0.1.26] - 2026-12-21
 

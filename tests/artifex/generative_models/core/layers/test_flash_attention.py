@@ -12,6 +12,8 @@ drop-in replacement for it, so parity with it is the contract.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -191,6 +193,193 @@ class TestFloat64:
         expected = nnx.dot_product_attention(query, key, value)
         output = flash_dot_product_attention(query, key, value)
         assert bool(jnp.array_equal(output, expected))
+
+
+HIGHEST_PRECISION = (jax.lax.Precision.HIGHEST, jax.lax.Precision.HIGHEST)
+
+
+def _dot_general_equations(
+    fn: Callable[..., jax.Array], *args: jax.Array
+) -> list[jax.extend.core.JaxprEqn]:
+    """Collect every ``dot_general`` equation in ``fn``'s jaxpr, nested ones too."""
+    found: list[jax.extend.core.JaxprEqn] = []
+
+    def walk(jaxpr: jax.extend.core.Jaxpr) -> None:
+        for eqn in jaxpr.eqns:
+            if eqn.primitive.name == "dot_general":
+                found.append(eqn)
+            for param in eqn.params.values():
+                if hasattr(param, "jaxpr"):
+                    walk(param.jaxpr)
+                elif hasattr(param, "eqns"):
+                    walk(param)
+
+    walk(jax.make_jaxpr(fn)(*args).jaxpr)
+    return found
+
+
+def _dot_general_precisions(fn: Callable[..., jax.Array], *args: jax.Array) -> list[object]:
+    """The ``precision`` of every ``dot_general`` in ``fn``'s jaxpr."""
+    return [eqn.params["precision"] for eqn in _dot_general_equations(fn, *args)]
+
+
+class TestExplicitPrecision:
+    """An explicit ``precision`` reaches every matmul, whichever path the call takes.
+
+    ``jax.nn.dot_product_attention`` has no ``precision`` argument, and flax's
+    ``dot_product_attention`` calls it whenever dropout is off and no weights are sown
+    (``flax/nnx/nn/attention.py`` at flax 0.12.12), so there the requested precision is lost
+    and float32 matmuls run at the default, which is TF32 on GPUs from Ampere on. The jaxpr
+    records each ``dot_general``'s precision, so the contract is checked on any device.
+    """
+
+    @pytest.mark.parametrize(
+        ("query_shape", "kv_shape", "dtype", "options"),
+        [
+            pytest.param((2, 7, 4, 8), (2, 7, 4, 8), jnp.float32, {}, id="float32"),
+            pytest.param((2, 7, 4, 8), (2, 7, 4, 8), jnp.float32, {"is_causal": True}, id="causal"),
+            pytest.param(
+                (2, 7, 4, 8), (2, 7, 2, 8), jnp.float32, {"is_causal": True}, id="grouped-query"
+            ),
+            pytest.param((2, 3, 7, 4, 8), (2, 3, 7, 4, 8), jnp.float32, {}, id="two-batch-axes"),
+            pytest.param((2, 7, 4, 8), (2, 7, 4, 8), jnp.bfloat16, {}, id="bfloat16"),
+            pytest.param(
+                (2, 7, 4, 8),
+                (2, 7, 4, 8),
+                jnp.float32,
+                {"query_chunk_size": 3, "key_chunk_size": 3},
+                id="chunked",
+            ),
+        ],
+    )
+    def test_every_matmul_carries_the_requested_precision(
+        self,
+        query_shape: tuple[int, ...],
+        kv_shape: tuple[int, ...],
+        dtype: jnp.dtype,
+        options: dict[str, object],
+    ) -> None:
+        """Each ``dot_general`` of the forward program carries ``Precision.HIGHEST``."""
+        query = jnp.ones(query_shape, dtype=dtype)
+        key_value = jnp.ones(kv_shape, dtype=dtype)
+        precisions = _dot_general_precisions(
+            lambda q, k, v: flash_dot_product_attention(
+                q, k, v, deterministic=True, precision=jax.lax.Precision.HIGHEST, **options
+            ),
+            query,
+            key_value,
+            key_value,
+        )
+        assert precisions, "the jaxpr walk found no dot_general"
+        assert all(p == HIGHEST_PRECISION for p in precisions), precisions
+
+    def test_precision_survives_jit_vmap_and_grad(self) -> None:
+        """The transposed matmuls of reverse mode carry the precision too, under jit and vmap."""
+        stacked = jax.random.normal(jax.random.key(0), (3, 2, 7, 4, 8))
+
+        def loss(query: jax.Array) -> jax.Array:
+            output = flash_dot_product_attention(
+                query, query, query, deterministic=True, precision=jax.lax.Precision.HIGHEST
+            )
+            return jnp.sum(jnp.sin(output))
+
+        precisions = _dot_general_precisions(jax.jit(jax.vmap(jax.grad(loss))), stacked)
+        # Two forward matmuls, and at least one transposed matmul for each of them.
+        assert len(precisions) >= 4, precisions
+        assert all(p == HIGHEST_PRECISION for p in precisions), precisions
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason=(
+            "flax's dot_product_attention drops precision on its jax.nn.dot_product_attention "
+            "fast path (flax/nnx/nn/attention.py, flax 0.12.12)"
+        ),
+    )
+    def test_flax_fast_path_honours_precision(self) -> None:
+        """Canary: once this passes, flax keeps ``precision`` and the routing for it can go.
+
+        ``_uses_flax_weights_path`` sends every explicit precision to flax's weights path only
+        because flax's own fast path drops it.
+        """
+        query = jnp.ones((2, 7, 4, 8))
+        precisions = _dot_general_precisions(
+            lambda q: nnx.dot_product_attention(q, q, q, precision=jax.lax.Precision.HIGHEST),
+            query,
+        )
+        assert precisions, "the jaxpr walk found no dot_general"
+        assert all(p == HIGHEST_PRECISION for p in precisions), precisions
+
+
+class TestDropoutArgumentChecks:
+    """Invalid dropout arguments are refused before a backend is chosen.
+
+    flax checks them at the top of ``dot_product_attention_weights``, ahead of any kernel
+    (flax 0.12.9 and later, google/flax#5503); the fused, chunked and plain paths here must
+    refuse the same arguments, so the check cannot live inside one of them.
+    """
+
+    INVALID_RATES = (-0.5, 1.0, 1.5, float("nan"), float("inf"))
+    PATHS = (
+        pytest.param({}, id="plain"),
+        pytest.param({"query_chunk_size": 3, "key_chunk_size": 3}, id="chunked"),
+    )
+
+    @pytest.mark.parametrize("options", PATHS)
+    @pytest.mark.parametrize("deterministic", [True, False])
+    @pytest.mark.parametrize("rate", INVALID_RATES)
+    def test_rate_outside_the_unit_interval_is_refused(
+        self, rate: float, deterministic: bool, options: dict[str, object]
+    ) -> None:
+        """A rate outside ``[0, 1)`` raises whether or not dropout would run."""
+        query = jnp.ones((2, 6, 4, 8))
+        with pytest.raises(ValueError, match=r"dropout_rate must be in the range \[0, 1\)"):
+            flash_dot_product_attention(
+                query,
+                query,
+                query,
+                dropout_rate=rate,
+                deterministic=deterministic,
+                dropout_rng=jax.random.key(1),
+                **options,
+            )
+
+    @pytest.mark.parametrize("options", PATHS)
+    def test_live_dropout_without_a_key_is_refused(self, options: dict[str, object]) -> None:
+        """Training-mode dropout with a nonzero rate needs ``dropout_rng``."""
+        query = jnp.ones((2, 6, 4, 8))
+        with pytest.raises(ValueError, match="dropout_rng is required"):
+            flash_dot_product_attention(
+                query, query, query, dropout_rate=0.5, deterministic=False, **options
+            )
+
+    def test_a_call_bound_for_the_fused_kernel_is_checked_first(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A deterministic bfloat16 call that would take cuDNN is refused before dispatch.
+
+        The device profile reports compute capability 8.9 (an Ada GPU such as the RTX 4090),
+        so the selector picks cuDNN for this call; the check must come before that choice.
+        """
+        gpu_profile = ("gpu", (8, 9))
+        assert (
+            select_attention_backend(
+                dtype=jnp.bfloat16,
+                head_dim=8,
+                device_kind=gpu_profile[0],
+                compute_capability=gpu_profile[1],
+                deterministic=True,
+                dropout_rate=1.0,
+                sow_weights=False,
+            )
+            is AttentionBackend.CUDNN
+        )
+        monkeypatch.setattr(
+            "artifex.generative_models.core.layers.flash_attention.local_device_profile",
+            lambda: gpu_profile,
+        )
+        query = jnp.ones((2, 6, 4, 8), dtype=jnp.bfloat16)
+        with pytest.raises(ValueError, match=r"dropout_rate must be in the range \[0, 1\)"):
+            flash_dot_product_attention(query, query, query, dropout_rate=1.0, deterministic=True)
 
 
 class TestParityWithNNX:
@@ -1133,32 +1322,25 @@ class TestPairBiasedCudnnPrepAndChunkedAttention:
 
             # 1b. Strict-mode bfloat16 keeps Q/K/V operands in bfloat16 (no upcast to float32)
             # while accumulating dot_general logits in float32 via preferred_element_type.
+            # This is the portable path's property: on a GPU the same call selects the fused
+            # cuDNN kernel, which has no dot_general (its bias handling is checked below), so
+            # the trace is pinned to the CPU device.
             q_bf_check = jnp.ones((2, 6, 6, 4, 8), dtype=jnp.bfloat16)
             b_bf_check = jnp.ones((2, 1, 4, 6, 6), dtype=jnp.bfloat16)
-            bf_jaxpr = jax.make_jaxpr(
-                lambda qq, kk, vv, bb: flash_dot_product_attention(
-                    qq, kk, vv, bias=bb, deterministic=True
+            with jax.default_device(jax.devices("cpu")[0]):
+                bf_dots = _dot_general_equations(
+                    lambda qq, kk, vv, bb: flash_dot_product_attention(
+                        qq, kk, vv, bias=bb, deterministic=True
+                    ),
+                    q_bf_check,
+                    q_bf_check,
+                    q_bf_check,
+                    b_bf_check,
                 )
-            )(q_bf_check, q_bf_check, q_bf_check, b_bf_check)
-            dot_input_dtypes: list[tuple[jnp.dtype, jnp.dtype, jnp.dtype]] = []
-
-            def _collect_dot_dtypes(jpr: jax.extend.core.Jaxpr) -> None:
-                for eqn in jpr.eqns:
-                    if eqn.primitive.name == "dot_general":
-                        dot_input_dtypes.append(
-                            (
-                                eqn.invars[0].aval.dtype,
-                                eqn.invars[1].aval.dtype,
-                                eqn.outvars[0].aval.dtype,
-                            )
-                        )
-                    for param in eqn.params.values():
-                        if hasattr(param, "jaxpr"):
-                            _collect_dot_dtypes(param.jaxpr)
-                        elif hasattr(param, "eqns"):
-                            _collect_dot_dtypes(param)
-
-            _collect_dot_dtypes(bf_jaxpr.jaxpr)
+            dot_input_dtypes = [
+                (eqn.invars[0].aval.dtype, eqn.invars[1].aval.dtype, eqn.outvars[0].aval.dtype)
+                for eqn in bf_dots
+            ]
             assert len(dot_input_dtypes) == 2
             assert all(
                 lhs == jnp.bfloat16 and rhs == jnp.bfloat16 and out == jnp.float32
