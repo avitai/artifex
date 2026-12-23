@@ -21,6 +21,7 @@ import abc
 import jax.numpy as jnp
 import numpy as np
 from flax import nnx
+from jax.core import Tracer
 from substrax.math import safe_divide
 
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
@@ -29,7 +30,7 @@ from artifex.generative_models.core.configuration.diffusion_config import Diffus
 
 
 def derive_schedule_quantities(
-    betas: jnp.ndarray,
+    betas: np.ndarray | jnp.ndarray,
     clip_min: float,
 ) -> dict[str, jnp.ndarray]:
     """Derive every schedule quantity from betas in float64, then narrow to float32.
@@ -58,6 +59,37 @@ def derive_schedule_quantities(
     Returns:
         Mapping of schedule attribute name to its float32 array.
     """
+    if isinstance(betas, Tracer):
+        betas_f = jnp.asarray(betas, dtype=jnp.float32)
+        alphas_j = 1.0 - betas_f
+        alphas_cumprod_j = jnp.cumprod(alphas_j)
+        alphas_cumprod_prev_j = jnp.concatenate(
+            [jnp.ones((1,), dtype=jnp.float32), alphas_cumprod_j[:-1]]
+        )
+        one_minus_ac_j = 1.0 - alphas_cumprod_j
+        one_minus_ac_prev_j = 1.0 - alphas_cumprod_prev_j
+        post_var_j = betas_f * one_minus_ac_prev_j / one_minus_ac_j
+        head_idx = min(1, post_var_j.shape[0] - 1)
+        log_var_head_j = post_var_j[head_idx : head_idx + 1]
+        return {
+            "alphas": alphas_j,
+            "alphas_cumprod": alphas_cumprod_j,
+            "alphas_cumprod_prev": alphas_cumprod_prev_j,
+            "one_minus_alphas_cumprod": one_minus_ac_j,
+            "one_minus_alphas_cumprod_prev": one_minus_ac_prev_j,
+            "sqrt_alphas_cumprod": jnp.sqrt(alphas_cumprod_j),
+            "sqrt_one_minus_alphas_cumprod": jnp.sqrt(one_minus_ac_j),
+            "log_one_minus_alphas_cumprod": jnp.log(jnp.clip(one_minus_ac_j, clip_min, None)),
+            "sqrt_recip_alphas_cumprod": jnp.sqrt(1.0 / alphas_cumprod_j),
+            "sqrt_recipm1_alphas_cumprod": jnp.sqrt(1.0 / alphas_cumprod_j - 1.0),
+            "posterior_variance": post_var_j,
+            "posterior_log_variance_clipped": jnp.log(
+                jnp.concatenate([log_var_head_j, post_var_j[1:]])
+            ),
+            "posterior_mean_coef1": betas_f * jnp.sqrt(alphas_cumprod_prev_j) / one_minus_ac_j,
+            "posterior_mean_coef2": (one_minus_ac_prev_j * jnp.sqrt(alphas_j) / one_minus_ac_j),
+        }
+
     betas_64 = np.asarray(betas, dtype=np.float64)
 
     alphas = 1.0 - betas_64
@@ -192,15 +224,21 @@ class NoiseSchedule(nnx.Module, abc.ABC):
         self.num_timesteps = config.num_timesteps
         self.clip_min = config.clip_min
 
-        # Compute betas using schedule-specific implementation
-        self.betas = self._compute_betas(
+        # Compute betas in host NumPy float64, narrow to float32 so stored betas
+        # and derived float64 schedule quantities stay mutually consistent, and
+        # keep the host array concrete so nnx.eval_shape / nnx.jit never trace it.
+        betas_raw = self._compute_betas(
             config.beta_start,
             config.beta_end,
             config.num_timesteps,
         )
+        betas_f32 = (
+            betas_raw if isinstance(betas_raw, Tracer) else np.asarray(betas_raw, dtype=np.float32)
+        )
+        self.betas = jnp.asarray(betas_f32, dtype=jnp.float32)
 
-        # Compute derived values
-        self._compute_derived_values()
+        # Compute derived values in float64 from the exact float32 betas stored above
+        self._compute_derived_values(betas_f32)
 
     @abc.abstractmethod
     def _compute_betas(
@@ -208,7 +246,7 @@ class NoiseSchedule(nnx.Module, abc.ABC):
         beta_start: float,
         beta_end: float,
         num_timesteps: int,
-    ) -> jnp.ndarray:
+    ) -> np.ndarray | jnp.ndarray:
         """Compute beta values for the schedule.
 
         Args:
@@ -217,17 +255,23 @@ class NoiseSchedule(nnx.Module, abc.ABC):
             num_timesteps: Number of timesteps
 
         Returns:
-            Array of beta values
+            Array of beta values (NumPy float64 preferred for trace-safe float64 derivation)
         """
         pass
 
-    def _compute_derived_values(self) -> None:
+    def _compute_derived_values(
+        self,
+        betas: np.ndarray | jnp.ndarray | None = None,
+    ) -> None:
         """Compute derived values from betas.
 
         The derivation runs in float64 and is stored as float32; see
         `derive_schedule_quantities` for why the precision matters.
         """
-        derived = derive_schedule_quantities(self.betas, self.clip_min)
+        derived = derive_schedule_quantities(
+            self.betas if betas is None else betas,
+            self.clip_min,
+        )
 
         # Assigned explicitly rather than through setattr so the attributes stay
         # visible to the type checker and to nnx's attribute tracking.
@@ -440,7 +484,7 @@ class LinearNoiseSchedule(NoiseSchedule):
         beta_start: float,
         beta_end: float,
         num_timesteps: int,
-    ) -> jnp.ndarray:
+    ) -> np.ndarray:
         """Compute linear beta schedule.
 
         Args:
@@ -451,7 +495,7 @@ class LinearNoiseSchedule(NoiseSchedule):
         Returns:
             Array of beta values with linear interpolation
         """
-        return jnp.linspace(beta_start, beta_end, num_timesteps)
+        return np.linspace(beta_start, beta_end, num_timesteps, dtype=np.float64)
 
 
 class CosineNoiseSchedule(NoiseSchedule):
@@ -466,7 +510,7 @@ class CosineNoiseSchedule(NoiseSchedule):
         beta_start: float,  # Not used for cosine schedule
         beta_end: float,  # Not used for cosine schedule
         num_timesteps: int,
-    ) -> jnp.ndarray:
+    ) -> np.ndarray:
         """Compute cosine beta schedule.
 
         The cosine schedule is defined in terms of alpha_bar, which follows a
@@ -486,25 +530,25 @@ class CosineNoiseSchedule(NoiseSchedule):
         # Using the complementary angle psi_k = pi/2 - theta_k = ((T - k) / T) * scale,
         # sin(theta_t + theta_{t-1}) == sin(psi_t + psi_{t-1}) and
         # cos(theta_{t-1}) == sin(psi_{t-1}). Folding both angles into (0, pi/2] avoids
-        # float32 catastrophic cancellation near both t = 0 and t = T without requiring
-        # float64 hardware (e.g. TPUs).
+        # cancellation near both t = 0 and t = T, and evaluating in host NumPy float64
+        # keeps construction trace-safe under nnx.eval_shape / nnx.jit.
         s = 0.008
-        t_f = jnp.float32(num_timesteps)
-        k = jnp.arange(num_timesteps, dtype=jnp.float32)
-        scale = jnp.float32(jnp.pi / (2.0 * (1.0 + s)))
+        t_f = float(num_timesteps)
+        k = np.arange(num_timesteps, dtype=np.float64)
+        scale = np.pi / (2.0 * (1.0 + s))
         dtheta = scale / t_f
-        theta_prev = (k / t_f + jnp.float32(s)) * scale
+        theta_prev = (k / t_f + s) * scale
         psi_prev = ((t_f - k) / t_f) * scale
-        theta_sum = ((2.0 * k + 1.0) / t_f + jnp.float32(2.0 * s)) * scale
+        theta_sum = ((2.0 * k + 1.0) / t_f + 2.0 * s) * scale
         psi_sum = ((2.0 * t_f - 2.0 * k - 1.0) / t_f) * scale
-        sin_sum = jnp.sin(jnp.minimum(theta_sum, psi_sum))
-        denom_cos = jnp.where(
-            theta_prev <= jnp.float32(jnp.pi / 4.0),
-            jnp.cos(theta_prev),
-            jnp.sin(psi_prev),
+        sin_sum = np.sin(np.minimum(theta_sum, psi_sum))
+        denom_cos = np.where(
+            theta_prev <= np.pi / 4.0,
+            np.cos(theta_prev),
+            np.sin(psi_prev),
         )
-        betas = (sin_sum * jnp.sin(dtheta)) / (denom_cos * denom_cos)
-        return jnp.clip(betas, 0.0, 0.999)
+        betas = (sin_sum * np.sin(dtheta)) / (denom_cos * denom_cos)
+        return np.clip(betas, 0.0, 0.999)
 
 
 class QuadraticNoiseSchedule(NoiseSchedule):
@@ -519,7 +563,7 @@ class QuadraticNoiseSchedule(NoiseSchedule):
         beta_start: float,
         beta_end: float,
         num_timesteps: int,
-    ) -> jnp.ndarray:
+    ) -> np.ndarray:
         """Compute quadratic beta schedule.
 
         Args:
@@ -530,7 +574,7 @@ class QuadraticNoiseSchedule(NoiseSchedule):
         Returns:
             Array of beta values with quadratic interpolation
         """
-        return jnp.linspace(beta_start**0.5, beta_end**0.5, num_timesteps) ** 2
+        return np.linspace(beta_start**0.5, beta_end**0.5, num_timesteps, dtype=np.float64) ** 2
 
 
 class SqrtNoiseSchedule(NoiseSchedule):
@@ -552,7 +596,7 @@ class SqrtNoiseSchedule(NoiseSchedule):
         beta_start: float,
         beta_end: float,
         num_timesteps: int,
-    ) -> jnp.ndarray:
+    ) -> np.ndarray:
         """Compute sqrt beta schedule.
 
         Args:
@@ -564,8 +608,8 @@ class SqrtNoiseSchedule(NoiseSchedule):
             Array of beta values with sqrt interpolation
         """
         # sqrt is steepest at t=0, so beta rises fastest at the start
-        t = jnp.linspace(0, 1, num_timesteps)
-        return beta_start + (beta_end - beta_start) * jnp.sqrt(t)
+        t = np.linspace(0.0, 1.0, num_timesteps, dtype=np.float64)
+        return beta_start + (beta_end - beta_start) * np.sqrt(t)
 
 
 def create_noise_schedule(config: NoiseScheduleConfig) -> NoiseSchedule:

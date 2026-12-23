@@ -1,14 +1,30 @@
 """Base Normalizing Flow model implementation."""
 
 from abc import abstractmethod
+from collections.abc import Sequence
 from typing import Any
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from flax import nnx
 
 from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.configuration import FlowConfig
+
+
+def parse_coupling_mask(
+    mask: jax.Array | np.ndarray | Sequence[float | int],
+) -> tuple[jax.Array, tuple[int, ...], tuple[int, ...]]:
+    """Extract static masked/unmasked index tuples and a JAX mask array.
+
+    Using NumPy for static index extraction avoids concretizing JAX tracers
+    when coupling layers are instantiated inside ``nnx.eval_shape`` or ``jax.jit``.
+    """
+    mask_np = np.asarray(mask)
+    masked_indices = tuple(int(i) for i in np.flatnonzero(mask_np > 0))
+    unmasked_indices = tuple(int(i) for i in np.flatnonzero(mask_np <= 0))
+    return jnp.asarray(mask), masked_indices, unmasked_indices
 
 
 class FlowLayer(nnx.Module):

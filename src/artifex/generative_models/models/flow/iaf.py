@@ -4,6 +4,7 @@ Based on the paper "Improved Variational Inference with Inverse Autoregressive F
 by Kingma et al. Reference implementations from benchmark_VAE and other sources are used.
 """
 
+import math
 from collections.abc import Sequence
 
 import jax
@@ -24,7 +25,7 @@ class IAFLayer(FlowLayer):
         hidden_dims: Sequence[int],
         *,
         rngs: nnx.Rngs,
-        order: jax.Array | None = None,
+        order: Sequence[int] | jax.Array | None = None,
     ):
         """Initialize IAF layer.
 
@@ -45,7 +46,9 @@ class IAFLayer(FlowLayer):
             rngs=rngs,
             order=order,
         )
-        self._inv_order: tuple[int, ...] = tuple(int(i) for i in jnp.argsort(self.made.order))
+        self._inv_order: tuple[int, ...] = tuple(
+            sorted(range(len(self.made._static_order)), key=self.made._static_order.__getitem__)
+        )
 
     def forward(self, z: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
         """Forward transformation (z -> x).
@@ -144,7 +147,7 @@ class IAF(NormalizingFlow):
         # Extract configuration from IAFConfig
         input_dim = config.input_dim
         if isinstance(input_dim, (tuple, list)):
-            self.iaf_input_dim = int(jnp.prod(jnp.array(input_dim)))
+            self.iaf_input_dim = math.prod(input_dim)
             self.original_shape = input_dim
             # Set input_dim for compatibility with base class and tests
             self.input_dim = self.iaf_input_dim
@@ -163,7 +166,7 @@ class IAF(NormalizingFlow):
         for i in range(self.num_layers):
             # Alternate ordering between layers if specified
             if self.reverse_ordering and i % 2 == 1:
-                order = jnp.arange(self.iaf_input_dim)[::-1]
+                order: tuple[int, ...] | None = tuple(reversed(range(self.iaf_input_dim)))
             else:
                 order = None
 

@@ -1,5 +1,6 @@
 """Sphere-template mesh generative model."""
 
+import math
 from typing import Any
 
 import jax
@@ -97,8 +98,9 @@ class MeshModel(GeometricModel):
         # Placeholder for a simple sphere generation
         # In a real implementation, this would use a proper algorithm
         # to distribute points evenly on a sphere
-        phi = jnp.linspace(0, jnp.pi, int(jnp.sqrt(num_vertices)))
-        theta = jnp.linspace(0, 2 * jnp.pi, int(jnp.sqrt(num_vertices)))
+        grid_n = math.isqrt(num_vertices)
+        phi = jnp.linspace(0, jnp.pi, grid_n)
+        theta = jnp.linspace(0, 2 * jnp.pi, grid_n)
         phi, theta = jnp.meshgrid(phi, theta)
 
         x = jnp.sin(phi) * jnp.cos(theta)
@@ -126,7 +128,7 @@ class MeshModel(GeometricModel):
         """
         # Very simplified face generation
         # This is just a placeholder; real implementation would be more complex
-        n = int(jnp.sqrt(num_vertices))
+        n = math.isqrt(num_vertices)
         faces = []
         for i in range(n - 1):
             for j in range(n - 1):

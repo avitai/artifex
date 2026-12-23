@@ -1,5 +1,6 @@
 """Base Generative Adversarial Network (GAN) implementation."""
 
+import math
 from typing import Any
 
 import jax
@@ -72,7 +73,7 @@ class Generator(nnx.Module):
         self.layers = nnx.List(layers_list)
 
         # Output layer
-        output_size = int(jnp.prod(jnp.array(self.output_shape[1:])))
+        output_size = math.prod(self.output_shape[1:])
         last_dim = hidden_dims[-1] if hidden_dims else self.latent_dim
         self.output_layer = nnx.Linear(in_features=last_dim, out_features=output_size, rngs=rngs)
 
@@ -179,7 +180,7 @@ class Discriminator(nnx.Module):
             self.activation_fn = get_activation_function(config.activation)
 
         # Compute input dimension from shape
-        input_dim = int(jnp.prod(jnp.array(config.input_shape[1:])))
+        input_dim = math.prod(config.input_shape[1:])
 
         # Pre-allocate all layers (no lazy initialization)
         layers_list = []
