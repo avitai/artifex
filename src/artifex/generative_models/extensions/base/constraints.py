@@ -14,7 +14,7 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 from jax.typing import ArrayLike
-from substrax.math import safe_divide, safe_norm
+from substrax.math import safe_divide, scaled_norm
 
 from artifex.generative_models.core.configuration import (
     BoxConstraintConfig,
@@ -460,11 +460,11 @@ class PotentialGuidanceExtension(SamplingExtension):
         if bound is None:
             return gradient
         if self.config.clip_mode == "global":
-            norm = safe_norm(gradient.reshape(-1))
+            norm = scaled_norm(gradient.reshape(-1))
         elif gradient.ndim > 1:
-            norm = safe_norm(gradient, axis=-1, keepdims=True)
+            norm = scaled_norm(gradient, axis=-1, keepdims=True)
         else:
-            norm = safe_norm(gradient)
+            norm = scaled_norm(gradient)
         limit = jnp.asarray(bound, dtype=gradient.dtype)
         over = norm > limit
         denominator = jnp.where(over, norm, limit)

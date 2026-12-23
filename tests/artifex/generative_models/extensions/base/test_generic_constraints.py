@@ -325,6 +325,38 @@ class TestPotentialGuidanceExtension:
         )
         assert jnp.array_equal(jacobian.reshape(6, 6), -jnp.eye(6))
 
+    @pytest.mark.parametrize("clip_mode", ["per_element", "global"])
+    def test_clip_scales_a_gradient_whose_norm_overflows_float32(self, clip_mode: str) -> None:
+        """A norm above 1.8e19 is still measured, so the gradient is scaled rather than zeroed."""
+        guidance = _guidance(
+            _target_potential(jnp.zeros((2, 3))), gradient_clip=1.0, clip_mode=clip_mode
+        )
+        gradient = jnp.asarray([[1e20, -1e20, 0.0], [3e19, 4e19, 0.0]], dtype=jnp.float32)
+
+        clipped = jax.jit(guidance.clip)(gradient)
+
+        with jax.enable_x64(True):
+
+            def expected_of(g: jax.Array) -> jax.Array:
+                if clip_mode == "global":
+                    norm = jnp.linalg.norm(g)
+                else:
+                    norm = jnp.linalg.norm(g, axis=-1, keepdims=True)
+                return g * jnp.minimum(1.0, 1.0 / norm)
+
+            reference = jnp.asarray(np.asarray(gradient, dtype=np.float64))
+            expected = np.asarray(expected_of(reference))
+            condition = mixed_condition_number(expected_of, reference)
+        assert_forward_error(clipped, expected, condition=condition, what=f"{clip_mode} clip")
+
+        # vmap over rows, jvp, and grad all produce finite values on huge gradients.
+        vmapped = jax.vmap(guidance.clip)(gradient)
+        assert bool(jnp.all(jnp.isfinite(vmapped)))
+        _, tangent = jax.jvp(guidance.clip, (gradient,), (jnp.ones_like(gradient),))
+        assert bool(jnp.all(jnp.isfinite(tangent)))
+        g_in = jax.grad(lambda g: jnp.sum(guidance.clip(g)))(gradient)
+        assert bool(jnp.all(jnp.isfinite(g_in)))
+
     def test_a_scalar_weight_applies_at_every_timestep(self) -> None:
         """``scale_at`` broadcasts a scalar to one weight per sample."""
         guidance = _guidance(_target_potential(jnp.zeros((2, 3))), scale=2.5)
