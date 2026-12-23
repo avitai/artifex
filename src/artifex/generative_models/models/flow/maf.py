@@ -47,9 +47,7 @@ class MAFLayer(FlowLayer):
             rngs=rngs,
             order=order,
         )
-        self._inv_order: tuple[int, ...] = tuple(
-            sorted(range(len(self.made._static_order)), key=self.made._static_order.__getitem__)
-        )
+        self._inv_order: tuple[int, ...] = self.made.inverse_order
 
     def forward(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
         """Forward transformation (x -> z).

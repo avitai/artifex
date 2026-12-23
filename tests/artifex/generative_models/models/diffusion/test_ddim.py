@@ -348,7 +348,11 @@ class TestDDIM:
             x_t, (t_cur, t_prev), pred_eps, eta=1.0, step_key=step_key
         )
 
-        betas_64 = np.asarray(model.noise_schedule.betas, dtype=np.float64)
+        betas_64 = model.noise_schedule._compute_betas(
+            cosine_schedule.beta_start,
+            cosine_schedule.beta_end,
+            cosine_schedule.num_timesteps,
+        )
         alphas_64 = np.cumprod(1.0 - betas_64)
         oma_64 = 1.0 - alphas_64
         x_64 = np.asarray(x_t, dtype=np.float64)

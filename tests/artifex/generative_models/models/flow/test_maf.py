@@ -86,6 +86,16 @@ class TestMADE:
 
         assert jnp.array_equal(made.order, jnp.array(custom_order))
 
+    def test_made_rejects_non_permutation_order(self):
+        """Repeated or out-of-range indices break autoregressivity and must raise."""
+        rngs = nnx.Rngs(params=jax.random.key(42))
+        with pytest.raises(ValueError, match="permutation"):
+            MADE(input_dim=4, hidden_dims=[8], rngs=rngs, order=[0, 1, 1, 2])
+        with pytest.raises(ValueError, match="permutation"):
+            MADE(input_dim=4, hidden_dims=[8], rngs=rngs, order=[1, 2, 3, 4])
+        with pytest.raises(ValueError, match="permutation"):
+            MADE(input_dim=4, hidden_dims=[8], rngs=rngs, order=[0, 1, 2])
+
 
 class TestMAFLayer:
     """Test suite for MAF layer."""

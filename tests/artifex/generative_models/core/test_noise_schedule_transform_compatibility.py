@@ -2,6 +2,7 @@
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from flax import nnx
 
@@ -69,3 +70,54 @@ def test_noise_schedule_methods_are_nnx_jittable_and_differentiable(
     assert jnp.isfinite(compiled_value)
     assert gradients.shape == values.shape
     assert jnp.all(jnp.isfinite(gradients))
+
+
+@pytest.mark.parametrize("schedule_type", ["linear", "cosine", "quadratic", "sqrt"])
+@pytest.mark.parametrize("num_timesteps", [50, 1000, 4000])
+def test_noise_schedule_tables_match_float64_derivation_to_half_ulp(
+    schedule_type: str,
+    num_timesteps: int,
+) -> None:
+    """Every stored float32 schedule table must be correctly rounded from float64 betas."""
+    config = NoiseScheduleConfig(
+        name=f"{schedule_type}_{num_timesteps}",
+        schedule_type=schedule_type,
+        num_timesteps=num_timesteps,
+        beta_start=1e-4,
+        beta_end=0.02,
+    )
+    schedule = create_noise_schedule(config)
+    betas_64 = schedule._compute_betas(config.beta_start, config.beta_end, num_timesteps)
+    alphas_64 = 1.0 - betas_64
+    ac_64 = np.cumprod(alphas_64)
+    ac_prev_64 = np.append(1.0, ac_64[:-1])
+    oma_64 = 1.0 - ac_64
+    oma_prev_64 = 1.0 - ac_prev_64
+    post_var_64 = betas_64 * oma_prev_64 / oma_64
+    head_64 = post_var_64[min(1, num_timesteps - 1)]
+
+    expected_64 = {
+        "betas": betas_64,
+        "alphas": alphas_64,
+        "alphas_cumprod": ac_64,
+        "alphas_cumprod_prev": ac_prev_64,
+        "one_minus_alphas_cumprod": oma_64,
+        "one_minus_alphas_cumprod_prev": oma_prev_64,
+        "sqrt_alphas_cumprod": np.sqrt(ac_64),
+        "sqrt_one_minus_alphas_cumprod": np.sqrt(oma_64),
+        "log_one_minus_alphas_cumprod": np.log(np.clip(oma_64, config.clip_min, None)),
+        "sqrt_recip_alphas_cumprod": np.sqrt(1.0 / ac_64),
+        "sqrt_recipm1_alphas_cumprod": np.sqrt(1.0 / ac_64 - 1.0),
+        "posterior_variance": post_var_64,
+        "posterior_log_variance_clipped": np.log(np.append(head_64, post_var_64[1:])),
+        "posterior_mean_coef1": betas_64 * np.sqrt(ac_prev_64) / oma_64,
+        "posterior_mean_coef2": oma_prev_64 * np.sqrt(alphas_64) / oma_64,
+    }
+    half_ulp = float(np.finfo(np.float32).eps) / 2.0
+    for name, ref in expected_64.items():
+        got = np.asarray(getattr(schedule, name), dtype=np.float64)
+        denom = np.where(ref == 0.0, 1.0, np.abs(ref))
+        rel_err = np.max(np.abs(got - ref) / denom)
+        assert rel_err <= half_ulp, (
+            f"{schedule_type} T={num_timesteps} {name}: max rel err {rel_err:.3e} > {half_ulp:.3e}"
+        )
