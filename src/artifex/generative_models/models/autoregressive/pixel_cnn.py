@@ -418,7 +418,7 @@ class PixelCNN(AutoregressiveModel):
             self,
             images,
             is_missing,
-            self._get_rng_key(self._rngs if rngs is None else rngs, "sample"),
+            self._get_rng_key(self.rngs if rngs is None else rngs, "sample"),
             forward_arguments,
             **options,
         )

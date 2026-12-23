@@ -34,16 +34,18 @@ def _normalize_coordinates(coordinates: jax.Array, mask: jax.Array | None) -> ja
     if mask is None:
         centroid = jnp.mean(coordinates, axis=1, keepdims=True)
         coordinates = coordinates - centroid
-        std = jnp.std(coordinates)
+        mean_sq = jnp.mean(jnp.square(coordinates), axis=(1, 2), keepdims=True)
     else:
         mask_for_mean = mask[:, :, None]  # [batch, num_nodes, 1]
-        mask_sum = jnp.maximum(jnp.sum(mask_for_mean, axis=1), 1.0)  # [batch, 1]
-        centroid = (
-            jnp.sum(coordinates * mask_for_mean, axis=1, keepdims=True) / mask_sum[:, :, None]
-        )
+        mask_sum = jnp.maximum(jnp.sum(mask_for_mean, axis=1, keepdims=True), 1.0)
+        centroid = jnp.sum(coordinates * mask_for_mean, axis=1, keepdims=True) / mask_sum
         coordinates = coordinates - centroid
-        squared_dist = jnp.sum((coordinates**2) * mask_for_mean, axis=1)
-        std = jnp.sqrt(jnp.mean(squared_dist))
+        mean_sq = jnp.sum(jnp.square(coordinates) * mask_for_mean, axis=(1, 2), keepdims=True) / (
+            mask_sum * coordinates.shape[-1]
+        )
+
+    safe_mean_sq = jnp.where(mean_sq > 0, mean_sq, 1.0)
+    std = jnp.where(mean_sq > 0, jnp.sqrt(safe_mean_sq), 0.0)
 
     # Avoid division by zero, then scale to unit standard deviation
     return coordinates / jnp.maximum(std, 1e-6)

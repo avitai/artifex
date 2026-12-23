@@ -549,17 +549,25 @@ def test_protein_point_cloud_projecting_extension_syncs_4d_positions_and_atom_po
     assert float(jnp.max(jnp.abs(outputs["atom_positions"]))) <= bound
 
     # Downstream backbone distances match the projected 4D atom_positions (not unprojected coords).
-    def n_ca_distance(atoms: jax.Array) -> jax.Array:
-        return jnp.linalg.norm(atoms[:, :, 1, :] - atoms[:, :, 0, :], axis=-1)
+    def pair_distance(pair: jax.Array) -> jax.Array:
+        return jnp.linalg.norm(pair[..., 1, :] - pair[..., 0, :], axis=-1)
 
+    actual_n_ca = outputs["extension_outputs"]["backbone"]["distances"]["N-CA"]
     with jax.enable_x64(True):
-        atoms64 = outputs["atom_positions"].astype(jnp.float64)
-        expected_n_ca = n_ca_distance(atoms64)
-        dist_condition = mixed_condition_number(n_ca_distance, atoms64)
+        n_ca_pairs64 = outputs["atom_positions"][:, :, :2, :].astype(jnp.float64)
+        expected_n_ca = pair_distance(n_ca_pairs64)
+        # Box projection can clamp both N and CA to the same corner (zero distance,
+        # where Euclidean norm has an undefined Jacobian); check exact zero there and
+        # the conditioned forward error on all non-coincident pairs.
+        nonzero = expected_n_ca > 0
+        assert int(jnp.sum(nonzero)) > 0
+        dist_condition = mixed_condition_number(pair_distance, n_ca_pairs64[nonzero])
 
+    if bool(jnp.any(~nonzero)):
+        assert jnp.all(actual_n_ca[~nonzero] == 0.0)
     assert_forward_error(
-        outputs["extension_outputs"]["backbone"]["distances"]["N-CA"],
-        expected_n_ca,
+        actual_n_ca[nonzero],
+        expected_n_ca[nonzero],
         condition=dist_condition,
         what="downstream backbone N-CA distances from projected 4D atom_positions",
     )

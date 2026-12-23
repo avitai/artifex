@@ -59,19 +59,14 @@ class AutoregressiveModel(GenerativeModel):
 
             precision: Numerical precision for computations
         """
+        resolved_rngs = rngs if rngs is not None else nnx.Rngs(params=jax.random.key(0))
         super().__init__(
-            rngs=rngs,
+            rngs=resolved_rngs,
             precision=precision,
         )
 
         self.vocab_size = vocab_size
         self.sequence_length = sequence_length
-
-        # Store RNGs for later use
-        if rngs is not None:
-            self._rngs = rngs
-        else:
-            self._rngs = nnx.Rngs(params=jax.random.key(0))
 
     def __call__(
         self, x: jax.Array, *, rngs: nnx.Rngs | None = None, **kwargs: Any
@@ -116,7 +111,7 @@ class AutoregressiveModel(GenerativeModel):
             Generated sequences [n_samples, max_length]
         """
         if rngs is None:
-            rngs = self._rngs
+            rngs = self.rngs
 
         if max_length is None:
             max_length = self.sequence_length
@@ -313,7 +308,7 @@ class AutoregressiveModel(GenerativeModel):
             Generated sequences [batch_size * n_samples, total_length]
         """
         if rngs is None:
-            rngs = self._rngs
+            rngs = self.rngs
 
         batch_size, prefix_length = conditioning.shape
         remaining_length = self.sequence_length - prefix_length

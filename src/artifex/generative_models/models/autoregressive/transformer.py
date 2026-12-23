@@ -255,7 +255,7 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
             Generated sequences [n_samples, max_length]
         """
         if rngs is None:
-            rngs = self._rngs
+            rngs = self.rngs
 
         if max_length is None:
             max_length = self.sequence_length

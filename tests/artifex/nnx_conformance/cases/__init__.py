@@ -91,7 +91,11 @@ EXEMPT: dict[str, str] = {
 }
 """Classes with no case of their own, each with the reason."""
 
-NOT_APPLICABLE: dict[tuple[str, str], str] = {**vae.NOT_APPLICABLE, **distributions.NOT_APPLICABLE}
+NOT_APPLICABLE: dict[tuple[str, str], str] = {
+    **autoregressive.NOT_APPLICABLE,
+    **vae.NOT_APPLICABLE,
+    **distributions.NOT_APPLICABLE,
+}
 """Checks a case's module does not owe, keyed like the known failures, each with the reason.
 
 A check belongs here when the method the module implements makes the property false by design.

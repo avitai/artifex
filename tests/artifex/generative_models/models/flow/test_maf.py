@@ -237,11 +237,22 @@ class TestMAF:
 
         x_reconstructed, logdet_inverse = maf.inverse(z)
 
-        # Check invertibility (with reasonable tolerance for multi-layer flow)
-        # Note: For multi-layer flows, numerical precision accumulates significantly
-        # With 3 layers and complex autoregressive dependencies, higher tolerance is needed
-        assert jnp.allclose(x_original, x_reconstructed, atol=0.2)
-        assert jnp.allclose(logdet_forward, -logdet_inverse, atol=0.2)
+        # Check invertibility across multi-layer alternating-order flow
+        assert jnp.allclose(x_original, x_reconstructed, atol=1e-5, rtol=1e-5)
+        assert jnp.allclose(logdet_forward, -logdet_inverse, atol=1e-5, rtol=1e-5)
+
+    def test_maf_layer_reversed_order_invertibility(self):
+        """MAFLayer.inverse must solve variables in ascending MADE degree order."""
+        rngs = nnx.Rngs(params=jax.random.key(0))
+        order = jnp.arange(4)[::-1]
+        layer = MAFLayer(input_dim=4, hidden_dims=[8, 8], rngs=rngs, order=order)
+        x = jax.random.normal(jax.random.key(1), (4, 4))
+
+        z, logdet_fwd = layer.forward(x)
+        x_rec, logdet_inv = layer.inverse(z)
+
+        assert jnp.allclose(x, x_rec, atol=1e-5, rtol=1e-5)
+        assert jnp.allclose(logdet_fwd, -logdet_inv, atol=1e-5, rtol=1e-5)
 
     def test_maf_sampling(self, setup_maf):
         """Test MAF sampling."""

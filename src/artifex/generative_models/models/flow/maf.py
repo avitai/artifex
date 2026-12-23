@@ -46,6 +46,7 @@ class MAFLayer(FlowLayer):
             rngs=rngs,
             order=order,
         )
+        self._inv_order: tuple[int, ...] = tuple(int(i) for i in jnp.argsort(self.made.order))
 
     def forward(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
         """Forward transformation (x -> z).
@@ -94,21 +95,20 @@ class MAFLayer(FlowLayer):
         x = jnp.zeros_like(z)
         log_det_jac = jnp.zeros(batch_size)
 
-        # Sequential computation for inverse (autoregressive property)
-        # Each x_i depends on previously computed x_{1...i-1}
-        for i in range(self.input_dim):
+        # Sequential computation for inverse in ascending autoregressive degree order:
+        # each x_{idx} depends only on variables with strictly smaller degree in self.made.order.
+        for idx in self._inv_order:
             # Get parameters from MADE using current partial x
             mu, log_alpha = self.made(x)
 
-            # Inverse transformation: x_i = z_i * exp(log_alpha_i) + mu_i
-            # Following benchmark_VAE: x[:, i] = y[:, i] * (log_var[:, i]).exp() + mu[:, i]
-            x_i = z[:, i] * jnp.exp(log_alpha[:, i]) + mu[:, i]
+            # Inverse transformation: x_idx = z_idx * exp(log_alpha_idx) + mu_idx
+            x_i = z[:, idx] * jnp.exp(log_alpha[:, idx]) + mu[:, idx]
 
-            # Update x at position i
-            x = x.at[:, i].set(x_i)
+            # Update x at position idx
+            x = x.at[:, idx].set(x_i)
 
             # Accumulate log determinant
-            log_det_jac += log_alpha[:, i]
+            log_det_jac += log_alpha[:, idx]
 
         return x, log_det_jac
 

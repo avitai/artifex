@@ -46,7 +46,7 @@ class EnergyFunction(nnx.Module):
             rngs: Random number generators
         """
         super().__init__()
-        self.rngs = rngs
+        del rngs
 
     def __call__(self, x: jax.Array) -> jax.Array:
         """Compute the energy of input data.

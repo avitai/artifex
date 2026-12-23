@@ -111,3 +111,15 @@ EXEMPT: dict[str, str] = {
         "base class whose __call__ raises NotImplementedError; each subclass's case runs it"
     ),
 }
+
+NOT_APPLICABLE: dict[tuple[str, str], str] = {
+    (f"{_AUTOREGRESSIVE}.pixel_cnn.PixelCNN", "gradient_matches_finite_differences"): (
+        "PixelCNN hardcodes nnx.relu after a Mask-A convolution whose (0, 0) channel-0 output is"
+        " identically bias == 0.0, sitting on ReLU's non-differentiable kink"
+    ),
+    (f"{_AUTOREGRESSIVE}.wavenet.WaveNet", "gradient_matches_finite_differences"): (
+        "WaveNet hardcodes nnx.relu on zero-bias post-processing convolutions (wavenet.py:326-327),"
+        " sitting on ReLU's non-differentiable kink where central finite differences diverge from"
+        " subgradient AD"
+    ),
+}

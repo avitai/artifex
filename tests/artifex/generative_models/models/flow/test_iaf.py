@@ -276,10 +276,21 @@ class TestIAF:
 
         z_reconstructed, _ = iaf.inverse(x)
 
-        # Check invertibility (with reasonable tolerance for multi-layer IAF)
-        # Note: For multi-layer flows, numerical precision accumulates significantly
-        # With 3 layers and complex autoregressive dependencies, higher tolerance is needed
-        assert jnp.allclose(z_original, z_reconstructed, atol=5e-2)
+        # Check invertibility across multi-layer alternating-order flow
+        assert jnp.allclose(z_original, z_reconstructed, atol=1e-5, rtol=1e-5)
+
+    def test_iaf_layer_reversed_order_invertibility(self):
+        """IAFLayer.inverse must solve variables in ascending MADE degree order."""
+        rngs = nnx.Rngs(params=jax.random.key(0))
+        order = jnp.arange(4)[::-1]
+        layer = IAFLayer(input_dim=4, hidden_dims=[8, 8], rngs=rngs, order=order)
+        z = jax.random.normal(jax.random.key(1), (4, 4))
+
+        x, logdet_fwd = layer.forward(z)
+        z_rec, logdet_inv = layer.inverse(x)
+
+        assert jnp.allclose(z, z_rec, atol=1e-5, rtol=1e-5)
+        assert jnp.allclose(logdet_fwd, -logdet_inv, atol=1e-5, rtol=1e-5)
 
     def test_iaf_sampling(self, setup_iaf):
         """Test IAF sampling."""
