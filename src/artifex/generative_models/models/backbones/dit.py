@@ -160,7 +160,7 @@ class LabelEmbedder(nnx.Module):
         self,
         labels: jax.Array,
         *,
-        deterministic: bool = False,
+        deterministic: bool | None = None,
         force_drop_ids: jax.Array | None = None,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
@@ -168,7 +168,8 @@ class LabelEmbedder(nnx.Module):
 
         Args:
             labels: Class labels [batch_size]
-            deterministic: Whether to apply dropout
+            deterministic: Whether to disable dropout; defaults to ``self.dropout.deterministic``
+                set by ``.train()`` / ``.eval()`` when ``None``.
             force_drop_ids: Force specific samples to be dropped (for CFG)
             rngs: Dropout keys for this call; required to train with dropout
 
@@ -178,12 +179,16 @@ class LabelEmbedder(nnx.Module):
         if force_drop_ids is not None:
             # Force specific samples to use unconditional embedding
             labels = jnp.where(force_drop_ids, self.num_classes, labels)
-        elif self.dropout is not None and not deterministic:
-            # Random dropout during training
-            drop_mask = (
-                self.dropout(jnp.ones(labels.shape), deterministic=deterministic, rngs=rngs) < 0.5
+        elif self.dropout is not None:
+            use_deterministic = (
+                self.dropout.deterministic if deterministic is None else deterministic
             )
-            labels = jnp.where(drop_mask, self.num_classes, labels)
+            if not use_deterministic:
+                # Random dropout during training
+                drop_mask = (
+                    self.dropout(jnp.ones(labels.shape), deterministic=False, rngs=rngs) < 0.5
+                )
+                labels = jnp.where(drop_mask, self.num_classes, labels)
 
         return self.embedding_table(labels)
 
@@ -259,7 +264,7 @@ class DiTBlock(nnx.Module):
         x: jax.Array,
         c: jax.Array,
         *,
-        deterministic: bool = False,
+        deterministic: bool | None = None,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Apply DiT block.
@@ -485,7 +490,7 @@ class DiffusionTransformer(nnx.Module):
         t: jax.Array,
         y: jax.Array | None = None,
         *,
-        deterministic: bool = False,
+        deterministic: bool | None = None,
         rngs: nnx.Rngs | None = None,
     ) -> jax.Array:
         """Forward pass of Diffusion Transformer.
