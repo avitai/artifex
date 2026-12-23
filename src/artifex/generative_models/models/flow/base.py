@@ -1,5 +1,6 @@
 """Base Normalizing Flow model implementation."""
 
+from abc import abstractmethod
 from typing import Any
 
 import jax
@@ -25,6 +26,7 @@ class FlowLayer(nnx.Module):
         """
         super().__init__()
 
+    @abstractmethod
     def forward(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
         """Forward transformation of the flow layer.
 
@@ -37,6 +39,7 @@ class FlowLayer(nnx.Module):
         """
         raise NotImplementedError("Forward transformation not implemented")
 
+    @abstractmethod
     def inverse(self, y: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
         """Inverse transformation of the flow layer.
 

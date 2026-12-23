@@ -4,6 +4,7 @@ This module handles conversion between different audio representations including
 raw waveforms, mel-spectrograms, and STFT representations.
 """
 
+from abc import abstractmethod
 from typing import Any
 
 import jax
@@ -36,6 +37,7 @@ class AudioProcessor(nnx.Module):
         super().__init__()
         self.config = config
 
+    @abstractmethod
     def to_representation(self, audio: jnp.ndarray) -> jnp.ndarray:
         """Convert raw waveform to target representation.
 
@@ -47,6 +49,7 @@ class AudioProcessor(nnx.Module):
         """
         raise NotImplementedError("Subclasses must implement to_representation")
 
+    @abstractmethod
     def from_representation(
         self, features: jax.Array, *, rngs: nnx.Rngs | None = None
     ) -> jax.Array:

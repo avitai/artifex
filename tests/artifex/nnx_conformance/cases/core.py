@@ -350,7 +350,6 @@ EXEMPT: dict[str, str] = {
     f"{_CORE}.base.GenerativeModel": "base class; each subclass's case runs its behaviour",
     f"{_CORE}.base._DepthwiseSeparableConv": "private part of CNN, run through CNN's case",
     f"{_LAYERS}.clifford.conv._CliffordConvNd": "private base of the 1-D, 2-D and 3-D convolutions",
-    f"{_LAYERS}.positional.PositionalEncoding": "base class whose __call__ raises NotImplementedError",
     f"{_LAYERS}.kan.grids.DenseKANGrid": "holds a KAN layer's knots; run through DenseKANLayer",
     f"{_LAYERS}.kan.grids.EfficientKANGrid": "holds a KAN layer's knots; run through EfficientKANLayer",
     f"{_LAYERS}.kan.grids.RBFKANGrid": "holds a KAN layer's centres; run through RBFKANLayer",
