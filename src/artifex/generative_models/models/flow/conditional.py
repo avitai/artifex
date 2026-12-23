@@ -1,13 +1,19 @@
 """Conditional normalizing flow implementations."""
 
+from collections.abc import Sequence
 from typing import Any
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from flax import nnx
 
 from artifex.generative_models.core.layers import get_activation_function
-from artifex.generative_models.models.flow.base import FlowLayer, NormalizingFlow
+from artifex.generative_models.models.flow.base import (
+    FlowLayer,
+    NormalizingFlow,
+    parse_coupling_mask,
+)
 
 
 class ConditionalCouplingLayer(FlowLayer):
@@ -18,7 +24,7 @@ class ConditionalCouplingLayer(FlowLayer):
 
     def __init__(
         self,
-        mask: jax.Array,
+        mask: jax.Array | np.ndarray | Sequence[float | int],
         hidden_dims: list[int],
         condition_dim: int,
         scale_activation: str = "tanh",
@@ -38,19 +44,15 @@ class ConditionalCouplingLayer(FlowLayer):
             raise ValueError("rngs must be provided")
 
         super().__init__(rngs=rngs)
-        self.mask = mask
         self.condition_dim = condition_dim
 
         # Set activation function using canonical resolver
         self.scale_activation = get_activation_function(scale_activation)
 
-        # Pre-compute indices for JIT compatibility (masks are static)
-        self._masked_indices = tuple(int(i) for i in jnp.where(mask > 0)[0])
-        self._unmasked_indices = tuple(int(i) for i in jnp.where(mask < 1)[0])
-
-        # Get dimensions
-        self.masked_dim = int(jnp.sum(mask))
-        self.unmasked_dim = int(jnp.sum(1 - mask))
+        # Pre-compute static indices without concretizing JAX tracers under eval_shape
+        self.mask, self._masked_indices, self._unmasked_indices = parse_coupling_mask(mask)
+        self.masked_dim = len(self._masked_indices)
+        self.unmasked_dim = len(self._unmasked_indices)
 
         # Input dimension for networks: masked features + conditioning
         input_dim = self.masked_dim + condition_dim
@@ -258,6 +260,31 @@ class ConditionalNormalizingFlow(NormalizingFlow):
         # Initialize conditional coupling layers
         self._init_conditional_layers(rngs=rngs)
 
+    def _create_static_mask(self, layer_index: int) -> np.ndarray:
+        """Create a host-side NumPy binary mask for a conditional coupling layer."""
+        if self.mask_type == "checkerboard":
+            base_mask = np.arange(self.total_dim, dtype=np.int32) % 2
+        elif self.mask_type == "channel-wise":
+            if not isinstance(self.input_dim, (tuple, list)) or len(self.input_dim) < 3:
+                raise ValueError(
+                    "Channel-wise masking requires input_dim to be a tuple with "
+                    "at least 3 dimensions (height, width, channels)"
+                )
+            channels = self.input_dim[-1]
+            mask_dim = channels // 2
+            base_mask = np.concatenate(
+                [
+                    np.ones(mask_dim, dtype=np.float32),
+                    np.zeros(channels - mask_dim, dtype=np.float32),
+                ]
+            )
+            spatial_size = self.input_dim[0] * self.input_dim[1]
+            base_mask = np.tile(base_mask, spatial_size)
+        else:
+            raise ValueError(f"Unknown mask type: {self.mask_type}")
+
+        return base_mask if layer_index % 2 == 0 else 1 - base_mask
+
     def _create_mask(self, layer_index: int) -> jax.Array:
         """Create mask for coupling layer.
 
@@ -267,24 +294,7 @@ class ConditionalNormalizingFlow(NormalizingFlow):
         Returns:
             Binary mask array
         """
-        if self.mask_type == "checkerboard":
-            base_mask = jnp.arange(self.total_dim) % 2
-        elif self.mask_type == "channel-wise":
-            if not isinstance(self.input_dim, (tuple, list)) or len(self.input_dim) < 3:
-                raise ValueError(
-                    "Channel-wise masking requires input_dim to be a tuple with "
-                    "at least 3 dimensions (height, width, channels)"
-                )
-            channels = self.input_dim[-1]
-            mask_dim = channels // 2
-            base_mask = jnp.concatenate([jnp.ones(mask_dim), jnp.zeros(channels - mask_dim)])
-            spatial_size = self.input_dim[0] * self.input_dim[1]
-            base_mask = jnp.tile(base_mask, spatial_size)
-        else:
-            raise ValueError(f"Unknown mask type: {self.mask_type}")
-
-        # Alternate mask for each layer
-        return base_mask if layer_index % 2 == 0 else 1 - base_mask
+        return jnp.asarray(self._create_static_mask(layer_index))
 
     def _init_conditional_layers(self, *, rngs: nnx.Rngs | None = None) -> None:
         """Initialize conditional coupling layers.
@@ -295,8 +305,8 @@ class ConditionalNormalizingFlow(NormalizingFlow):
         self.flow_layers = nnx.List([])
 
         for i in range(self.num_coupling_layers):
-            # Create mask
-            mask = self._create_mask(i)
+            # Create static mask (avoids tracer concretization under eval_shape)
+            mask = self._create_static_mask(i)
 
             # Create layer-specific RNG
             layer_rngs = None

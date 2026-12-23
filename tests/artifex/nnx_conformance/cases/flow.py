@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import math
+
 import jax
-import jax.numpy as jnp
+import numpy as np
 from flax import nnx
 from substrax.testing.nnx_conformance import Case
 from substrax.typing import PyTree
@@ -48,8 +50,8 @@ def _flow_config(config_class: type, **fields: object) -> object:
     )
 
 
-def _mask() -> jax.Array:
-    return jnp.array([1.0, 0.0, 1.0, 0.0])
+def _mask() -> np.ndarray:
+    return np.array([1.0, 0.0, 1.0, 0.0], dtype=np.float32)
 
 
 def _features_and_condition(key: jax.Array) -> tuple[jax.Array, ...]:
@@ -168,8 +170,8 @@ def cases() -> dict[str, Case]:
                 GlowConfig(
                     name="glow",
                     coupling_network=_coupling_network(),
-                    input_dim=int(jnp.prod(jnp.array(_GLOW_IMAGE))),
-                    latent_dim=int(jnp.prod(jnp.array(_GLOW_IMAGE))),
+                    input_dim=math.prod(_GLOW_IMAGE),
+                    latent_dim=math.prod(_GLOW_IMAGE),
                     image_shape=_GLOW_IMAGE,
                     blocks_per_scale=2,
                 ),

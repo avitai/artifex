@@ -507,8 +507,6 @@ src/artifex/generative_models/models/flow/conditional.py
     DOC107: Method `ConditionalNormalizingFlow.__init__`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
     DOC501: Method `ConditionalNormalizingFlow.__init__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `ConditionalNormalizingFlow.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC501: Method `ConditionalNormalizingFlow._create_mask` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `ConditionalNormalizingFlow._create_mask` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
     DOC107: Method `ConditionalRealNVP.__init__`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
 --------------------
 src/artifex/generative_models/models/flow/glow.py
@@ -542,8 +540,6 @@ src/artifex/generative_models/models/flow/made.py
 src/artifex/generative_models/models/flow/real_nvp.py
     DOC501: Method `CouplingLayer.__init__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `CouplingLayer.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC501: Method `RealNVP._create_mask` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `RealNVP._create_mask` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------
 src/artifex/generative_models/models/gan/conditional.py
     DOC501: Method `ConditionalGenerator.__call__` has raise statements, but the docstring does not have a "Raises" section

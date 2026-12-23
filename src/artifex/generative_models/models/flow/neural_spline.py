@@ -9,14 +9,17 @@ The coupling layers transform their inputs with the monotone rational-quadratic 
 identity map used outside ``[-tail_bound, tail_bound]`` with a continuous derivative.
 """
 
+from collections.abc import Sequence
+
 import distrax
 import jax
 import jax.numpy as jnp
+import numpy as np
 from flax import nnx
 
 from artifex.generative_models.core.configuration import NeuralSplineConfig
 
-from .base import FlowLayer, NormalizingFlow
+from .base import FlowLayer, NormalizingFlow, parse_coupling_mask
 
 
 class SplineCouplingLayer(FlowLayer):
@@ -31,7 +34,7 @@ class SplineCouplingLayer(FlowLayer):
 
     def __init__(
         self,
-        mask: jax.Array,
+        mask: jax.Array | np.ndarray | Sequence[float | int],
         hidden_dims: list[int] | None = None,
         num_bins: int = 8,
         tail_bound: float = 3.0,
@@ -51,17 +54,13 @@ class SplineCouplingLayer(FlowLayer):
         super().__init__(rngs=rngs)
         if hidden_dims is None:
             hidden_dims = [128, 128]
-        self.mask = mask
         self.num_bins = num_bins
         self.tail_bound = tail_bound
 
-        # Pre-compute indices for JIT compatibility (masks are static)
-        self._masked_indices = tuple(int(i) for i in jnp.where(mask > 0)[0])
-        self._unmasked_indices = tuple(int(i) for i in jnp.where(mask == 0)[0])
-
-        # Get dimensions
-        self.masked_dim = int(jnp.sum(mask))
-        self.unmasked_dim = int(jnp.sum(1 - mask))
+        # Pre-compute static indices without concretizing JAX tracers under eval_shape
+        self.mask, self._masked_indices, self._unmasked_indices = parse_coupling_mask(mask)
+        self.masked_dim = len(self._masked_indices)
+        self.unmasked_dim = len(self._unmasked_indices)
 
         # Output dimension: 3 parameters per bin + 1 for each transformed dimension
         output_dim = self.unmasked_dim * (3 * num_bins + 1)
@@ -168,8 +167,8 @@ class NeuralSplineFlow(NormalizingFlow):
         super().__init__(config, rngs=rngs)
 
         for i in range(self.num_layers):
-            # Alternate mask pattern
-            mask = jnp.arange(self.input_dim) % 2 == (i % 2)
+            # Alternate mask pattern using static NumPy so eval_shape does not trace mask indices
+            mask = np.arange(self.input_dim) % 2 == (i % 2)
             self.flow_layers.append(
                 SplineCouplingLayer(
                     mask=mask,

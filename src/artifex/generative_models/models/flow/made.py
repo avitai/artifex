@@ -8,6 +8,7 @@ from collections.abc import Sequence
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from flax import nnx
 
 
@@ -29,7 +30,7 @@ class MADE(nnx.Module):
         output_multiplier: int = 2,
         *,
         rngs: nnx.Rngs,
-        order: jax.Array | None = None,
+        order: Sequence[int] | jax.Array | None = None,
         activation: str = "relu",
     ):
         """Initialize MADE.
@@ -48,11 +49,12 @@ class MADE(nnx.Module):
         self.output_multiplier = output_multiplier
         self.output_dim = input_dim * output_multiplier
 
-        # Set up variable ordering
+        # Set up variable ordering (keep static tuple for trace-safe degree assignment)
         if order is None:
-            self.order = jnp.arange(input_dim)
+            self._static_order: tuple[int, ...] = tuple(range(input_dim))
         else:
-            self.order = jnp.asarray(order)
+            self._static_order = tuple(int(i) for i in np.asarray(order).tolist())
+        self.order = jnp.asarray(self._static_order, dtype=jnp.int32)
 
         # Build the network with masking
         self._build_network(rngs, activation)
@@ -90,15 +92,14 @@ class MADE(nnx.Module):
         degrees.append(self.order)
 
         # Hidden layer degrees
+        min_degree = min(self._static_order)
+        max_degree = max(self._static_order) - 1
+        degree_range = max_degree - min_degree + 1
         for dim in dims[1:-1]:
-            # Sample degrees from [1, input_dim-1] for hidden units
-            min_degree = jnp.min(self.order)
-            max_degree = jnp.max(self.order) - 1
-            degree_range = max_degree - min_degree + 1
-
             # Create uniform distribution of degrees
             hidden_degrees = jnp.tile(
-                jnp.arange(min_degree, max_degree + 1), (dim // degree_range + 1)
+                jnp.arange(min_degree, max_degree + 1, dtype=jnp.int32),
+                (dim // degree_range + 1),
             )[:dim]
             degrees.append(hidden_degrees)
 

@@ -1,16 +1,21 @@
 """RealNVP (Real-valued Non-Volume Preserving) normalizing flow implementation."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from flax import nnx
 
 from artifex.generative_models.core.configuration import (
     RealNVPConfig,
 )
-from artifex.generative_models.models.flow.base import FlowLayer, NormalizingFlow
+from artifex.generative_models.models.flow.base import (
+    FlowLayer,
+    NormalizingFlow,
+    parse_coupling_mask,
+)
 
 
 class CouplingLayer(FlowLayer):
@@ -21,7 +26,7 @@ class CouplingLayer(FlowLayer):
 
     def __init__(
         self,
-        mask: jax.Array,
+        mask: jax.Array | np.ndarray | Sequence[float | int],
         hidden_dims: list[int],
         scale_activation: Callable[[jax.Array], jax.Array] = nnx.tanh,
         *,
@@ -39,17 +44,12 @@ class CouplingLayer(FlowLayer):
             raise ValueError("rngs must be provided for CouplingLayer")
 
         super().__init__(rngs=rngs)
-        self.mask = mask
         self.scale_activation = scale_activation
 
-        # Get dimensions of masked and non-masked parts
-        self.masked_dim = int(jnp.sum(mask))
-        self.unmasked_dim = int(jnp.sum(1 - mask))
-
-        # Pre-compute indices for JIT compatibility (masks are static)
-        # Convert to Python tuples to avoid tracer issues
-        self._masked_indices = tuple(int(i) for i in jnp.where(mask > 0)[0])
-        self._unmasked_indices = tuple(int(i) for i in jnp.where(mask < 1)[0])
+        # Pre-compute static indices without concretizing JAX tracers under eval_shape
+        self.mask, self._masked_indices, self._unmasked_indices = parse_coupling_mask(mask)
+        self.masked_dim = len(self._masked_indices)
+        self.unmasked_dim = len(self._unmasked_indices)
 
         # Build scale network (use nnx.List for proper Flax NNX handling)
         scale_layers_list = []
@@ -238,6 +238,31 @@ class RealNVP(NormalizingFlow):
         # Initialize coupling layers
         self._init_coupling_layers(rngs=rngs)
 
+    def _create_static_mask(self, layer_index: int) -> np.ndarray:
+        """Create a host-side NumPy binary mask for a coupling layer."""
+        if self.mask_type == "checkerboard":
+            base_mask = np.arange(self.total_dim, dtype=np.int32) % 2
+        elif self.mask_type == "channel-wise":
+            if not isinstance(self.input_dim, (tuple, list)) or len(self.input_dim) < 3:
+                raise ValueError(
+                    "Channel-wise masking requires input_dim to be a tuple with "
+                    "at least 3 dimensions (height, width, channels)"
+                )
+            channels = self.input_dim[-1]
+            mask_dim = channels // 2
+            base_mask = np.concatenate(
+                [
+                    np.ones(mask_dim, dtype=np.float32),
+                    np.zeros(channels - mask_dim, dtype=np.float32),
+                ]
+            )
+            spatial_size = self.input_dim[0] * self.input_dim[1]
+            base_mask = np.tile(base_mask, spatial_size)
+        else:
+            raise ValueError(f"Unknown mask type: {self.mask_type}")
+
+        return base_mask if layer_index % 2 == 0 else 1 - base_mask
+
     def _create_mask(self, layer_index: int) -> jax.Array:
         """Create mask for coupling layer.
 
@@ -247,27 +272,7 @@ class RealNVP(NormalizingFlow):
         Returns:
             Binary mask array
         """
-        if self.mask_type == "checkerboard":
-            # Alternating 0s and 1s
-            base_mask = jnp.arange(self.total_dim) % 2
-        elif self.mask_type == "channel-wise":
-            if not isinstance(self.input_dim, (tuple, list)) or len(self.input_dim) < 3:
-                raise ValueError(
-                    "Channel-wise masking requires input_dim to be a tuple with "
-                    "at least 3 dimensions (height, width, channels)"
-                )
-            channels = self.input_dim[-1]
-            mask_dim = channels // 2
-            base_mask = jnp.concatenate([jnp.ones(mask_dim), jnp.zeros(channels - mask_dim)])
-
-            # Broadcast to full spatial dimensions
-            spatial_size = self.input_dim[0] * self.input_dim[1]
-            base_mask = jnp.tile(base_mask, spatial_size)
-        else:
-            raise ValueError(f"Unknown mask type: {self.mask_type}")
-
-        # Alternate the mask for each layer
-        return base_mask if layer_index % 2 == 0 else 1 - base_mask
+        return jnp.asarray(self._create_static_mask(layer_index))
 
     def _init_coupling_layers(self, *, rngs: nnx.Rngs | None = None):
         """Initialize coupling layers.
@@ -278,8 +283,8 @@ class RealNVP(NormalizingFlow):
         # Base class initializes flow_layers as regular list
         # Keep it as regular Python list (not nnx.List)
         for i in range(self.num_coupling_layers):
-            # Create mask for this layer
-            mask = self._create_mask(i)
+            # Create static mask for this layer (avoids tracer concretization under eval_shape)
+            mask = self._create_static_mask(i)
 
             # Create layer-specific RNG if provided
             layer_rngs = None
