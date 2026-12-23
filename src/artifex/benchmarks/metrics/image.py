@@ -424,14 +424,17 @@ class LPIPSMetric(MetricBase):
             )
         features_a = self.feature_extractor(images1)
         features_b = self.feature_extractor(images2)
-        total = jnp.zeros((images1.shape[0],), dtype=images1.dtype)
+        total: jax.Array | None = None
         for feat_a, feat_b, linear in zip(
             features_a, features_b, self._calibrax_lpips._layer_weights, strict=True
         ):
             diff = jnp.asarray(feat_a) - jnp.asarray(feat_b)
             weighted = linear(diff)
             reduce_axes = tuple(range(1, weighted.ndim))
-            total = total + jnp.mean(weighted**2, axis=reduce_axes)
+            term = jnp.mean(weighted**2, axis=reduce_axes)
+            total = term if total is None else total + term
+        if total is None:
+            return jnp.zeros((images1.shape[0],), dtype=images1.dtype)
         return total
 
     def validate_inputs(self, real_data: jax.Array, generated_data: jax.Array) -> None:

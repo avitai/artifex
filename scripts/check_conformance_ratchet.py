@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess  # nosec B404
 import sys
 import tempfile
@@ -75,13 +76,17 @@ def _extract_inventory_at_rev(rev: str) -> tuple[dict[str, list[str]], bool]:
             text=True,
         )
         try:
+            sub_env = dict(os.environ)
+            existing_pp = sub_env.get("PYTHONPATH", "")
+            prefix = f"{tmpdir}/src:{tmpdir}"
+            sub_env["PYTHONPATH"] = f"{prefix}:{existing_pp}" if existing_pp else prefix
             proc = subprocess.run(  # nosec B603
                 [sys.executable, "-c", probe],
                 cwd=tmpdir,
                 check=True,
                 capture_output=True,
                 text=True,
-                env={"PYTHONPATH": f"{tmpdir}/src:{tmpdir}", "PATH": ""},
+                env=sub_env,
             )
             payload = json.loads(proc.stdout)
             return payload["inventory"], bool(payload["is_legacy"])

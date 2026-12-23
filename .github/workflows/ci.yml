@@ -87,10 +87,12 @@ jobs:
 
       - name: Conformance ratchet (no new expected failures, skips, or exemptions)
         if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
         shell: bash
         run: |
           set -euo pipefail
-          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
           uv run python scripts/check_conformance_ratchet.py --base FETCH_HEAD
 
   unit_tests:
