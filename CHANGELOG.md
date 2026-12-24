@@ -52,12 +52,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   conformance cases, tests, docs, and examples.
 - `artifex.generative_models.core.layers`: deleted duplicate attention-mask helpers
   `create_causal_mask`, `create_attention_mask`, and `apply_causal_mask` from
-  `core.layers.causal` and `core.layers.__init__`, and deleted the duplicate
-  `create_attention_mask` from `core.layers.transformers` in favor of Flax NNX's boolean mask
-  builders (`nnx.make_causal_mask`, `nnx.make_attention_mask`, and `nnx.combine_masks` with
-  `dtype=jnp.bool_`) (#170). Moved `TransformerEncoderBlock`, `TransformerDecoderBlock`,
-  `TransformerAutoregressiveModel`, and `TextProcessor.create_causal_mask` (now returning
-  `jnp.bool_`) onto Flax NNX boolean masks.
+  `core.layers.causal` and `core.layers.__init__`, deleted `create_attention_mask` from
+  `core.layers.transformers`, and deleted `TextProcessor.create_causal_mask` from
+  `modalities.text.representations` in favor of Flax NNX's boolean mask builders
+  (`nnx.make_causal_mask`, `nnx.make_attention_mask`, and `nnx.combine_masks` with
+  `dtype=jnp.bool_`) (#170). Moved `TransformerEncoderBlock`, `TransformerDecoderBlock`, and
+  `TransformerAutoregressiveModel` onto Flax NNX boolean masks.
 
 ### Changed
 

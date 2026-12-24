@@ -16,11 +16,6 @@ from flax import nnx
 from flax.nnx.nn.attention import dot_product_attention_weights
 from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
-import artifex.generative_models.core.layers as layers_pkg
-from artifex.generative_models.core.layers import (
-    causal as causal_mod,
-    transformers as transformers_mod,
-)
 from artifex.generative_models.core.layers.flash_attention import flash_dot_product_attention
 from artifex.generative_models.core.layers.transformers import (
     create_transformer,
@@ -167,21 +162,11 @@ class TestFeedForwardNetwork:
 
 
 class TestBooleanAttentionMasks:
-    """Tests for Flax NNX boolean attention masks and removal of additive duplicates (#170)."""
-
-    def test_duplicate_additive_mask_helpers_are_removed(self) -> None:
-        """Duplicate mask helpers are removed from core.layers in favor of flax.nnx."""
-        for name in ("create_causal_mask", "create_attention_mask", "apply_causal_mask"):
-            assert not hasattr(causal_mod, name)
-            assert not hasattr(layers_pkg, name)
-        assert not hasattr(transformers_mod, "create_attention_mask")
-        assert hasattr(causal_mod, "shift_right")
+    """Tests for Flax NNX boolean attention masks (#170)."""
 
     @pytest.mark.parametrize("dtype", [jnp.float16, jnp.bfloat16, jnp.float32])
-    def test_combined_causal_and_padding_boolean_mask_matches_nnx_in_float16(
-        self, dtype: jnp.dtype
-    ) -> None:
-        """Combined causal + padding boolean masks stay finite on all-masked rows and match nnx."""
+    def test_combined_causal_and_padding_boolean_mask_matches_nnx(self, dtype: jnp.dtype) -> None:
+        """Combined causal + padding boolean masks stay finite on all-masked rows and match x64."""
         batch, seq_len, num_heads, head_dim = 2, 4, 2, 8
         q = jax.random.normal(jax.random.key(0), (batch, seq_len, num_heads, head_dim), dtype=dtype)
         k = jax.random.normal(jax.random.key(1), (batch, seq_len, num_heads, head_dim), dtype=dtype)
@@ -212,21 +197,17 @@ class TestBooleanAttentionMasks:
             assert float(jnp.max(jnp.abs(weights[0, :, 0, 1:]))) == 0.0
             assert float(jnp.max(jnp.abs(weights[0, :, 1, 2:]))) == 0.0
 
-            # Unmasked query rows match nnx.dot_product_attention within problem-conditioned error.
+            # Unmasked query rows match a true float64 reference within problem-conditioned error.
             with jax.enable_x64(True):
 
                 def _unmasked_ref(qq: jax.Array, kk: jax.Array, vv: jax.Array) -> jax.Array:
                     return nnx.dot_product_attention(qq, kk, vv, mask=combined)[0, :2]
 
-                kappa = float(
-                    mixed_condition_number(
-                        _unmasked_ref,
-                        q.astype(jnp.float64),
-                        k.astype(jnp.float64),
-                        v.astype(jnp.float64),
-                    )
-                )
-                ref64 = ref[0, :2].astype(jnp.float64)
+                q64 = q.astype(jnp.float64)
+                k64 = k.astype(jnp.float64)
+                v64 = v.astype(jnp.float64)
+                kappa = float(mixed_condition_number(_unmasked_ref, q64, k64, v64))
+                ref64 = _unmasked_ref(q64, k64, v64)
             assert_forward_error(
                 out[0, :2],
                 ref64,
@@ -246,19 +227,49 @@ class TestBooleanAttentionMasks:
             assert all(bool(jnp.all(jnp.isfinite(g))) for g in grads)
 
     def test_transformer_blocks_accept_2d_and_3d_masks_under_jit_and_grad(self) -> None:
-        """Encoder and decoder blocks normalize 2D/3D masks via flax.nnx boolean masks."""
+        """Encoder and decoder blocks isolate valid queries from padded tokens under jit/grad."""
         rngs = nnx.Rngs(0)
         enc = TransformerEncoderBlock(hidden_dim=16, num_heads=4, rngs=rngs)
         dec = TransformerDecoderBlock(hidden_dim=16, num_heads=4, rngs=rngs)
+        enc.eval()
+        dec.eval()
         x = jax.random.normal(jax.random.key(3), (2, 4, 16))
         memory = jax.random.normal(jax.random.key(4), (2, 5, 16))
-        pad_2d = jnp.array([[1, 1, 0, 0], [0, 0, 0, 0]], dtype=jnp.int32)
-        cross_3d = jnp.ones((2, 4, 5), dtype=jnp.bool_).at[0, :, 3:].set(False)
+        pad_2d = jnp.array([[1, 1, 0, 0], [1, 1, 1, 0]], dtype=jnp.int32)
+        cross_3d = (
+            jnp.ones((2, 4, 5), dtype=jnp.bool_).at[0, :, 3:].set(False).at[1, :, 4:].set(False)
+        )
+
+        # Perturbing padded tokens must leave valid-position outputs bitwise unchanged.
+        x_perturbed = x.at[0, 2:].set(100.0).at[1, 3:].set(-50.0)
+        memory_perturbed = memory.at[0, 3:].set(100.0).at[1, 4:].set(-50.0)
 
         with jax.debug_nans(True), jax.debug_infs(True):
+            enc_out = nnx.jit(lambda m, inp, msk: m(inp, mask=msk))(enc, x, pad_2d)
+            enc_out_perturbed = nnx.jit(lambda m, inp, msk: m(inp, mask=msk))(
+                enc, x_perturbed, pad_2d
+            )
+            assert bool(jnp.array_equal(enc_out[0, :2], enc_out_perturbed[0, :2]))
+            assert bool(jnp.array_equal(enc_out[1, :3], enc_out_perturbed[1, :3]))
+
+            dec_out = nnx.jit(
+                lambda m, inp, mem, sm, cm: m(
+                    inp, mem, self_attention_mask=sm, cross_attention_mask=cm
+                )
+            )(dec, x, memory, pad_2d, cross_3d)
+            dec_out_perturbed = nnx.jit(
+                lambda m, inp, mem, sm, cm: m(
+                    inp, mem, self_attention_mask=sm, cross_attention_mask=cm
+                )
+            )(dec, x_perturbed, memory_perturbed, pad_2d, cross_3d)
+            assert bool(jnp.array_equal(dec_out[0, :2], dec_out_perturbed[0, :2]))
+            assert bool(jnp.array_equal(dec_out[1, :3], dec_out_perturbed[1, :3]))
+
+            # Include an all-masked row as well to exercise nnx.value_and_grad finiteness.
+            all_masked_2d = jnp.array([[1, 1, 0, 0], [0, 0, 0, 0]], dtype=jnp.int32)
             enc_loss, enc_grads = nnx.jit(
                 nnx.value_and_grad(lambda m, inp, msk: jnp.sum(m(inp, mask=msk)))
-            )(enc, x, pad_2d)
+            )(enc, x, all_masked_2d)
             assert bool(jnp.isfinite(enc_loss))
             assert all(bool(jnp.all(jnp.isfinite(g))) for g in jax.tree.leaves(enc_grads))
 
@@ -268,7 +279,7 @@ class TestBooleanAttentionMasks:
                         m(inp, mem, self_attention_mask=sm, cross_attention_mask=cm)
                     )
                 )
-            )(dec, x, memory, pad_2d, cross_3d)
+            )(dec, x, memory, all_masked_2d, cross_3d)
             assert bool(jnp.isfinite(dec_loss))
             assert all(bool(jnp.all(jnp.isfinite(g))) for g in jax.tree.leaves(dec_grads))
 

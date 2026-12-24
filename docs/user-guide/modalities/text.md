@@ -455,46 +455,26 @@ print(batch)
 
 ### Attention Masks
 
+Build boolean padding and causal masks with Flax NNX (`nnx.make_attention_mask`, `nnx.make_causal_mask`, and `nnx.combine_masks`) so attention applies the masking floor once:
+
 ```python
-def create_attention_mask(tokens: jax.Array, pad_token_id: int = 0):
-    """Create attention mask for padded sequences.
+import jax.numpy as jnp
+from flax import nnx
 
-    Args:
-        tokens: Token sequence with padding
-        pad_token_id: Padding token ID
+tokens = jnp.array([[2, 100, 200, 300, 3, 0, 0, 0]])
+valid = tokens != 0
 
-    Returns:
-        Attention mask (1 for real tokens, 0 for padding)
-    """
-    return (tokens != pad_token_id).astype(jnp.int32)
+# Padding mask: shape (1, 1, 8, 8), dtype bool
+pad_mask = nnx.make_attention_mask(
+    valid, valid, pairwise_fn=jnp.logical_and, dtype=jnp.bool_
+)
 
-def create_causal_mask(seq_length: int):
-    """Create causal mask for autoregressive generation.
+# Causal mask for autoregressive generation: shape (1, 1, 8, 8), dtype bool
+causal_mask = nnx.make_causal_mask(valid, dtype=jnp.bool_)
 
-    Args:
-        seq_length: Sequence length
-
-    Returns:
-        Causal mask (seq_length, seq_length)
-    """
-    mask = jnp.tril(jnp.ones((seq_length, seq_length)))
-    return mask
-
-# Usage
-tokens = jnp.array([2, 100, 200, 300, 3, 0, 0, 0])
-
-# Padding mask
-pad_mask = create_attention_mask(tokens, pad_token_id=0)
-print(pad_mask)  # [1 1 1 1 1 0 0 0]
-
-# Causal mask for generation
-causal_mask = create_causal_mask(8)
-print(causal_mask)
-# [[1 0 0 0 0 0 0 0]
-#  [1 1 0 0 0 0 0 0]
-#  [1 1 1 0 0 0 0 0]
-#  ...
-#  [1 1 1 1 1 1 1 1]]
+# Combine causal and padding masks via logical AND
+combined_mask = nnx.combine_masks(causal_mask, pad_mask, dtype=jnp.bool_)
+print(combined_mask.shape, combined_mask.dtype)  # (1, 1, 8, 8) bool
 ```
 
 ## Positional Embeddings
