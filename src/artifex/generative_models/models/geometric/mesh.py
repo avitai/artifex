@@ -5,12 +5,93 @@ from typing import Any
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from flax import nnx
 
 from artifex.generative_models.core.configuration.geometric_config import (
     MeshConfig,
 )
 from artifex.generative_models.models.geometric.base import GeometricModel
+
+
+def _create_icosphere(level: int) -> tuple[np.ndarray, np.ndarray]:
+    """Build a unit subdivided icosphere ``(vertices, faces)`` in NumPy.
+
+    Follows the standard regular-icosahedron midpoint subdivision (as in
+    ``pytorch3d.utils.ico_sphere``): ``10 * 4**level + 2`` unit-norm vertices and
+    ``20 * 4**level`` outward-oriented triangular faces forming a closed manifold.
+    """
+    phi = (1.0 + math.sqrt(5.0)) / 2.0
+    base_verts = np.array(
+        [
+            [-1.0, phi, 0.0],
+            [1.0, phi, 0.0],
+            [-1.0, -phi, 0.0],
+            [1.0, -phi, 0.0],
+            [0.0, -1.0, phi],
+            [0.0, 1.0, phi],
+            [0.0, -1.0, -phi],
+            [0.0, 1.0, -phi],
+            [phi, 0.0, -1.0],
+            [phi, 0.0, 1.0],
+            [-phi, 0.0, -1.0],
+            [-phi, 0.0, 1.0],
+        ],
+        dtype=np.float64,
+    )
+    base_verts /= np.linalg.norm(base_verts, axis=-1, keepdims=True)
+    verts_list: list[np.ndarray] = [v for v in base_verts]
+    faces: list[tuple[int, int, int]] = [
+        (0, 11, 5),
+        (0, 5, 1),
+        (0, 1, 7),
+        (0, 7, 10),
+        (0, 10, 11),
+        (1, 5, 9),
+        (5, 11, 4),
+        (11, 10, 2),
+        (10, 7, 6),
+        (7, 1, 8),
+        (3, 9, 4),
+        (3, 4, 2),
+        (3, 2, 6),
+        (3, 6, 8),
+        (3, 8, 9),
+        (4, 9, 5),
+        (2, 4, 11),
+        (6, 2, 10),
+        (8, 6, 7),
+        (9, 8, 1),
+    ]
+
+    for _ in range(level):
+        midpoint_cache: dict[tuple[int, int], int] = {}
+
+        def _midpoint(i: int, j: int, cache: dict[tuple[int, int], int] = midpoint_cache) -> int:
+            edge = (i, j) if i < j else (j, i)
+            idx = cache.get(edge)
+            if idx is None:
+                mid = verts_list[edge[0]] + verts_list[edge[1]]
+                mid = mid / np.linalg.norm(mid)
+                idx = len(verts_list)
+                verts_list.append(mid)
+                cache[edge] = idx
+            return idx
+
+        next_faces: list[tuple[int, int, int]] = []
+        for a, b, c in faces:
+            ab = _midpoint(a, b)
+            bc = _midpoint(b, c)
+            ca = _midpoint(c, a)
+            next_faces.append((a, ab, ca))
+            next_faces.append((b, bc, ab))
+            next_faces.append((c, ca, bc))
+            next_faces.append((ab, bc, ca))
+        faces = next_faces
+
+    vertices_arr = np.asarray(verts_list, dtype=np.float32)
+    faces_arr = np.asarray(faces, dtype=np.int32)
+    return vertices_arr, faces_arr
 
 
 class SiLU(nnx.Module):
@@ -56,6 +137,7 @@ class MeshModel(GeometricModel):
         # Model parameters from dataclass config
         network = config.network
         self.embed_dim = network.embed_dim
+        self.subdivision_level = config.subdivision_level
         self.num_vertices = config.num_vertices
         hidden_dims = list(network.hidden_dims)
 
@@ -82,61 +164,10 @@ class MeshModel(GeometricModel):
 
         self.vertex_mlp = nnx.Sequential(*layers)
 
-        # Default to a simple sphere template
-        self.template_vertices = self._create_sphere_template(self.num_vertices)
-        self.faces = self._create_sphere_faces(self.num_vertices)
-
-    def _create_sphere_template(self, num_vertices: int) -> jax.Array:
-        """Create a sphere template with the given number of vertices.
-
-        Args:
-            num_vertices: Number of vertices
-
-        Returns:
-            Array of vertex coordinates with shape [num_vertices, 3]
-        """
-        # Placeholder for a simple sphere generation
-        # In a real implementation, this would use a proper algorithm
-        # to distribute points evenly on a sphere
-        grid_n = math.isqrt(num_vertices)
-        phi = jnp.linspace(0, jnp.pi, grid_n)
-        theta = jnp.linspace(0, 2 * jnp.pi, grid_n)
-        phi, theta = jnp.meshgrid(phi, theta)
-
-        x = jnp.sin(phi) * jnp.cos(theta)
-        y = jnp.sin(phi) * jnp.sin(theta)
-        z = jnp.cos(phi)
-
-        vertices = jnp.stack([x.flatten(), y.flatten(), z.flatten()], axis=-1)
-        # Pad or truncate to the right number of vertices
-        if vertices.shape[0] < num_vertices:
-            pad = num_vertices - vertices.shape[0]
-            vertices = jnp.pad(vertices, ((0, pad), (0, 0)))
-        else:
-            vertices = vertices[:num_vertices]
-
-        return vertices
-
-    def _create_sphere_faces(self, num_vertices: int) -> jax.Array:
-        """Create faces for a sphere template.
-
-        Args:
-            num_vertices: Number of vertices
-
-        Returns:
-            Array of face indices with shape [derived_num_faces, 3]
-        """
-        # Very simplified face generation
-        # This is just a placeholder; real implementation would be more complex
-        n = math.isqrt(num_vertices)
-        faces = []
-        for i in range(n - 1):
-            for j in range(n - 1):
-                idx = i * n + j
-                faces.append([idx, idx + 1, idx + n])
-                faces.append([idx + 1, idx + n + 1, idx + n])
-
-        return jnp.array(faces)
+        # Build the unit icosphere template in NumPy at construction and store as constants
+        template_vertices, template_faces = _create_icosphere(self.subdivision_level)
+        self.template_vertices = jnp.asarray(template_vertices)
+        self.faces = jnp.asarray(template_faces)
 
     def __call__(
         self,

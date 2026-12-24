@@ -9,6 +9,6 @@ network:
   num_heads: 8
   num_layers: 4
   edge_features_dim: 64
-num_vertices: 512
+subdivision_level: 3
 vertex_dim: 3
 dropout_rate: 0.1

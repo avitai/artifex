@@ -154,9 +154,9 @@ Meshes are connected vertex structures with explicit topology, ideal for:
 
 Key parameters:
 
-- `num_vertices`: Number of mesh vertices
+- `subdivision_level`: Icosphere subdivision level (`10 * 4**level + 2` vertices)
 - `edge_features_dim`: Size of learned edge features in the mesh network
-- retained topology is derived from the sphere template plus the chosen vertex budget
+- retained topology is derived from the subdivided unit icosphere template
 - runtime training uses vertex reconstruction; richer mesh losses stay as standalone primitives
 """
 
@@ -179,7 +179,7 @@ def run_mesh_demo(rngs: nnx.Rngs) -> None:
     mesh_config = MeshConfig(
         name="demo_mesh",
         network=mesh_network_config,
-        num_vertices=512,
+        subdivision_level=3,
         dropout_rate=0.1,
     )
     mesh_model = create_model(mesh_config, rngs=rngs)

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- `artifex.generative_models.core.configuration.geometric_config.MeshConfig` and
+  `artifex.generative_models.models.geometric.mesh.MeshModel`: replaced the zero-padded
+  latitude-longitude sphere placeholder and `num_vertices` config field with a closed,
+  unit-norm subdivided icosphere template parameterized by `subdivision_level: int = 3`
+  (`10 * 4**level + 2` vertices and `20 * 4**level` outward-oriented triangular faces,
+  matching `pytorch3d.utils.ico_sphere`) built in NumPy at construction, with read-only
+  derived `num_vertices` (#145).
+
 ### Changed
 
 - `docs/user-guide/models`: moved the six-model KL weight and posterior collapse study from

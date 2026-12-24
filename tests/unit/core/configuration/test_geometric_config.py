@@ -101,7 +101,7 @@ class TestGeometricConfigTruthfulness:
                         "num_layers": 1,
                         "edge_features_dim": 8,
                     },
-                    "num_vertices": 32,
+                    "subdivision_level": 1,
                     "num_faces": 64,
                 }
             )

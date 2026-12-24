@@ -152,7 +152,7 @@ def cases() -> dict[str, Case]:
         network=MeshNetworkConfig(
             name="mesh", hidden_dims=(8,), activation="silu", embed_dim=latent
         ),
-        num_vertices=16,
+        subdivision_level=0,
     )
     voxel_config = VoxelConfig(
         name="voxel",
