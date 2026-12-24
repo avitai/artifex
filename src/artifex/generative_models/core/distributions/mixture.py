@@ -8,9 +8,11 @@ import distrax
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.control_flow.errors import error_if
 from substrax.rng import SAMPLE_STREAM, stream_key
 
 from .base import Distribution
+from .discrete import _probs_to_categorical_logits
 
 
 class MixtureOfGaussians(Distribution):
@@ -48,13 +50,18 @@ class MixtureOfGaussians(Distribution):
         # Infer number of components from locs
         self.num_components = locs.shape[-2]
 
-        # Store unconstrained mixture logits so gradient steps keep weights on the simplex.
+        # Store unconstrained finite mixture logits so gradient steps stay on the simplex.
         if weights is None:
             logits = jnp.zeros(locs.shape[:-1], dtype=self.locs[...].dtype)
         else:
             weights_arr = jnp.asarray(weights, dtype=self.locs[...].dtype)
+            weights_arr = error_if(
+                weights_arr,
+                jnp.any(~(weights_arr > 0.0) | ~jnp.isfinite(weights_arr)),
+                "MixtureOfGaussians weights must be strictly positive and finite.",
+            )
             normalized_weights = weights_arr / jnp.sum(weights_arr, axis=-1, keepdims=True)
-            logits = jnp.log(normalized_weights)
+            logits = _probs_to_categorical_logits(normalized_weights)
         self.logits = nnx.Param(logits)
 
     @property
