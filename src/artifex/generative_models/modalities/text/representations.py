@@ -31,8 +31,8 @@ class TextProcessor(nnx.Module):
             rngs: Random number generators
         """
         super().__init__()
+        del rngs
         self.config = config
-        self.rngs = rngs
 
         # Extract text-specific parameters from config metadata
         text_params = resolve_text_params(self.config)
@@ -148,8 +148,8 @@ class TokenizationProcessor(nnx.Module):
             rngs: Random number generators
         """
         super().__init__()
+        del rngs
         self.config = config
-        self.rngs = rngs
 
         # Extract text-specific parameters from config metadata
         text_params = resolve_text_params(self.config)

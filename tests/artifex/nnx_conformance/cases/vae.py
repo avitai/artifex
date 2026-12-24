@@ -3,12 +3,8 @@
 from __future__ import annotations
 
 import jax
-from substrax.testing.nnx_conformance import Case
+from substrax.testing.nnx_conformance import Case, CaseExpectations
 
-from tests.artifex.nnx_conformance.cases.expectations import (
-    eval_draws_stored_rngs,
-    stored_rngs_view,
-)
 from tests.artifex.nnx_conformance.cases.inputs import BATCH, labels, normal
 
 
@@ -149,13 +145,11 @@ def cases() -> dict[str, Case]:
             build=lambda r: base.VAE(_vae_config(VAEConfig), rngs=r),
             inputs=normal(_VAE_FEATURES),
             has_batch_stats=True,
-            expectations=eval_draws_stored_rngs(),
         ),
         f"{_VAE}.beta_vae.BetaVAE": Case(
             build=lambda r: beta_vae.BetaVAE(_vae_config(BetaVAEConfig, beta_default=2.0), rngs=r),
             inputs=normal(_VAE_FEATURES),
             has_batch_stats=True,
-            expectations=eval_draws_stored_rngs(),
         ),
         f"{_VAE}.beta_vae.BetaVAEWithCapacity": Case(
             build=lambda r: beta_vae.BetaVAEWithCapacity(
@@ -163,7 +157,6 @@ def cases() -> dict[str, Case]:
             ),
             inputs=normal(_VAE_FEATURES),
             has_batch_stats=True,
-            expectations=eval_draws_stored_rngs(),
         ),
         f"{_VAE}.conditional.ConditionalVAE": Case(
             build=lambda r: conditional.ConditionalVAE(
@@ -175,7 +168,6 @@ def cases() -> dict[str, Case]:
             inputs=_features_and_labels,
             call=lambda module, x, labels: module(x, y=labels),
             has_batch_stats=True,
-            expectations=eval_draws_stored_rngs(),
         ),
         f"{_VAE}.vq_vae.VQVAE": Case(
             build=lambda r: vq_vae.VQVAE(
@@ -186,7 +178,7 @@ def cases() -> dict[str, Case]:
             has_batch_stats=True,
             # Its outputs include batch means: the codebook and commitment losses, perplexity.
             is_rowwise=False,
-            expectations=stored_rngs_view(
+            expectations=CaseExpectations(
                 not_applicable={
                     "gradient_matches_finite_differences": (
                         "the straight-through estimator (van den Oord et al. 2017, sec. 3.2) and"

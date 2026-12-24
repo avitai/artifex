@@ -491,7 +491,7 @@ print(f"     Std: {jnp.std(latent):.4f} (should be near 1 for standard normal)")
 print()  # noqa: T201
 print("🎨 Generating new samples from prior...")  # noqa: T201
 n_samples = 5
-generated = model.generate(n_samples=n_samples)  # VAE uses internal rngs
+generated = model.generate(n_samples=n_samples, rngs=nnx.Rngs(sample=1))
 print(f"  ✅ Generated shape: {generated.shape}")  # noqa: T201
 print(f"  📊 Generated pixels range: [{jnp.min(generated):.3f}, {jnp.max(generated):.3f}]")  # noqa: T201
 

@@ -234,16 +234,16 @@ class TestConditionalVAE:
         # Number of samples
         n_samples = 3
 
-        # Test sample with one-hot condition (uses self.rngs internally)
-        samples1 = cvae.sample(n_samples, y=y_onehot[:1])
+        # Test sample with one-hot condition
+        samples1 = cvae.sample(n_samples, y=y_onehot[:1], rngs=rngs)
         assert samples1.shape == (n_samples, x.shape[1])
 
         # Test sample with integer condition
-        samples2 = cvae.sample(n_samples, y=y_int[:1])
+        samples2 = cvae.sample(n_samples, y=y_int[:1], rngs=rngs)
         assert samples2.shape == (n_samples, x.shape[1])
 
         # Test with no condition
-        samples3 = cvae.sample(n_samples)
+        samples3 = cvae.sample(n_samples, rngs=rngs)
         assert samples3.shape == (n_samples, x.shape[1])
 
     def test_different_condition_types(self, rngs, cvae_components):
@@ -393,7 +393,7 @@ class TestConditionalVAEImageInput:
         # Single condition to broadcast
         y = jnp.array([5], dtype=jnp.int32)
 
-        samples = cvae.sample(n_samples, y=y)
+        samples = cvae.sample(n_samples, y=y, rngs=rngs)
 
         # Should generate n_samples images
         assert samples.shape[0] == n_samples
@@ -481,11 +481,11 @@ class TestConditionalVAEJITCompatibility:
 
         # Mark n_samples as static for JIT compatibility
         @nnx.jit(static_argnums=(1,))
-        def sample_fn(model, n_samples, y):
-            return model.sample(n_samples, y=y)
+        def sample_fn(model, n_samples, y, sample_rngs):
+            return model.sample(n_samples, y=y, rngs=sample_rngs)
 
         n_samples = 3
-        samples = sample_fn(cvae, n_samples, y_onehot[:1])
+        samples = sample_fn(cvae, n_samples, y_onehot[:1], nnx.Rngs(sample=42))
 
         # Check shape
         assert samples.shape == (n_samples, x.shape[1])

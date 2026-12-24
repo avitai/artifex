@@ -20,6 +20,24 @@ from artifex.generative_models.core.layers._utils import (
 PyTree = Any
 
 
+def require_rngs(rngs: nnx.Rngs | None, method_name: str) -> nnx.Rngs:
+    """Return call-time ``rngs`` or raise ``ValueError`` when omitted.
+
+    Args:
+        rngs: Caller-provided ``nnx.Rngs`` instance or ``None``.
+        method_name: Fully qualified method name included in the error message.
+
+    Returns:
+        The provided ``nnx.Rngs`` instance.
+
+    Raises:
+        ValueError: If ``rngs`` is ``None``.
+    """
+    if rngs is None:
+        raise ValueError(f"{method_name} requires call-time rngs (pass rngs=nnx.Rngs(...)).")
+    return rngs
+
+
 class GenerativeModule(nnx.Module):
     """Base class for all generative model components."""
 
@@ -86,14 +104,13 @@ class GenerativeModel(GenerativeModule):
             rngs=rngs,
             precision=precision,
         )
-        self.rngs = rngs
 
     def __call__(self, x: PyTree, *args, **kwargs) -> dict[str, Any]:
         """Forward pass through the model.
 
         Note: Use model.train() for training mode and model.eval() for evaluation mode.
         Do not pass explicit training flags - NNX manages mode automatically.
-        Uses stored self.rngs for any random operations (RNG automatically advances).
+        Pass call-time ``rngs`` for any stochastic operations.
 
         Args:
             x: Input data.
@@ -121,7 +138,7 @@ class GenerativeModel(GenerativeModule):
     def generate(self, n_samples: int = 1, **kwargs) -> PyTree:
         """Generate samples from the model.
 
-        Note: Uses stored self.rngs for sampling. RNG automatically advances each call.
+        Note: Pass call-time ``rngs`` for sampling.
 
         Args:
             n_samples: Number of samples to generate.
@@ -145,7 +162,7 @@ class GenerativeModel(GenerativeModule):
     ) -> dict[str, Any]:
         """Compute a model-owned objective when the family has one.
 
-        Note: Uses stored self.rngs for any stochastic operations. RNG automatically advances.
+        Note: Pass call-time ``rngs`` for any stochastic operations.
 
         Args:
             batch: Batch of training data. Can be:
@@ -171,7 +188,7 @@ class GenerativeModel(GenerativeModule):
     def encode(self, x: PyTree, **kwargs) -> PyTree:
         """Encode input to latent representation (for VAEs, flow models).
 
-        Note: Uses stored self.rngs for any stochastic operations. RNG automatically advances.
+        Note: Pass call-time ``rngs`` for any stochastic operations.
 
         Args:
             x: Input data to encode.
@@ -188,7 +205,7 @@ class GenerativeModel(GenerativeModule):
     def decode(self, z: PyTree, **kwargs) -> PyTree:
         """Decode latent representation to data space (for VAEs, flow models).
 
-        Note: Uses stored self.rngs for any stochastic operations. RNG automatically advances.
+        Note: Pass call-time ``rngs`` for any stochastic operations.
 
         Args:
             z: Latent representation to decode.
@@ -205,7 +222,7 @@ class GenerativeModel(GenerativeModule):
     def log_prob(self, x: PyTree, **kwargs) -> jax.Array:
         """Compute log probability of data (for flow models, VAEs).
 
-        Note: Uses stored self.rngs for any stochastic operations. RNG automatically advances.
+        Note: Pass call-time ``rngs`` for any stochastic operations.
 
         Args:
             x: Input data.
@@ -240,7 +257,7 @@ class GenerativeModel(GenerativeModule):
     def interpolate(self, x1: PyTree, x2: PyTree, alpha: float, **kwargs) -> PyTree:
         """Interpolate between two data points (when supported).
 
-        Note: Uses stored self.rngs for any stochastic operations. RNG automatically advances.
+        Note: Pass call-time ``rngs`` for any stochastic operations.
 
         Args:
             x1: First data point.
@@ -259,7 +276,7 @@ class GenerativeModel(GenerativeModule):
     def reconstruct(self, x: PyTree, **kwargs) -> PyTree:
         """Reconstruct input through encode-decode cycle (for VAEs, autoencoders).
 
-        Note: Uses stored self.rngs for any stochastic operations. RNG automatically advances.
+        Note: Pass call-time ``rngs`` for any stochastic operations.
 
         Args:
             x: Input data to reconstruct.

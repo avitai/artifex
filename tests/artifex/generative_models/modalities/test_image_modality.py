@@ -184,7 +184,7 @@ class TestImageModality:
 
         assert modality.name == "image"
         assert modality.config == config
-        assert hasattr(modality, "rngs")
+        assert not hasattr(modality, "rngs")
 
     def test_initialization_without_config(self):
         """Test ImageModality initialization without config."""
@@ -306,7 +306,7 @@ class TestImageHelperSurface:
         processor = AugmentationProcessor(config=config, rngs=rngs)
         images = jnp.ones((2, 32, 32, 3), dtype=jnp.float32) * 0.5
 
-        augmented = processor.augment_batch(images)
+        augmented = processor.augment_batch(images, rngs=rngs)
 
         assert augmented.shape == images.shape
         assert jnp.isfinite(augmented).all()
@@ -511,7 +511,7 @@ class TestEndToEndIntegration:
         assert log_var.shape == (4, 64)
 
         # Test decoding
-        z = model.reparameterize(mean, log_var)
+        z = model.reparameterize(mean, log_var, rngs=rngs)
         reconstructed = model.decode(z)
 
         assert reconstructed.shape == test_images.shape

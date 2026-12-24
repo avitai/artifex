@@ -119,6 +119,17 @@ class TestVAE:
         assert vae.encoder is not None
         assert vae.decoder is not None
 
+    def test_vae_eval_mode_is_deterministic_and_stores_no_rngs(self, vae_config):
+        """VAE stores no self.rngs and produces bitwise-identical outputs in .eval()."""
+        model = VAE(vae_config, rngs=nnx.Rngs(0))
+        assert not hasattr(model, "rngs")
+        model.eval()
+        x = jnp.ones((4, 100), dtype=jnp.float32)
+        out1 = model(x)
+        out2 = model(x)
+        assert bool(jnp.array_equal(out1["reconstructed"], out2["reconstructed"]))
+        assert bool(jnp.array_equal(out1["z"], out1["mean"]))
+
     def test_encode(self, rngs, vae_components):
         """Test VAE encode method."""
         config = vae_components["config"]
@@ -167,7 +178,7 @@ class TestVAE:
         log_var = jnp.zeros((x.shape[0], latent_dim))
 
         # Test reparameterize method
-        z = vae.reparameterize(mean, log_var)
+        z = vae.reparameterize(mean, log_var, rngs=rngs)
 
         # Check shape
         assert z.shape == (x.shape[0], latent_dim)
@@ -185,13 +196,13 @@ class TestVAE:
         large_log_var = jnp.ones((2, latent_dim)) * 100.0
 
         # This should not produce NaN or Inf due to clipping
-        z = vae.reparameterize(mean, large_log_var)
+        z = vae.reparameterize(mean, large_log_var, rngs=rngs)
         assert not jnp.any(jnp.isnan(z))
         assert not jnp.any(jnp.isinf(z))
 
         # Test with very small log_var values
         small_log_var = jnp.ones((2, latent_dim)) * -100.0
-        z = vae.reparameterize(mean, small_log_var)
+        z = vae.reparameterize(mean, small_log_var, rngs=rngs)
         assert not jnp.any(jnp.isnan(z))
         assert not jnp.any(jnp.isinf(z))
 
@@ -291,14 +302,14 @@ class TestVAE:
 
         # Test sample method
         n_samples = 5
-        samples = vae.sample(n_samples)
+        samples = vae.sample(n_samples, rngs=rngs)
 
         # Check shape
         assert samples.shape == (n_samples, x.shape[1])
 
         # Test with temperature parameter
-        hot_samples = vae.sample(n_samples, temperature=2.0)
-        cold_samples = vae.sample(n_samples, temperature=0.1)
+        hot_samples = vae.sample(n_samples, temperature=2.0, rngs=rngs)
+        cold_samples = vae.sample(n_samples, temperature=0.1, rngs=rngs)
 
         # Higher temperature should generally result in more varied samples
         assert jnp.std(hot_samples) > jnp.std(cold_samples)
@@ -312,7 +323,7 @@ class TestVAE:
         vae = VAE(config=config, rngs=rngs)
 
         # Test regular reconstruct
-        reconstructed = vae.reconstruct(x)
+        reconstructed = vae.reconstruct(x, rngs=rngs)
         assert reconstructed.shape == x.shape
 
         # Test deterministic reconstruct
@@ -325,8 +336,8 @@ class TestVAE:
         assert jnp.allclose(det1, det2)
 
         # Non-deterministic reconstructions should generally be different
-        nondet1 = vae.reconstruct(x, deterministic=False)
-        nondet2 = vae.reconstruct(x, deterministic=False)
+        nondet1 = vae.reconstruct(x, deterministic=False, rngs=rngs)
+        nondet2 = vae.reconstruct(x, deterministic=False, rngs=rngs)
         assert not jnp.allclose(nondet1, nondet2)
 
     def test_generate(self, rngs, vae_components):
@@ -581,7 +592,7 @@ class TestCNNVAE:
         """Test sampling from 3-layer CNN VAE."""
         vae = VAE(config=cnn_vae_config_3layer, rngs=rngs)
 
-        samples = vae.sample(n_samples=4)
+        samples = vae.sample(n_samples=4, rngs=rngs)
 
         assert samples.shape == (4, 28, 28, 1)
         assert jnp.isfinite(samples).all()
@@ -684,10 +695,10 @@ class TestVAEJITCompatibility:
         log_var = jnp.zeros((x.shape[0], latent_dim))
 
         @nnx.jit
-        def reparameterize_fn(model, mean, log_var):
-            return model.reparameterize(mean, log_var)
+        def reparameterize_fn(model, mean, log_var, sample_rngs):
+            return model.reparameterize(mean, log_var, rngs=sample_rngs)
 
-        z = reparameterize_fn(vae, mean, log_var)
+        z = reparameterize_fn(vae, mean, log_var, nnx.Rngs(sample=42))
 
         # Check shape
         assert z.shape == (x.shape[0], latent_dim)
@@ -702,11 +713,11 @@ class TestVAEJITCompatibility:
         vae = VAE(config=config, rngs=rngs)
 
         @nnx.jit(static_argnums=(1,))
-        def sample_fn(model, n_samples):
-            return model.sample(n_samples)
+        def sample_fn(model, n_samples, sample_rngs):
+            return model.sample(n_samples, rngs=sample_rngs)
 
         n_samples = 5
-        samples = sample_fn(vae, n_samples)
+        samples = sample_fn(vae, n_samples, nnx.Rngs(sample=42))
 
         # Check shape
         assert samples.shape == (n_samples, x.shape[1])
@@ -788,10 +799,10 @@ class TestVAEJITCompatibility:
         vae = VAE(config=config, rngs=rngs)
 
         @nnx.jit
-        def reconstruct_fn(model, x):
-            return model.reconstruct(x)
+        def reconstruct_fn(model, x, sample_rngs):
+            return model.reconstruct(x, rngs=sample_rngs)
 
-        reconstructed = reconstruct_fn(vae, x)
+        reconstructed = reconstruct_fn(vae, x, nnx.Rngs(sample=42))
 
         # Check shape
         assert reconstructed.shape == x.shape
@@ -843,3 +854,55 @@ class TestVAEJITCompatibility:
         assert jnp.isfinite(loss)
         assert outputs["reconstructed"].shape == x.shape
         assert jnp.isfinite(outputs["reconstructed"]).all()
+
+    def test_vae_transforms_and_seeded_training_trajectory(self, vae_components):
+        """VAE composes under jit/vmap/grad/eval_shape/view and reproduces seeded loss."""
+        config = vae_components["config"]
+        x = vae_components["x"]
+
+        abstract_model = nnx.eval_shape(lambda: VAE(config=config, rngs=nnx.Rngs(0)))
+        assert not hasattr(abstract_model, "rngs")
+
+        model = VAE(config=config, rngs=nnx.Rngs(0))
+        eval_view = nnx.view(
+            model, deterministic=True, use_running_average=True, raise_if_not_found=False
+        )
+        assert eval_view.deterministic is True
+        model.eval()
+        assert bool(
+            jnp.array_equal(
+                eval_view(x, rngs=nnx.Rngs(sample=99))["reconstructed"],
+                model(x)["reconstructed"],
+            )
+        )
+
+        @nnx.vmap(in_axes=(None, 0))
+        def vmapped_eval(m, batch_slice):
+            return m(batch_slice[None, ...])["reconstructed"][0]
+
+        vmap_out = vmapped_eval(model, x)
+        assert vmap_out.shape == x.shape
+        assert jnp.all(jnp.isfinite(vmap_out))
+
+        def run_trajectory(seed: int) -> list[jax.Array]:
+            m = VAE(config=config, rngs=nnx.Rngs(0))
+            m.train()
+            step_rngs = nnx.Rngs(sample=seed)
+
+            @nnx.jit
+            def step(mod: VAE, inp: jax.Array, r: nnx.Rngs) -> jax.Array:
+                def loss_fn(inner: VAE, call_rngs: nnx.Rngs) -> jax.Array:
+                    out = inner(inp, rngs=call_rngs)
+                    return inner.loss_fn(inp, out)["total_loss"]
+
+                loss_val, grads = nnx.value_and_grad(loss_fn)(mod, r)
+                params = nnx.state(mod, nnx.Param)
+                nnx.update(mod, jax.tree.map(lambda p, g: p - 1e-3 * g, params, grads))
+                return loss_val
+
+            return [step(m, x, step_rngs) for _ in range(3)]
+
+        traj_a = run_trajectory(seed=140)
+        traj_b = run_trajectory(seed=140)
+        for la, lb in zip(traj_a, traj_b, strict=True):
+            assert bool(jnp.array_equal(la, lb))

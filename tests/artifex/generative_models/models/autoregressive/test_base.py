@@ -91,7 +91,7 @@ class TestAutoregressiveModel:
         assert model.vocab_size == model_config["vocab_size"]
         assert model.sequence_length == model_config["sequence_length"]
         assert model.hidden_size == model_config["hidden_size"]
-        assert hasattr(model, "rngs")
+        assert not hasattr(model, "rngs")
 
     def test_forward_pass(self, model, batch_data):
         """Test forward pass."""
@@ -176,13 +176,9 @@ class TestAutoregressiveModel:
         assert jnp.all(sequences < model.vocab_size)
 
     def test_generate_without_rngs(self, model):
-        """Test generation without providing rngs."""
-        n_samples = 1
-        sequences = model.generate(n_samples=n_samples)
-
-        assert sequences.shape == (n_samples, model.sequence_length)
-        assert jnp.all(sequences >= 0)
-        assert jnp.all(sequences < model.vocab_size)
+        """Test generation without call-time rngs raises ValueError."""
+        with pytest.raises(ValueError, match="requires call-time rngs"):
+            model.generate(n_samples=1)
 
     def test_compute_loss_basic(self, model, batch_data):
         """Test basic loss computation."""

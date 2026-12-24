@@ -202,7 +202,6 @@ class StableDiffusionPipeline(nnx.Module):
         super().__init__()
 
         self.config = config
-        self.rngs = rngs
 
         # Compose StableDiffusionModel (DRY - avoid duplicating model code)
         self.model = StableDiffusionModel(config, rngs=rngs)
@@ -374,13 +373,19 @@ class StableDiffusionPipeline(nnx.Module):
 
         return images
 
-    def train_step(self, batch: dict[str, jax.Array]) -> dict[str, jax.Array]:
+    def train_step(
+        self,
+        batch: dict[str, jax.Array],
+        *,
+        rngs: nnx.Rngs | None = None,
+    ) -> dict[str, jax.Array]:
         """Perform a single training step.
 
         Delegates to the underlying model's train_step.
 
         Args:
             batch: Batch containing "images" and "token_ids"
+            rngs: Call-time random number generators
 
         Returns:
             Dictionary containing loss and other metrics
@@ -389,6 +394,7 @@ class StableDiffusionPipeline(nnx.Module):
         return self.model.train_step(
             images=batch["images"],
             text_tokens=batch["token_ids"],
+            rngs=rngs,
         )
 
     def train(self):

@@ -13,7 +13,9 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import stream_key
 
+from artifex.generative_models.core.base import require_rngs
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import StableDiffusionConfig
 from artifex.generative_models.models.backbones.unet_cross_attention import UNet2DCondition
@@ -73,7 +75,6 @@ class StableDiffusionModel(nnx.Module):
         super().__init__()
 
         self.config = config
-        self.rngs = rngs
 
         # Extract configuration
         self.text_embedding_dim = config.text_embedding_dim
@@ -215,6 +216,8 @@ class StableDiffusionModel(nnx.Module):
         x: jax.Array,
         t: jax.Array,
         noise: jax.Array | None = None,
+        *,
+        rngs: nnx.Rngs | None = None,
     ) -> tuple[jax.Array, jax.Array]:
         """Add noise to samples according to diffusion schedule.
 
@@ -222,12 +225,16 @@ class StableDiffusionModel(nnx.Module):
             x: Clean samples
             t: Timestep indices
             noise: Optional pre-generated noise
+            rngs: Call-time random number generators (required when ``noise`` is None)
 
         Returns:
             Tuple of (noisy_samples, noise)
         """
         if noise is None:
-            noise = jax.random.normal(self.rngs.noise(), x.shape)
+            noise_key = stream_key(
+                require_rngs(rngs, "StableDiffusionModel.forward_diffusion"), "noise"
+            )
+            noise = jax.random.normal(noise_key, x.shape)
 
         # Get schedule values
         sqrt_alpha = expand_dims_to_match(self.sqrt_alphas_cumprod[t], x.ndim)
@@ -271,26 +278,30 @@ class StableDiffusionModel(nnx.Module):
         self,
         images: jax.Array,
         text_tokens: jax.Array,
+        *,
+        rngs: nnx.Rngs | None = None,
     ) -> dict[str, jax.Array]:
         """Single training step.
 
         Args:
             images: Training images [batch_size, height, width, channels]
             text_tokens: Text token IDs [batch_size, seq_len]
+            rngs: Call-time random number generators
 
         Returns:
             Dictionary containing canonical loss terms.
         """
         batch_size = images.shape[0]
+        active_rngs = require_rngs(rngs, "StableDiffusionModel.train_step")
 
         # Encode images to latent space
         mean, _ = self.encode_image(images)
         latents = mean * self.latent_scale_factor
 
         # Sample noise and timesteps
-        noise = jax.random.normal(self.rngs.noise(), latents.shape)
+        noise = jax.random.normal(stream_key(active_rngs, "noise"), latents.shape)
         timesteps = jax.random.randint(
-            self.rngs.timestep(),
+            stream_key(active_rngs, "timestep"),
             (batch_size,),
             0,
             self.noise_steps,

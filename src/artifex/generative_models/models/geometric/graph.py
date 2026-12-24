@@ -12,6 +12,7 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 
+from artifex.generative_models.core.base import require_rngs
 from artifex.generative_models.core.configuration.geometric_config import (
     GraphConfig,
 )
@@ -300,23 +301,12 @@ class GraphModel(GeometricModel):
         Returns:
             Generated node positions with shape [n_samples, num_nodes, 3]
         """
-        if rngs is None and hasattr(self, "rngs"):
-            rngs = self.rngs
-        elif rngs is None:
-            # Create new RNGs if not provided
-            key = jax.random.PRNGKey(0)
-            rngs = nnx.Rngs(params=key, dropout=jax.random.fold_in(key, 1))
-
-        # Generate random initial positions (standard normal)
-        if hasattr(rngs, "params"):
-            key = rngs.params()
-        else:
-            key = jax.random.PRNGKey(0)
+        active_rngs = require_rngs(rngs, "GraphModel.sample")
 
         # Process through the model directly (the __call__ method will handle input creation)
         # Pass None as input to trigger the automatic input generation
         # Pass n_samples as batch_size to generate the correct number of samples
-        outputs = self(None, rngs=rngs, batch_size=n_samples)
+        outputs = self(None, rngs=active_rngs, batch_size=n_samples)
 
         # Return the generated coordinates
         return outputs["coordinates"]

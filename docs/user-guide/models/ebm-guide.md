@@ -61,7 +61,7 @@ print(f"Energy values: {output['energy']}")
 print(f"Score shape: {output['score'].shape}")
 
 # Run the sampling chain (the model is not trained yet, so the samples are noise)
-samples = model.generate(n_samples=4, shape=(28, 28, 1))
+samples = model.generate(n_samples=4, shape=(28, 28, 1), rngs=rngs)
 print(f"Generated samples shape: {samples.shape}")
 ```
 
@@ -375,7 +375,7 @@ gaps = train(model, optimizer, (two_clusters(key, 128) for key in data_keys), ja
 
 The chains and the buffer are part of the compiled update. `contrastive_divergence_loss` returns $\mathbb{E}[E(x_\text{data})] - \mathbb{E}[E(x_\text{gen})]$ plus `alpha` times the mean squared energies.
 
-`model.train_step(batch)` computes the same losses and fills the buffer, but it does not change the parameters. Use it to look at a batch, not to train.
+`model.train_step(batch, rngs=...)` computes the same losses and fills the buffer, but it does not change the parameters. Use it to look at a batch, not to train.
 
 ### Checking the Result
 
@@ -432,7 +432,7 @@ samples = model.generate(
     n_samples=1000,
     shape=(2,),           # Shape of each sample, without the batch dimension
     n_steps=1000,
-    rngs=nnx.Rngs(0),     # Keys for this draw; the model's own when omitted
+    rngs=nnx.Rngs(0),     # Keys for this draw
 )
 
 print(f"Generated samples shape: {samples.shape}")
@@ -447,7 +447,7 @@ More steps help only when the chain samples the right distribution. Change `step
 
 ```python
 # Samples that the training chains left in the buffer
-buffer_samples = model.sample_from_buffer(n_samples=16)
+buffer_samples = model.sample_from_buffer(n_samples=16, rngs=nnx.Rngs(sample=1))
 ```
 
 ---
@@ -660,7 +660,9 @@ noise_keys = jax.random.split(jax.random.key(0), num_batches)
 batches = (preprocess(images, key=key) for images, key in zip(image_batches, noise_keys))
 gaps = train(image_model, optimizer, batches, jax.random.key(1))
 
-samples = image_model.generate(n_samples=64, shape=(28, 28, 1), n_steps=256)
+samples = image_model.generate(
+    n_samples=64, shape=(28, 28, 1), n_steps=256, rngs=nnx.Rngs(sample=3)
+)
 ```
 
 Look at the samples during training as well as the gap. No single number shows how good they are.

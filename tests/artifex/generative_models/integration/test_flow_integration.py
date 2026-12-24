@@ -207,7 +207,7 @@ class TestFlowIntegration:
 
         # Test basic sampling
         n_samples = 2
-        samples = model.sample(n_samples, rngs=nnx.Rngs(params=jax.random.PRNGKey(3)))
+        samples = model.sample(n_samples, rngs=nnx.Rngs(sample=jax.random.key(3)))
         assert samples.shape[0] == n_samples
 
     def test_multi_scale_flow(self, rng, coupling_network):
@@ -239,7 +239,7 @@ class TestFlowIntegration:
 
         # Test basic sampling functionality
         n_samples = 2
-        samples = model.sample(n_samples, rngs=nnx.Rngs(params=jax.random.PRNGKey(4)))
+        samples = model.sample(n_samples, rngs=nnx.Rngs(sample=jax.random.key(4)))
         assert samples.shape[0] == n_samples
 
     def test_flow_model_training_step(self, rng, realnvp_config):

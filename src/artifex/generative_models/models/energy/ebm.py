@@ -15,7 +15,9 @@ from typing import Any, TypedDict, Unpack
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import stream_key
 
+from artifex.generative_models.core.base import require_rngs
 from artifex.generative_models.core.configuration.energy_config import (
     DeepEBMConfig,
     EBMConfig,
@@ -131,10 +133,10 @@ class EBM(EnergyBasedModel):
         # Extract real data
         real_data = self._extract_data_from_batch(batch)
 
-        # Extract raw JAX keys from internal rngs BEFORE any traced operations
-        # This is critical: nnx.Rngs mutation inside traced functions causes TraceContextError
-        noise_key = self.rngs.noise()
-        sample_key = self.rngs.sample()
+        # Extract raw JAX keys from call-time rngs BEFORE any traced operations
+        active_rngs = require_rngs(rngs, "EBM.train_step")
+        noise_key = stream_key(active_rngs, "noise")
+        sample_key = stream_key(active_rngs, "sample")
 
         # Add small amount of noise to real data (training trick)
         small_noise = jax.random.normal(noise_key, real_data.shape) * 0.005
@@ -162,7 +164,12 @@ class EBM(EnergyBasedModel):
 
         return loss_dict
 
-    def sample_from_buffer(self, n_samples: int) -> jax.Array:
+    def sample_from_buffer(
+        self,
+        n_samples: int,
+        *,
+        rngs: nnx.Rngs | None = None,
+    ) -> jax.Array:
         """Draw samples that the training chains left in the buffer, with replacement.
 
         Whether the buffer is empty is known only outside a compiled function. Inside one, use
@@ -170,6 +177,7 @@ class EBM(EnergyBasedModel):
 
         Args:
             n_samples: Number of samples to return
+            rngs: Call-time random number generators
 
         Returns:
             Samples of shape (n_samples, *sample_shape)
@@ -180,7 +188,8 @@ class EBM(EnergyBasedModel):
         if self.sample_buffer.num_samples == 0:
             raise RuntimeError("Sample buffer is empty")
 
-        return self.sample_buffer.sample(n_samples, key=self.rngs.sample())
+        sample_key = stream_key(require_rngs(rngs, "EBM.sample_from_buffer"), "sample")
+        return self.sample_buffer.sample(n_samples, key=sample_key)
 
 
 class DeepEBM(EBM):

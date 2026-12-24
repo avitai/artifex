@@ -343,11 +343,11 @@ class TestPixelCNNInitialization:
         assert len(model.output_convs) == channels
 
     def test_initialization_without_rngs(self, pixel_cnn_config):
-        """Test initialization without explicit rngs uses defaults."""
+        """Test initialization without explicit rngs uses defaults and stores no rngs."""
         model = PixelCNN(pixel_cnn_config, rngs=None)
 
         assert model is not None
-        assert model.rngs is not None
+        assert not hasattr(model, "rngs")
 
     def test_initialization_with_invalid_config_type(self, rngs: nnx.Rngs):
         """Test that invalid config type raises TypeError."""
@@ -606,12 +606,11 @@ class TestPixelCNNGeneration:
         assert jnp.all(gen_low < 256)
 
     def test_generate_without_explicit_rngs(self, pixel_cnn_config, rngs: nnx.Rngs):
-        """Test generation without explicit rngs uses stored rngs."""
+        """Test generation without explicit call-time rngs raises TypeError."""
         model = PixelCNN(pixel_cnn_config, rngs=rngs)
 
-        generated = model.generate(n_samples=1)
-
-        assert generated.shape == (1, *pixel_cnn_config.image_shape)
+        with pytest.raises(TypeError, match="rngs"):
+            model.generate(n_samples=1)
 
     def test_generate_multiple_samples(self, pixel_cnn_config, rngs: nnx.Rngs):
         """Test generating multiple samples."""

@@ -405,7 +405,7 @@ class TestStableDiffusionPipelineTraining:
             "token_ids": jax.random.randint(jax.random.key(1), (2, 77), 0, 1000),
         }
 
-        loss_dict = pipeline.train_step(batch)
+        loss_dict = pipeline.train_step(batch, rngs=nnx.Rngs(1))
 
         # Check loss dict
         assert "total_loss" in loss_dict
@@ -421,7 +421,7 @@ class TestStableDiffusionPipelineTraining:
         }
 
         def loss_fn(model):
-            loss_dict = model.train_step(batch)
+            loss_dict = model.train_step(batch, rngs=nnx.Rngs(1))
             return loss_dict["total_loss"]
 
         # Compute gradients

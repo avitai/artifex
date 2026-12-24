@@ -9,6 +9,7 @@ import jax.numpy as jnp
 from flax import nnx
 from substrax.math import as_bool_mask
 
+from artifex.generative_models.core.base import require_rngs
 from artifex.generative_models.core.configuration import TransformerConfig
 from artifex.generative_models.core.layers import (
     create_causal_mask,
@@ -254,8 +255,7 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         Returns:
             Generated sequences [n_samples, max_length]
         """
-        if rngs is None:
-            rngs = self.rngs
+        active_rngs = require_rngs(rngs, "TransformerAutoregressiveModel.generate")
 
         if max_length is None:
             max_length = self.sequence_length
@@ -292,7 +292,7 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         return self._continue(
             sequences,
             prompt_len,
-            rngs=rngs,
+            rngs=active_rngs,
             temperature=temperature,
             top_k=top_k,
             top_p=top_p,

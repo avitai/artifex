@@ -18,6 +18,7 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 
+from artifex.generative_models.core.keyword_routing import call_with_accepted_keywords
 from artifex.generative_models.core.losses.vae import (
     vae_elbo_terms,
     vae_kl_components,
@@ -217,6 +218,8 @@ class VAETrainer(nnx.Module):
         batch: dict[str, Any],
         step: int | jax.Array,
         loss_type: VAEReconstructionLossType = "mse",
+        *,
+        rngs: nnx.Rngs | None = None,
     ) -> tuple[jax.Array, dict[str, Any]]:
         """Compute VAE loss with KL annealing and the extensions' losses.
 
@@ -225,6 +228,7 @@ class VAETrainer(nnx.Module):
             batch: Batch dictionary with "image" or "data" key.
             step: Current training step for annealing and for scheduled extension weights.
             loss_type: Type of reconstruction loss.
+            rngs: Optional call-time random number generators forwarded to ``model``.
 
         Returns:
             Tuple of (total_loss, metrics_dict).
@@ -233,7 +237,7 @@ class VAETrainer(nnx.Module):
         x = extract_batch_data(batch)
 
         # Forward pass - VAE-family models expose one canonical output contract
-        outputs = model(x)
+        outputs = call_with_accepted_keywords(model, x, rngs=rngs) if rngs is not None else model(x)
         if not isinstance(outputs, dict):
             raise TypeError("VAE trainer expects model(x) to return a canonical dict output")
 
@@ -266,13 +270,15 @@ class VAETrainer(nnx.Module):
             extension_losses(model_extensions(model), batch, outputs, step=step),
         )
 
-    def train_step(
+    def train_step(  # noqa: PLR0913  # mirrors step args plus optional call-time rng
         self,
         model: nnx.Module,
         optimizer: nnx.Optimizer,
         batch: dict[str, Any],
         step: int | jax.Array = 0,
         loss_type: VAEReconstructionLossType = "mse",
+        *,
+        rng: jax.Array | None = None,
     ) -> tuple[jax.Array, dict[str, Any]]:
         """Execute a single training step.
 
@@ -286,12 +292,13 @@ class VAETrainer(nnx.Module):
             batch: Batch dictionary with "image" or "data" key.
             step: Current training step for annealing.
             loss_type: Type of reconstruction loss.
+            rng: Optional per-step JAX PRNG key for stochastic reparameterization.
 
         Returns:
             Tuple of (loss, metrics_dict).
         """
         (loss, metrics), grads = objective_value_and_grad(
-            model, VAEObjective(self, loss_type), batch, None, step
+            model, VAEObjective(self, loss_type), batch, rng, step
         )
         optimizer.update(model, grads)
 
@@ -333,7 +340,7 @@ class VAEObjective(nnx.Module):
         rng: jax.Array | None,
         step: int | jax.Array,
     ) -> tuple[jax.Array, dict[str, Any]]:
-        """Compute the loss; a VAE samples from its own streams, so ``rng`` is unused.
+        """Compute the loss, forwarding ``rng`` as call-time ``nnx.Rngs`` when given.
 
         Args:
             model: VAE model to evaluate.
@@ -344,5 +351,5 @@ class VAEObjective(nnx.Module):
         Returns:
             Tuple of (total_loss, metrics_dict).
         """
-        del rng
-        return self.trainer.compute_loss(model, batch, step, self.loss_type)
+        rngs = nnx.Rngs(sample=rng) if rng is not None else None
+        return self.trainer.compute_loss(model, batch, step, self.loss_type, rngs=rngs)

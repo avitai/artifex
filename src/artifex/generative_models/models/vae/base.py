@@ -6,8 +6,9 @@ from typing import Any, cast
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import SAMPLE_STREAM, stream_key
 
-from artifex.generative_models.core.base import GenerativeModel
+from artifex.generative_models.core.base import GenerativeModel, require_rngs
 from artifex.generative_models.core.configuration.vae_config import VAEConfig
 from artifex.generative_models.core.losses.vae import vae_elbo_terms
 from artifex.generative_models.core.sampling.inference import inference_view
@@ -59,11 +60,21 @@ class VAE(GenerativeModel):
         # Extract settings from config
         self.latent_dim = config.encoder.latent_dim
         self.kl_weight = config.kl_weight
+        self.deterministic = False
         encoder_type = config.encoder_type
 
         # Create encoder and decoder from nested configs
         self.encoder = create_encoder(config.encoder, encoder_type, rngs=rngs)
         self.decoder = create_decoder(config.decoder, encoder_type, rngs=rngs)
+
+    def set_view(self, deterministic: bool | None = None) -> None:
+        """Update deterministic flag when creating a mode view with ``nnx.view``.
+
+        Args:
+            deterministic: When provided, sets whether forward passes run deterministically.
+        """
+        if deterministic is not None:
+            self.deterministic = deterministic
 
     def encode(self, x: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Encode input to the latent space.
@@ -119,17 +130,24 @@ class VAE(GenerativeModel):
             "Decoder must return an array or a dict with reconstructed output under a standard key"
         )
 
-    def reparameterize(self, mean: jax.Array, log_var: jax.Array) -> jax.Array:
+    def reparameterize(
+        self,
+        mean: jax.Array,
+        log_var: jax.Array,
+        *,
+        rngs: nnx.Rngs | None = None,
+    ) -> jax.Array:
         """Apply the reparameterization trick.
 
         Args:
             mean: Mean vectors of the latent distribution
             log_var: Log variance vectors of the latent distribution
+            rngs: Call-time random number generators
 
         Returns:
             Sampled latent vectors
         """
-        sample_key = self.rngs.sample()
+        sample_key = stream_key(require_rngs(rngs, "VAE.reparameterize"), SAMPLE_STREAM)
 
         # Ensure numerical stability by clipping log_var
         log_var_clipped = jnp.clip(log_var, -20.0, 20.0)
@@ -137,11 +155,18 @@ class VAE(GenerativeModel):
         eps = jax.random.normal(sample_key, mean.shape)
         return mean + eps * std
 
-    def __call__(self, x: jax.Array) -> dict[str, Any]:
+    def __call__(
+        self,
+        x: jax.Array,
+        *,
+        rngs: nnx.Rngs | None = None,
+    ) -> dict[str, Any]:
         """Forward pass through the VAE.
 
         Args:
             x: Input data
+            rngs: Optional call-time random number generators; omitted or in
+                ``.eval()`` mode uses the posterior mean deterministically.
 
         Returns:
             Dictionary containing model outputs (reconstructed data, latent vectors,
@@ -150,8 +175,11 @@ class VAE(GenerativeModel):
         # Encode
         mean, log_var = self.encode(x)
 
-        # Sample from the latent distribution
-        z = self.reparameterize(mean, log_var)
+        # Sample from the latent distribution only during training with call-time rngs
+        if self.deterministic or rngs is None:
+            z = mean
+        else:
+            z = self.reparameterize(mean, log_var, rngs=rngs)
 
         # Decode
         reconstructed = self.decode(z)
@@ -207,13 +235,20 @@ class VAE(GenerativeModel):
             reconstruction_loss_fn=reconstruction_loss_fn,
         )
 
-    def sample(self, n_samples: int = 1, *, temperature: float = 1.0) -> jax.Array:
+    def sample(
+        self,
+        n_samples: int = 1,
+        *,
+        temperature: float = 1.0,
+        rngs: nnx.Rngs | None = None,
+    ) -> jax.Array:
         """Sample from the prior distribution.
 
         Args:
             n_samples: Number of samples to generate. Must be a Python int (static value).
                 When JIT-compiling, mark this as a static argument.
             temperature: Scaling factor for the standard deviation (higher = more diverse)
+            rngs: Call-time random number generators
 
         Returns:
             Generated samples
@@ -222,7 +257,7 @@ class VAE(GenerativeModel):
             When JIT-compiling functions that call this method, mark n_samples as static:
             Example: `@nnx.jit(static_argnums=(1,))` or `@jax.jit(static_argnums=(1,))`
         """
-        sample_key = self.rngs.sample()
+        sample_key = stream_key(require_rngs(rngs, "VAE.sample"), SAMPLE_STREAM)
 
         # Sample from the prior (standard normal)
         # n_samples must be a static/concrete value for JIT compatibility
@@ -234,12 +269,19 @@ class VAE(GenerativeModel):
         # Decode
         return inference_view(self).decode(z)
 
-    def reconstruct(self, x: jax.Array, *, deterministic: bool = False) -> jax.Array:
+    def reconstruct(
+        self,
+        x: jax.Array,
+        *,
+        deterministic: bool = False,
+        rngs: nnx.Rngs | None = None,
+    ) -> jax.Array:
         """Reconstruct inputs.
 
         Args:
             x: Input data
             deterministic: If True, use mean of the latent distribution instead of sampling
+            rngs: Call-time random number generators (required when ``deterministic=False``)
 
         Returns:
             Reconstructed outputs
@@ -248,12 +290,12 @@ class VAE(GenerativeModel):
         view = inference_view(self)
         mean, log_var = view.encode(x)
 
-        if deterministic:
+        if deterministic or rngs is None:
             # Use the mean for deterministic reconstruction (no randomness)
             z = mean
         else:
             # Sample from the latent distribution
-            z = self.reparameterize(mean, log_var)
+            z = self.reparameterize(mean, log_var, rngs=rngs)
 
         # Decode
         return view.decode(z)
@@ -263,6 +305,7 @@ class VAE(GenerativeModel):
         n_samples: int = 1,
         *,
         temperature: float = 1.0,
+        rngs: nnx.Rngs | None = None,
         **kwargs: Any,
     ) -> jax.Array:
         """Generate samples from the model.
@@ -273,12 +316,14 @@ class VAE(GenerativeModel):
         Args:
             n_samples: Number of samples to generate
             temperature: Scaling factor for the standard deviation (higher = more diverse)
+            rngs: Call-time random number generators
             **kwargs: Additional arguments (unused, for compatibility)
 
         Returns:
             Generated samples
         """
-        return self.sample(n_samples, temperature=temperature)
+        del kwargs
+        return self.sample(n_samples, temperature=temperature, rngs=rngs)
 
     def interpolate(
         self,

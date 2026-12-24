@@ -127,7 +127,6 @@ class TabularModality(BaseModalityImplementation):
         """
         super().__init__(config=config, rngs=rngs)
         self.config = config.validate_feature_consistency()
-        self.rngs = rngs
 
         # Initialize feature processors
         self._init_processors()

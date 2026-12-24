@@ -191,7 +191,7 @@ class TestInjectedDiffusionBackbone:
             num_inference_steps=50,
         )
         model = DDIMModel(config, rngs=rngs, backbone=_ConstantBackbone(25.0))
-        samples = model.sample(2, steps=50, eta=0.0)
+        samples = model.sample(2, steps=50, eta=0.0, rngs=nnx.Rngs(default=jax.random.key(14)))
         assert float(jnp.min(samples)) > 20.0
 
     def test_backbone_exclusivity_and_type_validation(self) -> None:
@@ -1050,7 +1050,7 @@ class TestCleanEstimateProjection:
         )
         model = DDIMModel(config, rngs=nnx.Rngs(13), backbone=_ConstantBackbone(25.0))
 
-        samples = model.sample(2, steps=50, eta=0.0)
+        samples = model.sample(2, steps=50, eta=0.0, rngs=nnx.Rngs(14))
 
         np.testing.assert_array_equal(samples, jnp.ones_like(samples))
 
@@ -1321,6 +1321,7 @@ class TestCleanEstimateProjection:
             jnp.full_like(x_zero, 25.0),
             x_zero,
             t_zero,
+            rngs=nnx.Rngs(15),
             x0_projection=_schedule_aware_projector,
         )
         assert (

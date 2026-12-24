@@ -151,13 +151,14 @@ def test_a_training_step_compiles_once() -> None:
     traces = []
 
     @nnx.jit
-    def step(model: EBM, batch: jax.Array) -> jax.Array:
+    def step(model: EBM, batch: jax.Array, rngs: nnx.Rngs) -> jax.Array:
         traces.append(None)
-        return model.train_step({"data": batch})["total_loss"]
+        return model.train_step({"data": batch}, rngs=rngs)["total_loss"]
 
     model = _ebm()
+    step_rngs = nnx.Rngs(noise=1, sample=2)
     for _ in range(5):
-        step(model, jnp.ones((6, 2)))
+        step(model, jnp.ones((6, 2)), step_rngs)
 
     assert len(traces) == 1
     assert model.sample_buffer.num_samples == 16
@@ -188,7 +189,7 @@ def test_no_gradient_reaches_the_weights_through_the_chain() -> None:
 def test_the_buffer_is_saved_with_the_model_and_is_not_trained() -> None:
     """A restored model continues its chains, and the optimizer sees only the network."""
     model = _ebm()
-    model.train_step({"data": jnp.ones((3, 2))})
+    model.train_step({"data": jnp.ones((3, 2))}, rngs=nnx.Rngs(1))
     graph, state = nnx.split(model)
     restored = nnx.merge(graph, state)
     optimizer = nnx.Optimizer(model, optax.sgd(1.0), wrt=nnx.Param)
@@ -205,7 +206,7 @@ def test_samples_read_from_the_buffer_are_stored_ones() -> None:
     model = _ebm()
     model.sample_buffer.update_buffer(_numbered(0, 4))
 
-    assert jnp.all(model.sample_from_buffer(200) >= 10.0)
+    assert jnp.all(model.sample_from_buffer(200, rngs=nnx.Rngs(sample=1)) >= 10.0)
 
 
 def test_samples_of_another_shape_are_refused() -> None:

@@ -102,7 +102,9 @@ def test_the_generator_learns_from_a_certain_discriminator(
 
     @nnx.jit
     def gradient(model: GAN, real: jax.Array) -> nnx.State:
-        return nnx.grad(lambda model: model.generator_objective(real)["total_loss"])(model)
+        return nnx.grad(
+            lambda model: model.generator_objective(real, rngs=nnx.Rngs(sample=9))["total_loss"]
+        )(model)
 
     assert _largest(gradient(model, real)["generator"]) > 0.0
 

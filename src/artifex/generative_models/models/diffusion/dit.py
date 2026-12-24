@@ -8,8 +8,9 @@ from collections.abc import Callable
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import GenerativeModel
+from artifex.generative_models.core.base import GenerativeModel, require_rngs
 from artifex.generative_models.core.configuration import DiTConfig
 from artifex.generative_models.core.noise_schedule import create_noise_schedule, NoiseSchedule
 
@@ -205,7 +206,7 @@ class DiTModel(GenerativeModel):
 
         # Add noise for non-final steps
         if t[0] > 0:
-            key = (rngs or self.rngs).sample()
+            key = stream_key(require_rngs(rngs, "DiTModel.sample_step"), "sample")
 
             noise = jax.random.normal(key, x_t.shape)
 
@@ -251,7 +252,7 @@ class DiTModel(GenerativeModel):
         channels = self.in_channels
 
         # Initialize from noise
-        key = (rngs or self.rngs).sample()
+        key = stream_key(require_rngs(rngs, "DiTModel.sample"), "sample")
 
         x = jax.random.normal(key, (n_samples, actual_img_size, actual_img_size, channels))
 

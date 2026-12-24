@@ -81,8 +81,8 @@ class TestDDIM:
         model2 = DDIMModel(config=ddim_config, rngs=rngs2)
 
         # Generate samples with eta=0 (deterministic)
-        samples1 = model1.sample(2, steps=20, eta=0.0)
-        samples2 = model2.sample(2, steps=20, eta=0.0)
+        samples1 = model1.sample(2, steps=20, eta=0.0, rngs=nnx.Rngs(default=jax.random.key(123)))
+        samples2 = model2.sample(2, steps=20, eta=0.0, rngs=nnx.Rngs(default=jax.random.key(123)))
 
         # Should be identical for deterministic sampling with same seed
         assert jnp.allclose(samples1, samples2)
@@ -117,8 +117,8 @@ class TestDDIM:
         )
         model = DDIMModel(config=config, rngs=rngs)
 
-        # Generate samples - rngs stored at init, not passed here
-        samples = model.sample(2, steps=20)
+        # Generate samples
+        samples = model.sample(2, steps=20, rngs=rngs)
 
         assert samples.shape == (2, 32, 32, 3)
         # Check samples are in reasonable range
@@ -155,10 +155,10 @@ class TestDDIM:
         model = DDIMModel(config=config, rngs=rngs)
 
         # Sample with DDIM eta=1 (should be similar to DDPM)
-        samples_ddim = model.sample(2, scheduler="ddim", steps=50)
+        samples_ddim = model.sample(2, scheduler="ddim", steps=50, rngs=rngs)
 
         # Sample with DDPM
-        samples_ddpm = model.sample(2, scheduler="ddpm", steps=50)
+        samples_ddpm = model.sample(2, scheduler="ddpm", steps=50, rngs=rngs)
 
         # Both should produce valid samples
         assert samples_ddim.shape == samples_ddpm.shape
@@ -198,8 +198,13 @@ class TestDDIM:
         model_generate = DDIMModel(config=ddim_config, rngs=nnx.Rngs(default=jax.random.PRNGKey(7)))
         model_ddim = DDIMModel(config=ddim_config, rngs=nnx.Rngs(default=jax.random.PRNGKey(7)))
 
-        generated = model_generate.sample(n_samples=2)
-        direct_ddim = model_ddim.sample(2, steps=model_ddim.ddim_steps, eta=model_ddim.eta)
+        generated = model_generate.sample(n_samples=2, rngs=nnx.Rngs(default=jax.random.key(7)))
+        direct_ddim = model_ddim.sample(
+            2,
+            steps=model_ddim.ddim_steps,
+            eta=model_ddim.eta,
+            rngs=nnx.Rngs(default=jax.random.key(7)),
+        )
 
         assert generated.shape == direct_ddim.shape
         assert jnp.allclose(generated, direct_ddim)
@@ -230,8 +235,7 @@ class TestDDIM:
         model = DDIMModel(config=ddim_config, rngs=rngs)
 
         for steps in [10, 25, 50, 100]:
-            # rngs stored at init, not passed here
-            samples = model.sample(1, steps=steps)
+            samples = model.sample(1, steps=steps, rngs=rngs)
             assert samples.shape == (1, 32, 32, 3)
             assert jnp.all(jnp.isfinite(samples))
 

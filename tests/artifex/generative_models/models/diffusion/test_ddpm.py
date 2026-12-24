@@ -194,7 +194,7 @@ class TestDDPMModel:
 
         # Add noise to data
         t = jnp.array([50])  # Middle timestep
-        noisy_data = model.q_sample(diffusion_test_data, t)
+        noisy_data = model.q_sample(diffusion_test_data, t, rngs=base_rngs)
 
         # Test reverse step
         if hasattr(model, "p_sample_loop"):
@@ -226,7 +226,7 @@ class TestDDPMModel:
         # Test with noise prediction
         if hasattr(model, "forward") or hasattr(model, "__call__"):
             # Add noise to create noisy input
-            noisy_data = model.q_sample(diffusion_test_data, test_timesteps)
+            noisy_data = model.q_sample(diffusion_test_data, test_timesteps, rngs=base_rngs)
 
             # Forward pass should predict noise
             predicted_noise = ModelTestRunner.test_forward_pass(
@@ -320,7 +320,7 @@ class TestDDPMModel:
         )
         model = DDPMModel(config=config, rngs=base_rngs)
 
-        samples = model.sample(1)
+        samples = model.sample(1, rngs=base_rngs)
 
         assert samples.shape == (1, *config.input_shape)
         assert jnp.all(jnp.isfinite(samples))
@@ -337,7 +337,7 @@ class TestDDPMModel:
 
         # Basic functionality should work with any schedule
         timesteps = jnp.array([10, 50])
-        noisy_data = model.q_sample(diffusion_test_data, timesteps)
+        noisy_data = model.q_sample(diffusion_test_data, timesteps, rngs=base_rngs)
 
         assert noisy_data.shape == diffusion_test_data.shape
         assert jnp.all(jnp.isfinite(noisy_data))
@@ -400,24 +400,24 @@ class TestDDPMForwardDiffusion:
         )
         return DDPMModel(config=config, rngs=base_rngs)
 
-    def test_forward_diffusion_returns_noisy_and_noise(self, ddpm_model):
+    def test_forward_diffusion_returns_noisy_and_noise(self, ddpm_model, base_rngs):
         """Test forward_diffusion returns both noisy sample and noise."""
         x = jnp.ones((2, 16, 16, 1))
         t = jnp.array([10, 20])
 
-        noisy_x, noise = ddpm_model.forward_diffusion(x, t)
+        noisy_x, noise = ddpm_model.forward_diffusion(x, t, rngs=base_rngs)
 
         assert noisy_x.shape == x.shape
         assert noise.shape == x.shape
         assert jnp.all(jnp.isfinite(noisy_x))
         assert jnp.all(jnp.isfinite(noise))
 
-    def test_forward_diffusion_noise_is_gaussian(self, ddpm_model):
+    def test_forward_diffusion_noise_is_gaussian(self, ddpm_model, base_rngs):
         """Test that the noise component is approximately Gaussian."""
         x = jnp.zeros((100, 16, 16, 1))
         t = jnp.full((100,), 25)
 
-        _, noise = ddpm_model.forward_diffusion(x, t)
+        _, noise = ddpm_model.forward_diffusion(x, t, rngs=base_rngs)
 
         # Check noise statistics (should be approximately standard normal)
         noise_mean = jnp.mean(noise)
@@ -426,15 +426,15 @@ class TestDDPMForwardDiffusion:
         assert abs(noise_mean) < 0.5, f"Noise mean {noise_mean} too far from 0"
         assert 0.5 < noise_std < 1.5, f"Noise std {noise_std} too far from 1"
 
-    def test_forward_diffusion_noisier_at_higher_timesteps(self, ddpm_model):
+    def test_forward_diffusion_noisier_at_higher_timesteps(self, ddpm_model, base_rngs):
         """Test that samples are noisier at higher timesteps."""
         x = jnp.ones((1, 16, 16, 1))
 
         t_low = jnp.array([5])
         t_high = jnp.array([45])
 
-        noisy_low, _ = ddpm_model.forward_diffusion(x, t_low)
-        noisy_high, _ = ddpm_model.forward_diffusion(x, t_high)
+        noisy_low, _ = ddpm_model.forward_diffusion(x, t_low, rngs=base_rngs)
+        noisy_high, _ = ddpm_model.forward_diffusion(x, t_high, rngs=base_rngs)
 
         # Higher timestep should have more variance from original
         diff_low = jnp.mean((noisy_low - x) ** 2)
@@ -521,33 +521,33 @@ class TestDDPMSampling:
         )
         return DDPMModel(config=config, rngs=base_rngs)
 
-    def test_sample_with_int_n_samples(self, ddpm_model):
+    def test_sample_with_int_n_samples(self, ddpm_model, base_rngs):
         """Test sample with integer n_samples argument."""
         n_samples = 2
-        samples = ddpm_model.sample(n_samples, scheduler="ddpm")
+        samples = ddpm_model.sample(n_samples, scheduler="ddpm", rngs=base_rngs)
 
         assert samples.shape[0] == n_samples
         assert jnp.all(jnp.isfinite(samples))
 
-    def test_sample_with_shape(self, ddpm_model):
+    def test_sample_with_shape(self, ddpm_model, base_rngs):
         """A shape given at the call replaces the configured shape of one sample."""
-        samples = ddpm_model.sample(2, shape=(4, 4, 1), scheduler="ddpm")
+        samples = ddpm_model.sample(2, shape=(4, 4, 1), scheduler="ddpm", rngs=base_rngs)
 
         assert samples.shape == (2, 4, 4, 1)
         assert jnp.all(jnp.isfinite(samples))
 
-    def test_sample_with_ddim_scheduler(self, ddpm_model):
+    def test_sample_with_ddim_scheduler(self, ddpm_model, base_rngs):
         """Test sample with DDIM scheduler."""
         n_samples = 1
-        samples = ddpm_model.sample(n_samples, scheduler="ddim", steps=10)
+        samples = ddpm_model.sample(n_samples, scheduler="ddim", steps=10, rngs=base_rngs)
 
         assert samples.shape[0] == n_samples
         assert jnp.all(jnp.isfinite(samples))
 
-    def test_sample_with_unknown_scheduler_raises_error(self, ddpm_model):
+    def test_sample_with_unknown_scheduler_raises_error(self, ddpm_model, base_rngs):
         """Test sample with unknown scheduler raises ValueError."""
         with pytest.raises(ValueError, match="Unknown scheduler"):
-            ddpm_model.sample(1, scheduler="unknown_scheduler")
+            ddpm_model.sample(1, scheduler="unknown_scheduler", rngs=base_rngs)
 
     def test_sample_draws_from_the_rngs_given_at_the_call(self, ddpm_model):
         """A call-time ``rngs`` decides the samples: the same key repeats them, another changes them."""
@@ -564,9 +564,9 @@ class TestDDPMSampling:
         assert jnp.array_equal(first, sample(7))
         assert not jnp.array_equal(first, sample(8))
 
-    def test_sample_with_default_steps(self, ddpm_model):
+    def test_sample_with_default_steps(self, ddpm_model, base_rngs):
         """Test sample with default steps uses noise_steps."""
-        samples = ddpm_model.sample(1, scheduler="ddpm", steps=None)
+        samples = ddpm_model.sample(1, scheduler="ddpm", steps=None, rngs=base_rngs)
 
         assert samples.shape[0] == 1
         assert jnp.all(jnp.isfinite(samples))
@@ -605,14 +605,16 @@ class TestDDPMDDIMSampling:
         return DDPMModel(config=config, rngs=base_rngs)
 
     @pytest.mark.parametrize("eta", [0.0, 0.5])
-    def test_sample_with_the_ddim_scheduler_draws_the_given_shape(self, ddpm_model, eta):
+    def test_sample_with_the_ddim_scheduler_draws_the_given_shape(self, ddpm_model, base_rngs, eta):
         """``sample(scheduler="ddim")`` draws finite samples of the shape given, at any eta."""
-        samples = ddpm_model.sample(2, shape=(8, 8, 1), scheduler="ddim", steps=5, eta=eta)
+        samples = ddpm_model.sample(
+            2, shape=(8, 8, 1), scheduler="ddim", steps=5, eta=eta, rngs=base_rngs
+        )
 
         assert samples.shape == (2, 8, 8, 1)
         assert jnp.all(jnp.isfinite(samples))
 
-    def test_ddim_step_output_shape(self, ddpm_model):
+    def test_ddim_step_output_shape(self, ddpm_model, base_rngs):
         """Test _ddim_step returns correct output shape."""
         batch_size = 2
         x_t = jax.random.normal(jax.random.key(0), (batch_size, 8, 8, 1))
@@ -620,7 +622,7 @@ class TestDDPMDDIMSampling:
         t_prev = jnp.full((batch_size,), 10, dtype=jnp.int32)
         predicted_noise = jax.random.normal(jax.random.key(1), x_t.shape)
 
-        x_prev = ddpm_model._ddim_step(x_t, t, t_prev, predicted_noise, eta=0.0)
+        x_prev = ddpm_model._ddim_step(x_t, t, t_prev, predicted_noise, eta=0.0, rngs=base_rngs)
 
         assert x_prev.shape == x_t.shape
         assert jnp.all(jnp.isfinite(x_prev))
@@ -747,7 +749,7 @@ class TestConfiguredLossType:
         model = DDPMModel(self._config(loss_type), rngs=nnx.Rngs(0))
         x = jax.random.normal(jax.random.key(1), (2, 8, 8, 1))
 
-        losses = model.loss_fn({"x": x})
+        losses = model.loss_fn({"x": x}, rngs=nnx.Rngs(1))
 
         assert model.loss_type == loss_type
         assert f"{loss_type}_loss" in losses
@@ -763,7 +765,7 @@ class TestConfiguredLossType:
         for loss_type in ("mse", "l1", "huber"):
             # Identical seeds so the sampled timesteps and noise match exactly
             model = DDPMModel(self._config(loss_type), rngs=nnx.Rngs(7))
-            values[loss_type] = float(model.loss_fn({"x": x})["total_loss"])
+            values[loss_type] = float(model.loss_fn({"x": x}, rngs=nnx.Rngs(7))["total_loss"])
 
         assert values["mse"] != pytest.approx(values["l1"], rel=1e-3)
         assert values["mse"] != pytest.approx(values["huber"], rel=1e-3)

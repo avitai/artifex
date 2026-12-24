@@ -7,7 +7,6 @@ from flax import nnx
 from substrax.testing.nnx_conformance import Case
 from substrax.typing import PyTree
 
-from tests.artifex.nnx_conformance.cases.expectations import stored_rngs_view
 from tests.artifex.nnx_conformance.cases.inputs import BATCH, normal
 
 
@@ -59,7 +58,6 @@ def cases() -> dict[str, Case]:
             is_differentiable=False,
             # process_sequences also reports the batch size and padded length.
             is_rowwise=False,
-            expectations=stored_rngs_view(),
         ),
         f"{_TEXT}.representations.PositionEncodingProcessor": Case(
             build=lambda r: representations.PositionEncodingProcessor(

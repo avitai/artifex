@@ -144,8 +144,8 @@ class TestEBM:
         )
         ebm = EBM(config=config, rngs=energy_rngs)
 
-        # Perform training step (uses internal rngs)
-        loss_dict = ebm.train_step(energy_training_batch)
+        # Perform training step
+        loss_dict = ebm.train_step(energy_training_batch, rngs=energy_rngs)
 
         # Check loss components
         assert isinstance(loss_dict, dict)
@@ -189,9 +189,9 @@ class TestEBM:
         # Add some samples to the buffer first
         ebm.sample_buffer.update_buffer(energy_test_mlp_data)
 
-        # Sample from buffer (uses internal rngs)
+        # Sample from buffer
         n_samples = 4
-        samples = ebm.sample_from_buffer(n_samples)
+        samples = ebm.sample_from_buffer(n_samples, rngs=energy_rngs)
 
         # Check output
         assert samples.shape == (n_samples, input_dim)
@@ -217,9 +217,9 @@ class TestEBM:
         )
         ebm = EBM(config=config, rngs=energy_rngs)
 
-        # Try to sample from empty buffer (uses internal rngs)
+        # Try to sample from empty buffer
         with pytest.raises(RuntimeError, match="Sample buffer is empty"):
-            ebm.sample_from_buffer(4)
+            ebm.sample_from_buffer(4, rngs=energy_rngs)
 
     def test_ebm_get_config(self, energy_rngs: nnx.Rngs, mcmc_config):
         """Test EBM configuration retrieval."""
@@ -567,22 +567,23 @@ class TestEBMIntegration:
         )
         ebm = EBM(config=config, rngs=energy_rngs)
 
-        # Training step (uses internal rngs)
-        loss_dict = ebm.train_step(energy_training_batch)
+        # Training step
+        loss_dict = ebm.train_step(energy_training_batch, rngs=energy_rngs)
         assert jnp.isfinite(loss_dict["total_loss"])
 
         # Add samples to buffer (simulate training)
         ebm.sample_buffer.update_buffer(energy_training_batch["data"])
 
-        # Sample from buffer (uses internal rngs)
-        samples = ebm.sample_from_buffer(2)
+        # Sample from buffer
+        samples = ebm.sample_from_buffer(2, rngs=energy_rngs)
         assert samples.shape == (2, input_dim)
 
-        # Generate new samples (uses internal rngs)
+        # Generate new samples
         generated = ebm.generate(
             n_samples=2,
             shape=(input_dim,),
             n_steps=5,
+            rngs=energy_rngs,
         )
         assert generated.shape == (2, input_dim)
 
@@ -613,15 +614,16 @@ class TestEBMIntegration:
             "batch_size": 4,
         }
 
-        # Training step (uses internal rngs)
-        loss_dict = deep_ebm.train_step(image_batch)
+        # Training step
+        loss_dict = deep_ebm.train_step(image_batch, rngs=energy_rngs)
         assert jnp.isfinite(loss_dict["total_loss"])
 
-        # Generate samples (uses internal rngs)
+        # Generate samples
         generated = deep_ebm.generate(
             n_samples=2,
             shape=(16, 16, 1),
             n_steps=5,
+            rngs=energy_rngs,
         )
         assert generated.shape == (2, 16, 16, 1)
 

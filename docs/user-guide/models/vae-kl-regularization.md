@@ -93,8 +93,8 @@ def kl_per_latent(model, images):
 
 def report(name, model):
     """Print how well a model rebuilds, how many latents it uses and how good its samples are."""
-    rebuilt = model.reconstruct(test_images)
-    samples = model.sample(256)
+    rebuilt = model.reconstruct(test_images, rngs=nnx.Rngs(sample=1))
+    samples = model.sample(256, rngs=nnx.Rngs(sample=2))
     print(
         f"{name}: rebuild error {jnp.mean((rebuilt - test_images) ** 2):.4f},",
         f"latents in use {jnp.sum(kl_per_latent(model, test_images) > 0.1)},",

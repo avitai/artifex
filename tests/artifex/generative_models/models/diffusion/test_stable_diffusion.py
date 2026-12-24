@@ -437,7 +437,7 @@ class TestStableDiffusionForwardDiffusion:
         x = jnp.ones((2, 32, 32, 3))
         t = jnp.array([10, 20])
 
-        noisy, noise = model.forward_diffusion(x, t)
+        noisy, noise = model.forward_diffusion(x, t, rngs=base_rngs)
 
         assert noisy.shape == x.shape
         assert noise.shape == x.shape
@@ -449,7 +449,7 @@ class TestStableDiffusionForwardDiffusion:
         x = jax.random.normal(jax.random.key(60), (2, 32, 32, 3))
         t = jnp.array([25, 25])
 
-        noisy, noise = model.forward_diffusion(x, t)
+        noisy, noise = model.forward_diffusion(x, t, rngs=base_rngs)
 
         assert jnp.all(jnp.isfinite(noisy))
         assert jnp.all(jnp.isfinite(noise))
@@ -524,7 +524,7 @@ class TestStableDiffusionTrainStep:
         text_tokens = jax.random.randint(jax.random.key(71), (2, 8), 0, 100)
 
         # Run train step
-        result = model.train_step(images, text_tokens)
+        result = model.train_step(images, text_tokens, rngs=base_rngs)
 
         assert isinstance(result, dict)
         assert "total_loss" in result
@@ -537,7 +537,7 @@ class TestStableDiffusionTrainStep:
         images = jax.random.normal(jax.random.key(72), (2, 16, 16, 3))
         text_tokens = jax.random.randint(jax.random.key(73), (2, 8), 0, 100)
 
-        result = model.train_step(images, text_tokens)
+        result = model.train_step(images, text_tokens, rngs=base_rngs)
 
         assert jnp.isfinite(result["total_loss"])
 
@@ -548,7 +548,7 @@ class TestStableDiffusionTrainStep:
         images = jax.random.normal(jax.random.key(74), (2, 16, 16, 3))
         text_tokens = jax.random.randint(jax.random.key(75), (2, 8), 0, 100)
 
-        result = model.train_step(images, text_tokens)
+        result = model.train_step(images, text_tokens, rngs=base_rngs)
 
         assert result["total_loss"] >= 0
 
@@ -562,7 +562,7 @@ class TestStableDiffusionTrainStep:
                 jax.random.key(77 + batch_size), (batch_size, 8), 0, 100
             )
 
-            result = model.train_step(images, text_tokens)
+            result = model.train_step(images, text_tokens, rngs=base_rngs)
 
             assert jnp.isfinite(result["total_loss"])
 
@@ -589,7 +589,7 @@ class TestStableDiffusionGradients:
         def loss_fn(model):
             images = jnp.ones((1, 8, 8, 3))
             text_tokens = jnp.ones((1, 4), dtype=jnp.int32)
-            result = model.train_step(images, text_tokens)
+            result = model.train_step(images, text_tokens, rngs=nnx.Rngs(90))
             return result["total_loss"]
 
         # Compute gradients
@@ -605,7 +605,7 @@ class TestStableDiffusionGradients:
         def loss_fn(model):
             images = jax.random.normal(jax.random.key(80), (1, 8, 8, 3))
             text_tokens = jax.random.randint(jax.random.key(81), (1, 4), 0, 50)
-            result = model.train_step(images, text_tokens)
+            result = model.train_step(images, text_tokens, rngs=nnx.Rngs(91))
             return result["total_loss"]
 
         grads = nnx.grad(loss_fn)(model)

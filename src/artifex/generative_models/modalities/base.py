@@ -126,8 +126,8 @@ class BaseEvaluationSuite(ABC):
             rngs: Random number generators
         """
         super().__init__()
+        del rngs
         self.config = config
-        self.rngs = rngs
 
     @abstractmethod
     def evaluate_batch(
@@ -197,8 +197,8 @@ class BaseProcessor(nnx.Module, ABC):
             rngs: Random number generators
         """
         super().__init__()
+        del rngs
         self.config = config
-        self.rngs = rngs
 
     @abstractmethod
     def process(
@@ -270,8 +270,8 @@ class BaseModalityImplementation:
         """
         if not isinstance(config, BaseModalityConfig):
             raise TypeError(f"config must be a BaseModalityConfig, got {type(config).__name__}")
+        del rngs
         self.config = config
-        self.rngs = rngs
         self.name = config.name
 
     def get_extensions(self, config: Any) -> dict[str, Any]:

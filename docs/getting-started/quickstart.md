@@ -174,7 +174,7 @@ for epoch in range(NUM_EPOCHS):
     print(f"Epoch {epoch + 1:2d}/{NUM_EPOCHS} | Loss: {metrics['loss']:7.2f}")
 
 # 5. Generate, reconstruct, and interpolate in the latent space
-samples = model.sample(n_samples=16)
+samples = model.sample(n_samples=16, rngs=nnx.Rngs(sample=1))
 test_images = jnp.array(images[:8])
 reconstructed = model.reconstruct(test_images, deterministic=True)
 

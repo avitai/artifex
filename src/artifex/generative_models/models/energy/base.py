@@ -12,8 +12,9 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import GenerativeModel
+from artifex.generative_models.core.base import GenerativeModel, require_rngs
 from artifex.generative_models.core.configuration.energy_config import MCMCConfig
 from artifex.generative_models.core.keyword_routing import call_with_accepted_keywords
 from artifex.generative_models.core.sampling.inference import (
@@ -291,7 +292,7 @@ class EnergyBasedModel(GenerativeModel):
         if shape is None:
             raise ValueError("shape must be provided for sample generation")
 
-        sample_key = (self.rngs if rngs is None else rngs).sample()
+        sample_key = stream_key(require_rngs(rngs, "EnergyBasedModel.generate"), "sample")
 
         # Initialize samples from uniform noise
         key, subkey = jax.random.split(sample_key)

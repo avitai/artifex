@@ -87,8 +87,9 @@ class TestTrainerNNXSupport:
         def loss_fn(model, batch, rng, step):
             del step
             x = batch["images"]
-            t = jax.random.randint(rng, (x.shape[0],), 0, model.noise_steps)
-            noisy_x, noise = model.forward_diffusion(x, t)
+            t_key, noise_key = jax.random.split(rng)
+            t = jax.random.randint(t_key, (x.shape[0],), 0, model.noise_steps)
+            noisy_x, noise = model.forward_diffusion(x, t, rngs=nnx.Rngs(noise=noise_key))
             pred = model(noisy_x, t)
             loss = jnp.mean((noise - pred["predicted_noise"]) ** 2)
             return loss, {"loss": loss}
@@ -111,8 +112,9 @@ class TestTrainerNNXSupport:
         def loss_fn(model, batch, rng, step):
             del step
             x = batch["images"]
-            t = jax.random.randint(rng, (x.shape[0],), 0, model.noise_steps)
-            noisy_x, noise = model.forward_diffusion(x, t)
+            t_key, noise_key = jax.random.split(rng)
+            t = jax.random.randint(t_key, (x.shape[0],), 0, model.noise_steps)
+            noisy_x, noise = model.forward_diffusion(x, t, rngs=nnx.Rngs(noise=noise_key))
             pred = model(noisy_x, t)
             loss = jnp.mean((noise - pred["predicted_noise"]) ** 2)
             return loss, {"loss": loss}
@@ -136,8 +138,9 @@ class TestTrainerNNXSupport:
         def loss_fn(model, batch, rng, step):
             del step
             x = batch["images"]
-            t = jax.random.randint(rng, (x.shape[0],), 0, model.noise_steps)
-            noisy_x, noise = model.forward_diffusion(x, t)
+            t_key, noise_key = jax.random.split(rng)
+            t = jax.random.randint(t_key, (x.shape[0],), 0, model.noise_steps)
+            noisy_x, noise = model.forward_diffusion(x, t, rngs=nnx.Rngs(noise=noise_key))
             pred = model(noisy_x, t)
             loss = jnp.mean((noise - pred["predicted_noise"]) ** 2)
             return loss, {"loss": loss}
@@ -165,8 +168,9 @@ class TestTrainerNNXSupport:
         def loss_fn(model, batch, rng, step):
             del step
             x = batch["images"]
-            t = jax.random.randint(rng, (x.shape[0],), 0, model.noise_steps)
-            noisy_x, noise = model.forward_diffusion(x, t)
+            t_key, noise_key = jax.random.split(rng)
+            t = jax.random.randint(t_key, (x.shape[0],), 0, model.noise_steps)
+            noisy_x, noise = model.forward_diffusion(x, t, rngs=nnx.Rngs(noise=noise_key))
             pred = model(noisy_x, t)
             loss = jnp.mean((noise - pred["predicted_noise"]) ** 2)
             return loss, {"loss": loss}

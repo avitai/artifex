@@ -153,7 +153,7 @@ def test_a_model_trains_with_every_setting(network_type: str) -> None:
     model = DeepEBM(config, rngs=nnx.Rngs(0))
     x = _images_or_rows("deep")
 
-    metrics = model.train_step({"data": x}, rngs=nnx.Rngs(dropout=1))
+    metrics = model.train_step({"data": x}, rngs=nnx.Rngs(dropout=1, noise=2, sample=3))
     gradients = nnx.grad(lambda m: jnp.mean(m.energy(x, rngs=nnx.Rngs(dropout=1))))(model)
 
     assert jnp.isfinite(metrics["total_loss"])

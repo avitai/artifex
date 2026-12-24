@@ -290,14 +290,6 @@ class DCGAN(GAN):
         # Store config
         self.config = config
 
-        # Store RNG for dynamic use in generate() and loss_fn()
-        if "sample" not in rngs:
-            raise ValueError(
-                "rngs must contain 'sample' stream for DCGAN. "
-                "Initialize with: nnx.Rngs(params=0, dropout=1, sample=2)"
-            )
-        self.rngs = rngs
-
         # Create generator from nested ConvGeneratorConfig
         self.generator = DCGANGenerator(
             config=config.generator,

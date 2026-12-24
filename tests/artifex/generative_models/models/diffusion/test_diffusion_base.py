@@ -272,28 +272,30 @@ class TestDiffusionModel:
         assert float(jnp.min(raw_x0)) > 1.0
         assert jnp.array_equal(clipped_x0, jnp.clip(raw_x0, -1.0, 1.0))
 
-    def test_p_sample_adds_no_noise_at_the_first_timestep(self, model, input_data):
+    def test_p_sample_adds_no_noise_at_the_first_timestep(self, model, input_data, rngs):
         """At t = 0 the reverse step returns the posterior mean: Ho et al. 2020, Algorithm 2."""
         timesteps = jnp.zeros((input_data.shape[0],), dtype=jnp.int32)
         model_output = jnp.full_like(input_data, 0.3)
 
         mean = model.p_mean_variance(model_output, input_data, timesteps)["mean"]
-        first = model.p_sample(model_output, input_data, timesteps)
-        second = model.p_sample(model_output, input_data, timesteps)
+        first = model.p_sample(model_output, input_data, timesteps, rngs=rngs)
+        second = model.p_sample(model_output, input_data, timesteps, rngs=rngs)
 
         assert jnp.array_equal(first, mean)
         assert jnp.array_equal(second, mean)
 
-    def test_p_sample_adds_noise_after_the_first_timestep(self, model, input_data):
+    def test_p_sample_adds_noise_after_the_first_timestep(self, model, input_data, rngs):
         """Control for the test above: at t = 1 the step is not the posterior mean."""
         timesteps = jnp.ones((input_data.shape[0],), dtype=jnp.int32)
         model_output = jnp.full_like(input_data, 0.3)
 
         mean = model.p_mean_variance(model_output, input_data, timesteps)["mean"]
 
-        assert not jnp.array_equal(model.p_sample(model_output, input_data, timesteps), mean)
+        assert not jnp.array_equal(
+            model.p_sample(model_output, input_data, timesteps, rngs=rngs), mean
+        )
 
-    def test_p_sample(self, model, input_data):
+    def test_p_sample(self, model, input_data, rngs):
         """Test p_sample method."""
         # Create timesteps
         batch_size = input_data.shape[0]
@@ -302,8 +304,8 @@ class TestDiffusionModel:
         # Create model output (predicted noise)
         model_output = jnp.ones_like(input_data)
 
-        # Sample - model uses internal self.rngs
-        sample = model.p_sample(model_output, input_data, t)
+        # Sample using caller-owned rngs
+        sample = model.p_sample(model_output, input_data, t, rngs=rngs)
 
         # Check shape
         assert sample.shape == input_data.shape
@@ -312,17 +314,17 @@ class TestDiffusionModel:
         assert jnp.all(jnp.isfinite(sample))
 
         # Test that calling p_sample again produces different results (RNG state advances)
-        sample2 = model.p_sample(model_output, input_data, t)
+        sample2 = model.p_sample(model_output, input_data, t, rngs=rngs)
         assert sample2.shape == input_data.shape
         assert jnp.all(jnp.isfinite(sample2))
         # Should be different due to RNG state advancement (for non-zero timesteps)
         if jnp.any(t != 0):
             assert not jnp.allclose(sample, sample2)
 
-    def test_sample(self, model):
+    def test_sample(self, model, rngs):
         """Test sample method."""
         batch_size = 2
-        samples = model.sample(batch_size)
+        samples = model.sample(batch_size, rngs=rngs)
 
         # Check shape - use input_shape from DiffusionConfig
         expected_shape = (batch_size, *model.config.input_shape)
@@ -340,18 +342,17 @@ class TestDiffusionModel:
             rngs=rngs,
         )
 
-        samples = model.sample(2)
+        samples = model.sample(2, rngs=rngs)
 
         assert float(model.posterior_mean_coef2[0]) == 0.0
         assert float(jnp.max(jnp.abs(samples))) <= float(model.posterior_mean_coef1[0])
 
-    def test_loss_fn(self, model, input_data):
+    def test_loss_fn(self, model, input_data, rngs):
         """Test loss_fn method."""
-        # Compute loss - rngs stored at init time per NNX best practices
         # Create mock model outputs for loss computation
         timesteps = jnp.zeros((input_data.shape[0],), dtype=jnp.int32)
         model_outputs = model(input_data, timesteps)
-        result = model.loss_fn(input_data, model_outputs)
+        result = model.loss_fn(input_data, model_outputs, rngs=rngs)
 
         # Check that result is a dictionary
         assert isinstance(result, dict)
@@ -364,7 +365,7 @@ class TestDiffusionModel:
         assert jnp.isscalar(result["mse_loss"])
         assert jnp.isfinite(result["mse_loss"])
 
-    def test_timestep_sampling(self, model, input_data):
+    def test_timestep_sampling(self, model, input_data, rngs):
         """Test sampling of timesteps in loss_fn."""
 
         # Define custom function for sampling timesteps
@@ -383,7 +384,7 @@ class TestDiffusionModel:
             # Compute loss with patched random sampling
             timesteps = jnp.zeros((input_data.shape[0],), dtype=jnp.int32)
             model_outputs = model(input_data, timesteps)
-            result = model.loss_fn(input_data, model_outputs)
+            result = model.loss_fn(input_data, model_outputs, rngs=rngs)
 
             # Verify we get a valid loss
             assert isinstance(result, dict)
@@ -393,7 +394,7 @@ class TestDiffusionModel:
             # Restore original function
             jax.random.randint = original_randint
 
-    def test_noise_sampling(self, model, input_data):
+    def test_noise_sampling(self, model, input_data, rngs):
         """Test sampling of noise in loss_fn."""
 
         # Define custom function for sampling noise
@@ -410,7 +411,7 @@ class TestDiffusionModel:
             # Compute loss with patched random sampling
             timesteps = jnp.zeros((input_data.shape[0],), dtype=jnp.int32)
             model_outputs = model(input_data, timesteps)
-            result = model.loss_fn(input_data, model_outputs)
+            result = model.loss_fn(input_data, model_outputs, rngs=rngs)
 
             # Verify we get a valid loss
             assert isinstance(result, dict)
@@ -453,29 +454,29 @@ class TestDiffusionObjective:
     model quality and its gradient pointed at the zero function.
     """
 
-    def test_perfect_epsilon_predictor_scores_near_zero(self, model, input_data):
+    def test_perfect_epsilon_predictor_scores_near_zero(self, model, input_data, rngs):
         """A model that predicts the added noise exactly must have ~zero loss."""
         model.backbone = _OracleBackbone(model.noise_schedule, input_data)
 
-        losses = model.loss_fn({"x": input_data}, {})
+        losses = model.loss_fn({"x": input_data}, {}, rngs=rngs)
 
         assert float(losses["total_loss"]) < 1e-8
 
-    def test_useless_predictor_scores_near_unit_variance(self, model, input_data):
+    def test_useless_predictor_scores_near_unit_variance(self, model, input_data, rngs):
         """A model that always predicts zero must score E[eps^2] = 1."""
         model.backbone = lambda x_t, timesteps, **kwargs: jnp.zeros_like(x_t)
 
-        losses = model.loss_fn({"x": input_data}, {})
+        losses = model.loss_fn({"x": input_data}, {}, rngs=rngs)
 
         assert float(losses["total_loss"]) == pytest.approx(1.0, abs=0.15)
 
-    def test_perfect_predictor_beats_useless_predictor(self, model, input_data):
+    def test_perfect_predictor_beats_useless_predictor(self, model, input_data, rngs):
         """The ordering the optimiser follows must favour the better model."""
         model.backbone = _OracleBackbone(model.noise_schedule, input_data)
-        perfect = float(model.loss_fn({"x": input_data}, {})["total_loss"])
+        perfect = float(model.loss_fn({"x": input_data}, {}, rngs=rngs)["total_loss"])
 
         model.backbone = lambda x_t, timesteps, **kwargs: jnp.zeros_like(x_t)
-        useless = float(model.loss_fn({"x": input_data}, {})["total_loss"])
+        useless = float(model.loss_fn({"x": input_data}, {}, rngs=rngs)["total_loss"])
 
         assert perfect < useless
 
@@ -485,7 +486,7 @@ class TestDiffusionObjective:
         x = jax.random.normal(jax.random.key(11), (2, 32, 32, 3))
 
         def objective(m):
-            return m.loss_fn({"x": x}, {})["total_loss"]
+            return m.loss_fn({"x": x}, {}, rngs=nnx.Rngs(default=jax.random.key(42)))["total_loss"]
 
         grads = nnx.grad(objective)(model)
         leaves = [leaf for leaf in jax.tree_util.tree_leaves(grads) if leaf is not None]

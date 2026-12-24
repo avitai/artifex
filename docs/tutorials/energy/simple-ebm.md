@@ -185,7 +185,7 @@ ebm_pcd = EBM(config, rngs=nnx.Rngs(0))
 
 # Compute the losses of a batch; the chains start from the buffer and end in it
 batch = {"data": real_data.reshape(16, -1)}
-losses = ebm_pcd.train_step(batch)
+losses = ebm_pcd.train_step(batch, rngs=nnx.Rngs(1))
 print(losses["total_loss"])
 ```
 

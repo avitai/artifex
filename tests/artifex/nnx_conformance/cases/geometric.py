@@ -8,7 +8,6 @@ from flax import nnx
 from substrax.testing.nnx_conformance import Case
 from substrax.typing import PyTree
 
-from tests.artifex.nnx_conformance.cases.expectations import stored_rngs_view
 from tests.artifex.nnx_conformance.cases.inputs import BATCH, normal
 
 
@@ -168,7 +167,6 @@ def cases() -> dict[str, Case]:
             call=_call_graph,
             has_dropout=True,
             rng_streams=("dropout",),
-            expectations=stored_rngs_view(),
         ),
         f"{_GEOMETRIC}.protein_graph.ProteinGraphModel": Case(
             build=lambda r: protein_graph.ProteinGraphModel(protein_graph_config, rngs=r),
@@ -176,7 +174,6 @@ def cases() -> dict[str, Case]:
             call=_call_protein,
             has_dropout=True,
             rng_streams=("dropout",),
-            expectations=stored_rngs_view(),
         ),
         f"{_GEOMETRIC}.point_cloud.PointCloudModel": Case(
             build=lambda r: point_cloud.PointCloudModel(point_cloud_config, rngs=r),
@@ -186,7 +183,6 @@ def cases() -> dict[str, Case]:
             ),
             has_dropout=True,
             rng_streams=("dropout",),
-            expectations=stored_rngs_view(),
         ),
         f"{_GEOMETRIC}.protein_point_cloud.ProteinPointCloudModel": Case(
             build=lambda r: protein_point_cloud.ProteinPointCloudModel(
@@ -196,7 +192,6 @@ def cases() -> dict[str, Case]:
             call=_call_protein,
             has_dropout=True,
             rng_streams=("dropout",),
-            expectations=stored_rngs_view(),
         ),
         f"{_GEOMETRIC}.mesh.SiLU": Case(
             build=lambda r: mesh.SiLU(),
@@ -206,13 +201,11 @@ def cases() -> dict[str, Case]:
         f"{_GEOMETRIC}.mesh.MeshModel": Case(
             build=lambda r: mesh.MeshModel(mesh_config, rngs=r),
             inputs=normal(latent),
-            expectations=stored_rngs_view(),
         ),
         f"{_GEOMETRIC}.voxel.VoxelModel": Case(
             build=lambda r: voxel.VoxelModel(voxel_config, rngs=r),
             inputs=normal(16),
             has_batch_stats=True,
-            expectations=stored_rngs_view(),
         ),
     }
 

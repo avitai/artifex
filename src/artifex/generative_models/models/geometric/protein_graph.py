@@ -6,6 +6,9 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import stream_key
+
+from artifex.generative_models.core.base import require_rngs
 
 
 logger = logging.getLogger(__name__)
@@ -379,21 +382,12 @@ class ProteinGraphModel(GraphModel):
         Returns:
             Generated coordinates with shape [n_samples, num_nodes, 3]
         """
-        # Ensure we have valid RNG keys
-        if rngs is None and hasattr(self, "rngs"):
-            rngs = self.rngs
-        elif rngs is None:
-            # Create new RNGs if not provided
-            key = jax.random.PRNGKey(0)
-            dropout_key = jax.random.fold_in(key, 1)
-            rngs = nnx.Rngs(params=key, dropout=dropout_key)
-
         # For protein sampling, we implement a more direct approach to avoid
         # matrix dimension mismatches
         num_nodes = self.total_num_atoms
 
         # Generate random initial coordinates (standard normal)
-        key = (rngs or self.rngs).sample()
+        key = stream_key(require_rngs(rngs, "ProteinGraphModel.sample"), "sample")
 
         # Generate random coordinates directly
         coordinates = jax.random.normal(key, shape=(n_samples, num_nodes, 3))
@@ -409,7 +403,7 @@ class ProteinGraphModel(GraphModel):
 
         Args:
             n_samples: Number of samples to generate
-            rngs: Optional random number generator keys
+            rngs: Call-time random number generator keys
 
         Returns:
             Dictionary with:
@@ -418,17 +412,10 @@ class ProteinGraphModel(GraphModel):
                 - atom_mask: Atom mask
                   [n_samples, num_residues, num_atoms_per_residue]
         """
-        # Ensure we have valid RNG keys
-        if rngs is None and hasattr(self, "rngs"):
-            rngs = self.rngs
-        elif rngs is None:
-            # Create new RNGs if not provided
-            key = jax.random.PRNGKey(0)
-            dropout_key = jax.random.fold_in(key, 1)
-            rngs = nnx.Rngs(params=key, dropout=dropout_key)
+        active_rngs = require_rngs(rngs, "ProteinGraphModel.protein_sample")
 
         # Get coordinates using our sample method
-        coordinates = self.sample(n_samples, rngs=rngs)
+        coordinates = self.sample(n_samples, rngs=active_rngs)
 
         # Reshape to protein format
         atom_positions = coordinates.reshape(

@@ -114,18 +114,19 @@ class TestEnergyModelWorkflows:
                 "batch_size": batch_data.shape[0],
             }
 
-            # Training step (uses internal rngs)
-            loss_dict = ebm.train_step(batch)
+            # Training step
+            loss_dict = ebm.train_step(batch, rngs=energy_rngs)
 
             # Verify training step produces valid results
             assert jnp.isfinite(loss_dict["total_loss"])
             assert loss_dict["real_energy_mean"] != loss_dict["fake_energy_mean"]
 
-        # Generate samples after training (uses internal rngs)
+        # Generate samples after training
         generated_samples = ebm.generate(
             n_samples=16,
             shape=(input_dim,),
             n_steps=20,
+            rngs=energy_rngs,
         )
 
         # Verify generated samples
@@ -186,15 +187,16 @@ class TestEnergyModelWorkflows:
                 "batch_size": batch_size,
             }
 
-            loss_dict = ebm.train_step(batch)
+            loss_dict = ebm.train_step(batch, rngs=energy_rngs)
 
             assert jnp.isfinite(loss_dict["total_loss"])
 
-        # Generate new images (uses internal rngs)
+        # Generate new images
         generated_images = ebm.generate(
             n_samples=4,
             shape=(height, width, channels),
             n_steps=15,
+            rngs=energy_rngs,
         )
 
         # Verify generated images
@@ -261,16 +263,17 @@ class TestEnergyModelWorkflows:
                 "batch_size": batch_size,
             }
 
-            loss_dict = deep_ebm.train_step(batch)
+            loss_dict = deep_ebm.train_step(batch, rngs=energy_rngs)
 
             loss_history.append(loss_dict["total_loss"])
             assert jnp.isfinite(loss_dict["total_loss"])
 
-        # Generate samples (uses internal rngs)
+        # Generate samples
         generated = deep_ebm.generate(
             n_samples=2,
             shape=(height, width, channels),
             n_steps=10,
+            rngs=energy_rngs,
         )
 
         assert generated.shape == (2, height, width, channels)
@@ -287,7 +290,7 @@ class TestEnergyModelWorkflows:
         mnist_data = jnp.clip(mnist_data, -1, 1)
 
         batch = {"data": mnist_data, "batch_size": 4}
-        loss_dict = mnist_ebm.train_step(batch, rngs=nnx.Rngs(dropout=3))
+        loss_dict = mnist_ebm.train_step(batch, rngs=nnx.Rngs(dropout=3, noise=4, sample=5))
         assert jnp.isfinite(loss_dict["total_loss"])
 
         # Test CIFAR EBM workflow
@@ -298,7 +301,7 @@ class TestEnergyModelWorkflows:
         cifar_data = jnp.clip(cifar_data, -1, 1)
 
         batch = {"data": cifar_data, "batch_size": 4}
-        loss_dict = cifar_ebm.train_step(batch, rngs=nnx.Rngs(dropout=3))
+        loss_dict = cifar_ebm.train_step(batch, rngs=nnx.Rngs(dropout=3, noise=4, sample=5))
         assert jnp.isfinite(loss_dict["total_loss"])
 
         # Test simple EBM workflow
@@ -307,7 +310,7 @@ class TestEnergyModelWorkflows:
         # Create vector data
         vector_data = jax.random.normal(key, (4, 10))
         batch = {"data": vector_data, "batch_size": 4}
-        loss_dict = simple_ebm.train_step(batch, rngs=nnx.Rngs(dropout=3))
+        loss_dict = simple_ebm.train_step(batch, rngs=nnx.Rngs(dropout=3, noise=4, sample=5))
         assert jnp.isfinite(loss_dict["total_loss"])
 
 
@@ -401,16 +404,16 @@ class TestCrossComponentIntegration:
             batch_data = jax.random.normal(subkey, (8, 12))
             batch = {"data": batch_data, "batch_size": 8}
 
-            # Training step (uses internal rngs)
-            loss_dict = ebm.train_step(batch)
+            # Training step
+            loss_dict = ebm.train_step(batch, rngs=energy_rngs)
 
             assert jnp.isfinite(loss_dict["total_loss"])
 
             # Check buffer growth
             assert ebm.sample_buffer.num_samples > 0
 
-        # Test sampling from populated buffer (uses internal rngs)
-        buffer_samples = ebm.sample_from_buffer(4)
+        # Test sampling from populated buffer
+        buffer_samples = ebm.sample_from_buffer(4, rngs=energy_rngs)
 
         assert buffer_samples.shape == (4, 12)
         assert jnp.all(jnp.isfinite(buffer_samples))
@@ -472,9 +475,9 @@ class TestErrorHandlingIntegration:
         )
         ebm = EBM(config=config, rngs=energy_rngs)
 
-        # Try to sample from empty buffer (uses internal rngs)
+        # Try to sample from empty buffer
         with pytest.raises(RuntimeError, match="Sample buffer is empty"):
-            ebm.sample_from_buffer(4)
+            ebm.sample_from_buffer(4, rngs=energy_rngs)
 
     def test_invalid_mcmc_parameters(self, energy_rngs, mcmc_config, sample_buffer_config):
         """Test handling of invalid MCMC parameters."""
@@ -552,7 +555,7 @@ class TestPerformanceIntegration:
 
             # Training step
             batch = {"data": test_data, "batch_size": batch_size}
-            loss_dict = ebm.train_step(batch)
+            loss_dict = ebm.train_step(batch, rngs=energy_rngs)
             assert jnp.isfinite(loss_dict["total_loss"])
 
     def test_memory_efficiency_large_buffers(self, energy_rngs, mcmc_config):
@@ -588,14 +591,14 @@ class TestPerformanceIntegration:
             batch_data = jax.random.normal(subkey, (8, 4))
             batch = {"data": batch_data, "batch_size": 8}
 
-            loss_dict = ebm.train_step(batch)
+            loss_dict = ebm.train_step(batch, rngs=energy_rngs)
             assert jnp.isfinite(loss_dict["total_loss"])
 
         # Verify retained sample count does not exceed capacity
         assert ebm.sample_buffer.num_samples <= ebm.sample_buffer.capacity
 
-        # Test that sampling still works efficiently (uses internal rngs)
-        samples = ebm.sample_from_buffer(16)
+        # Test that sampling still works efficiently
+        samples = ebm.sample_from_buffer(16, rngs=energy_rngs)
         assert samples.shape == (16, 4)
 
 
@@ -633,8 +636,8 @@ class TestReproducibilityIntegration:
         batch = {"data": test_data, "batch_size": 8}
 
         # Train both models
-        loss_dict1 = ebm1.train_step(batch)
-        loss_dict2 = ebm2.train_step(batch)
+        loss_dict1 = ebm1.train_step(batch, rngs=nnx.Rngs(12345))
+        loss_dict2 = ebm2.train_step(batch, rngs=nnx.Rngs(12345))
 
         # Results should be finite and reasonable
         assert jnp.isfinite(loss_dict1["total_loss"])
@@ -670,17 +673,19 @@ class TestReproducibilityIntegration:
         ebm1 = EBM(config=config, rngs=nnx.Rngs(2000))
         ebm2 = EBM(config=config, rngs=nnx.Rngs(2000))
 
-        # Generate samples from each (uses internal rngs)
+        # Generate samples from each with identical call-time rngs
         samples1 = ebm1.generate(
             n_samples=4,
             shape=(10,),
             n_steps=5,
+            rngs=nnx.Rngs(2000),
         )
 
         samples2 = ebm2.generate(
             n_samples=4,
             shape=(10,),
             n_steps=5,
+            rngs=nnx.Rngs(2000),
         )
 
         # Samples should be identical (same init seed = same RNG sequence)

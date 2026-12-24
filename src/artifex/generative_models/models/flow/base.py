@@ -9,8 +9,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from flax import nnx
+from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import GenerativeModel
+from artifex.generative_models.core.base import GenerativeModel, require_rngs
 from artifex.generative_models.core.configuration import FlowConfig
 
 
@@ -260,22 +261,8 @@ class NormalizingFlow(GenerativeModel):
             raise ValueError(f"Unsupported base distribution: {self.base_distribution_type}")
 
     def _get_sampling_key(self, rngs: nnx.Rngs | None = None) -> jax.Array:
-        """Resolve the best available key for flow sampling."""
-        active_rngs = rngs or self.rngs
-        if active_rngs is None:
-            return jax.random.PRNGKey(0)
-
-        for stream_name in ("sample", "default", "params"):
-            try:
-                stream = getattr(active_rngs, stream_name)
-            except AttributeError:
-                continue
-            if callable(stream):
-                key = stream()
-                if isinstance(key, jax.Array):
-                    return key
-
-        return jax.random.PRNGKey(0)
+        """Resolve the call-time sampling key for flow generation."""
+        return stream_key(require_rngs(rngs, "NormalizingFlow.sample"), "sample")
 
     def forward(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
         """Forward transformation through all flow layers.

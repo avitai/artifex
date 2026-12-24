@@ -84,12 +84,12 @@ def train_vae(objective_config):
 
 model = train_vae(VAETrainingConfig(beta=0.5, kl_annealing="none"))
 
-rebuilt = model.reconstruct(test_images)
+rebuilt = model.reconstruct(test_images, rngs=nnx.Rngs(sample=1))
 print(f"squared error per pixel {jnp.mean((rebuilt - test_images) ** 2):.4f}")
 average = train_data["image"].mean(axis=0)
 print(f"always the average image {jnp.mean((average - test_images) ** 2):.4f}")
 
-samples = model.sample(16)
+samples = model.sample(16, rngs=nnx.Rngs(sample=2))
 print(samples.shape)  # (16, 16, 16, 1)
 ```
 
@@ -124,7 +124,7 @@ outputs = cnn_model(test_images[:4])
 print({name: value.shape for name, value in outputs.items()})
 ```
 
-A forward pass returns the rebuilt images, the mean and the log-variance of the latent values, and the latent values `z` that were drawn. The draws come from the generators you gave the model, so two passes over the same image differ.
+A forward pass returns the rebuilt images, the mean and the log-variance of the latent values, and the latent values `z`. Pass call-time `rngs` in training mode to draw `z` stochastically; in `.eval()` mode or when `rngs` is omitted, `z` is the posterior mean deterministically.
 
 ## The Weight of the KL Term
 
@@ -171,7 +171,7 @@ Nothing in the loss asks for one latent value per property of the image, so a tr
 
 ```python
 for temperature in (0.5, 1.0):
-    samples = model.sample(256, temperature=temperature)
+    samples = model.sample(256, temperature=temperature, rngs=nnx.Rngs(sample=3))
     print(temperature, "spread of the centres:", jnp.std(centres_of(samples), axis=0).round(1))
 ```
 
@@ -206,7 +206,8 @@ conditional = ConditionalVAE(
 
 def conditional_loss(model, batch, rng, step):
     """The VAE loss of images with labels."""
-    losses = model.loss_fn(batch["image"], model(batch["image"], y=batch["label"]))
+    rngs = nnx.Rngs(sample=rng) if rng is not None else None
+    losses = model.loss_fn(batch["image"], model(batch["image"], y=batch["label"], rngs=rngs))
     return losses["total_loss"], losses
 
 
@@ -215,7 +216,7 @@ trainer = Trainer(conditional, training_config, loss_fn=conditional_loss)
 trainer.train(labelled, num_epochs=14, batch_size=64)
 
 wanted = jnp.repeat(jnp.arange(4), 64)
-samples = conditional.sample(256, y=wanted)
+samples = conditional.sample(256, y=wanted, rngs=nnx.Rngs(sample=4))
 print(f"in the right quadrant {jnp.mean(quadrant(centres_of(samples)) == wanted):.2f}")
 ```
 

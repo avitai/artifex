@@ -137,10 +137,6 @@ class ProteinPointCloudModel(PointCloudModel):
         Returns:
             Generated samples with shape [n_samples, num_residues, num_atoms, 3].
         """
-        # Use the provided rngs or fall back to the model's rngs
-        if rngs is None and hasattr(self, "rngs"):
-            rngs = self.rngs
-
         # Sample from base model
         outputs = super().sample(n_samples, rngs=rngs)
 

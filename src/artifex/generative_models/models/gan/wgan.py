@@ -394,9 +394,6 @@ class WGAN(nnx.Module):
         # Create discriminator with config
         self.discriminator = WGANDiscriminator(config=config.discriminator, rngs=rngs)
 
-        # Store RNGs for sampling
-        self.rngs = rngs
-
         # Store WGAN-specific parameters from config
         self.lambda_gp = config.gradient_penalty_weight
         self.n_critic = config.critic_iterations

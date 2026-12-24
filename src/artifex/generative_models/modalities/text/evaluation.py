@@ -47,8 +47,8 @@ class TextEvaluationSuite:
             rngs: Random number generators
         """
         super().__init__()
+        del rngs
         self.config = config
-        self.rngs = rngs
 
         # Extract text parameters for easier access
         self.text_params = resolve_text_params(config)

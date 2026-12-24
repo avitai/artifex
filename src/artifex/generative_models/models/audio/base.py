@@ -5,8 +5,9 @@ from dataclasses import dataclass
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import GenerativeModel
+from artifex.generative_models.core.base import GenerativeModel, require_rngs
 from artifex.generative_models.core.configuration.modality_config import (
     AudioModalityConfig,
     AudioRepresentation,
@@ -164,7 +165,7 @@ class BaseAudioModel(GenerativeModel):
         # Default implementation - subclasses should override
         output_shape = self.get_output_shape(n_samples, duration)
 
-        key = (rngs or self.rngs).sample()
+        key = stream_key(require_rngs(rngs, "BaseAudioModel.generate"), "sample")
 
         # Generate simple noise as placeholder
         generated = jax.random.normal(key, output_shape)

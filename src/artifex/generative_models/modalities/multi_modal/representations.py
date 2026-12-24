@@ -641,9 +641,9 @@ class ModalityDropout(nnx.Module):
             rngs: Random number generators
         """
         super().__init__()
+        del rngs
         self.modalities = modalities
         self.dropout_rate = dropout_rate
-        self.rngs = rngs
         # The mode, as nnx.Dropout keeps it: a fresh module trains; .train(), .eval() and
         # nnx.view set it.
         self.deterministic = False
@@ -658,9 +658,10 @@ class ModalityDropout(nnx.Module):
             self.deterministic = deterministic
 
     def _dropout_key(self, rngs: nnx.Rngs | None) -> jax.Array:
-        """Draw the per-call dropout key from explicit or stored RNG streams."""
-        stream = rngs if rngs is not None else self.rngs
-        return stream.dropout()
+        """Draw the per-call dropout key from call-time RNG streams."""
+        if rngs is None:
+            raise ValueError("ModalityDropout requires call-time rngs when deterministic=False.")
+        return rngs.dropout()
 
     @staticmethod
     def _mask_modality(

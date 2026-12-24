@@ -256,13 +256,13 @@ class TestVQVAE:
 
         # Test sample method
         n_samples = 3
-        samples = vqvae.sample(n_samples)
+        samples = vqvae.sample(n_samples, rngs=rngs)
 
         # Check shape
         assert samples.shape == (n_samples, x.shape[1])
 
         # Test generate method
-        generated = vqvae.generate(n_samples)
+        generated = vqvae.generate(n_samples, rngs=rngs)
         assert generated.shape == (n_samples, x.shape[1])
 
     def test_reconstruct(self, rngs, vqvae_components):
@@ -556,8 +556,8 @@ class TestCodes:
 
     def test_sample_draws_every_code(self, four_codes: VQVAE) -> None:
         """A sample has one random code for each position of the latent vector."""
-        samples = four_codes.sample(6)
-        key = nnx.Rngs(params=0, sample=1).sample()
+        samples = four_codes.sample(6, rngs=nnx.Rngs(sample=1))
+        key = nnx.Rngs(sample=1).sample()
         indices = jax.random.randint(key, (6, 4), 0, 8)
 
         assert jnp.array_equal(samples, _decoded_codes(four_codes, indices))
