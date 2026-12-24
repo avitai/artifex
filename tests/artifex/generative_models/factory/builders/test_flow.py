@@ -77,9 +77,9 @@ class TestFlowBuilder:
         """Test building a Glow flow."""
         config = GlowConfig(
             name="test_glow",
-            input_dim=64,  # 8x8 = 64 flattened
+            input_dim=128,  # 8x8x2 = 128 flattened
             coupling_network=coupling_network_config,
-            image_shape=(8, 8, 1),
+            image_shape=(8, 8, 2),
             blocks_per_scale=2,
         )
 
@@ -187,9 +187,9 @@ class TestFlowBuilder:
         # Valid Glow config
         valid_glow = GlowConfig(
             name="valid_glow",
-            input_dim=64,
+            input_dim=128,
             coupling_network=coupling,
-            image_shape=(8, 8, 1),
+            image_shape=(8, 8, 2),
             blocks_per_scale=4,
         )
         assert valid_glow.blocks_per_scale == 4

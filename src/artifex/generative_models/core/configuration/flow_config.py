@@ -221,6 +221,11 @@ class GlowConfig(FlowConfig):
         if len(self.image_shape) != 3:
             raise ValueError(f"image_shape must be (H, W, C), got {self.image_shape}")
         validate_positive_tuple(self.image_shape, "image_shape")
+        if self.image_shape[-1] < 2:
+            raise ValueError(
+                "GlowConfig image_shape channel count must be at least 2 for channel-splitting "
+                f"affine coupling, got {self.image_shape}"
+            )
 
         # Validate blocks_per_scale
         if self.blocks_per_scale <= 0:
