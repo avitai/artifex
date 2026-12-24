@@ -279,9 +279,9 @@ def test_bernoulli_and_categorical_probs_init_use_unconstrained_logits_under_opt
     # Identity round-trip p -> softmax(log(p)) has condition number 1.
     assert_forward_error(cat.probs, p_c, condition=1.0, what="Categorical probs")
 
-    # Repeated large optimizer steps must keep probabilities valid and log_prob finite.
-    bern_opt = nnx.Optimizer(bern, optax.adam(0.5), wrt=nnx.Param)
-    cat_opt = nnx.Optimizer(cat, optax.adam(0.5), wrt=nnx.Param)
+    # Repeated large AdamW (with weight decay) steps must keep probabilities valid and finite.
+    bern_opt = nnx.Optimizer(bern, optax.adamw(0.5, weight_decay=1e-4), wrt=nnx.Param)
+    cat_opt = nnx.Optimizer(cat, optax.adamw(0.5, weight_decay=1e-4), wrt=nnx.Param)
 
     @nnx.jit
     def _bern_step(mod: Bernoulli, opt: nnx.Optimizer) -> jax.Array:
@@ -307,6 +307,10 @@ def test_bernoulli_and_categorical_probs_init_use_unconstrained_logits_under_opt
         jnp.sum(cat.probs), jnp.float32(1.0), condition=1.0, what="Categorical probability sum"
     )
 
+    # Batched Categorical.mode takes argmax over axis=-1.
+    batched_cat = Categorical(probs=jnp.array([[0.1, 0.9], [0.8, 0.2]], dtype=jnp.float32))
+    assert bool(jnp.array_equal(batched_cat.mode(), jnp.array([1, 0], dtype=jnp.int32)))
+
     # Transforms: vmap over batch inputs matches batched log_prob within derived conditioning.
     xs_b = jnp.array([0.0, 1.0, 1.0], dtype=jnp.float32)
     xs_c = jnp.array([0, 1, 2], dtype=jnp.int32)
@@ -330,33 +334,38 @@ def test_bernoulli_and_categorical_probs_init_use_unconstrained_logits_under_opt
     )
 
 
-def test_categorical_zero_prob_and_bernoulli_boundary_refusal() -> None:
-    """Zero-prob Categorical keeps p=0 with finite non-zero logits; Bernoulli refuses {0, 1}."""
-    cat = Categorical(probs=jnp.array([0.0, 0.3, 0.7], dtype=jnp.float32))
-    assert float(cat.logits[...][0]) == float("-inf")
-    assert float(cat.probs[0]) == 0.0
-    assert_forward_error(
-        cat.probs[1:],
-        jnp.array([0.3, 0.7], dtype=jnp.float32),
-        condition=1.0,
-        what="Categorical non-zero probs",
+def test_bernoulli_and_categorical_refuse_boundary_probs_eager_and_under_jit() -> None:
+    """Boundary probabilities raise eagerly and inside nnx.jit; deliberate logits stay allowed."""
+    # Eager refusal for Bernoulli {0, 1} and Categorical <= 0 (weight decay turns +-inf into NaN).
+    with pytest.raises((ValueError, RuntimeError), match="strictly in \\(0, 1\\)"):
+        Bernoulli(probs=jnp.array(0.0, dtype=jnp.float32))
+    with pytest.raises((ValueError, RuntimeError), match="strictly in \\(0, 1\\)"):
+        Bernoulli(probs=jnp.array(1.0, dtype=jnp.float32))
+    with pytest.raises((ValueError, RuntimeError), match="strictly positive"):
+        Categorical(probs=jnp.array([0.0, 0.3, 0.7], dtype=jnp.float32))
+    with pytest.raises((ValueError, RuntimeError), match="strictly positive"):
+        Categorical(probs=jnp.array([-0.1, 0.4, 0.7], dtype=jnp.float32))
+
+    # Traced refusal under nnx.jit.
+    @nnx.jit
+    def _build_bernoulli(p: jax.Array) -> jax.Array:
+        return Bernoulli(probs=p).logits[...]
+
+    @nnx.jit
+    def _build_categorical(p: jax.Array) -> jax.Array:
+        return Categorical(probs=p).logits[...]
+
+    with pytest.raises((ValueError, RuntimeError), match="strictly in \\(0, 1\\)"):
+        jax.block_until_ready(_build_bernoulli(jnp.array(1.0, dtype=jnp.float32)))
+    with pytest.raises((ValueError, RuntimeError), match="strictly positive"):
+        jax.block_until_ready(_build_categorical(jnp.array([0.0, 0.3, 0.7], dtype=jnp.float32)))
+
+    # Valid probabilities still construct cleanly inside nnx.jit.
+    assert bool(jnp.isfinite(_build_bernoulli(jnp.array(0.7, dtype=jnp.float32))))
+    assert bool(
+        jnp.all(jnp.isfinite(_build_categorical(jnp.array([0.2, 0.3, 0.5], dtype=jnp.float32))))
     )
 
-    opt = nnx.Optimizer(cat, optax.adam(1e-2), wrt=nnx.Param)
-    for _ in range(5):
-        loss, grads = nnx.value_and_grad(lambda m: -m.log_prob(jnp.array(1)))(cat)
-        assert bool(jnp.isfinite(loss))
-        assert bool(jnp.all(jnp.isfinite(grads["logits"][...])))
-        opt.update(cat, grads)
-    assert float(cat.probs[0]) == 0.0
-    assert bool(jnp.all(jnp.isfinite(cat.logits[...][1:])))
-
-    # All-zero Categorical probs cannot form a valid distribution.
-    with pytest.raises(ValueError, match="positive sum"):
-        Categorical(probs=jnp.array([0.0, 0.0, 0.0], dtype=jnp.float32))
-
-    # Bernoulli at boundary probabilities {0, 1} yields NaN entropy/KL gradients, so refuse eagerly.
-    with pytest.raises(ValueError, match="strictly in \\(0, 1\\)"):
-        Bernoulli(probs=jnp.array(0.0, dtype=jnp.float32))
-    with pytest.raises(ValueError, match="strictly in \\(0, 1\\)"):
-        Bernoulli(probs=jnp.array(1.0, dtype=jnp.float32))
+    # Deliberate -inf logit passed via logits= still keeps probability 0.0.
+    explicit_zero = Categorical(logits=jnp.array([-jnp.inf, 0.0, 0.0], dtype=jnp.float32))
+    assert float(explicit_zero.probs[0]) == 0.0

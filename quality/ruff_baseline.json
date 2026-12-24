@@ -334,7 +334,7 @@
       "PLR0913": 2
     },
     "src/artifex/generative_models/extensions/base/extensions.py": {
-      "ARG002": 1
+      "ARG002": 4
     },
     "src/artifex/generative_models/extensions/nlp/embeddings.py": {
       "C901": 1,

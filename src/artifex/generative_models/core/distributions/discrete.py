@@ -5,6 +5,7 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 from jax.typing import ArrayLike
+from substrax.control_flow.errors import error_if
 from substrax.rng import SAMPLE_STREAM
 
 from .base import Distribution
@@ -13,26 +14,22 @@ from .base import Distribution
 def _probs_to_bernoulli_logits(probs: ArrayLike) -> jax.Array:
     """Convert Bernoulli probabilities in ``(0, 1)`` to unconstrained logits."""
     probs_arr = jnp.asarray(probs)
-    try:
-        has_boundary = bool(jnp.any((probs_arr <= 0.0) | (probs_arr >= 1.0)))
-    except jax.errors.TracerBoolConversionError:
-        has_boundary = False
-    if has_boundary:
-        raise ValueError(
-            "Bernoulli probs must lie strictly in (0, 1); use logits for boundary values."
-        )
+    probs_arr = error_if(
+        probs_arr,
+        jnp.any((probs_arr <= 0.0) | (probs_arr >= 1.0)),
+        "Bernoulli probs must lie strictly in (0, 1); pass logits for boundary values.",
+    )
     return jnp.log(probs_arr) - jnp.log1p(-probs_arr)
 
 
 def _probs_to_categorical_logits(probs: ArrayLike) -> jax.Array:
-    """Convert non-negative Categorical probabilities with positive sum to logits."""
+    """Convert strictly positive Categorical probabilities to unconstrained logits."""
     probs_arr = jnp.asarray(probs)
-    try:
-        is_invalid = bool(jnp.any(probs_arr < 0.0) or jnp.any(jnp.sum(probs_arr, axis=-1) <= 0.0))
-    except jax.errors.TracerBoolConversionError:
-        is_invalid = False
-    if is_invalid:
-        raise ValueError("Categorical probs must be non-negative with positive sum.")
+    probs_arr = error_if(
+        probs_arr,
+        jnp.any(probs_arr <= 0.0),
+        "Categorical probs must be strictly positive; pass logits for zero-probability classes.",
+    )
     return jnp.log(probs_arr)
 
 

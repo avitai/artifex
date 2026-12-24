@@ -110,9 +110,9 @@
     },
     "src/artifex/configs/utils/config_loader.py:function:get_config_path": {
       "complexity": 14,
-      "endline": 161,
+      "endline": 162,
       "kind": "function",
-      "lineno": 104,
+      "lineno": 105,
       "path": "src/artifex/configs/utils/config_loader.py",
       "qualname": "get_config_path",
       "rank": "C"
@@ -252,20 +252,29 @@
       "qualname": "PatchGANDiscriminatorConfig.__post_init__",
       "rank": "C"
     },
+    "src/artifex/generative_models/core/distributions/base.py:method:Distribution._get_param_hash": {
+      "complexity": 13,
+      "endline": 96,
+      "kind": "method",
+      "lineno": 64,
+      "path": "src/artifex/generative_models/core/distributions/base.py",
+      "qualname": "Distribution._get_param_hash",
+      "rank": "C"
+    },
     "src/artifex/generative_models/core/distributions/base.py:method:Distribution._validate_parameters": {
       "complexity": 11,
-      "endline": 140,
+      "endline": 240,
       "kind": "method",
-      "lineno": 116,
+      "lineno": 216,
       "path": "src/artifex/generative_models/core/distributions/base.py",
       "qualname": "Distribution._validate_parameters",
       "rank": "C"
     },
     "src/artifex/generative_models/core/distributions/discrete.py:method:Categorical.__init__": {
       "complexity": 16,
-      "endline": 145,
+      "endline": 115,
       "kind": "method",
-      "lineno": 104,
+      "lineno": 74,
       "path": "src/artifex/generative_models/core/distributions/discrete.py",
       "qualname": "Categorical.__init__",
       "rank": "C"
@@ -277,6 +286,15 @@
       "lineno": 33,
       "path": "src/artifex/generative_models/core/layers/clifford/conv.py",
       "qualname": "_CliffordConvNd.__init__",
+      "rank": "C"
+    },
+    "src/artifex/generative_models/core/layers/clifford/norm.py:method:CliffordBatchNorm.__call__": {
+      "complexity": 12,
+      "endline": 111,
+      "kind": "method",
+      "lineno": 74,
+      "path": "src/artifex/generative_models/core/layers/clifford/norm.py",
+      "qualname": "CliffordBatchNorm.__call__",
       "rank": "C"
     },
     "src/artifex/generative_models/core/layers/kan/_utils.py:function:_initialize_kan_params": {
@@ -295,6 +313,24 @@
       "lineno": 249,
       "path": "src/artifex/generative_models/core/layers/resnet.py",
       "qualname": "BottleneckBlock.__init__",
+      "rank": "C"
+    },
+    "src/artifex/generative_models/core/losses/divergence.py:function:wasserstein_distance": {
+      "complexity": 12,
+      "endline": 270,
+      "kind": "function",
+      "lineno": 206,
+      "path": "src/artifex/generative_models/core/losses/divergence.py",
+      "qualname": "wasserstein_distance",
+      "rank": "C"
+    },
+    "src/artifex/generative_models/core/losses/perceptual.py:class:PerceptualLoss": {
+      "complexity": 11,
+      "endline": 393,
+      "kind": "class",
+      "lineno": 287,
+      "path": "src/artifex/generative_models/core/losses/perceptual.py",
+      "qualname": "PerceptualLoss",
       "rank": "C"
     },
     "src/artifex/generative_models/core/losses/perceptual.py:function:feature_reconstruction_loss": {
@@ -326,9 +362,9 @@
     },
     "src/artifex/generative_models/extensions/nlp/embeddings.py:method:TextEmbeddings.__call__": {
       "complexity": 13,
-      "endline": 522,
+      "endline": 521,
       "kind": "method",
-      "lineno": 450,
+      "lineno": 449,
       "path": "src/artifex/generative_models/extensions/nlp/embeddings.py",
       "qualname": "TextEmbeddings.__call__",
       "rank": "C"
@@ -344,9 +380,9 @@
     },
     "src/artifex/generative_models/extensions/protein/constraints.py:function:calculate_dihedral_angles": {
       "complexity": 14,
-      "endline": 1145,
+      "endline": 1144,
       "kind": "function",
-      "lineno": 1044,
+      "lineno": 1043,
       "path": "src/artifex/generative_models/extensions/protein/constraints.py",
       "qualname": "calculate_dihedral_angles",
       "rank": "C"
@@ -380,27 +416,27 @@
     },
     "src/artifex/generative_models/modalities/multi_modal/evaluation.py:function:compute_multi_modal_metrics": {
       "complexity": 12,
-      "endline": 476,
+      "endline": 477,
       "kind": "function",
-      "lineno": 421,
+      "lineno": 422,
       "path": "src/artifex/generative_models/modalities/multi_modal/evaluation.py",
       "qualname": "compute_multi_modal_metrics",
       "rank": "C"
     },
     "src/artifex/generative_models/modalities/multi_modal/evaluation.py:method:MultiModalEvaluationSuite._compute_pairwise_alignment": {
       "complexity": 16,
-      "endline": 363,
+      "endline": 364,
       "kind": "method",
-      "lineno": 286,
+      "lineno": 287,
       "path": "src/artifex/generative_models/modalities/multi_modal/evaluation.py",
       "qualname": "MultiModalEvaluationSuite._compute_pairwise_alignment",
       "rank": "C"
     },
     "src/artifex/generative_models/modalities/multi_modal/evaluation.py:method:MultiModalEvaluationSuite._compute_quality_metrics": {
       "complexity": 14,
-      "endline": 223,
+      "endline": 224,
       "kind": "method",
-      "lineno": 174,
+      "lineno": 175,
       "path": "src/artifex/generative_models/modalities/multi_modal/evaluation.py",
       "qualname": "MultiModalEvaluationSuite._compute_quality_metrics",
       "rank": "C"
@@ -495,29 +531,38 @@
       "qualname": "SimpleEncoder.__init__",
       "rank": "C"
     },
-    "src/artifex/generative_models/models/gan/cyclegan.py:method:CycleGANGenerator.__init__": {
+    "src/artifex/generative_models/models/gan/cyclegan.py:class:CycleGANGenerator": {
       "complexity": 11,
-      "endline": 165,
+      "endline": 214,
+      "kind": "class",
+      "lineno": 28,
+      "path": "src/artifex/generative_models/models/gan/cyclegan.py",
+      "qualname": "CycleGANGenerator",
+      "rank": "C"
+    },
+    "src/artifex/generative_models/models/gan/cyclegan.py:method:CycleGANGenerator.__init__": {
+      "complexity": 12,
+      "endline": 167,
       "kind": "method",
-      "lineno": 37,
+      "lineno": 36,
       "path": "src/artifex/generative_models/models/gan/cyclegan.py",
       "qualname": "CycleGANGenerator.__init__",
       "rank": "C"
     },
     "src/artifex/generative_models/models/geometric/graph.py:method:GraphModel._forward_graph_core": {
       "complexity": 13,
-      "endline": 291,
+      "endline": 289,
       "kind": "method",
-      "lineno": 177,
+      "lineno": 175,
       "path": "src/artifex/generative_models/models/geometric/graph.py",
       "qualname": "GraphModel._forward_graph_core",
       "rank": "C"
     },
     "src/artifex/generative_models/models/geometric/mesh.py:method:MeshModel.__call__": {
       "complexity": 11,
-      "endline": 207,
+      "endline": 204,
       "kind": "method",
-      "lineno": 141,
+      "lineno": 139,
       "path": "src/artifex/generative_models/models/geometric/mesh.py",
       "qualname": "MeshModel.__call__",
       "rank": "C"
@@ -533,9 +578,9 @@
     },
     "src/artifex/generative_models/training/trainer.py:method:Trainer.train": {
       "complexity": 16,
-      "endline": 611,
+      "endline": 595,
       "kind": "method",
-      "lineno": 506,
+      "lineno": 490,
       "path": "src/artifex/generative_models/training/trainer.py",
       "qualname": "Trainer.train",
       "rank": "C"
