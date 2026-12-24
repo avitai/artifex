@@ -159,8 +159,8 @@ class TestMeshModel:
         assert fine.num_vertices == 162
         assert fine.faces.shape == (320, 3)
 
-    def test_removed_num_faces_and_num_vertices_kwargs_are_rejected(self):
-        """MeshConfig rejects removed num_faces and num_vertices kwargs and negative level."""
+    def test_invalid_subdivision_level_and_integer_types_are_rejected(self):
+        """MeshConfig rejects negative subdivision_level and bool/non-int integer fields."""
         network = MeshNetworkConfig(
             name="mesh_network",
             hidden_dims=(128, 64),
@@ -171,27 +171,33 @@ class TestMeshModel:
             activation="gelu",
         )
 
-        with pytest.raises(TypeError, match="num_faces"):
-            MeshConfig(
-                name="invalid_mesh",
-                network=network,
-                subdivision_level=1,
-                num_faces=256,
-                vertex_dim=3,
-            )
-        with pytest.raises(TypeError, match="num_vertices"):
-            MeshConfig(
-                name="invalid_mesh",
-                network=network,
-                num_vertices=128,
-                vertex_dim=3,
-            )
         with pytest.raises(ValueError, match="subdivision_level"):
             MeshConfig(
                 name="invalid_mesh",
                 network=network,
                 subdivision_level=-1,
                 vertex_dim=3,
+            )
+        with pytest.raises(TypeError, match="subdivision_level"):
+            MeshConfig(
+                name="invalid_mesh",
+                network=network,
+                subdivision_level=True,
+                vertex_dim=3,
+            )
+        with pytest.raises(TypeError, match="subdivision_level"):
+            MeshConfig(
+                name="invalid_mesh",
+                network=network,
+                subdivision_level=1.5,  # type: ignore[arg-type]
+                vertex_dim=3,
+            )
+        with pytest.raises(TypeError, match="vertex_dim"):
+            MeshConfig(
+                name="invalid_mesh",
+                network=network,
+                subdivision_level=1,
+                vertex_dim=True,
             )
 
     @pytest.mark.parametrize("level", [0, 1, 2, 3])

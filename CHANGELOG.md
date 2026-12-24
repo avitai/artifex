@@ -14,8 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   latitude-longitude sphere placeholder and `num_vertices` config field with a closed,
   unit-norm subdivided icosphere template parameterized by `subdivision_level: int = 3`
   (`10 * 4**level + 2` vertices and `20 * 4**level` outward-oriented triangular faces,
-  matching `pytorch3d.utils.ico_sphere`) built in NumPy at construction, with read-only
-  derived `num_vertices` (#145).
+  matching `pytorch3d.utils.ico_sphere` and `trimesh.creation.icosphere`) built in NumPy at
+  construction, with read-only derived `num_vertices`. Default vertex count changes from
+  `2048` (dataclass default) and `512` (`mesh.yaml`) to `642`, changing the deformation
+  head output size `num_vertices * 3` and invalidating existing `MeshModel` checkpoints
+  (#145).
 
 ### Changed
 

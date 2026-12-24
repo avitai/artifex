@@ -3666,7 +3666,7 @@
   "tests/artifex/generative_models/models/geometric/test_mesh.py::TestMeshModel::test_generation_shapes": 0.2,
   "tests/artifex/generative_models/models/geometric/test_mesh.py::TestMeshModel::test_get_loss_fn_uses_typed_vertex_reconstruction_contract": 0.523,
   "tests/artifex/generative_models/models/geometric/test_mesh.py::TestMeshModel::test_init": 0.303,
-  "tests/artifex/generative_models/models/geometric/test_mesh.py::TestMeshModel::test_removed_num_faces_and_num_vertices_kwargs_are_rejected": 0.002,
+  "tests/artifex/generative_models/models/geometric/test_mesh.py::TestMeshModel::test_invalid_subdivision_level_and_integer_types_are_rejected": 0.002,
   "tests/artifex/generative_models/models/geometric/test_mesh.py::TestMeshModel::test_with_custom_template": 0.473,
   "tests/artifex/generative_models/models/geometric/test_mesh.py::TestMeshModel::test_with_deterministic": 0.05,
   "tests/artifex/generative_models/models/geometric/test_point_cloud.py::TestPointCloudModel::test_call": 0.923,

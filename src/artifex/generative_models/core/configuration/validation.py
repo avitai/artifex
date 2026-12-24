@@ -20,8 +20,11 @@ def validate_positive_int(value: int, field_name: str) -> None:
         field_name: Name of the field (for error messages)
 
     Raises:
+        TypeError: If value is a bool or not an int
         ValueError: If value is not positive
     """
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"{field_name} must be an integer, got {type(value).__name__}")
     if value <= 0:
         raise ValueError(f"{field_name} must be positive, got {value}")
 
@@ -34,8 +37,11 @@ def validate_non_negative_int(value: int, field_name: str) -> None:
         field_name: Name of the field (for error messages)
 
     Raises:
+        TypeError: If value is a bool or not an int
         ValueError: If value is negative
     """
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"{field_name} must be an integer, got {type(value).__name__}")
     if value < 0:
         raise ValueError(f"{field_name} must be non-negative, got {value}")
 
