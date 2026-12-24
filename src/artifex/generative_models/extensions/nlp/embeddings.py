@@ -240,8 +240,14 @@ class TextEmbeddings(ModelExtension):
         elif pooling_method == "max":
             # Max pooling
             if attention_mask is not None:
-                # Set masked positions to large negative value before max
-                masked_embeddings = token_embeddings + (1 - attention_mask[..., None]) * (-1e9)
+                # Set masked positions to dtype min via where to stay finite in low precision.
+                floor = jnp.asarray(
+                    jnp.finfo(token_embeddings.dtype).min,
+                    dtype=token_embeddings.dtype,
+                )
+                masked_embeddings = jnp.where(
+                    attention_mask[..., None] > 0, token_embeddings, floor
+                )
                 sentence_embedding = jnp.max(masked_embeddings, axis=1)
             else:
                 sentence_embedding = jnp.max(token_embeddings, axis=1)

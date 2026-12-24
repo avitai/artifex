@@ -6,6 +6,7 @@ particularly for creating causal masks and shifting sequences.
 
 import jax
 import jax.numpy as jnp
+from jax.typing import DTypeLike
 
 
 def create_causal_mask(sequence_length: int) -> jax.Array:
@@ -67,19 +68,29 @@ def shift_right(x: jax.Array, axis: int = -1, pad_value: int = 0) -> jax.Array:
 
 
 def create_attention_mask(
-    query_length: int, key_length: int, causal: bool = True, mask_value: float = -1e9
+    query_length: int,
+    key_length: int,
+    causal: bool = True,
+    mask_value: float | None = None,
+    *,
+    dtype: DTypeLike = jnp.float32,
 ) -> jax.Array:
     """Create attention mask with optional causal masking.
 
     Args:
-        query_length: Length of query sequence
-        key_length: Length of key sequence
-        causal: Whether to apply causal masking (default: True)
-        mask_value: Value to use for masked positions (default: -1e9)
+        query_length: Length of query sequence.
+        key_length: Length of key sequence.
+        causal: Whether to apply causal masking (default: True).
+        mask_value: Value to use for masked positions; defaults to
+            ``jnp.finfo(dtype).min`` to stay finite in low-precision dtypes.
+        dtype: Floating-point dtype of the returned mask (default: ``jnp.float32``).
 
     Returns:
-        Attention mask [query_length, key_length] with mask_value for masked positions
-        and 0.0 for valid positions
+        Attention mask [query_length, key_length] with ``mask_value`` for masked
+        positions and ``0.0`` for valid positions.
+
+    Raises:
+        ValueError: If ``causal=True`` and ``query_length != key_length``.
     """
     if causal:
         # Create causal mask - can only attend to positions <= current position
@@ -90,22 +101,28 @@ def create_attention_mask(
             )
 
         mask = create_causal_mask(query_length)
-        # Convert boolean mask to float with mask_value for False positions
-        return jnp.where(mask, 0.0, mask_value)
-    else:
-        # No masking - all positions are valid
-        return jnp.zeros((query_length, key_length))
+        fill = jnp.asarray(
+            jnp.finfo(dtype).min if mask_value is None else mask_value,
+            dtype=dtype,
+        )
+        return jnp.where(mask, jnp.zeros((), dtype=dtype), fill)
+    # No masking - all positions are valid
+    return jnp.zeros((query_length, key_length), dtype=dtype)
 
 
-def apply_causal_mask(logits: jax.Array, mask_value: float = -1e9) -> jax.Array:
+def apply_causal_mask(logits: jax.Array, mask_value: float | None = None) -> jax.Array:
     """Apply causal mask to logits tensor.
 
     Args:
-        logits: Logits tensor [..., sequence_length, sequence_length]
-        mask_value: Value to use for masked positions
+        logits: Logits tensor [..., sequence_length, sequence_length].
+        mask_value: Value to use for masked positions; defaults to
+            ``jnp.finfo(logits.dtype).min`` to stay finite in low-precision dtypes.
 
     Returns:
-        Masked logits with causal mask applied
+        Masked logits with causal mask applied.
+
+    Raises:
+        ValueError: If the last two dimensions of ``logits`` do not match.
     """
     *batch_dims, seq_len_q, seq_len_k = logits.shape
 
@@ -115,8 +132,9 @@ def apply_causal_mask(logits: jax.Array, mask_value: float = -1e9) -> jax.Array:
             f"Got query length {seq_len_q} and key length {seq_len_k}"
         )
 
-    # Create causal mask
     causal_mask = create_causal_mask(seq_len_q)
-
-    # Apply mask to logits
-    return jnp.where(causal_mask, logits, mask_value)
+    fill = jnp.asarray(
+        jnp.finfo(logits.dtype).min if mask_value is None else mask_value,
+        dtype=logits.dtype,
+    )
+    return jnp.where(causal_mask, logits, fill)

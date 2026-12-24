@@ -159,12 +159,6 @@ src/artifex/generative_models/core/distributions/discrete.py
     DOC501: Method `OneHotCategorical.mode` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `OneHotCategorical.mode` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------
-src/artifex/generative_models/core/layers/causal.py
-    DOC501: Function `create_attention_mask` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Function `create_attention_mask` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC501: Function `apply_causal_mask` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Function `apply_causal_mask` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
---------------------
 src/artifex/generative_models/core/layers/clifford/_functional.py
     DOC501: Function `whiten_data` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Function `whiten_data` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
