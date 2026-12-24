@@ -50,6 +50,7 @@ stack. Channel mismatches fail explicitly instead of silently no-oping.
 ## Example
 
 ```python
+import jax
 from flax import nnx
 
 from artifex.generative_models.core.configuration import (
@@ -62,7 +63,7 @@ coupling_network = CouplingNetworkConfig(
     name="glow_coupling",
     hidden_dims=(512, 512),
     activation="relu",
-    network_type="mlp",
+    network_type="cnn",
 )
 config = GlowConfig(
     name="glow",
@@ -73,5 +74,7 @@ config = GlowConfig(
 )
 
 model = Glow(config, rngs=nnx.Rngs(0))
+first_batch = jax.random.normal(jax.random.key(0), (4, 32, 32, 3))
+model.initialize_from_data(first_batch)
 samples = model.generate(n_samples=4, rngs=nnx.Rngs(1))
 ```

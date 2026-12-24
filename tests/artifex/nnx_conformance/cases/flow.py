@@ -151,7 +151,9 @@ def cases() -> dict[str, Case]:
         f"{_FLOW}.glow.AffineCouplingLayer": Case(
             build=lambda r: glow.AffineCouplingLayer(channels, [8], rngs=r),
             inputs=normal(*_GLOW_IMAGE),
-            call=_both_ways,
+            # Offset the inverse input so forward(x) + inverse(x) gradients do not cancel
+            # identically at the zero-initialized identity point (Kingma & Dhariwal 2018 §3.3).
+            call=lambda m, x: (m.forward(x), m.inverse(x + 1.0)),
         ),
         f"{_FLOW}.glow.GlowBlock": Case(
             build=lambda r: glow.GlowBlock(channels, [8], rngs=r),

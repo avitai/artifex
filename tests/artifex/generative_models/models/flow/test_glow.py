@@ -78,27 +78,38 @@ class TestActNormLayer:
         layer = ActNormLayer(num_channels, rngs=rngs)
 
         assert layer.num_channels == num_channels
-        assert not layer.initialized
+        assert not hasattr(layer, "initialized")
         assert layer.logs[...].shape == (1, 1, 1, num_channels)
         assert layer.bias[...].shape == (1, 1, 1, num_channels)
         assert bool(jnp.array_equal(layer.logs[...], jnp.zeros_like(layer.logs[...])))
         assert bool(jnp.array_equal(layer.bias[...], jnp.zeros_like(layer.bias[...])))
 
     def test_initialize_from_data(self, rngs):
-        """Test explicit initialize_from_data gives zero mean and unit variance per channel."""
+        """Test explicit initialize_from_data gives zero mean/unit std without changing GraphDef."""
         rng = np.random.default_rng(141)
         data = jnp.asarray(
             rng.normal(loc=[1.0, -2.0, 0.5, 3.0], scale=[0.5, 2.0, 1.5, 0.8], size=(16, 4, 4, 4)),
             dtype=jnp.float32,
         )
         layer = ActNormLayer(4, rngs=rngs)
-        layer.initialize_from_data(data)
+        graphdef_before, _ = nnx.split(layer)
+        counter = TraceCounter()
 
-        assert layer.initialized
+        @nnx.jit
+        @counter.wrap
+        def jit_fwd(m: ActNormLayer, inp: jax.Array) -> tuple[jax.Array, jax.Array]:
+            return m.forward(inp)
+
+        jit_fwd(layer, data)
+        layer.initialize_from_data(data)
+        graphdef_after, _ = nnx.split(layer)
+
+        assert graphdef_before == graphdef_after
         assert layer.bias[...].shape == (1, 1, 1, 4)
         assert layer.logs[...].shape == (1, 1, 1, 4)
 
-        y, _ = layer.forward(data)
+        y, _ = jit_fwd(layer, data)
+        assert counter.count == 1
         ch_mean = jnp.mean(y, axis=(0, 1, 2))
         ch_std = jnp.std(y, axis=(0, 1, 2))
         # Derived scale for normalized mean: |mean(x)| / std(x) * u_f32.
@@ -123,7 +134,6 @@ class TestActNormLayer:
 
         assert y.shape == input_data.shape
         assert log_det.shape == (input_data.shape[0],)
-        assert not layer.initialized
         assert graphdef_before == graphdef_after
 
         batch_size, height, width = input_data.shape[0:3]
@@ -240,6 +250,18 @@ class TestAffineCouplingLayer:
         _, params, _ = nnx.split(layer, nnx.Param, ...)
         assert len(jax.tree.leaves(params)) > 0
 
+    def test_init_is_exact_identity(self, rngs):
+        """Zero-initialized output conv makes a freshly built coupling layer an exact identity."""
+        layer = AffineCouplingLayer(num_channels=4, hidden_dims=[8, 8], rngs=rngs)
+        for shape in ((8, 4), (8, 4, 4, 4)):
+            x = jax.random.normal(jax.random.key(141), shape, dtype=jnp.float32)
+            y_fwd, ldj_fwd = layer.forward(x)
+            x_inv, ldj_inv = layer.inverse(x)
+            assert bool(jnp.array_equal(y_fwd, x))
+            assert bool(jnp.array_equal(ldj_fwd, jnp.zeros((shape[0],), dtype=jnp.float32)))
+            assert bool(jnp.array_equal(x_inv, x))
+            assert bool(jnp.array_equal(ldj_inv, jnp.zeros((shape[0],), dtype=jnp.float32)))
+
     def test_scale_and_translate(self, rngs, input_data):
         """Test _scale_and_translate method."""
         num_channels = input_data.shape[-1]
@@ -334,10 +356,10 @@ class TestGlowBlock:
         assert y.shape == input_data.shape
         assert log_det.shape == (input_data.shape[0],)
         assert graphdef_before == graphdef_after
-        assert not block.actnorm.initialized
 
         block.initialize_from_data(input_data)
-        assert block.actnorm.initialized
+        graphdef_after_init, _ = nnx.split(block)
+        assert graphdef_before == graphdef_after_init
 
     def test_forward_raises_on_mismatched_channels(self, rngs, input_data):
         """Glow blocks should fail explicitly on channel mismatches."""
@@ -561,9 +583,15 @@ def test_glow_eager_init_preserves_graphdef_on_first_call() -> None:
     assert y1.shape == x_small.shape and y2.shape == x_small.shape
     assert ldj1.shape == (2,) and ldj2.shape == (2,)
 
-    # Invertibility roundtrip & exact float64 slogdet(jacobian) check.
+    # Invertibility roundtrip & exact float64 slogdet(jacobian) check with non-zero coupling.
     with jax.enable_x64(True):
         block64 = GlowBlock(num_channels=4, hidden_dims=[8], rngs=nnx.Rngs(3))
+        block64.coupling.nn_output.kernel[...] = (
+            jax.random.normal(
+                jax.random.key(5), block64.coupling.nn_output.kernel[...].shape, dtype=jnp.float64
+            )
+            * 0.1
+        )
         params64 = jax.tree.map(
             lambda leaf: leaf.astype(jnp.float64) if isinstance(leaf, jax.Array) else leaf,
             nnx.state(block64, nnx.Param),
