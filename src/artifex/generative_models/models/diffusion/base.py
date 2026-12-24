@@ -331,8 +331,9 @@ class DiffusionModel(GenerativeModel):
     ) -> jax.Array:
         """Sample from the forward diffusion process q(x_t | x_0).
 
-        Follows HuggingFace diffusers' ``DDPMScheduler.add_noise`` split: the caller
-        draws ``noise`` and ``q_sample`` applies the schedule coefficients.
+        Delegates to :meth:`NoiseSchedule.q_sample` following HuggingFace diffusers'
+        ``DDPMScheduler.add_noise`` split: the caller draws ``noise`` and the schedule
+        applies the forward-noising coefficients.
 
         Args:
             x_start: Starting clean data (x_0)
@@ -342,16 +343,7 @@ class DiffusionModel(GenerativeModel):
         Returns:
             Noisy samples x_t
         """
-        # Get the appropriate amount of noise for timesteps t
-        sqrt_alphas_cumprod_t = self._extract_into_tensor(
-            self.sqrt_alphas_cumprod, t, x_start.shape
-        )
-        sqrt_one_minus_alphas_cumprod_t = self._extract_into_tensor(
-            self.sqrt_one_minus_alphas_cumprod, t, x_start.shape
-        )
-
-        # Apply noise according to diffusion equation
-        return sqrt_alphas_cumprod_t * x_start + sqrt_one_minus_alphas_cumprod_t * noise
+        return self.noise_schedule.q_sample(x_start, t, noise)
 
     def _extract_into_tensor(
         self,
