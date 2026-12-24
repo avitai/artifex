@@ -8,7 +8,7 @@ import jax.numpy as jnp
 from flax import nnx
 from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import GenerativeModel, require_rngs
+from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import DiffusionConfig
 from artifex.generative_models.core.configuration.diffusion_config import (
@@ -343,7 +343,7 @@ class DiffusionModel(GenerativeModel):
             Noisy samples x_t
         """
         if noise is None:
-            noise_key = stream_key(require_rngs(rngs, "DiffusionModel.q_sample"), "noise")
+            noise_key = stream_key(cast(nnx.Rngs, rngs), "noise")
             noise = jax.random.normal(noise_key, x_start.shape)
 
         # Get the appropriate amount of noise for timesteps t
@@ -547,7 +547,7 @@ class DiffusionModel(GenerativeModel):
         x_t: jax.Array,
         t: jax.Array,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
         x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
     ) -> jax.Array:
         """Sample from the denoising process p(x_{t-1} | x_t).
@@ -566,7 +566,7 @@ class DiffusionModel(GenerativeModel):
         # Get predicted mean and variance
         out = self.p_mean_variance(model_output, x_t, t, x0_projection=x0_projection)
 
-        sample_key = stream_key(require_rngs(rngs, "DiffusionModel.p_sample"), "sample")
+        sample_key = stream_key(rngs, self.rng_collection)
         noise = jax.random.normal(sample_key, x_t.shape)
 
         # Don't add noise for the last step (t=0)
@@ -581,7 +581,7 @@ class DiffusionModel(GenerativeModel):
         self,
         n_samples: int = 1,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
         shape: tuple[int, ...] | None = None,
         conditioning: Any | None = None,
         guidance: ClassifierFreeGuidance | None = None,
@@ -595,7 +595,7 @@ class DiffusionModel(GenerativeModel):
 
         Args:
             n_samples: Number of samples to draw
-            rngs: Optional RNG streams overriding the model-owned RNGs
+            rngs: Call-time RNG streams
             shape: Shape of one sample (the configured ``input_shape`` if None)
             conditioning: Optional conditioning of every step, one entry per sample
             guidance: Optional classifier-free guidance towards ``conditioning``; traced, so a
@@ -613,8 +613,7 @@ class DiffusionModel(GenerativeModel):
         # Determine shape of samples - use input_shape from config
         sample_shape = self.config.input_shape if shape is None else shape
 
-        active_rngs = require_rngs(rngs, "DiffusionModel.sample")
-        key, init_key = jax.random.split(stream_key(active_rngs, "sample"))
+        key, init_key = jax.random.split(stream_key(rngs, self.rng_collection))
         noise = jax.random.normal(init_key, (n_samples, *sample_shape))
         prediction_arguments = {"conditioning": conditioning, "guidance": guidance}
         return run_in_inference_mode(
@@ -673,7 +672,7 @@ class DiffusionModel(GenerativeModel):
         batch: Any,
         model_outputs: dict[str, Any] | None = None,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """Compute the denoising objective for training.
@@ -690,7 +689,7 @@ class DiffusionModel(GenerativeModel):
             batch: Input batch (should contain 'x' key with data)
             model_outputs: Unused. A prediction alone does not identify the
                 timestep and noise it was produced from.
-            rngs: Optional RNG streams overriding the model-owned RNGs
+            rngs: Call-time RNG streams
             **kwargs: Additional arguments, ignored
 
         Returns:
@@ -706,11 +705,10 @@ class DiffusionModel(GenerativeModel):
             loss_mask = batch.get("loss_mask")
 
         batch_size = x.shape[0]
-        active_rngs = require_rngs(rngs, "DiffusionModel.loss_fn")
 
         num_timesteps = self.noise_schedule.num_timesteps
-        t = jax.random.randint(stream_key(active_rngs, "timestep"), (batch_size,), 0, num_timesteps)
-        noise = jax.random.normal(stream_key(active_rngs, "noise"), x.shape).astype(x.dtype)
+        t = jax.random.randint(stream_key(rngs, "timestep"), (batch_size,), 0, num_timesteps)
+        noise = jax.random.normal(stream_key(rngs, "noise"), x.shape).astype(x.dtype)
 
         noisy_x = self.q_sample(x, t, noise=noise)
         forward_out = (

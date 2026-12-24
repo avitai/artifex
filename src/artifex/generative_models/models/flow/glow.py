@@ -662,13 +662,12 @@ class Glow(NormalizingFlow):
             )
             self.flow_layers.append(block)
 
-    def generate(self, n_samples: int = 1, *, rngs: nnx.Rngs | None = None, **kwargs) -> jax.Array:
+    def generate(self, n_samples: int = 1, *, rngs: nnx.Rngs) -> jax.Array:
         """Generate samples from the Glow model.
 
         Args:
             n_samples: Number of samples to generate
-            rngs: Optional random number generators
-            **kwargs: Additional keyword arguments
+            rngs: Call-time random number generators
 
         Returns:
             Generated samples
@@ -688,15 +687,14 @@ class Glow(NormalizingFlow):
 
         return x
 
-    def sample(self, n_samples: int = 1, *, rngs: nnx.Rngs | None = None, **kwargs) -> jax.Array:
+    def sample(self, n_samples: int = 1, *, rngs: nnx.Rngs) -> jax.Array:
         """Sample from the Glow model (alias for generate).
 
         Args:
             n_samples: Number of samples to generate
-            rngs: Optional random number generators
-            **kwargs: Additional keyword arguments
+            rngs: Call-time random number generators
 
         Returns:
             Generated samples
         """
-        return self.generate(n_samples, rngs=rngs, **kwargs)
+        return self.generate(n_samples, rngs=rngs)

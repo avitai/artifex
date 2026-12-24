@@ -24,21 +24,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `numpy.integer`, e.g. `2.5` or `np.int64(3)`) with `TypeError` across all configuration
   and model call sites (#145).
 - `artifex.generative_models`: removed stored `self.rngs` attributes from `GenerativeModel`,
-  all model families (`VAE`, `ConditionalVAE`, `VQVAE`, `DiffusionModel`, `DDPMModel`, `DiTModel`,
-  `LatentDiffusionModel`, `ScoreDiffusionModel`, `StableDiffusionModel`,
-  `StableDiffusionPipeline`, `EBM`, `DeepEBM`, `NormalizingFlow`, `GAN`, `ConditionalGAN`,
-  `DCGAN`, `WGAN`, `AutoregressiveModel`, `PixelCNN`, `TransformerAutoregressiveModel`,
-  `WaveNetModel`, `AudioModel`, `AudioWaveNet`, `GraphModel`, `ProteinGraphModel`,
-  `ProteinPointCloudModel`), and modality representations and evaluation suites (`ImageModality`,
-  `MultiModalModality`, `TabularModality`, `TextModality`, `BaseModality`). Stochastic call-time
-  methods (`sample`, `generate`, `reparameterize`, `forward_diffusion`, `denoise_step`, `loss_fn`,
-  `train_step`, `compute_loss`, `step`, `evaluate_batch`) now accept an explicit keyword-only
-  `rngs: nnx.Rngs` (or `key: jax.Array`) argument and raise `ValueError` via `require_rngs` when
-  omitted, while `VAE` and `LDMModel` implement `set_view(deterministic=...)` and run
-  deterministically on the posterior mean in `.eval()` / `nnx.view(..., deterministic=True)` mode
-  (or when `rngs=None`). Models hold no `RngCount` state under `nnx.jit`, `nnx.vmap`, `nnx.grad`,
-  `nnx.eval_shape`, and `nnx.view`. Updated all NNX conformance expectations, tests, docs, and
-  examples.
+  all model families (`VAE`, `ConditionalVAE`, `VQVAE`, `DiffusionModel`, `DDPMModel`, `DDIMModel`,
+  `DiTModel`, `LDMModel`, `ScoreDiffusionModel`, `StableDiffusionModel`,
+  `StableDiffusionPipeline`, `EBM`, `DeepEBM`, `NormalizingFlow`, `Glow`, `RealNVP`,
+  `ConditionalNormalizingFlow`, `GAN`, `ConditionalGAN`, `DCGAN`, `WGAN`, `AutoregressiveModel`,
+  `PixelCNN`, `TransformerAutoregressiveModel`, `WaveNet`, `BaseAudioModel`, `WaveNetAudioModel`,
+  `AudioDiffusionModel`, `GraphModel`, `ProteinGraphModel`, `ProteinPointCloudModel`), and
+  modality representations and evaluation suites (`ImageModality`, `AugmentationProcessor`,
+  `ModalityDropout`, `MultiModalModality`, `TabularModality`, `TextModality`, `BaseModality`).
+  Drawing classes declare `rng_collection` (`SAMPLE_STREAM` or `DROPOUT_STREAM`) and draw via
+  `substrax.rng.stream_key`; drawing methods (`sample`, `generate`, `reparameterize`,
+  `forward_diffusion`, `p_sample`, `loss_fn`, `train_step`, `sample_from_buffer`,
+  `generator_objective`, `discriminator_objective`, `sample_with_conditioning`,
+  `conditional_generate`, `protein_sample`) require a keyword-only `rngs: nnx.Rngs` argument and
+  raise `TypeError` for missing or non-`nnx.Rngs` values. `VAE`, `ConditionalVAE`, and `LDMModel`
+  implement `set_view(deterministic=...)`, branch only on `self.deterministic` (`deterministic` in
+  `reconstruct`), and raise `TypeError` when called in training mode without `rngs`.
+  `VAETrainer.train_step` and `VAEObjective.__call__` require a JAX PRNG key validated with
+  `substrax.rng.require_key` so training evaluates the sampled ELBO estimator. Removed swallowed
+  `**kwargs` from `VAE.generate`, `ConditionalVAE.{sample,generate}`,
+  `NormalizingFlow.{sample,generate}`, `Glow.{sample,generate}`, `RealNVP.generate`,
+  `ConditionalNormalizingFlow.generate`, `BaseAudioModel.generate`, and
+  `WaveNetAudioModel.generate`. Updated all NNX conformance cases, tests, docs, and examples.
 
 ### Changed
 

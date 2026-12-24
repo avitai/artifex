@@ -17,6 +17,7 @@ from typing import Any, Literal
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import require_key
 
 from artifex.generative_models.core.keyword_routing import call_with_accepted_keywords
 from artifex.generative_models.core.losses.vae import (
@@ -95,17 +96,23 @@ class VAETrainer(nnx.Module):
         optimizer = nnx.Optimizer(model, optax.adam(1e-4), wrt=nnx.Param)
 
         # Training loop
+        base_key = jax.random.key(0)
         for step, batch in enumerate(data):
-            loss, metrics = trainer.train_step(model, optimizer, batch, step=step)
+            loss, metrics = trainer.train_step(
+                model, optimizer, batch, step=step, rng=jax.random.fold_in(base_key, step)
+            )
         ```
 
     Example (JIT-compiled):
         ```python
         trainer = VAETrainer(config)
         jit_step = nnx.jit(VAETrainer.train_step)
+        base_key = jax.random.key(0)
 
         for step, batch in enumerate(data):
-            loss, metrics = jit_step(trainer, model, optimizer, batch, step=step)
+            loss, metrics = jit_step(
+                trainer, model, optimizer, batch, step=step, rng=jax.random.fold_in(base_key, step)
+            )
         ```
 
     Note:
@@ -270,7 +277,7 @@ class VAETrainer(nnx.Module):
             extension_losses(model_extensions(model), batch, outputs, step=step),
         )
 
-    def train_step(  # noqa: PLR0913  # mirrors step args plus optional call-time rng
+    def train_step(  # noqa: PLR0913  # mirrors step args plus required call-time rng
         self,
         model: nnx.Module,
         optimizer: nnx.Optimizer,
@@ -278,13 +285,13 @@ class VAETrainer(nnx.Module):
         step: int | jax.Array = 0,
         loss_type: VAEReconstructionLossType = "mse",
         *,
-        rng: jax.Array | None = None,
+        rng: jax.Array,
     ) -> tuple[jax.Array, dict[str, Any]]:
         """Execute a single training step.
 
         Compile it with the trainer as an argument:
             jit_step = nnx.jit(VAETrainer.train_step)
-            loss, metrics = jit_step(trainer, model, optimizer, batch, step=step)
+            loss, metrics = jit_step(trainer, model, optimizer, batch, step=step, rng=step_key)
 
         Args:
             model: VAE model to train.
@@ -292,13 +299,14 @@ class VAETrainer(nnx.Module):
             batch: Batch dictionary with "image" or "data" key.
             step: Current training step for annealing.
             loss_type: Type of reconstruction loss.
-            rng: Optional per-step JAX PRNG key for stochastic reparameterization.
+            rng: Per-step JAX PRNG key for stochastic reparameterization.
 
         Returns:
             Tuple of (loss, metrics_dict).
         """
+        key = require_key(rng, name="rng")
         (loss, metrics), grads = objective_value_and_grad(
-            model, VAEObjective(self, loss_type), batch, rng, step
+            model, VAEObjective(self, loss_type), batch, key, step
         )
         optimizer.update(model, grads)
 
@@ -337,10 +345,10 @@ class VAEObjective(nnx.Module):
         self,
         model: nnx.Module,
         batch: dict[str, Any],
-        rng: jax.Array | None,
+        rng: jax.Array,
         step: int | jax.Array,
     ) -> tuple[jax.Array, dict[str, Any]]:
-        """Compute the loss, forwarding ``rng`` as call-time ``nnx.Rngs`` when given.
+        """Compute the loss, forwarding ``rng`` as call-time ``nnx.Rngs``.
 
         Args:
             model: VAE model to evaluate.
@@ -351,5 +359,7 @@ class VAEObjective(nnx.Module):
         Returns:
             Tuple of (total_loss, metrics_dict).
         """
-        rngs = nnx.Rngs(sample=rng) if rng is not None else None
-        return self.trainer.compute_loss(model, batch, step, self.loss_type, rngs=rngs)
+        key = require_key(rng, name="rng")
+        return self.trainer.compute_loss(
+            model, batch, step, self.loss_type, rngs=nnx.Rngs(sample=key)
+        )

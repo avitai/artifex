@@ -3,9 +3,12 @@
 This module provides processors for combining and aligning multiple modalities.
 """
 
+from typing import cast
+
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import DROPOUT_STREAM, stream_key
 
 from artifex.generative_models.core.layers.flash_attention import flash_dot_product_attention
 
@@ -626,6 +629,8 @@ class HierarchicalFusion(nnx.Module):
 class ModalityDropout(nnx.Module):
     """Modality dropout for robustness."""
 
+    rng_collection: str = DROPOUT_STREAM
+
     def __init__(
         self,
         modalities: list[str],
@@ -659,9 +664,7 @@ class ModalityDropout(nnx.Module):
 
     def _dropout_key(self, rngs: nnx.Rngs | None) -> jax.Array:
         """Draw the per-call dropout key from call-time RNG streams."""
-        if rngs is None:
-            raise ValueError("ModalityDropout requires call-time rngs when deterministic=False.")
-        return rngs.dropout()
+        return stream_key(cast(nnx.Rngs, rngs), self.rng_collection)
 
     @staticmethod
     def _mask_modality(
@@ -695,8 +698,8 @@ class ModalityDropout(nnx.Module):
 
         Args:
             inputs: Dictionary of modality features.
-            rngs: Dropout keys for this call; ``None`` draws from the module's
-                own ``nnx.Rngs``.
+            rngs: Dropout keys for this call; required when training with
+                ``dropout_rate > 0``.
 
         Returns:
             Dictionary with dropped modalities zeroed and active modalities

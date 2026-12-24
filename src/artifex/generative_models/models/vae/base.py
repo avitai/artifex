@@ -6,9 +6,9 @@ from typing import Any, cast
 import jax
 import jax.numpy as jnp
 from flax import nnx
-from substrax.rng import SAMPLE_STREAM, stream_key
+from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import GenerativeModel, require_rngs
+from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.configuration.vae_config import VAEConfig
 from artifex.generative_models.core.losses.vae import vae_elbo_terms
 from artifex.generative_models.core.sampling.inference import inference_view
@@ -135,7 +135,7 @@ class VAE(GenerativeModel):
         mean: jax.Array,
         log_var: jax.Array,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
     ) -> jax.Array:
         """Apply the reparameterization trick.
 
@@ -147,7 +147,7 @@ class VAE(GenerativeModel):
         Returns:
             Sampled latent vectors
         """
-        sample_key = stream_key(require_rngs(rngs, "VAE.reparameterize"), SAMPLE_STREAM)
+        sample_key = stream_key(rngs, self.rng_collection)
 
         # Ensure numerical stability by clipping log_var
         log_var_clipped = jnp.clip(log_var, -20.0, 20.0)
@@ -165,8 +165,8 @@ class VAE(GenerativeModel):
 
         Args:
             x: Input data
-            rngs: Optional call-time random number generators; omitted or in
-                ``.eval()`` mode uses the posterior mean deterministically.
+            rngs: Call-time random number generators; required in training mode,
+                unused in ``.eval()`` mode where the posterior mean is used.
 
         Returns:
             Dictionary containing model outputs (reconstructed data, latent vectors,
@@ -175,11 +175,10 @@ class VAE(GenerativeModel):
         # Encode
         mean, log_var = self.encode(x)
 
-        # Sample from the latent distribution only during training with call-time rngs
-        if self.deterministic or rngs is None:
+        if self.deterministic:
             z = mean
         else:
-            z = self.reparameterize(mean, log_var, rngs=rngs)
+            z = self.reparameterize(mean, log_var, rngs=cast(nnx.Rngs, rngs))
 
         # Decode
         reconstructed = self.decode(z)
@@ -240,7 +239,7 @@ class VAE(GenerativeModel):
         n_samples: int = 1,
         *,
         temperature: float = 1.0,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
     ) -> jax.Array:
         """Sample from the prior distribution.
 
@@ -257,7 +256,7 @@ class VAE(GenerativeModel):
             When JIT-compiling functions that call this method, mark n_samples as static:
             Example: `@nnx.jit(static_argnums=(1,))` or `@jax.jit(static_argnums=(1,))`
         """
-        sample_key = stream_key(require_rngs(rngs, "VAE.sample"), SAMPLE_STREAM)
+        sample_key = stream_key(rngs, self.rng_collection)
 
         # Sample from the prior (standard normal)
         # n_samples must be a static/concrete value for JIT compatibility
@@ -290,12 +289,12 @@ class VAE(GenerativeModel):
         view = inference_view(self)
         mean, log_var = view.encode(x)
 
-        if deterministic or rngs is None:
+        if deterministic:
             # Use the mean for deterministic reconstruction (no randomness)
             z = mean
         else:
             # Sample from the latent distribution
-            z = self.reparameterize(mean, log_var, rngs=rngs)
+            z = self.reparameterize(mean, log_var, rngs=cast(nnx.Rngs, rngs))
 
         # Decode
         return view.decode(z)
@@ -305,8 +304,7 @@ class VAE(GenerativeModel):
         n_samples: int = 1,
         *,
         temperature: float = 1.0,
-        rngs: nnx.Rngs | None = None,
-        **kwargs: Any,
+        rngs: nnx.Rngs,
     ) -> jax.Array:
         """Generate samples from the model.
 
@@ -317,12 +315,10 @@ class VAE(GenerativeModel):
             n_samples: Number of samples to generate
             temperature: Scaling factor for the standard deviation (higher = more diverse)
             rngs: Call-time random number generators
-            **kwargs: Additional arguments (unused, for compatibility)
 
         Returns:
             Generated samples
         """
-        del kwargs
         return self.sample(n_samples, temperature=temperature, rngs=rngs)
 
     def interpolate(

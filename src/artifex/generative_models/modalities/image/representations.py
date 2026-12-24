@@ -5,6 +5,7 @@ including multi-scale processing and augmentation pipelines.
 """
 
 import functools
+from typing import cast
 
 import jax
 import jax.numpy as jnp
@@ -92,6 +93,8 @@ class ImageProcessor(nnx.Module):
 class AugmentationProcessor(nnx.Module):
     """Image augmentation processor for data augmentation."""
 
+    rng_collection: str = SAMPLE_STREAM
+
     def __init__(
         self,
         config: ImageModalityConfig,
@@ -171,20 +174,16 @@ class AugmentationProcessor(nnx.Module):
 
         Args:
             images: Batch of images
-            rngs: Call-time random number generators (required when augmentation is enabled)
+            rngs: Call-time random number generators (required as ``nnx.Rngs`` when
+                ``self.config.augmentation`` is enabled; validated by ``stream_key``).
 
         Returns:
             Augmented images
-
-        Raises:
-            ValueError: If ``augmentation`` is enabled and ``rngs`` is not provided.
         """
         if not self.config.augmentation:
             return images
 
-        if rngs is None:
-            raise ValueError("AugmentationProcessor.augment_batch requires call-time rngs.")
-        key = stream_key(rngs, SAMPLE_STREAM)
+        key = stream_key(cast(nnx.Rngs, rngs), self.rng_collection)
         keys = jax.random.split(key, 3)
 
         # Apply augmentations sequentially

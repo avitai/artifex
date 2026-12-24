@@ -377,7 +377,7 @@ class StableDiffusionPipeline(nnx.Module):
         self,
         batch: dict[str, jax.Array],
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
     ) -> dict[str, jax.Array]:
         """Perform a single training step.
 

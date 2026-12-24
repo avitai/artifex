@@ -5,9 +5,8 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
-from substrax.rng import SAMPLE_STREAM, stream_key
+from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import require_rngs
 from artifex.generative_models.core.configuration.vae_config import VQVAEConfig
 from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.vae.base import _extract_vae_inputs, VAE
@@ -164,6 +163,28 @@ class VQVAE(VAE):
         quantized, _ = self.quantize(z)
         return super().decode(quantized)
 
+    def reconstruct(
+        self,
+        x: jax.Array,
+        *,
+        deterministic: bool = False,
+        rngs: nnx.Rngs | None = None,
+    ) -> jax.Array:
+        """Reconstruct inputs deterministically through codebook quantization.
+
+        Args:
+            x: Input data
+            deterministic: Unused; VQ-VAE quantization is always deterministic
+            rngs: Unused; VQ-VAE reconstruction draws no random numbers
+
+        Returns:
+            Reconstructed outputs
+        """
+        del deterministic, rngs
+        view = inference_view(self)
+        encoding, _ = view.encode(x)
+        return view.decode(encoding)
+
     def __call__(self, x: jax.Array) -> dict[str, Any]:
         """Forward pass through the VQ-VAE.
 
@@ -256,7 +277,7 @@ class VQVAE(VAE):
             "perplexity": perplexity,
         }
 
-    def sample(self, n_samples: int = 1, *, rngs: nnx.Rngs | None = None) -> jax.Array:
+    def sample(self, n_samples: int = 1, *, rngs: nnx.Rngs) -> jax.Array:
         """Decode codes drawn from the uniform prior the model is trained with.
 
         The codes of a trained model are not uniform. For samples that look like the data, fit a
@@ -270,14 +291,14 @@ class VQVAE(VAE):
             Generated samples
         """
         codes_per_sample = self.latent_dim // self.embedding_dim
-        sample_key = stream_key(require_rngs(rngs, "VQVAE.sample"), SAMPLE_STREAM)
+        sample_key = stream_key(rngs, self.rng_collection)
         indices = jax.random.randint(
             sample_key, (n_samples, codes_per_sample), 0, self.num_embeddings
         )
         z = self.embeddings(indices).reshape(n_samples, self.latent_dim)
         return inference_view(self).decode(z)
 
-    def generate(self, n_samples: int = 1, *, rngs: nnx.Rngs | None = None) -> jax.Array:
+    def generate(self, n_samples: int = 1, *, rngs: nnx.Rngs) -> jax.Array:
         """Generate samples from the model, as ``sample`` does.
 
         Args:

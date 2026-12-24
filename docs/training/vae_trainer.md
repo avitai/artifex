@@ -60,9 +60,12 @@ train_step = nnx.jit(VAETrainer.train_step)
 
 # Training loop, with random images in place of a data loader
 images = jax.random.uniform(jax.random.key(0), (64, 28, 28, 1))
+base_key = jax.random.key(1)
 for step in range(4):
     batch = {"image": images[16 * step : 16 * (step + 1)]}
-    loss, metrics = train_step(vae_trainer, model, optimizer, batch, step=step)
+    loss, metrics = train_step(
+        vae_trainer, model, optimizer, batch, step=step, rng=jax.random.fold_in(base_key, step)
+    )
     print(f"Step {step}: loss={metrics['loss']:.4f}, "
           f"recon={metrics['reconstruction_loss']:.4f}, kl={metrics['kl_loss']:.4f}")
 ```

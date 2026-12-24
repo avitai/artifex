@@ -13,13 +13,13 @@ For 2D backbones, flat latent codes are automatically reshaped to spatial format
 
 import math
 from dataclasses import replace
+from typing import cast
 
 import jax
 import jax.numpy as jnp
 from flax import nnx
 from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import require_rngs
 from artifex.generative_models.core.configuration import LatentDiffusionConfig
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel
 from artifex.generative_models.models.vae.decoders import MLPDecoder
@@ -409,7 +409,7 @@ class LDMModel(DDPMModel):
             Sampled latent code
         """
         std = jnp.exp(0.5 * logvar)
-        eps = jax.random.normal(stream_key(rngs, "sample"), mean.shape)
+        eps = jax.random.normal(stream_key(rngs, self.rng_collection), mean.shape)
         return mean + eps * std
 
     def denoise(self, x: jax.Array, t: jax.Array) -> jax.Array:
@@ -445,20 +445,21 @@ class LDMModel(DDPMModel):
         """Run latent forward diffusion and return ``(outputs, timesteps)``."""
         # Encode to latent space
         mean, logvar = self.encode(x)
-        if self.deterministic or rngs is None:
+        if self.deterministic:
             z = mean * self.scale_factor
             if t is None:
                 t = jnp.zeros((x.shape[0],), dtype=jnp.int32)
             noise = jnp.zeros_like(z)
             z_noisy = self.q_sample(z, t, noise=noise)
         else:
-            z = self.reparameterize(mean, logvar, rngs=rngs) * self.scale_factor
+            active_rngs = cast(nnx.Rngs, rngs)
+            z = self.reparameterize(mean, logvar, rngs=active_rngs) * self.scale_factor
             if t is None:
                 batch_size = x.shape[0]
                 t = jax.random.randint(
-                    stream_key(rngs, "timestep"), (batch_size,), 0, self.noise_steps
+                    stream_key(active_rngs, "timestep"), (batch_size,), 0, self.noise_steps
                 )
-            z_noisy, noise = self.forward_diffusion(z, t, rngs=rngs)
+            z_noisy, noise = self.forward_diffusion(z, t, rngs=active_rngs)
 
         # Predict target quantity in latent space (epsilon, x0, or v per prediction_type)
         predicted = self.denoise(z_noisy, t)
@@ -502,7 +503,7 @@ class LDMModel(DDPMModel):
         self,
         n_samples: int,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
         return_trajectory: bool = False,
     ) -> jax.Array | list[jax.Array]:
         """Sample from the model by generating in latent space.
@@ -523,7 +524,7 @@ class LDMModel(DDPMModel):
             latent_shape = (self.latent_dim,)
 
         # Initialize noise in latent space
-        sample_key = stream_key(require_rngs(rngs, "LDMModel.sample"), "sample")
+        sample_key = stream_key(rngs, self.rng_collection)
         z = jax.random.normal(sample_key, (n_samples, *latent_shape))
 
         # Get number of timesteps

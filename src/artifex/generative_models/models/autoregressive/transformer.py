@@ -9,7 +9,6 @@ import jax.numpy as jnp
 from flax import nnx
 from substrax.math import as_bool_mask
 
-from artifex.generative_models.core.base import require_rngs
 from artifex.generative_models.core.configuration import TransformerConfig
 from artifex.generative_models.core.layers import (
     create_causal_mask,
@@ -233,7 +232,7 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         prompt: jax.Array | None = None,
         max_length: int | None = None,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
         temperature: float = 1.0,
         top_k: int | None = None,
         top_p: float | None = None,
@@ -246,7 +245,7 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
             prompt: Optional prompt tokens [prompt_len] or [batch, prompt_len]; without one,
                 each sequence begins with ``START_TOKEN``
             max_length: Maximum generation length
-            rngs: Random number generators
+            rngs: Call-time random number generators
             temperature: Sampling temperature
             top_k: Top-k sampling
             top_p: Top-p (nucleus) sampling
@@ -255,8 +254,6 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         Returns:
             Generated sequences [n_samples, max_length]
         """
-        active_rngs = require_rngs(rngs, "TransformerAutoregressiveModel.generate")
-
         if max_length is None:
             max_length = self.sequence_length
 
@@ -292,7 +289,7 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         return self._continue(
             sequences,
             prompt_len,
-            rngs=active_rngs,
+            rngs=rngs,
             temperature=temperature,
             top_k=top_k,
             top_p=top_p,

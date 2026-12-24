@@ -802,3 +802,28 @@ class TestLDMEdgeCases:
         traj_b = run_trajectory(seed=140)
         for la, lb in zip(traj_a, traj_b, strict=True):
             assert bool(jnp.array_equal(la, lb))
+
+    def test_ldm_train_mode_requires_call_time_rngs_and_samples_different_latents(
+        self, small_ldm_config
+    ):
+        """LDM training forward requires nnx.Rngs and draws distinct latents for distinct keys."""
+        model = LDMModel(config=small_ldm_config, rngs=nnx.Rngs(0))
+        model.train()
+        x = jax.random.normal(jax.random.key(7), (2, *small_ldm_config.input_shape))
+        t = jnp.array([1, 2], dtype=jnp.int32)
+
+        with pytest.raises(TypeError):
+            model(x, t)
+        with pytest.raises(TypeError):
+            model(x)
+
+        out_a = model(x, t, rngs=nnx.Rngs(sample=1, noise=11))
+        out_b = model(x, t, rngs=nnx.Rngs(sample=2, noise=12))
+        assert not bool(jnp.array_equal(out_a["latent"], out_b["latent"]))
+        assert not bool(jnp.array_equal(out_a["true_noise"], out_b["true_noise"]))
+
+        for bad_rngs in (None, jax.random.key(0), nnx.Rngs(sample=0).sample):
+            with pytest.raises(TypeError):
+                model.sample(2, rngs=bad_rngs)  # type: ignore[arg-type]
+        with pytest.raises(TypeError):
+            model.sample(2)  # type: ignore[call-arg]

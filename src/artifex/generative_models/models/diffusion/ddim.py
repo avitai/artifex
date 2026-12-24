@@ -120,7 +120,7 @@ class DDIMModel(DDPMModel):
         self,
         n_samples: int = 1,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
         shape: tuple[int, ...] | None = None,
         scheduler: str = "ddim",
         steps: int | None = None,
@@ -134,7 +134,7 @@ class DDIMModel(DDPMModel):
 
         Args:
             n_samples: Number of samples to draw
-            rngs: Optional RNG streams overriding the model-owned RNGs
+            rngs: Call-time RNG streams
             shape: Shape of one sample (the configured input shape if None)
             scheduler: ``"ddim"`` for DDIM over the configured ``skip_type`` levels, or
                 ``"ddpm"`` for the ancestral sampler, one step per timestep

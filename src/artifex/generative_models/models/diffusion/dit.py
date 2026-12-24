@@ -4,13 +4,14 @@ Integrates the Diffusion Transformer backbone with the diffusion framework.
 """
 
 from collections.abc import Callable
+from typing import cast
 
 import jax
 import jax.numpy as jnp
 from flax import nnx
 from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import GenerativeModel, require_rngs
+from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.configuration import DiTConfig
 from artifex.generative_models.core.noise_schedule import create_noise_schedule, NoiseSchedule
 
@@ -206,7 +207,7 @@ class DiTModel(GenerativeModel):
 
         # Add noise for non-final steps
         if t[0] > 0:
-            key = stream_key(require_rngs(rngs, "DiTModel.sample_step"), "sample")
+            key = stream_key(cast(nnx.Rngs, rngs), self.rng_collection)
 
             noise = jax.random.normal(key, x_t.shape)
 
@@ -252,7 +253,7 @@ class DiTModel(GenerativeModel):
         channels = self.in_channels
 
         # Initialize from noise
-        key = stream_key(require_rngs(rngs, "DiTModel.sample"), "sample")
+        key = stream_key(rngs, self.rng_collection)
 
         x = jax.random.normal(key, (n_samples, actual_img_size, actual_img_size, channels))
 

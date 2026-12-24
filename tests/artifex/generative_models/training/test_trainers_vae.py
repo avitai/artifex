@@ -410,7 +410,7 @@ class TestVAETrainStep:
         initial_encoder_kernel = initial_params["encoder"]["kernel"][...].copy()
 
         # Run train step
-        trainer.train_step(simple_vae, optimizer, sample_batch, step=0)
+        trainer.train_step(simple_vae, optimizer, sample_batch, step=0, rng=jax.random.key(0))
 
         # Get updated params
         updated_params = nnx.state(simple_vae, nnx.Param)
@@ -430,11 +430,78 @@ class TestVAETrainStep:
         optimizer = nnx.Optimizer(simple_vae, optax.adam(1e-3), wrt=nnx.Param)
         trainer = VAETrainer(config)
 
-        loss, metrics = trainer.train_step(simple_vae, optimizer, sample_batch, step=0)
+        loss, metrics = trainer.train_step(
+            simple_vae, optimizer, sample_batch, step=0, rng=jax.random.key(0)
+        )
 
         assert isinstance(loss, jax.Array)
         assert "reconstruction_loss" in metrics
         assert "kl_loss" in metrics
+
+    def test_train_step_requires_valid_rng_key_and_samples_elbo(
+        self, simple_vae: SimpleVAE, sample_batch: dict
+    ) -> None:
+        """train_step requires a valid JAX key and evaluates the sampled ELBO estimator."""
+        from artifex.generative_models.core.configuration.network_configs import (
+            DecoderConfig,
+            EncoderConfig,
+        )
+        from artifex.generative_models.core.configuration.vae_config import VAEConfig
+        from artifex.generative_models.models.vae import VAE
+        from artifex.generative_models.training.trainers.vae_trainer import (
+            VAETrainer,
+            VAETrainingConfig,
+        )
+
+        trainer = VAETrainer(VAETrainingConfig(kl_annealing="none", beta=1.0))
+        optimizer = nnx.Optimizer(simple_vae, optax.adam(1e-3), wrt=nnx.Param)
+
+        with pytest.raises(TypeError):
+            trainer.train_step(simple_vae, optimizer, sample_batch, step=0)  # type: ignore[call-arg]
+        with pytest.raises(TypeError):
+            trainer.train_step(
+                simple_vae,
+                optimizer,
+                sample_batch,
+                step=0,
+                rng=None,  # type: ignore[arg-type]
+            )
+        with pytest.raises(TypeError):
+            trainer.train_step(
+                simple_vae,
+                optimizer,
+                sample_batch,
+                step=0,
+                rng=0,  # type: ignore[arg-type]
+            )
+
+        vae_config = VAEConfig(
+            name="vae_elbo",
+            encoder=EncoderConfig(
+                name="enc",
+                input_shape=(16,),
+                latent_dim=4,
+                hidden_dims=(16,),
+                activation="relu",
+            ),
+            decoder=DecoderConfig(
+                name="dec",
+                output_shape=(16,),
+                latent_dim=4,
+                hidden_dims=(16,),
+                activation="relu",
+            ),
+            encoder_type="dense",
+        )
+        jit_step = nnx.jit(VAETrainer.train_step)
+        model_a = VAE(vae_config, rngs=nnx.Rngs(0))
+        model_b = VAE(vae_config, rngs=nnx.Rngs(0))
+        opt_a = nnx.Optimizer(model_a, optax.adam(1e-3), wrt=nnx.Param)
+        opt_b = nnx.Optimizer(model_b, optax.adam(1e-3), wrt=nnx.Param)
+
+        loss_a, _ = jit_step(trainer, model_a, opt_a, sample_batch, step=0, rng=jax.random.key(1))
+        loss_b, _ = jit_step(trainer, model_b, opt_b, sample_batch, step=0, rng=jax.random.key(2))
+        assert not bool(jnp.array_equal(loss_a, loss_b))
 
 
 # =============================================================================

@@ -132,7 +132,7 @@ A loss function has the signature `loss_fn(model, batch, rng, step)` and returns
 ```python
 def weighted_loss(model, batch, rng, step):
     """Reconstruction error plus a KL term whose weight grows over 100 steps."""
-    outputs = model(batch["image"])
+    outputs = model(batch["image"], rngs=nnx.Rngs(sample=rng))
     error = jnp.square(outputs["reconstructed"] - batch["image"])
     reconstruction = jnp.mean(jnp.sum(error, axis=(1, 2, 3)))
     mean, log_var = outputs["mean"], outputs["log_var"]
@@ -158,10 +158,14 @@ TASK_WEIGHTS = {"reconstruct": 1.0, "denoise": 0.5}
 
 def multi_task_loss(model, batch, rng, step):
     """Reconstruct the images from themselves and from noisy copies."""
-    noisy = batch["image"] + 0.1 * jax.random.normal(rng, batch["image"].shape)
+    noise_key, sample_key = jax.random.split(rng)
+    sample_rngs = nnx.Rngs(sample=sample_key)
+    noisy = batch["image"] + 0.1 * jax.random.normal(noise_key, batch["image"].shape)
     inputs = {"reconstruct": batch["image"], "denoise": noisy}
     losses = {
-        task: jnp.mean(jnp.square(model(images)["reconstructed"] - batch["image"]))
+        task: jnp.mean(
+            jnp.square(model(images, rngs=sample_rngs)["reconstructed"] - batch["image"])
+        )
         for task, images in inputs.items()
     }
     total = jnp.sum(jnp.stack([TASK_WEIGHTS[task] * loss for task, loss in losses.items()]))

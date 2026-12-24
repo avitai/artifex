@@ -215,7 +215,7 @@ class TestVAE:
         # Initialize VAE
         vae = VAE(config=config, rngs=rngs)
 
-        outputs = vae(x)
+        outputs = vae(x, rngs=rngs)
 
         # Check outputs
         assert "reconstructed" in outputs
@@ -238,7 +238,7 @@ class TestVAE:
         vae = VAE(config=config, rngs=rngs)
 
         # Forward pass to get outputs
-        outputs = vae(x)
+        outputs = vae(x, rngs=rngs)
 
         # Test loss function
         losses = vae.loss_fn(x, outputs)
@@ -271,7 +271,7 @@ class TestVAE:
         vae = VAE(config=config, rngs=rngs)
 
         # Run forward pass
-        outputs = vae(x)
+        outputs = vae(x, rngs=rngs)
 
         # Define custom loss function (JAX/Optax convention: predictions, targets)
         def custom_loss_fn(predictions, targets):
@@ -444,7 +444,7 @@ class TestVAE:
         vae = VAE(config=config, rngs=rngs)
 
         # Forward pass
-        outputs = vae(x)
+        outputs = vae(x, rngs=rngs)
 
         # Check shapes
         assert outputs["reconstructed"].shape == (batch_size, input_dim)
@@ -511,7 +511,7 @@ class TestCNNVAE:
         vae = VAE(config=cnn_vae_config_2layer, rngs=rngs)
         x = jnp.ones((2, 28, 28, 1))
 
-        outputs = vae(x)
+        outputs = vae(x, rngs=rngs)
 
         assert outputs["reconstructed"].shape == (2, 28, 28, 1)
         assert outputs["mean"].shape == (2, 16)
@@ -528,7 +528,7 @@ class TestCNNVAE:
         vae = VAE(config=cnn_vae_config_3layer, rngs=rngs)
         x = jnp.ones((2, 28, 28, 1))
 
-        outputs = vae(x)
+        outputs = vae(x, rngs=rngs)
 
         # Output should match input shape exactly
         assert outputs["reconstructed"].shape == (2, 28, 28, 1)
@@ -542,10 +542,10 @@ class TestCNNVAE:
         x = jnp.ones((2, 28, 28, 1))
 
         @nnx.jit
-        def forward(model, x):
-            return model(x)
+        def forward(model, x, sample_rngs):
+            return model(x, rngs=sample_rngs)
 
-        outputs = forward(vae, x)
+        outputs = forward(vae, x, nnx.Rngs(sample=42))
 
         assert outputs["reconstructed"].shape == (2, 28, 28, 1)
         assert jnp.isfinite(outputs["reconstructed"]).all()
@@ -583,7 +583,7 @@ class TestCNNVAE:
         vae = VAE(config=config, rngs=rngs)
         x = jnp.ones((2, *input_shape))
 
-        outputs = vae(x)
+        outputs = vae(x, rngs=rngs)
 
         assert outputs["reconstructed"].shape == x.shape
         assert jnp.isfinite(outputs["reconstructed"]).all()
@@ -621,14 +621,15 @@ class TestVAEJITCompatibility:
         vae = VAE(config=config, rngs=rngs)
 
         @nnx.jit
-        def forward(model, x):
-            return model(x)
+        def forward(model, x, sample_rngs):
+            return model(x, rngs=sample_rngs)
 
+        sample_rngs = nnx.Rngs(sample=42)
         # First call (should trigger compilation)
-        output1 = forward(vae, x)
+        output1 = forward(vae, x, sample_rngs)
 
         # Second call (should use cached compilation)
-        forward(vae, x)
+        forward(vae, x, sample_rngs)
 
         # Both outputs should have correct structure
         assert "reconstructed" in output1
@@ -733,13 +734,14 @@ class TestVAEJITCompatibility:
         vae = VAE(config=config, rngs=rngs)
 
         @nnx.jit
-        def forward(model, x):
-            return model(x)
+        def forward(model, x, sample_rngs):
+            return model(x, rngs=sample_rngs)
 
+        sample_rngs = nnx.Rngs(sample=42)
         # Test with different batch sizes (each triggers recompilation)
         for batch_size in [1, 2, 4, 8]:
             x = jnp.ones((batch_size, input_dim))
-            output = forward(vae, x)
+            output = forward(vae, x, sample_rngs)
 
             assert output["reconstructed"].shape == (batch_size, input_dim)
             assert output["mean"].shape == (batch_size, latent_dim)
@@ -753,15 +755,15 @@ class TestVAEJITCompatibility:
         # Initialize VAE
         vae = VAE(config=config, rngs=rngs)
 
-        @jax.jit
-        def loss_fn(model, x):
-            outputs = model(x)
+        @nnx.jit
+        def loss_fn(model, x, sample_rngs):
+            outputs = model(x, rngs=sample_rngs)
             losses = model.loss_fn(x, outputs)
             return losses["total_loss"]
 
         # Compute gradients using nnx.grad
         grad_fn = nnx.grad(loss_fn)
-        grads = grad_fn(vae, x)
+        grads = grad_fn(vae, x, nnx.Rngs(sample=42))
 
         # Check that gradients were computed
         assert grads is not None
@@ -775,7 +777,7 @@ class TestVAEJITCompatibility:
         vae = VAE(config=config, rngs=rngs)
 
         # Get outputs first
-        outputs = vae(x)
+        outputs = vae(x, rngs=rngs)
 
         @jax.jit
         def compute_loss(model, x, outputs):
@@ -839,16 +841,16 @@ class TestVAEJITCompatibility:
         # Initialize VAE
         vae = VAE(config=config, rngs=rngs)
 
-        @jax.jit
-        def train_step(model, x):
+        @nnx.jit
+        def train_step(model, x, sample_rngs):
             # Forward pass
-            outputs = model(x)
+            outputs = model(x, rngs=sample_rngs)
             # Compute loss
             losses = model.loss_fn(x, outputs)
             return losses["total_loss"], outputs
 
         # Run training step
-        loss, outputs = train_step(vae, x)
+        loss, outputs = train_step(vae, x, nnx.Rngs(sample=42))
 
         # Check outputs
         assert jnp.isfinite(loss)
@@ -906,3 +908,46 @@ class TestVAEJITCompatibility:
         traj_b = run_trajectory(seed=140)
         for la, lb in zip(traj_a, traj_b, strict=True):
             assert bool(jnp.array_equal(la, lb))
+
+    def test_vae_train_mode_requires_call_time_rngs_and_rejects_unknown_generate_kwargs(
+        self, vae_components
+    ):
+        """Training forward, reconstruct, and drawing methods require nnx.Rngs and strict kwargs."""
+        config = vae_components["config"]
+        x = vae_components["x"]
+        vae = VAE(config=config, rngs=nnx.Rngs(0))
+        vae.train()
+
+        with pytest.raises(TypeError):
+            vae(x)
+        with pytest.raises(TypeError):
+            vae(x, rngs=jax.random.key(0))  # type: ignore[arg-type]
+        with pytest.raises(TypeError):
+            vae(x, rngs=nnx.Rngs(sample=0).sample)  # type: ignore[arg-type]
+
+        out_a = vae(x, rngs=nnx.Rngs(sample=1))
+        out_b = vae(x, rngs=nnx.Rngs(sample=2))
+        assert not bool(jnp.array_equal(out_a["z"], out_b["z"]))
+
+        with pytest.raises(TypeError):
+            vae.reconstruct(x)
+        det_recon = vae.reconstruct(x, deterministic=True)
+        assert det_recon.shape == x.shape
+
+        mean, log_var = vae.encode(x)
+        for bad_rngs in (None, jax.random.key(0), nnx.Rngs(sample=0).sample):
+            with pytest.raises(TypeError):
+                vae.reparameterize(mean, log_var, rngs=bad_rngs)  # type: ignore[arg-type]
+            with pytest.raises(TypeError):
+                vae.sample(2, rngs=bad_rngs)  # type: ignore[arg-type]
+            with pytest.raises(TypeError):
+                vae.generate(2, rngs=bad_rngs)  # type: ignore[arg-type]
+
+        with pytest.raises(TypeError):
+            vae.sample(2)  # type: ignore[call-arg]
+        with pytest.raises(TypeError):
+            vae.generate(2)  # type: ignore[call-arg]
+        with pytest.raises(TypeError):
+            vae.generate(num_samples=16, rngs=nnx.Rngs(sample=1))  # type: ignore[call-arg]
+
+        assert vae.rng_collection == "sample"

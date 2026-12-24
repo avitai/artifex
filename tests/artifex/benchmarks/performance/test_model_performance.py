@@ -452,9 +452,11 @@ class TestRegressionBenchmarks:
         train_step = nnx.jit(VAETrainer.train_step)
         batch = {"image": jnp.ones((8, 32, 32, 3))}
 
-        jax.block_until_ready(train_step(trainer, model, optimizer, batch))
+        jax.block_until_ready(train_step(trainer, model, optimizer, batch, rng=rng))
 
-        loss, metrics = benchmark(_blocking(train_step, trainer, model, optimizer, batch))
+        loss, metrics = benchmark(
+            _blocking(lambda: train_step(trainer, model, optimizer, batch, rng=rng))
+        )
 
         assert jnp.isfinite(loss)
         assert "reconstruction_loss" in metrics

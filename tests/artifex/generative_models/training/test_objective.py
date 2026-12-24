@@ -260,7 +260,9 @@ class TestGenericTrainer:
         scale = float(_scale_of(model(batch["image"])))
         model.extensions = nnx.Dict({"learned": term})
         with nnx.set_graph_mode(graph):
-            _, gradients = objective_value_and_grad(model, _vae().create_loss_fn(), batch, None, 0)
+            _, gradients = objective_value_and_grad(
+                model, _vae().create_loss_fn(), batch, jax.random.key(0), 0
+            )
         # d/ds [exp(-s) * scale + s] at s = 0 is 1 - scale; the compiled and the eager mean run
         # over 16 outputs, so they differ by at most 16 roundings.
         derivative = gradients["extensions"]["learned"]["log_variance"][...]
@@ -306,7 +308,9 @@ class TestGenericTrainer:
         optimizer = nnx.Optimizer(model, optax.sgd(LEARNING_RATE), wrt=nnx.Param)
         before = jax.tree.map(np.asarray, term.values)
 
-        _, metrics = nnx.jit(VAETrainer.train_step)(vae, model, optimizer, {"data": IMAGES})
+        _, metrics = nnx.jit(VAETrainer.train_step)(
+            vae, model, optimizer, {"data": IMAGES}, rng=jax.random.key(0)
+        )
 
         assert float(metrics["features"]) > 0.0
         assert jax.tree.leaves(before)
@@ -384,7 +388,7 @@ def _separate_steps(model: nnx.Module, loss_fn: Callable) -> None:
     optimizer, trainer = _optimizer(model), _vae()
     for index in range(3):
         batch = {"image": IMAGES[4 * index : 4 * (index + 1)]}
-        trainer.train_step(model, optimizer, batch, step=index)
+        trainer.train_step(model, optimizer, batch, step=index, rng=jax.random.key(index))
 
 
 def _staged(model: nnx.Module, loss_fn: Callable) -> None:
@@ -437,7 +441,13 @@ class TestFamilyTrainers:
         model = _extended(model, {"count": term})
         trainer, optimizer = build(), _optimizer(model)
         step = nnx.jit(type(trainer).train_step)
-        losses = [float(step(trainer, model, optimizer, batch)[0]) for _ in range(5)]
+        if isinstance(trainer, VAETrainer):
+            losses = [
+                float(step(trainer, model, optimizer, batch, rng=jax.random.key(i))[0])
+                for i in range(5)
+            ]
+        else:
+            losses = [float(step(trainer, model, optimizer, batch)[0]) for _ in range(5)]
         assert int(term.calls[...]) == 5
         assert losses[-1] < losses[0]
 

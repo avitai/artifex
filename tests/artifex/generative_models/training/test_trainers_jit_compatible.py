@@ -368,7 +368,9 @@ class TestVAETrainerJITCompatible:
         trainer = VAETrainer(config)
         optimizer = nnx.Optimizer(vae_model, optax.adam(1e-3), wrt=nnx.Param)
 
-        loss, metrics = trainer.train_step(vae_model, optimizer, sample_batch, step=0)
+        loss, metrics = trainer.train_step(
+            vae_model, optimizer, sample_batch, step=0, rng=jax.random.key(0)
+        )
 
         assert loss.shape == ()
         assert jnp.isfinite(loss)
@@ -390,7 +392,9 @@ class TestVAETrainerJITCompatible:
         optimizer = nnx.Optimizer(vae_model, optax.adam(1e-3), wrt=nnx.Param)
 
         jit_step = nnx.jit(VAETrainer.train_step)
-        loss, metrics = jit_step(trainer, vae_model, optimizer, sample_batch, step=0)
+        loss, metrics = jit_step(
+            trainer, vae_model, optimizer, sample_batch, step=0, rng=jax.random.key(0)
+        )
 
         assert loss.shape == ()
         assert jnp.isfinite(loss)

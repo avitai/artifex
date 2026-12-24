@@ -63,7 +63,7 @@ optimizer = nnx.Optimizer(model, optax.adam(1e-3), wrt=nnx.Param)
 train_step = nnx.jit(VAETrainer.train_step)
 
 batch = {"data": jax.random.uniform(jax.random.key(0), (8, 16))}
-loss, metrics = train_step(trainer, model, optimizer, batch, 0)
+loss, metrics = train_step(trainer, model, optimizer, batch, 0, rng=jax.random.key(1))
 metrics["box_constraint"]  # the weighted term, also part of the loss
 ```
 
@@ -128,7 +128,7 @@ class LearnedScale(LossExtension):
 term = LearnedScale(ExtensionConfig(name="scale"))
 model.extensions = nnx.Dict({**model.extensions, "scale": term})
 optimizer = nnx.Optimizer(model, optax.adam(1e-3), wrt=nnx.Param)
-loss, metrics = train_step(trainer, model, optimizer, batch, 0)
+loss, metrics = train_step(trainer, model, optimizer, batch, 0, rng=jax.random.key(1))
 ```
 
 Only the model holds the term, so the parameter is updated once and saved once, with the model. An
@@ -149,7 +149,7 @@ how far an output breaks them:
 
 ```python
 constraint = model.extensions["box_constraint"]
-outputs = model(batch["data"])
+outputs = model(batch["data"], rngs=nnx.Rngs(sample=2))
 constraint.validate(outputs)["violation_rate"]
 inside = constraint.project(outputs)["reconstructed"]
 ```

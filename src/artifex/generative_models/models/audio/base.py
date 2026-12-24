@@ -7,7 +7,7 @@ import jax.numpy as jnp
 from flax import nnx
 from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import GenerativeModel, require_rngs
+from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.configuration.modality_config import (
     AudioModalityConfig,
     AudioRepresentation,
@@ -148,16 +148,14 @@ class BaseAudioModel(GenerativeModel):
         n_samples: int = 1,
         duration: float | None = None,
         *,
-        rngs: nnx.Rngs | None = None,
-        **kwargs,
+        rngs: nnx.Rngs,
     ) -> jax.Array:
         """Generate audio samples.
 
         Args:
             n_samples: Number of samples to generate
             duration: Duration in seconds (uses the modality config's if None)
-            rngs: Random number generators
-            **kwargs: Additional generation parameters
+            rngs: Call-time random number generators
 
         Returns:
             Generated audio samples
@@ -165,7 +163,7 @@ class BaseAudioModel(GenerativeModel):
         # Default implementation - subclasses should override
         output_shape = self.get_output_shape(n_samples, duration)
 
-        key = stream_key(require_rngs(rngs, "BaseAudioModel.generate"), "sample")
+        key = stream_key(rngs, self.rng_collection)
 
         # Generate simple noise as placeholder
         generated = jax.random.normal(key, output_shape)

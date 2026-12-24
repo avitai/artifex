@@ -1,6 +1,6 @@
 """DDPM (Denoising Diffusion Probabilistic Models) implementation."""
 
-from typing import Any
+from typing import Any, cast
 
 import jax
 import jax.numpy as jnp
@@ -8,7 +8,6 @@ from flax import nnx
 from substrax.math import safe_divide, safe_sqrt
 from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import require_rngs
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import DDPMConfig
 from artifex.generative_models.core.configuration.projection_config import (
@@ -92,7 +91,7 @@ class DDPMModel(DiffusionModel):
         x: jax.Array,
         t: jax.Array,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
     ) -> tuple[jax.Array, jax.Array]:
         """Forward diffusion process q(x_t | x_0).
 
@@ -104,7 +103,7 @@ class DDPMModel(DiffusionModel):
         Returns:
             Tuple of (noisy_x, noise)
         """
-        noise_key = stream_key(require_rngs(rngs, "DDPMModel.forward_diffusion"), "noise")
+        noise_key = stream_key(rngs, "noise")
         noise = jax.random.normal(noise_key, x.shape)
 
         # Apply noise according to schedule
@@ -147,7 +146,7 @@ class DDPMModel(DiffusionModel):
         self,
         n_samples: int = 1,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
         shape: tuple[int, ...] | None = None,
         scheduler: str = "ddpm",
         steps: int | None = None,
@@ -161,7 +160,7 @@ class DDPMModel(DiffusionModel):
 
         Args:
             n_samples: Number of samples to draw
-            rngs: Optional RNG streams overriding the model-owned RNGs
+            rngs: Call-time RNG streams
             shape: Shape of one sample (the configured input shape if None)
             scheduler: ``"ddpm"`` for the ancestral sampler, one step per timestep, or
                 ``"ddim"`` for strided DDIM
@@ -197,8 +196,7 @@ class DDPMModel(DiffusionModel):
         if scheduler != "ddim":
             raise ValueError(f"Unknown scheduler: {scheduler}")
         sample_shape = self._get_sample_shape() if shape is None else shape
-        active_rngs = require_rngs(rngs, "DDPMModel.sample")
-        key, init_key = jax.random.split(stream_key(active_rngs, "sample"))
+        key, init_key = jax.random.split(stream_key(rngs, self.rng_collection))
         noise = jax.random.normal(init_key, (n_samples, *sample_shape))
         levels = self._ddim_levels(self.noise_steps if steps is None else steps)
         prediction_arguments = {"conditioning": conditioning, "guidance": guidance}
@@ -335,8 +333,7 @@ class DDPMModel(DiffusionModel):
         """Single DDIM step."""
         step_key: jax.Array | None = None
         if eta > 0.0:
-            active_rngs = require_rngs(rngs, "DDPMModel._ddim_step")
-            step_key = stream_key(active_rngs, "sample")
+            step_key = stream_key(cast(nnx.Rngs, rngs), self.rng_collection)
         return self._ddim_step_from_key(
             x_t,
             (t, t_prev),

@@ -271,17 +271,15 @@ class RealNVP(NormalizingFlow):
         self,
         n_samples: int = 1,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
         shape: tuple | None = None,
-        **kwargs,
     ) -> jax.Array:
         """Generate samples from the flow model.
 
         Args:
             n_samples: Number of samples to generate
-            rngs: Optional random number generators
+            rngs: Call-time random number generators
             shape: Optional shape override for samples
-            **kwargs: Additional keyword arguments
 
         Returns:
             Generated samples

@@ -11,8 +11,8 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import require_rngs
 from artifex.generative_models.core.configuration.geometric_config import (
     GraphConfig,
 )
@@ -92,6 +92,7 @@ class GraphModel(GeometricModel):
         self.use_attention = network_config.use_attention
         self.norm_coordinates = network_config.norm_coordinates
         self.residual = network_config.residual
+        self.max_nodes = int(config.max_nodes)
 
         # Initialize EGNN layers
         self.egnn_layers = nnx.List(
@@ -185,20 +186,17 @@ class GraphModel(GeometricModel):
         """Run the graph backbone without applying extensions.
 
         ``rngs`` is the caller's: its dropout keys reach the EGNN layers, which hold none, so
-        training with dropout needs it. Sampling starting positions falls back to the model's
-        stored ``rngs``.
+        training with dropout needs it. When ``x is None``, initial coordinates are sampled
+        from ``rngs`` if provided.
         """
-        sampling_rngs = rngs if rngs is not None else getattr(self, "rngs", None)
-
         # Default empty inputs if None provided
         if x is None:
             # Create dummy inputs for sampling
-            # Use max_nodes from the config
-            num_nodes = int(getattr(self.config, "max_nodes"))
+            num_nodes = self.max_nodes
 
             # Generate random initial positions
-            if sampling_rngs is not None and hasattr(sampling_rngs, "params"):
-                key = sampling_rngs.params()
+            if rngs is not None and hasattr(rngs, "params"):
+                key = rngs.params()
             else:
                 key = jax.random.PRNGKey(0)
 
@@ -291,22 +289,20 @@ class GraphModel(GeometricModel):
 
         return outputs
 
-    def sample(self, n_samples: int, *, rngs: nnx.Rngs | None = None) -> jax.Array:
+    def sample(self, n_samples: int, *, rngs: nnx.Rngs) -> jax.Array:
         """Generate samples from the model.
 
         Args:
             n_samples: Number of samples to generate
-            rngs: Optional random number generator keys
+            rngs: Call-time random number generator keys
 
         Returns:
             Generated node positions with shape [n_samples, num_nodes, 3]
         """
-        active_rngs = require_rngs(rngs, "GraphModel.sample")
-
-        # Process through the model directly (the __call__ method will handle input creation)
-        # Pass None as input to trigger the automatic input generation
-        # Pass n_samples as batch_size to generate the correct number of samples
-        outputs = self(None, rngs=active_rngs, batch_size=n_samples)
+        key = stream_key(rngs, self.rng_collection)
+        num_nodes = self.max_nodes
+        coordinates = jax.random.normal(key, shape=(n_samples, num_nodes, 3))
+        outputs = self(coordinates, rngs=rngs, batch_size=n_samples)
 
         # Return the generated coordinates
         return outputs["coordinates"]

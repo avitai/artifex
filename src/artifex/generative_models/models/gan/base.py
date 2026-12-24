@@ -8,7 +8,7 @@ import jax.numpy as jnp
 from flax import nnx
 from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import GenerativeModel, require_rngs
+from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.configuration.gan_config import GANConfig
 from artifex.generative_models.core.configuration.network_configs import (
     DiscriminatorConfig,
@@ -358,7 +358,7 @@ class GAN(GenerativeModel):
         Returns:
             Generated samples of shape (n_samples, *output_shape[1:])
         """
-        sample_rng = stream_key(rngs, "sample")
+        sample_rng = stream_key(rngs, self.rng_collection)
 
         # Sample latent vectors from standard normal distribution
         z = jax.random.normal(sample_rng, (n_samples, self.latent_dim))
@@ -368,7 +368,7 @@ class GAN(GenerativeModel):
 
     def _sample_latents(self, batch_size: int, *, rngs: nnx.Rngs) -> jax.Array:
         """Sample latent vectors from call-time RNG streams."""
-        sample_rng = stream_key(rngs, "sample")
+        sample_rng = stream_key(rngs, self.rng_collection)
         return jax.random.normal(sample_rng, (batch_size, self.latent_dim))
 
     def _compute_generator_loss(self, fake_scores: jax.Array) -> jax.Array:
@@ -391,7 +391,7 @@ class GAN(GenerativeModel):
         self,
         batch: dict[str, Any] | jax.Array,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
     ) -> dict[str, jax.Array]:
         """Compute the generator-only objective.
 
@@ -400,18 +400,15 @@ class GAN(GenerativeModel):
 
         Args:
             batch: Real data, or a dict holding it under ``"x"`` or ``"data"``.
-            rngs: Dropout keys for this call; required to train with dropout.
+            rngs: Call-time RNG streams for latents and dropout.
 
         Returns:
             ``total_loss`` and ``generator_loss`` (the same value) and ``fake_scores_mean``.
         """
         real_data = self._extract_data_from_batch(batch, ("x", "data"))
-        active_rngs = require_rngs(rngs, "GAN.generator_objective")
-        z = self._sample_latents(real_data.shape[0], rngs=active_rngs)
-        fake_samples = call_with_accepted_keywords(self.generator, z, rngs=active_rngs)
-        fake_scores = call_with_accepted_keywords(
-            self.discriminator, fake_samples, rngs=active_rngs
-        )
+        z = self._sample_latents(real_data.shape[0], rngs=rngs)
+        fake_samples = call_with_accepted_keywords(self.generator, z, rngs=rngs)
+        fake_scores = call_with_accepted_keywords(self.discriminator, fake_samples, rngs=rngs)
         generator_loss = self._compute_generator_loss(fake_scores)
 
         return {
@@ -424,28 +421,25 @@ class GAN(GenerativeModel):
         self,
         batch: dict[str, Any] | jax.Array,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
     ) -> dict[str, jax.Array]:
         """Compute the discriminator-only objective.
 
         Args:
             batch: Real data, or a dict holding it under ``"x"`` or ``"data"``.
-            rngs: Dropout keys for this call; required to train with dropout.
+            rngs: Call-time RNG streams for latents and dropout.
 
         Returns:
             ``total_loss`` and ``discriminator_loss`` (the same value), ``real_scores_mean`` and
             ``fake_scores_mean``.
         """
         real_data = self._extract_data_from_batch(batch, ("x", "data"))
-        active_rngs = require_rngs(rngs, "GAN.discriminator_objective")
-        z = self._sample_latents(real_data.shape[0], rngs=active_rngs)
+        z = self._sample_latents(real_data.shape[0], rngs=rngs)
         fake_samples = jax.lax.stop_gradient(
-            call_with_accepted_keywords(self.generator, z, rngs=active_rngs)
+            call_with_accepted_keywords(self.generator, z, rngs=rngs)
         )
-        real_scores = call_with_accepted_keywords(self.discriminator, real_data, rngs=active_rngs)
-        fake_scores = call_with_accepted_keywords(
-            self.discriminator, fake_samples, rngs=active_rngs
-        )
+        real_scores = call_with_accepted_keywords(self.discriminator, real_data, rngs=rngs)
+        fake_scores = call_with_accepted_keywords(self.discriminator, fake_samples, rngs=rngs)
         discriminator_loss = self._compute_discriminator_loss(real_scores, fake_scores)
 
         return {

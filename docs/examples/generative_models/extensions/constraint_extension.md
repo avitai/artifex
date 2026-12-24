@@ -129,8 +129,17 @@ def train(measurements: jax.Array, extensions_config: dict[str, BoxConstraintCon
     trainer = VAETrainer(VAETrainingConfig(kl_annealing="none", beta=1e-3))
     optimizer = nnx.Optimizer(model, optax.adam(3e-3), wrt=nnx.Param)
     train_step = nnx.jit(VAETrainer.train_step)
+    base_key = jax.random.key(1)
     for step in range(STEPS):
-        train_step(trainer, model, optimizer, {"data": measurements}, step)
+        train_step(
+            trainer,
+            model,
+            optimizer,
+            {"data": measurements},
+            step,
+            rng=jax.random.fold_in(base_key, step),
+        )
+    model.eval()
     return model(measurements)["reconstructed"]
 ```
 

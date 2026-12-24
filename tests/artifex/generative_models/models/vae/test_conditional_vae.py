@@ -207,18 +207,18 @@ class TestConditionalVAE:
         cvae = ConditionalVAE(config=config, rngs=rngs)
 
         # Test with one-hot condition
-        outputs1 = cvae(x, y=y_onehot)
+        outputs1 = cvae(x, y=y_onehot, rngs=rngs)
         assert outputs1["reconstructed"].shape == x.shape
         assert outputs1["mean"].shape == (x.shape[0], latent_dim)
         assert outputs1["log_var"].shape == (x.shape[0], latent_dim)
         assert outputs1["z"].shape == (x.shape[0], latent_dim)
 
         # Test with integer condition
-        outputs2 = cvae(x, y=y_int)
+        outputs2 = cvae(x, y=y_int, rngs=rngs)
         assert outputs2["reconstructed"].shape == x.shape
 
         # Test with no condition
-        outputs3 = cvae(x)
+        outputs3 = cvae(x, rngs=rngs)
         assert outputs3["reconstructed"].shape == x.shape
 
     def test_sample_with_condition(self, rngs, cvae_components):
@@ -278,7 +278,7 @@ class TestConditionalVAE:
         )
 
         cvae_concat = ConditionalVAE(config=config, rngs=rngs)
-        outputs_concat = cvae_concat(x, y=y_onehot)
+        outputs_concat = cvae_concat(x, y=y_onehot, rngs=rngs)
         assert outputs_concat["reconstructed"].shape == x.shape
 
 
@@ -348,7 +348,7 @@ class TestConditionalVAEImageInput:
         y = jnp.array([0, 1, 2, 3], dtype=jnp.int32)
 
         # Forward pass should work without shape mismatch errors
-        outputs = cvae(x, y=y)
+        outputs = cvae(x, y=y, rngs=rngs)
 
         # Check output shapes
         assert outputs["reconstructed"].shape == x.shape
@@ -412,11 +412,11 @@ class TestConditionalVAEJITCompatibility:
         cvae = ConditionalVAE(config=config, rngs=rngs)
 
         @nnx.jit
-        def forward(model, x, y):
-            return model(x, y=y)
+        def forward(model, x, y, sample_rngs):
+            return model(x, y=y, rngs=sample_rngs)
 
         # Test JIT compilation with condition
-        output = forward(cvae, x, y_onehot)
+        output = forward(cvae, x, y_onehot, nnx.Rngs(sample=42))
 
         # Check outputs
         assert "reconstructed" in output
@@ -525,16 +525,17 @@ class TestConditionalVAEJITCompatibility:
         cvae = ConditionalVAE(config=config, rngs=rngs)
 
         @nnx.jit
-        def forward(model, x, y):
-            return model(x, y=y)
+        def forward(model, x, y, sample_rngs):
+            return model(x, y=y, rngs=sample_rngs)
 
+        sample_rngs = nnx.Rngs(sample=42)
         # Test with different batch sizes
         for batch_size in [1, 2, 4]:
             x = jnp.ones((batch_size, input_dim))
             y = jnp.zeros((batch_size, condition_dim))
             y = y.at[:, 0].set(1)  # One-hot encoding
 
-            output = forward(cvae, x, y)
+            output = forward(cvae, x, y, sample_rngs)
 
             assert output["reconstructed"].shape == (batch_size, input_dim)
             assert not jnp.isnan(output["reconstructed"]).any()
@@ -548,11 +549,11 @@ class TestConditionalVAEJITCompatibility:
         cvae = ConditionalVAE(config=config, rngs=rngs)
 
         @nnx.jit
-        def forward(model, x):
-            return model(x)
+        def forward(model, x, sample_rngs):
+            return model(x, rngs=sample_rngs)
 
         # Test JIT compilation without condition
-        output = forward(cvae, x)
+        output = forward(cvae, x, nnx.Rngs(sample=42))
 
         # Check outputs
         assert output["reconstructed"].shape == x.shape
@@ -567,18 +568,40 @@ class TestConditionalVAEJITCompatibility:
         # Initialize CVAE
         cvae = ConditionalVAE(config=config, rngs=rngs)
 
-        @jax.jit
-        def train_step(model, x, y):
+        @nnx.jit
+        def train_step(model, x, y, sample_rngs):
             # Forward pass
-            outputs = model(x, y=y)
+            outputs = model(x, y=y, rngs=sample_rngs)
             # Compute reconstruction loss
             recon_loss = jnp.mean((x - outputs["reconstructed"]) ** 2)
             return recon_loss, outputs
 
         # Run training step
-        loss, outputs = train_step(cvae, x, y_onehot)
+        loss, outputs = train_step(cvae, x, y_onehot, nnx.Rngs(sample=42))
 
         # Check outputs
         assert jnp.isfinite(loss)
         assert outputs["reconstructed"].shape == x.shape
         assert jnp.isfinite(outputs["reconstructed"]).all()
+
+    def test_cvae_train_mode_requires_call_time_rngs_and_rejects_unknown_kwargs(
+        self, cvae_components
+    ):
+        """ConditionalVAE training forward requires nnx.Rngs and rejects unknown sample kwargs."""
+        config = cvae_components["config"]
+        x = cvae_components["x"]
+        y = cvae_components["y_onehot"]
+        cvae = ConditionalVAE(config=config, rngs=nnx.Rngs(0))
+        cvae.train()
+
+        with pytest.raises(TypeError):
+            cvae(x, y)
+
+        out_a = cvae(x, y, rngs=nnx.Rngs(sample=1))
+        out_b = cvae(x, y, rngs=nnx.Rngs(sample=2))
+        assert not bool(jnp.array_equal(out_a["z"], out_b["z"]))
+
+        with pytest.raises(TypeError):
+            cvae.sample(num_samples=16, rngs=nnx.Rngs(sample=1))  # type: ignore[call-arg]
+        with pytest.raises(TypeError):
+            cvae.generate(num_samples=16, rngs=nnx.Rngs(sample=1))  # type: ignore[call-arg]

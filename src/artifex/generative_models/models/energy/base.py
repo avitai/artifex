@@ -14,7 +14,7 @@ import jax.numpy as jnp
 from flax import nnx
 from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import GenerativeModel, require_rngs
+from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.configuration.energy_config import MCMCConfig
 from artifex.generative_models.core.keyword_routing import call_with_accepted_keywords
 from artifex.generative_models.core.sampling.inference import (
@@ -268,7 +268,7 @@ class EnergyBasedModel(GenerativeModel):
         n_samples: int = 1,
         *,
         shape: tuple[int, ...] | None = None,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
         **chain_options: Any,
     ) -> jax.Array:
         """Generate samples using Langevin dynamics MCMC, in inference mode.
@@ -278,8 +278,7 @@ class EnergyBasedModel(GenerativeModel):
         Args:
             n_samples: Number of samples to generate
             shape: Shape of each sample (excluding batch dimension)
-            rngs: Keys for the samples, read from the ``sample`` stream; the model's own when
-                omitted.
+            rngs: Call-time RNG streams, read from ``self.rng_collection``.
             **chain_options: Options of ``langevin_dynamics`` for this call, such as ``n_steps``,
                 ``step_size``, ``noise_scale``, ``temperature`` and ``grad_clip``.
 
@@ -292,7 +291,7 @@ class EnergyBasedModel(GenerativeModel):
         if shape is None:
             raise ValueError("shape must be provided for sample generation")
 
-        sample_key = stream_key(require_rngs(rngs, "EnergyBasedModel.generate"), "sample")
+        sample_key = stream_key(rngs, self.rng_collection)
 
         # Initialize samples from uniform noise
         key, subkey = jax.random.split(sample_key)

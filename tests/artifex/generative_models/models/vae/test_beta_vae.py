@@ -143,7 +143,7 @@ class TestBetaVAE:
         beta_value = config.beta_default
         beta_vae = BetaVAE(config=config, rngs=rngs)
 
-        outputs = beta_vae(x)
+        outputs = beta_vae(x, rngs=rngs)
 
         # Test loss function with default beta (should use beta_default)
         losses = beta_vae.loss_fn(x, outputs)
@@ -191,7 +191,7 @@ class TestBetaVAE:
         )
 
         beta_vae = BetaVAE(config=config, rngs=rngs)
-        outputs = beta_vae(x)
+        outputs = beta_vae(x, rngs=rngs)
 
         # Test loss function with custom beta
         custom_beta = 2.5
@@ -236,7 +236,7 @@ class TestBetaVAE:
         )
 
         beta_vae = BetaVAE(config=config, rngs=rngs)
-        outputs = beta_vae(x)
+        outputs = beta_vae(x, rngs=rngs)
 
         # Test at different steps during warmup
         steps = [0, 250, 500, 750, 1000, 1500]
@@ -284,7 +284,7 @@ class TestBetaVAE:
         )
 
         beta_vae = BetaVAE(config=config, rngs=rngs)
-        outputs = beta_vae(x)
+        outputs = beta_vae(x, rngs=rngs)
 
         # Test loss function
         losses = beta_vae.loss_fn(x, outputs)
@@ -306,7 +306,7 @@ class TestBetaVAE:
         x = vae_components["x"]
 
         beta_vae = BetaVAE(config=config, rngs=rngs)
-        outputs = beta_vae(x)
+        outputs = beta_vae(x, rngs=rngs)
 
         # Test loss function
         losses = beta_vae.loss_fn(x, outputs)
@@ -357,11 +357,11 @@ class TestBetaVAEJITCompatibility:
         beta_vae = BetaVAE(config=config, rngs=rngs)
 
         @nnx.jit
-        def forward(model, x):
-            return model(x)
+        def forward(model, x, sample_rngs):
+            return model(x, rngs=sample_rngs)
 
         # Test JIT compilation
-        output = forward(beta_vae, x)
+        output = forward(beta_vae, x, nnx.Rngs(sample=42))
 
         # Check outputs
         assert "reconstructed" in output
@@ -401,14 +401,15 @@ class TestBetaVAEJITCompatibility:
 
         beta_vae = BetaVAE(config=config, rngs=rngs)
 
-        @jax.jit
-        def compute_loss_at_step(model, x, step):
-            outputs = model(x)
+        @nnx.jit
+        def compute_loss_at_step(model, x, step, sample_rngs):
+            outputs = model(x, rngs=sample_rngs)
             return model.loss_fn(x, outputs, step=step)
 
+        sample_rngs = nnx.Rngs(sample=42)
         # Test at different steps
         for step in [0, 250, 500, 1000]:
-            losses = compute_loss_at_step(beta_vae, x, step)
+            losses = compute_loss_at_step(beta_vae, x, step, sample_rngs)
             assert "beta" in losses
             assert jnp.isfinite(losses["total_loss"])
 
@@ -419,14 +420,15 @@ class TestBetaVAEJITCompatibility:
 
         beta_vae = BetaVAE(config=config, rngs=rngs)
 
-        @jax.jit
-        def compute_loss_with_beta(model, x, beta):
-            outputs = model(x)
+        @nnx.jit
+        def compute_loss_with_beta(model, x, beta, sample_rngs):
+            outputs = model(x, rngs=sample_rngs)
             return model.loss_fn(x, outputs, beta=beta)
 
+        sample_rngs = nnx.Rngs(sample=42)
         # Test with different beta values
         for beta_val in [0.5, 1.0, 2.0, 4.0]:
-            losses = compute_loss_with_beta(beta_vae, x, beta_val)
+            losses = compute_loss_with_beta(beta_vae, x, beta_val, sample_rngs)
             assert jnp.isclose(losses["beta"], beta_val)
             assert jnp.isfinite(losses["total_loss"])
 
@@ -437,15 +439,15 @@ class TestBetaVAEJITCompatibility:
 
         beta_vae = BetaVAE(config=config, rngs=rngs)
 
-        @jax.jit
-        def loss_fn(model, x):
-            outputs = model(x)
+        @nnx.jit
+        def loss_fn(model, x, sample_rngs):
+            outputs = model(x, rngs=sample_rngs)
             losses = model.loss_fn(x, outputs)
             return losses["total_loss"]
 
         # Compute gradients using nnx.grad
         grad_fn = nnx.grad(loss_fn)
-        grads = grad_fn(beta_vae, x)
+        grads = grad_fn(beta_vae, x, nnx.Rngs(sample=42))
 
         # Check that gradients were computed
         assert grads is not None
@@ -458,13 +460,14 @@ class TestBetaVAEJITCompatibility:
         beta_vae = BetaVAE(config=config, rngs=rngs)
 
         @nnx.jit
-        def forward(model, x):
-            return model(x)
+        def forward(model, x, sample_rngs):
+            return model(x, rngs=sample_rngs)
 
+        sample_rngs = nnx.Rngs(sample=42)
         # Test with different batch sizes
         for batch_size in [1, 2, 4, 8]:
             x = jnp.ones((batch_size, input_dim))
-            output = forward(beta_vae, x)
+            output = forward(beta_vae, x, sample_rngs)
 
             assert output["reconstructed"].shape == (batch_size, input_dim)
             assert not jnp.isnan(output["reconstructed"]).any()
@@ -500,12 +503,12 @@ class TestBetaVAEJITCompatibility:
 
         beta_vae = BetaVAE(config=config, rngs=rngs)
 
-        @jax.jit
-        def compute_loss(model, x):
-            outputs = model(x)
+        @nnx.jit
+        def compute_loss(model, x, sample_rngs):
+            outputs = model(x, rngs=sample_rngs)
             return model.loss_fn(x, outputs)
 
-        losses = compute_loss(beta_vae, x)
+        losses = compute_loss(beta_vae, x, nnx.Rngs(sample=42))
 
         assert "reconstruction_loss" in losses
         assert jnp.isfinite(losses["total_loss"])
@@ -541,17 +544,18 @@ class TestBetaVAEJITCompatibility:
 
         beta_vae = BetaVAE(config=config, rngs=rngs)
 
-        @jax.jit
-        def train_step(model, x, step):
+        @nnx.jit
+        def train_step(model, x, step, sample_rngs):
             # Forward pass
-            outputs = model(x)
+            outputs = model(x, rngs=sample_rngs)
             # Compute loss with warmup
             losses = model.loss_fn(x, outputs, step=step)
             return losses["total_loss"], losses["beta"], outputs
 
+        sample_rngs = nnx.Rngs(sample=42)
         # Run training steps with warmup
         for step in [0, 250, 500, 1000]:
-            loss, beta, outputs = train_step(beta_vae, x, step)
+            loss, beta, outputs = train_step(beta_vae, x, step, sample_rngs)
 
             # Check outputs
             assert jnp.isfinite(loss)
@@ -568,7 +572,7 @@ class TestBetaVAEInputHandling:
         x = vae_components["x"]
 
         beta_vae = BetaVAE(config=config, rngs=rngs)
-        outputs = beta_vae(x)
+        outputs = beta_vae(x, rngs=rngs)
 
         losses = beta_vae.loss_fn(x, outputs)
 
@@ -581,7 +585,7 @@ class TestBetaVAEInputHandling:
         x = vae_components["x"]
 
         beta_vae = BetaVAE(config=config, rngs=rngs)
-        outputs = beta_vae(x)
+        outputs = beta_vae(x, rngs=rngs)
 
         losses = beta_vae.loss_fn({"inputs": x}, outputs)
 
@@ -594,7 +598,7 @@ class TestBetaVAEInputHandling:
         x = vae_components["x"]
 
         beta_vae = BetaVAE(config=config, rngs=rngs)
-        outputs = beta_vae(x)
+        outputs = beta_vae(x, rngs=rngs)
 
         invalid_batch = {"other": jnp.zeros_like(x)}
 
@@ -685,7 +689,7 @@ class TestBetaVAEWithCapacity:
         x = vae_components["x"]
 
         model = BetaVAEWithCapacity(config=capacity_config, rngs=rngs)
-        outputs = model(x)
+        outputs = model(x, rngs=rngs)
 
         # Compute loss at different steps
         for step in [0, 2500, 5000, 10000]:
@@ -708,7 +712,7 @@ class TestBetaVAEWithCapacity:
 
         model = BetaVAEWithCapacity(config=capacity_config, rngs=rngs)
 
-        outputs = model(x)
+        outputs = model(x, rngs=rngs)
         losses = model.loss_fn(x, outputs, step=1000)
 
         assert "total_loss" in losses
@@ -720,7 +724,7 @@ class TestBetaVAEWithCapacity:
         x = vae_components["x"]
 
         model = BetaVAEWithCapacity(config=capacity_config, rngs=rngs)
-        outputs = model(x)
+        outputs = model(x, rngs=rngs)
 
         capacities = []
         steps = [0, 2500, 5000, 7500, 10000, 15000]
@@ -770,7 +774,7 @@ class TestBetaVAEWithCapacity:
         )
 
         model = BetaVAEWithCapacity(config=config, rngs=rngs)
-        outputs = model(x)
+        outputs = model(x, rngs=rngs)
         losses = model.loss_fn(x, outputs, step=5000)
 
         # Without capacity control, should return base BetaVAE losses
@@ -788,7 +792,7 @@ class TestBetaVAEWithCapacity:
         x = vae_components["x"]
 
         model = BetaVAEWithCapacity(config=capacity_config, rngs=rngs)
-        outputs = model(x)
+        outputs = model(x, rngs=rngs)
 
         step = 5000
         losses = model.loss_fn(x, outputs, step=step)
@@ -814,13 +818,14 @@ class TestBetaVAEWithCapacity:
 
         model = BetaVAEWithCapacity(config=capacity_config, rngs=rngs)
 
-        @jax.jit
-        def compute_loss(model, x, step):
-            outputs = model(x)
+        @nnx.jit
+        def compute_loss(model, x, step, sample_rngs):
+            outputs = model(x, rngs=sample_rngs)
             return model.loss_fn(x, outputs, step=step)
 
+        sample_rngs = nnx.Rngs(sample=42)
         # Should compile and run without errors
         for step in [0, 5000, 10000]:
-            losses = compute_loss(model, x, step)
+            losses = compute_loss(model, x, step, sample_rngs)
             assert jnp.isfinite(losses["total_loss"])
             assert jnp.isfinite(losses["capacity_loss"])

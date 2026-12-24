@@ -6,7 +6,6 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 
-from artifex.generative_models.core.base import require_rngs
 from artifex.generative_models.core.configuration.autoregressive_config import WaveNetConfig
 from artifex.generative_models.core.layers import Conv1DResidualBlock
 from artifex.generative_models.core.layers._utils import get_activation_function
@@ -345,7 +344,7 @@ class WaveNet(AutoregressiveModel):
         n_samples: int = 1,
         max_new_tokens: int = 100,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
         temperature: float = 1.0,
         **kwargs,
     ) -> jax.Array:
@@ -355,15 +354,13 @@ class WaveNet(AutoregressiveModel):
             conditioning: Conditioning sequence [conditioning_length]
             n_samples: Number of samples to generate
             max_new_tokens: Maximum number of new tokens to generate
-            rngs: Random number generators
+            rngs: Call-time random number generators
             temperature: Sampling temperature
             **kwargs: Additional keyword arguments
 
         Returns:
             Generated sequences [n_samples, total_length]
         """
-        active_rngs = require_rngs(rngs, "WaveNet.generate_with_conditioning")
-
         conditioning_length = len(conditioning)
         total_length = conditioning_length + max_new_tokens
 
@@ -374,5 +371,5 @@ class WaveNet(AutoregressiveModel):
         )
 
         return self._continue(
-            sequences, conditioning_length, rngs=active_rngs, temperature=temperature, **kwargs
+            sequences, conditioning_length, rngs=rngs, temperature=temperature, **kwargs
         )
