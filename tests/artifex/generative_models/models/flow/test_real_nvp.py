@@ -4,7 +4,7 @@ import jax
 import jax.numpy as jnp
 import pytest
 from flax import nnx
-from substrax.testing.accuracy import assert_forward_error
+from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
 from artifex.generative_models.core.configuration import (
     CouplingNetworkConfig,
@@ -351,14 +351,31 @@ def test_coupling_layer_3d_spatial_checkerboard_transforms_and_bijection() -> No
     z, x_rec, ld_sum = _roundtrip(layer, x)
     # Masked pixels are bitwise preserved across all channels at the same spatial site.
     assert bool(jnp.array_equal(z[:, mask == 1.0], x[:, mask == 1.0]))
-    assert_forward_error(x_rec, x, condition=16.0, what="3D checkerboard coupling roundtrip")
-    assert float(jnp.max(jnp.abs(ld_sum))) <= 64.0 * float(jnp.finfo(jnp.float32).eps) * flat_dim
+    # Inverse recomputes the exact same scale from the bitwise-preserved masked half,
+    # so forward and inverse log-determinants cancel to exact 0.0.
+    assert bool(jnp.all(ld_sum == 0.0))
 
-    # vmap over single samples matches batched forward.
+    # Derive roundtrip and vmap forward-error bounds from each row's mixed condition number.
     z_vmapped, _ = jax.vmap(lambda row: layer.forward(row[None, :]))(x)
-    assert_forward_error(
-        z_vmapped[:, 0, :], z, condition=16.0, what="3D checkerboard coupling vmap"
-    )
+    for row_idx in range(x.shape[0]):
+        cond_inv = float(
+            mixed_condition_number(lambda v: layer.inverse(v[None, :])[0][0], z[row_idx])
+        )
+        assert_forward_error(
+            x_rec[row_idx],
+            x[row_idx],
+            condition=cond_inv,
+            what=f"3D checkerboard coupling roundtrip row {row_idx}",
+        )
+        cond_fwd = float(
+            mixed_condition_number(lambda v: layer.forward(v[None, :])[0][0], x[row_idx])
+        )
+        assert_forward_error(
+            z_vmapped[row_idx, 0, :],
+            z[row_idx],
+            condition=cond_fwd,
+            what=f"3D checkerboard coupling vmap row {row_idx}",
+        )
 
     # Parameter gradients are finite.
     grads = nnx.grad(lambda mod: jnp.mean(mod.forward(x)[0] ** 2))(layer)

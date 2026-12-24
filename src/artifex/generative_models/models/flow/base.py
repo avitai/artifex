@@ -59,10 +59,12 @@ def create_coupling_mask(
 ) -> np.ndarray:
     """Create a host-side binary NumPy mask for a coupling layer.
 
-    For 3D image inputs ``(H, W, C)`` (or higher-rank ``(*spatial, C)``), the
-    ``"checkerboard"`` pattern alternates spatially as ``(h + w + layer_index + parity) % 2``
-    and broadcasts identically across all channels ``C`` (Dinh, Sohl-Dickstein & Bengio,
-    ICLR 2017, Section 3.6). For 1D vector inputs it alternates across feature indices.
+    For 2D grids ``(H, W)``, the ``"checkerboard"`` pattern alternates spatially as
+    ``(h + w + layer_index + parity) % 2`` (avoiding vertical stripes for even ``W``).
+    For 3D image inputs ``(H, W, C)`` and higher-rank ``(*spatial, C)`` inputs, it
+    alternates spatially over ``spatial`` and broadcasts identically across all
+    channels ``C`` (Dinh, Sohl-Dickstein & Bengio, ICLR 2017, Section 3.6). For 1D
+    vector inputs it alternates across feature indices.
 
     Args:
         input_dim: Total feature dimension or spatial shape ``(H, W, C)``.
