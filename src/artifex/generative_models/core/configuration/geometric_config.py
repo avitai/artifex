@@ -17,6 +17,7 @@ from .extension_config import ProteinExtensionsConfig
 from .validation import (
     validate_dropout_rate,
     validate_non_negative_float,
+    validate_non_negative_int,
     validate_positive_int,
 )
 
@@ -149,7 +150,8 @@ class MeshConfig(GeometricConfig):
 
     Mesh models generate 3D meshes by deforming a subdivided unit icosphere template
     with ``10 * 4**subdivision_level + 2`` vertices and ``20 * 4**subdivision_level``
-    triangular faces (matching ``pytorch3d.utils.ico_sphere``).
+    triangular faces (matching ``pytorch3d.utils.ico_sphere`` and
+    ``trimesh.creation.icosphere``).
 
     Attributes:
         network: Configuration for the mesh network architecture
@@ -177,14 +179,7 @@ class MeshConfig(GeometricConfig):
         if not isinstance(self.network, MeshNetworkConfig):
             raise TypeError(f"network must be MeshNetworkConfig, got {type(self.network).__name__}")
 
-        if (
-            isinstance(self.subdivision_level, bool)
-            or not isinstance(self.subdivision_level, int)
-            or self.subdivision_level < 0
-        ):
-            raise ValueError(
-                f"subdivision_level must be a non-negative integer, got {self.subdivision_level}"
-            )
+        validate_non_negative_int(self.subdivision_level, "subdivision_level")
         validate_positive_int(self.vertex_dim, "vertex_dim")
 
 
