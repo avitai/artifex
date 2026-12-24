@@ -152,8 +152,6 @@ src/artifex/generative_models/core/distributions/discrete.py
     DOC503: Method `Bernoulli.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
     DOC501: Method `Categorical.__init__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `Categorical.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC501: Method `Categorical.mode` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `Categorical.mode` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
     DOC501: Method `OneHotCategorical.__init__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `OneHotCategorical.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
     DOC501: Method `OneHotCategorical.mode` has raise statements, but the docstring does not have a "Raises" section

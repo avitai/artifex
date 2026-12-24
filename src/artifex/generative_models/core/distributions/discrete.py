@@ -4,9 +4,36 @@ import distrax
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from jax.typing import ArrayLike
 from substrax.rng import SAMPLE_STREAM
 
 from .base import Distribution
+
+
+def _probs_to_bernoulli_logits(probs: ArrayLike) -> jax.Array:
+    """Convert Bernoulli probabilities in ``(0, 1)`` to unconstrained logits."""
+    probs_arr = jnp.asarray(probs)
+    try:
+        has_boundary = bool(jnp.any((probs_arr <= 0.0) | (probs_arr >= 1.0)))
+    except jax.errors.TracerBoolConversionError:
+        has_boundary = False
+    if has_boundary:
+        raise ValueError(
+            "Bernoulli probs must lie strictly in (0, 1); use logits for boundary values."
+        )
+    return jnp.log(probs_arr) - jnp.log1p(-probs_arr)
+
+
+def _probs_to_categorical_logits(probs: ArrayLike) -> jax.Array:
+    """Convert non-negative Categorical probabilities with positive sum to logits."""
+    probs_arr = jnp.asarray(probs)
+    try:
+        is_invalid = bool(jnp.any(probs_arr < 0.0) or jnp.any(jnp.sum(probs_arr, axis=-1) <= 0.0))
+    except jax.errors.TracerBoolConversionError:
+        is_invalid = False
+    if is_invalid:
+        raise ValueError("Categorical probs must be non-negative with positive sum.")
+    return jnp.log(probs_arr)
 
 
 class Bernoulli(Distribution):
@@ -37,19 +64,22 @@ class Bernoulli(Distribution):
         if probs is not None and logits is not None:
             raise ValueError("Cannot specify both probs and logits.")
 
-        # Initialize parameters
+        # Initialize unconstrained logits parameter so gradient steps stay on the simplex
         if probs is None and logits is None:
             # Initialize with logits = 0 (probs = 0.5)
             self.logits = nnx.Param(jnp.zeros(()))
         elif probs is not None:
-            self.probs = nnx.Param(probs)
+            self.logits = nnx.Param(_probs_to_bernoulli_logits(probs))
         else:
             self.logits = nnx.Param(logits)
 
+    @property
+    def probs(self) -> jax.Array:
+        """Success probability derived from unconstrained ``logits`` via ``sigmoid``."""
+        return jax.nn.sigmoid(self._materialize_array(self.logits))
+
     def _distribution(self) -> distrax.Bernoulli:
         """Construct the current Distrax Bernoulli from NNX parameters."""
-        if hasattr(self, "probs"):
-            return distrax.Bernoulli(probs=self._materialize_array(self.probs))
         return distrax.Bernoulli(logits=self._materialize_array(self.logits))
 
     def kl_divergence(self, other: "Bernoulli") -> jax.Array:
@@ -105,19 +135,22 @@ class Categorical(Distribution):
             if logits is not None and logits.shape[-1] != num_classes:
                 raise ValueError("logits.shape[-1] must match num_classes.")
 
-        # Initialize parameters
+        # Initialize unconstrained logits parameter (no clamping so zero-prob classes keep p = 0)
         if probs is None and logits is None:
             # Initialize with uniform logits (equal probabilities)
             self.logits = nnx.Param(jnp.zeros((self.num_classes,)))
         elif probs is not None:
-            self.probs = nnx.Param(probs)
+            self.logits = nnx.Param(_probs_to_categorical_logits(probs))
         else:
             self.logits = nnx.Param(logits)
 
+    @property
+    def probs(self) -> jax.Array:
+        """Category probabilities derived from unconstrained ``logits`` via ``softmax``."""
+        return jax.nn.softmax(self._materialize_array(self.logits), axis=-1)
+
     def _distribution(self) -> distrax.Categorical:
         """Construct the current Distrax Categorical from NNX parameters."""
-        if hasattr(self, "probs"):
-            return distrax.Categorical(probs=self._materialize_array(self.probs))
         return distrax.Categorical(logits=self._materialize_array(self.logits))
 
     def kl_divergence(self, other: "Categorical") -> jax.Array:
@@ -137,13 +170,7 @@ class Categorical(Distribution):
         Returns:
             Mode of the distribution
         """
-        # Get the index of highest probability
-        if hasattr(self, "probs"):
-            return jnp.argmax(self._materialize_array(self.probs))
-        elif hasattr(self, "logits"):
-            return jnp.argmax(self._materialize_array(self.logits))
-        else:
-            raise ValueError("Cannot compute mode: no probs or logits available")
+        return jnp.argmax(self._materialize_array(self.logits), axis=-1)
 
 
 class OneHotCategorical(Distribution):
@@ -261,15 +288,9 @@ class OneHotCategorical(Distribution):
             Mode of the distribution as a one-hot vector
         """
         # Get the categorical mode (index of highest probability)
-        if hasattr(self.categorical, "probs"):
-            probs = self.categorical._materialize_array(self.categorical.probs)
-            mode_index = jnp.argmax(probs, axis=-1)
-        elif hasattr(self.categorical, "logits"):
-            mode_index = jnp.argmax(
-                self.categorical._materialize_array(self.categorical.logits), axis=-1
-            )
-        else:
-            raise ValueError("Cannot compute mode: no probs or logits available")
+        mode_index = jnp.argmax(
+            self.categorical._materialize_array(self.categorical.logits), axis=-1
+        )
 
         if self.num_classes is None:
             raise ValueError("num_classes must be known for one-hot modes")
