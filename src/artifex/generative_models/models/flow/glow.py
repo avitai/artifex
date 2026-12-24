@@ -5,98 +5,93 @@ import jax.numpy as jnp
 from flax import nnx
 
 from artifex.generative_models.core.configuration import GlowConfig
+from artifex.generative_models.core.layers import get_activation_function
 from artifex.generative_models.models.flow.base import FlowLayer, NormalizingFlow
 
 
 class ActNormLayer(FlowLayer):
-    """Activation Normalization layer from Glow paper.
+    """Activation Normalization layer from Glow (Kingma & Dhariwal, 2018).
 
-    Performs per-channel normalization similar to batch normalization,
-    but with learnable scale and bias parameters.
+    Performs per-channel affine normalization ``y = (x + bias) * exp(logs)`` with
+    eagerly initialized ``(1, 1, 1, num_channels)`` trainable parameters. Explicit
+    data-dependent initialization is provided via :meth:`initialize_from_data` so
+    forward calls never mutate module state or trigger ``nnx.jit`` retracing.
     """
 
     def __init__(self, num_channels: int, *, rngs: nnx.Rngs | None = None):
-        """Initialize ActNorm layer.
+        """Initialize ActNorm layer with full-rank ``(1, 1, 1, num_channels)`` parameters.
 
         Args:
-            num_channels: Number of channels in the input
-            rngs: Optional random number generators
+            num_channels: Number of channels in the input.
+            rngs: Optional random number generators.
         """
         if rngs is None:
             rngs = nnx.Rngs(params=jax.random.key(0))
         super().__init__(rngs=rngs)
         self.num_channels = num_channels
 
-        # Initialize scale and bias parameters
-        # Shape: (1, 1, num_channels) for broadcasting
-        self.logs = nnx.Param(jnp.zeros((1, 1, num_channels)))
-        self.bias = nnx.Param(jnp.zeros((1, 1, num_channels)))
-
-        # Flag to track initialization
+        # Identity transform at construction: bias = 0, logs = 0 -> y = x.
+        self.logs = nnx.Param(jnp.zeros((1, 1, 1, num_channels)))
+        self.bias = nnx.Param(jnp.zeros((1, 1, 1, num_channels)))
         self.initialized = False
 
-    def _initialize_from_data(self, x: jax.Array):
-        """Initialize parameters from data statistics.
+    def initialize_from_data(self, x: jax.Array, *, eps: float = 1e-6) -> None:
+        """Initialize ``bias`` and ``logs`` in place so ``forward(x)`` has zero mean and unit std.
+
+        Call this explicitly on a representative initialization batch before training
+        starts (outside ``nnx.jit``). Parameter shapes remain ``(1, 1, 1, num_channels)``
+        so the module ``GraphDef`` is preserved.
 
         Args:
-            x: Input data for initialization
+            x: Representative batch of shape ``(batch, height, width, channels)`` or
+                ``(batch, channels)``.
+            eps: Lower floor on per-channel standard deviation to guard constant channels.
+
+        Raises:
+            ValueError: If ``x`` is not 2D or 4D, or its trailing channel count does not
+                match ``num_channels``.
         """
-        if len(x.shape) == 4:  # (batch, height, width, channels)
-            # Compute statistics across batch and spatial dimensions
+        if x.shape[-1] != self.num_channels:
+            raise ValueError(f"Input has {x.shape[-1]} channels, expected {self.num_channels}")
+        if x.ndim == 4:
             mean = jnp.mean(x, axis=(0, 1, 2), keepdims=True)
             std = jnp.std(x, axis=(0, 1, 2), keepdims=True)
-        elif len(x.shape) == 2:  # (batch, features)
-            # Compute statistics across batch dimension
-            mean = jnp.mean(x, axis=0, keepdims=True)
-            std = jnp.std(x, axis=0, keepdims=True)
-
-            # Reshape to match parameter shape
-            mean = jnp.reshape(mean, (1, 1, -1))
-            std = jnp.reshape(std, (1, 1, -1))
+        elif x.ndim == 2:
+            mean = jnp.mean(x, axis=0).reshape((1, 1, 1, self.num_channels))
+            std = jnp.std(x, axis=0).reshape((1, 1, 1, self.num_channels))
         else:
             raise ValueError(f"Unsupported input shape: {x.shape}")
 
-        # Set parameters: bias = -mean, logs = log(1/std)
-        self.bias = nnx.Param(-mean)
-        self.logs = nnx.Param(jnp.log(1.0 / (std + 1e-6)))
-
+        safe_std = jnp.maximum(std, jnp.asarray(eps, dtype=std.dtype))
+        self.bias[...] = (-mean).astype(self.bias[...].dtype)
+        self.logs[...] = (-jnp.log(safe_std)).astype(self.logs[...].dtype)
         self.initialized = True
 
     def forward(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
-        """Forward transformation.
+        """Forward transformation without mutating module state.
 
         Args:
-            x: Input tensor
-            rngs: Optional random number generators
+            x: Input tensor of shape ``(B, H, W, C)`` or ``(B, C)``.
+            rngs: Optional random number generators.
 
         Returns:
-            Tuple of (transformed_x, log_det_jacobian)
-        """
-        # Initialize from data on first forward pass
-        if not self.initialized:
-            self._initialize_from_data(x)
+            Tuple of ``(transformed_x, log_det_jacobian)``.
 
+        Raises:
+            ValueError: If ``x`` is not 2D or 4D.
+        """
         bias = self.bias[...]
         logs = self.logs[...]
 
-        # Apply normalization: y = (x + bias) * exp(logs)
-        if len(x.shape) == 4:  # (batch, height, width, channels)
+        if x.ndim == 4:
             y = (x + bias) * jnp.exp(logs)
-
-            # Log determinant: height * width * sum(logs)
             batch_size, height, width = x.shape[:3]
-            log_det = height * width * jnp.sum(logs)
-            log_det = jnp.full((batch_size,), log_det)
-
-        elif len(x.shape) == 2:  # (batch, features)
-            # Reshape parameters for 2D input
+            log_det = jnp.full((batch_size,), height * width * jnp.sum(logs))
+        elif x.ndim == 2:
             bias_2d = jnp.reshape(bias, (1, -1))
             logs_2d = jnp.reshape(logs, (1, -1))
-
             y = (x + bias_2d) * jnp.exp(logs_2d)
-
-            # Log determinant
-            log_det = jnp.sum(logs) * jnp.ones(x.shape[0])
+            log_det = jnp.full((x.shape[0],), jnp.sum(logs))
         else:
             raise ValueError(f"Unsupported input shape: {x.shape}")
 
@@ -106,33 +101,27 @@ class ActNormLayer(FlowLayer):
         """Inverse transformation.
 
         Args:
-            y: Input tensor
-            rngs: Optional random number generators
+            y: Input tensor of shape ``(B, H, W, C)`` or ``(B, C)``.
+            rngs: Optional random number generators.
 
         Returns:
-            Tuple of (transformed_y, log_det_jacobian)
+            Tuple of ``(transformed_y, log_det_jacobian)``.
+
+        Raises:
+            ValueError: If ``y`` is not 2D or 4D.
         """
         bias = self.bias[...]
         logs = self.logs[...]
 
-        # Apply inverse normalization: x = y * exp(-logs) - bias
-        if len(y.shape) == 4:  # (batch, height, width, channels)
+        if y.ndim == 4:
             x = y * jnp.exp(-logs) - bias
-
-            # Log determinant: -height * width * sum(logs)
             batch_size, height, width = y.shape[:3]
-            log_det = -height * width * jnp.sum(logs)
-            log_det = jnp.full((batch_size,), log_det)
-
-        elif len(y.shape) == 2:  # (batch, features)
-            # Reshape parameters for 2D input
+            log_det = jnp.full((batch_size,), -height * width * jnp.sum(logs))
+        elif y.ndim == 2:
             bias_2d = jnp.reshape(bias, (1, -1))
             logs_2d = jnp.reshape(logs, (1, -1))
-
             x = y * jnp.exp(-logs_2d) - bias_2d
-
-            # Log determinant
-            log_det = -jnp.sum(logs) * jnp.ones(y.shape[0])
+            log_det = jnp.full((y.shape[0],), -jnp.sum(logs))
         else:
             raise ValueError(f"Unsupported input shape: {y.shape}")
 
@@ -270,10 +259,14 @@ class InvertibleConv1x1(FlowLayer):
 
 
 class AffineCouplingLayer(FlowLayer):
-    """Affine coupling layer for Glow.
+    """Affine coupling layer for Glow with an eagerly built convolutional subnetwork.
 
-    This layer splits the input, applies neural network to the first part,
-    and uses the output to scale and translate the second part.
+    Splits channels in half, applies a spatial-size-independent stack of 2D
+    convolutions (alternating 3x3 and 1x1 kernels, per Kingma & Dhariwal 2018)
+    to the first half, and scales/translates the second half. All parameters are
+    created eagerly in ``__init__`` so the module ``GraphDef`` is invariant
+    across calls and compatible with ``nnx.eval_shape``, ``nnx.jit``, and
+    ``nnx.grad``.
     """
 
     def __init__(
@@ -281,15 +274,22 @@ class AffineCouplingLayer(FlowLayer):
         num_channels: int,
         hidden_dims: list[int] | None = None,
         *,
+        activation: str = "relu",
         rngs: nnx.Rngs | None = None,
     ):
-        """Initialize affine coupling layer.
+        """Initialize affine coupling layer and build its convolutional subnetwork eagerly.
 
         Args:
-            num_channels: Number of channels in the input
-            hidden_dims: Hidden dimensions for neural network
-            rngs: Optional random number generators
+            num_channels: Number of channels in the input (must be >= 2).
+            hidden_dims: Hidden channel widths for convolutional layers.
+            activation: Activation function name for hidden convolutional layers.
+            rngs: Optional random number generators.
+
+        Raises:
+            ValueError: If ``num_channels < 2``.
         """
+        if num_channels < 2:
+            raise ValueError(f"num_channels must be at least 2, got {num_channels}")
         if rngs is None:
             rngs = nnx.Rngs(params=jax.random.key(0))
         super().__init__(rngs=rngs)
@@ -298,134 +298,61 @@ class AffineCouplingLayer(FlowLayer):
             hidden_dims = [512, 512]
 
         self.num_channels = num_channels
-        self.hidden_dims = hidden_dims
+        self.hidden_dims = list(hidden_dims)
+        self.activation_fn = get_activation_function(activation)
         self.split_idx = num_channels // 2
+        out_channels = self.num_channels - self.split_idx
 
-        # Will be built lazily on first call
-        # (Don't initialize nn_layers or nn_output - created in _build_network)
-        self.is_built = False
+        layers: list[nnx.Conv] = []
+        current_channels = self.split_idx
+        for idx, h_dim in enumerate(self.hidden_dims):
+            kernel_size = (3, 3) if idx % 2 == 0 else (1, 1)
+            layers.append(
+                nnx.Conv(
+                    in_features=current_channels,
+                    out_features=h_dim,
+                    kernel_size=kernel_size,
+                    padding="SAME",
+                    rngs=rngs,
+                )
+            )
+            current_channels = h_dim
+        self.nn_layers = nnx.List(layers)
+        self.nn_output = nnx.Conv(
+            in_features=current_channels,
+            out_features=out_channels * 2,
+            kernel_size=(3, 3),
+            padding="SAME",
+            rngs=rngs,
+        )
 
-    def _build_network(self, x_shape: tuple, *, rngs: nnx.Rngs | None = None):
-        """Build neural network for scale and translation computation.
-
-        Args:
-            x_shape: Shape of the input tensor
-            rngs: Optional random number generators
-        """
-        # Ensure we have valid rngs
-        if rngs is None:
-            rngs = nnx.Rngs(params=jax.random.key(0))
-
-        # Create network layers
-        self.nn_layers = nnx.List([])
-
-        if len(x_shape) == 4:  # (batch, height, width, channels)
-            _, height, width, _ = x_shape
-
-            # Input size: spatial dimensions * input channels
-            input_size = height * width * self.split_idx
-
-            # Build hidden layers
-            current_size = input_size
-            for h_dim in self.hidden_dims:
-                layer = nnx.Linear(current_size, h_dim, rngs=rngs)
-                self.nn_layers.append(layer)
-                current_size = h_dim
-
-            # Output layer: produces scale and translation for remaining channels
-            out_channels = self.num_channels - self.split_idx
-            out_size = height * width * out_channels * 2  # *2 for scale and translation
-            self.nn_output = nnx.Linear(current_size, out_size, rngs=rngs)
-
-        elif len(x_shape) == 2:  # (batch, features)
-            # Input size: number of input features
-            input_size = self.split_idx
-
-            # Build hidden layers
-            current_size = input_size
-            for h_dim in self.hidden_dims:
-                layer = nnx.Linear(current_size, h_dim, rngs=rngs)
-                self.nn_layers.append(layer)
-                current_size = h_dim
-
-            # Output layer: produces scale and translation for remaining features
-            out_features = self.num_channels - self.split_idx
-            self.nn_output = nnx.Linear(current_size, out_features * 2, rngs=rngs)
-        else:
-            raise ValueError(f"Unsupported input shape: {x_shape}")
-
-        self.is_built = True
-
-    def _scale_and_translate(
-        self, x: jax.Array, *, rngs: nnx.Rngs | None = None
-    ) -> tuple[jax.Array, jax.Array]:
-        """Compute scale and translation factors.
+    def _scale_and_translate(self, x: jax.Array) -> tuple[jax.Array, jax.Array]:
+        """Compute scale and translation factors from the first half of channels.
 
         Args:
-            x: Input tensor
-            rngs: Optional random number generators
+            x: Input tensor of shape ``(B, H, W, C)`` or ``(B, C)``.
 
         Returns:
-            Tuple of (scale, translation) factors
+            Tuple of ``(scale, translation)`` matching the second half of channels.
+
+        Raises:
+            ValueError: If ``x`` is not 2D or 4D.
         """
-        # Build network on first call
-        if not self.is_built:
-            self._build_network(x.shape, rngs=rngs)
-
-        if len(x.shape) == 4:  # (batch, height, width, channels)
-            batch_size, height, width, _ = x.shape
-
-            # Extract first half of channels
-            x_a = x[:, :, :, : self.split_idx]
-
-            # Flatten for neural network
-            x_flat = jnp.reshape(x_a, (batch_size, -1))
-
-            # Pass through network
-            h = x_flat
+        out_channels = self.num_channels - self.split_idx
+        if x.ndim == 4:
+            h = x[:, :, :, : self.split_idx]
             for layer in self.nn_layers:
-                h = nnx.relu(layer(h))
-
-            # Get output
-            if not hasattr(self, "nn_output"):
-                raise RuntimeError("Neural network not built")
+                h = self.activation_fn(layer(h))
             out = self.nn_output(h)
-
-            # Split into scale and translation
-            out_channels = self.num_channels - self.split_idx
-            half_size = height * width * out_channels
-
-            s_flat = out[:, :half_size]
-            t_flat = out[:, half_size:]
-
-            # Reshape back to spatial dimensions
-            s = jnp.reshape(s_flat, (batch_size, height, width, out_channels))
-            t = jnp.reshape(t_flat, (batch_size, height, width, out_channels))
-
-            # Apply tanh to scale to prevent extreme values
-            s = jnp.tanh(s)
-
-        elif len(x.shape) == 2:  # (batch, features)
-            # Extract first half of features
-            x_a = x[:, : self.split_idx]
-
-            # Pass through network
-            h = x_a
+            s = jnp.tanh(out[:, :, :, :out_channels])
+            t = out[:, :, :, out_channels:]
+        elif x.ndim == 2:
+            h = x[:, None, None, : self.split_idx]
             for layer in self.nn_layers:
-                h = nnx.relu(layer(h))
-
-            # Get output
-            if not hasattr(self, "nn_output"):
-                raise RuntimeError("Neural network not built")
-            out = self.nn_output(h)
-
-            # Split into scale and translation
-            out_features = self.num_channels - self.split_idx
-            s = out[:, :out_features]
-            t = out[:, out_features:]
-
-            # Apply tanh to scale to prevent extreme values
-            s = jnp.tanh(s)
+                h = self.activation_fn(layer(h))
+            out = self.nn_output(h)[:, 0, 0, :]
+            s = jnp.tanh(out[:, :out_channels])
+            t = out[:, out_channels:]
         else:
             raise ValueError(f"Unsupported input shape: {x.shape}")
 
@@ -441,13 +368,14 @@ class AffineCouplingLayer(FlowLayer):
         Returns:
             Tuple of (transformed_x, log_det_jacobian)
         """
+        del rngs
         if len(x.shape) == 4:  # (batch, height, width, channels)
             # Split input
             x_a = x[:, :, :, : self.split_idx]
             x_b = x[:, :, :, self.split_idx :]
 
             # Get scale and translation
-            s, t = self._scale_and_translate(x, rngs=rngs)
+            s, t = self._scale_and_translate(x)
 
             # Apply affine transformation to second part
             y_b = x_b * jnp.exp(s) + t
@@ -465,7 +393,7 @@ class AffineCouplingLayer(FlowLayer):
             x_b = x[:, self.split_idx :]
 
             # Get scale and translation
-            s, t = self._scale_and_translate(x, rngs=rngs)
+            s, t = self._scale_and_translate(x)
 
             # Apply affine transformation to second part
             y_b = x_b * jnp.exp(s) + t
@@ -491,13 +419,14 @@ class AffineCouplingLayer(FlowLayer):
         Returns:
             Tuple of (transformed_y, log_det_jacobian)
         """
+        del rngs
         if len(y.shape) == 4:  # (batch, height, width, channels)
             # Split input
             y_a = y[:, :, :, : self.split_idx]
             y_b = y[:, :, :, self.split_idx :]
 
             # Get scale and translation based on first part
-            s, t = self._scale_and_translate(y, rngs=rngs)
+            s, t = self._scale_and_translate(y)
 
             # Apply inverse transformation to second part
             x_b = (y_b - t) * jnp.exp(-s)
@@ -515,7 +444,7 @@ class AffineCouplingLayer(FlowLayer):
             y_b = y[:, self.split_idx :]
 
             # Get scale and translation based on first part
-            s, t = self._scale_and_translate(y, rngs=rngs)
+            s, t = self._scale_and_translate(y)
 
             # Apply inverse transformation to second part
             x_b = (y_b - t) * jnp.exp(-s)
@@ -540,6 +469,7 @@ class GlowBlock(FlowLayer):
         num_channels: int,
         hidden_dims: list[int] | None = None,
         *,
+        activation: str = "relu",
         rngs: nnx.Rngs | None = None,
     ):
         """Initialize GlowBlock.
@@ -547,6 +477,7 @@ class GlowBlock(FlowLayer):
         Args:
             num_channels: Number of channels in the input
             hidden_dims: Hidden dimensions for coupling layer
+            activation: Activation function name for coupling subnetwork
             rngs: Optional random number generators
         """
         if rngs is None:
@@ -561,7 +492,23 @@ class GlowBlock(FlowLayer):
         # Create sub-layers
         self.actnorm = ActNormLayer(num_channels, rngs=rngs)
         self.conv1x1 = InvertibleConv1x1(num_channels, rngs=rngs)
-        self.coupling = AffineCouplingLayer(num_channels, hidden_dims, rngs=rngs)
+        self.coupling = AffineCouplingLayer(
+            num_channels, hidden_dims, activation=activation, rngs=rngs
+        )
+
+    def initialize_from_data(self, x: jax.Array, *, eps: float = 1e-6) -> jax.Array:
+        """Initialize the block's ActNorm layer from ``x`` and return the block output.
+
+        Args:
+            x: Representative input batch of shape ``(B, H, W, C)`` or ``(B, C)``.
+            eps: Lower floor on ActNorm standard deviation.
+
+        Returns:
+            Block output ``y`` to pass to the next block's data-dependent initialization.
+        """
+        self.actnorm.initialize_from_data(x, eps=eps)
+        y, _ = self.forward(x)
+        return y
 
     def forward(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
         """Forward transformation.
@@ -636,6 +583,7 @@ class Glow(NormalizingFlow):
         self.image_shape = config.image_shape
         self.blocks_per_scale = config.blocks_per_scale
         self.hidden_dims = list(config.coupling_network.hidden_dims)
+        self.coupling_activation = config.coupling_network.activation
 
         # Determine number of channels from image_shape
         self.channels = self.image_shape[-1]
@@ -658,9 +606,26 @@ class Glow(NormalizingFlow):
                 layer_rngs = nnx.Rngs(params=layer_key)
 
             block = GlowBlock(
-                num_channels=self.channels, hidden_dims=self.hidden_dims, rngs=layer_rngs
+                num_channels=self.channels,
+                hidden_dims=self.hidden_dims,
+                activation=self.coupling_activation,
+                rngs=layer_rngs,
             )
             self.flow_layers.append(block)
+
+    def initialize_from_data(self, x: jax.Array, *, eps: float = 1e-6) -> None:
+        """Sequentially initialize every GlowBlock's ActNorm layer from ``x``.
+
+        Args:
+            x: Representative training batch matching ``(batch, *image_shape)``.
+            eps: Lower floor on ActNorm standard deviation.
+        """
+        h = x
+        for block in self.flow_layers:
+            if isinstance(block, GlowBlock):
+                h = block.initialize_from_data(h, eps=eps)
+            else:
+                h, _ = block.forward(h)
 
     def generate(self, n_samples: int = 1, *, rngs: nnx.Rngs) -> jax.Array:
         """Generate samples from the Glow model.

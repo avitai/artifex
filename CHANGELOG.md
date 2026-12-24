@@ -79,6 +79,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `artifex.generative_models.models.flow.glow`: initialized `ActNormLayer` parameters eagerly at
+  full `(1, 1, 1, C)` rank and built `AffineCouplingLayer`'s convolutional subnetwork eagerly in
+  `__init__` (removing lazy first-call state mutation and `_build_network`), exposing explicit
+  pre-training data-dependent initialization via `initialize_from_data(x)` on `ActNormLayer`,
+  `GlowBlock`, and `Glow`, and turning all 12 Glow NNX conformance xfails into passing checks.
 - `docs/user-guide/models`: moved the six-model KL weight and posterior collapse study from
   `vae-guide.md` to a standalone runnable companion page `vae-kl-regularization.md`, keeping all
   14-epoch training runs and outputs intact while bringing each page's fresh-interpreter runtime

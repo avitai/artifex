@@ -2,8 +2,11 @@
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from flax import nnx
+from substrax.testing.accuracy import assert_forward_error, unit_roundoff
+from substrax.testing.traces import TraceCounter
 
 from artifex.generative_models.core.configuration import (
     CouplingNetworkConfig,
@@ -70,61 +73,62 @@ class TestActNormLayer:
     """Test cases for ActNormLayer."""
 
     def test_init(self, rngs):
-        """Test initialization of ActNormLayer."""
+        """Test eager full-rank (1, 1, 1, C) initialization of ActNormLayer."""
         num_channels = 4
         layer = ActNormLayer(num_channels, rngs=rngs)
 
-        # Check attributes
         assert layer.num_channels == num_channels
         assert not layer.initialized
+        assert layer.logs[...].shape == (1, 1, 1, num_channels)
+        assert layer.bias[...].shape == (1, 1, 1, num_channels)
+        assert bool(jnp.array_equal(layer.logs[...], jnp.zeros_like(layer.logs[...])))
+        assert bool(jnp.array_equal(layer.bias[...], jnp.zeros_like(layer.bias[...])))
 
-        # Check parameters
-        assert layer.logs.shape == (1, 1, num_channels)
-        assert layer.bias.shape == (1, 1, num_channels)
+    def test_initialize_from_data(self, rngs):
+        """Test explicit initialize_from_data gives zero mean and unit variance per channel."""
+        rng = np.random.default_rng(141)
+        data = jnp.asarray(
+            rng.normal(loc=[1.0, -2.0, 0.5, 3.0], scale=[0.5, 2.0, 1.5, 0.8], size=(16, 4, 4, 4)),
+            dtype=jnp.float32,
+        )
+        layer = ActNormLayer(4, rngs=rngs)
+        layer.initialize_from_data(data)
 
-        # Initial values should be zeros
-        assert jnp.allclose(layer.logs, jnp.zeros_like(layer.logs))
-        assert jnp.allclose(layer.bias, jnp.zeros_like(layer.bias))
-
-    def test_initialize_from_data(self, rngs, input_data):
-        """Test _initialize_from_data method."""
-        num_channels = input_data.shape[-1]
-        layer = ActNormLayer(num_channels, rngs=rngs)
-
-        # Initialize from data
-        layer._initialize_from_data(input_data)
-
-        # Check initialized flag
         assert layer.initialized
+        assert layer.bias[...].shape == (1, 1, 1, 4)
+        assert layer.logs[...].shape == (1, 1, 1, 4)
 
-        # bias should be negative mean
-        mean = jnp.mean(input_data, axis=(0, 1), keepdims=True)
-        assert jnp.allclose(layer.bias, -mean)
-
-        # logs should be log(1/std)
-        std = jnp.std(input_data, axis=(0, 1), keepdims=True)
-        assert jnp.allclose(layer.logs, jnp.log(1.0 / (std + 1e-6)))
+        y, _ = layer.forward(data)
+        ch_mean = jnp.mean(y, axis=(0, 1, 2))
+        ch_std = jnp.std(y, axis=(0, 1, 2))
+        # Derived scale for normalized mean: |mean(x)| / std(x) * u_f32.
+        data_mean_scale = float(
+            jnp.max(jnp.abs(jnp.mean(data, axis=(0, 1, 2))) / jnp.std(data, axis=(0, 1, 2)))
+        )
+        assert float(jnp.max(jnp.abs(ch_mean))) <= 30.0 * unit_roundoff(jnp.float32) * max(
+            1.0, data_mean_scale
+        )
+        assert_forward_error(
+            ch_std, np.ones(4, dtype=np.float64), condition=10.0, what="ActNorm unit std"
+        )
 
     def test_forward(self, rngs, input_data):
-        """Test forward transformation."""
+        """Forward pass does not mutate ActNorm state and returns exact log determinant."""
         num_channels = input_data.shape[-1]
         layer = ActNormLayer(num_channels, rngs=rngs)
+        graphdef_before, _ = nnx.split(layer)
 
-        # Forward pass (should initialize parameters)
         y, log_det = layer.forward(input_data, rngs=rngs)
+        graphdef_after, _ = nnx.split(layer)
 
-        # Check output shape
         assert y.shape == input_data.shape
         assert log_det.shape == (input_data.shape[0],)
+        assert not layer.initialized
+        assert graphdef_before == graphdef_after
 
-        # Check initialization
-        assert layer.initialized
-
-        # Check log determinant
         batch_size, height, width = input_data.shape[0:3]
-        expected_log_det = height * width * jnp.sum(layer.logs)
-        expected_log_det = jnp.repeat(expected_log_det, batch_size)
-        assert jnp.allclose(log_det, expected_log_det)
+        expected_log_det = jnp.full((batch_size,), height * width * jnp.sum(layer.logs[...]))
+        assert bool(jnp.allclose(log_det, expected_log_det))
 
     def test_inverse(self, rngs, input_data):
         """Test inverse transformation."""
@@ -223,29 +227,18 @@ class TestAffineCouplingLayer:
     """Test cases for AffineCouplingLayer."""
 
     def test_init(self, rngs):
-        """Test initialization of AffineCouplingLayer."""
+        """AffineCouplingLayer builds its convolutional network eagerly in __init__."""
         num_channels = 4
         hidden_dims = [32, 32]
         layer = AffineCouplingLayer(num_channels=num_channels, hidden_dims=hidden_dims, rngs=rngs)
 
-        # Check attributes
         assert layer.num_channels == num_channels
         assert layer.hidden_dims == hidden_dims
         assert layer.split_idx == num_channels // 2
-
-        # Initially network is not built (lazy initialization)
-        assert not layer.is_built
-        assert not hasattr(layer, "nn_layers")
-        assert not hasattr(layer, "nn_output")
-
-        # Build network with dummy input to test network creation
-        dummy_input = jnp.ones((2, 8, 8, num_channels))
-        layer._build_network(dummy_input.shape, rngs=rngs)
-
-        # After building, check neural network layers
-        assert layer.is_built
         assert len(layer.nn_layers) == len(hidden_dims)
         assert layer.nn_output is not None
+        _, params, _ = nnx.split(layer, nnx.Param, ...)
+        assert len(jax.tree.leaves(params)) > 0
 
     def test_scale_and_translate(self, rngs, input_data):
         """Test _scale_and_translate method."""
@@ -330,18 +323,20 @@ class TestGlowBlock:
         assert block.coupling.hidden_dims == hidden_dims
 
     def test_forward(self, rngs, input_data):
-        """Test forward transformation."""
+        """Forward pass preserves GraphDef; explicit initialize_from_data calibrates ActNorm."""
         num_channels = input_data.shape[-1]
         block = GlowBlock(num_channels=num_channels, rngs=rngs)
+        graphdef_before, _ = nnx.split(block)
 
-        # Forward pass
         y, log_det = block.forward(input_data, rngs=rngs)
+        graphdef_after, _ = nnx.split(block)
 
-        # Check output shape
         assert y.shape == input_data.shape
         assert log_det.shape == (input_data.shape[0],)
+        assert graphdef_before == graphdef_after
+        assert not block.actnorm.initialized
 
-        # Individual components should be initialized
+        block.initialize_from_data(input_data)
         assert block.actnorm.initialized
 
     def test_forward_raises_on_mismatched_channels(self, rngs, input_data):
@@ -528,3 +523,66 @@ class TestGlow:
                 image_shape=(8, 8, 4),
                 blocks_per_scale=0,
             )
+
+
+def test_glow_eager_init_preserves_graphdef_on_first_call() -> None:
+    """Eager Glow init preserves GraphDef, traces once under nnx.jit, and matches slogdet (#141)."""
+    actnorm = ActNormLayer(num_channels=8, rngs=nnx.Rngs(0))
+    assert actnorm.bias[...].shape == (1, 1, 1, 8)
+    assert actnorm.logs[...].shape == (1, 1, 1, 8)
+
+    coupling = AffineCouplingLayer(num_channels=8, hidden_dims=[16], rngs=nnx.Rngs(0))
+    graphdef_before, params_before, _ = nnx.split(coupling, nnx.Param, ...)
+    assert len(jax.tree.leaves(params_before)) > 0
+    x = jax.random.normal(jax.random.key(0), (2, 8, 8, 8), dtype=jnp.float32)
+    y, ldj = coupling.forward(x)
+    graphdef_after, _, _ = nnx.split(coupling, nnx.Param, ...)
+    assert graphdef_before == graphdef_after
+    assert y.shape == x.shape
+    assert ldj.shape == (2,)
+
+    # nnx.eval_shape succeeds without materializing concrete inputs.
+    abstract = nnx.eval_shape(lambda: GlowBlock(num_channels=4, hidden_dims=[8], rngs=nnx.Rngs(0)))
+    assert abstract.actnorm.bias.shape == (1, 1, 1, 4)
+
+    # Single trace under nnx.jit on first and second call, plus vmap and nnx.grad.
+    block = GlowBlock(num_channels=4, hidden_dims=[8], rngs=nnx.Rngs(1))
+    x_small = jax.random.normal(jax.random.key(2), (2, 4, 4, 4), dtype=jnp.float32)
+    counter = TraceCounter()
+
+    @nnx.jit
+    @counter.wrap
+    def jit_fwd(m: GlowBlock, inp: jax.Array) -> tuple[jax.Array, jax.Array]:
+        return m.forward(inp)
+
+    y1, ldj1 = jit_fwd(block, x_small)
+    y2, ldj2 = jit_fwd(block, x_small * jnp.float32(0.5))
+    assert counter.count == 1
+    assert y1.shape == x_small.shape and y2.shape == x_small.shape
+    assert ldj1.shape == (2,) and ldj2.shape == (2,)
+
+    # Invertibility roundtrip & exact float64 slogdet(jacobian) check.
+    with jax.enable_x64(True):
+        block64 = GlowBlock(num_channels=4, hidden_dims=[8], rngs=nnx.Rngs(3))
+        params64 = jax.tree.map(
+            lambda leaf: leaf.astype(jnp.float64) if isinstance(leaf, jax.Array) else leaf,
+            nnx.state(block64, nnx.Param),
+        )
+        nnx.update(block64, params64)
+        x64 = jax.random.normal(jax.random.key(4), (2, 2, 2, 4), dtype=jnp.float64)
+        y64, ldj64 = block64.forward(x64)
+        x_rec, ldj_inv = block64.inverse(y64)
+        assert_forward_error(x_rec, np.asarray(x64), condition=100.0, what="GlowBlock roundtrip")
+        assert_forward_error(
+            ldj_inv, -np.asarray(ldj64), condition=100.0, what="GlowBlock inverse ldj"
+        )
+
+        def flat_single(xf: jax.Array) -> jax.Array:
+            out, _ = block64.forward(xf.reshape(1, 2, 2, 4))
+            return out.reshape(-1)
+
+        jac = jax.jacfwd(flat_single)(x64[0].reshape(-1))
+        _, ref_ldj = jnp.linalg.slogdet(jac)
+        assert_forward_error(
+            ldj64[0], np.float64(ref_ldj), condition=100.0, what="GlowBlock slogdet parity"
+        )

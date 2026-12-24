@@ -485,20 +485,10 @@ src/artifex/generative_models/models/flow/conditional.py
     DOC107: Method `ConditionalRealNVP.__init__`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
 --------------------
 src/artifex/generative_models/models/flow/glow.py
-    DOC501: Method `ActNormLayer._initialize_from_data` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `ActNormLayer._initialize_from_data` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC501: Method `ActNormLayer.forward` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `ActNormLayer.forward` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC501: Method `ActNormLayer.inverse` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `ActNormLayer.inverse` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
     DOC501: Method `InvertibleConv1x1.forward` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `InvertibleConv1x1.forward` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
     DOC501: Method `InvertibleConv1x1.inverse` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `InvertibleConv1x1.inverse` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC501: Method `AffineCouplingLayer._build_network` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `AffineCouplingLayer._build_network` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC501: Method `AffineCouplingLayer._scale_and_translate` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `AffineCouplingLayer._scale_and_translate` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['RuntimeError', 'ValueError'].
     DOC501: Method `AffineCouplingLayer.forward` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `AffineCouplingLayer.forward` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
     DOC501: Method `AffineCouplingLayer.inverse` has raise statements, but the docstring does not have a "Raises" section
