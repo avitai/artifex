@@ -680,6 +680,16 @@ class TestGlowConfigValidation:
                 blocks_per_scale=0,
             )
 
+    def test_single_channel_image_shape_is_rejected(self, coupling_network):
+        """Test that single-channel image_shape raises ValueError."""
+        with pytest.raises(ValueError, match="at least 2"):
+            GlowConfig(
+                name="test_glow",
+                coupling_network=coupling_network,
+                input_dim=8 * 8,
+                image_shape=(8, 8, 1),
+            )
+
 
 class TestGlowConfigSerialization:
     """Test serialization of GlowConfig."""
