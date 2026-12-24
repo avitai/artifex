@@ -13,12 +13,7 @@ the backbone of a generative model, whichever library consumes it today.
 # MLP and Pre-Norm Tabular ResNet backbones
 from artifex.generative_models.core.layers._utils import get_activation_function
 from artifex.generative_models.core.layers.attention_backend import AttentionBackend
-from artifex.generative_models.core.layers.causal import (
-    apply_causal_mask,
-    create_attention_mask,
-    create_causal_mask,
-    shift_right,
-)
+from artifex.generative_models.core.layers.causal import shift_right
 
 # Clifford algebra layers
 from artifex.generative_models.core.layers.clifford import (
@@ -114,10 +109,7 @@ from artifex.generative_models.core.layers.transformers import (
 
 __all__ = [
     # Causal utilities
-    "create_causal_mask",
     "shift_right",
-    "create_attention_mask",
-    "apply_causal_mask",
     # Positional encodings
     "PositionalEncoding",
     "SinusoidalPositionalEncoding",

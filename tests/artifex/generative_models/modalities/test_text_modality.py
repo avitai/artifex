@@ -582,13 +582,14 @@ class TestTextProcessors:
         assert result["batch_size"] == 1
 
     def test_causal_mask(self, config, rngs):
-        """Test causal mask creation."""
+        """Test boolean causal mask creation via flax.nnx.make_causal_mask."""
         processor = TextProcessor(config=config, rngs=rngs)
 
         mask = processor.create_causal_mask(5)
         assert mask.shape == (5, 5)
-        assert mask[0, 1] == 0  # Upper triangular should be 0
-        assert mask[1, 0] == 1  # Lower triangular should be 1
+        assert mask.dtype == jnp.bool_
+        assert bool(mask[0, 1]) is False  # Upper triangular masked
+        assert bool(mask[1, 0]) is True  # Lower triangular unmasked
 
     def test_tokenization_processor(self, simple_config, rngs):
         """Test tokenization processor."""
