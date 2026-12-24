@@ -94,6 +94,7 @@ nav:
           - Autoregressive Explained: user-guide/concepts/autoregressive-explained.md
       - Models:
           - VAE Guide: user-guide/models/vae-guide.md
+          - KL Weight and Posterior Collapse: user-guide/models/vae-kl-regularization.md
           - GAN Guide: user-guide/models/gan-guide.md
           - Diffusion Guide: user-guide/models/diffusion-guide.md
           - Editing with Diffusion: user-guide/models/diffusion-editing.md

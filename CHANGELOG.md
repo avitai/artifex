@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `docs/user-guide/models`: moved the six-model KL weight and posterior collapse study from
+  `vae-guide.md` to a standalone runnable companion page `vae-kl-regularization.md`, keeping all
+  14-epoch training runs and outputs intact while bringing each page's fresh-interpreter runtime
+  comfortably inside the 60 s CI child-process budget.
+
 ## [0.1.27] - 2026-12-23
 
 ### Breaking

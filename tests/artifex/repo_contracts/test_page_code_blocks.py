@@ -38,6 +38,7 @@ PAGES = (
     DOCS / "user-guide" / "models" / "diffusion-labels.md",
     DOCS / "user-guide" / "models" / "ebm-guide.md",
     DOCS / "user-guide" / "models" / "vae-guide.md",
+    DOCS / "user-guide" / "models" / "vae-kl-regularization.md",
     DOCS / "user-guide" / "training" / "logging.md",
     DOCS / "user-guide" / "training" / "overview.md",
     DOCS / "user-guide" / "training" / "profiling.md",

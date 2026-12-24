@@ -128,53 +128,7 @@ A forward pass returns the rebuilt images, the mean and the log-variance of the 
 
 ## The Weight of the KL Term
 
-The loss has two parts. The first is the squared error, summed over the pixels of an image. The second is the KL divergence, which measures how far the latent distribution of an image is from a standard normal one. `beta` is the weight of the second:
-
-```python
-def kl_per_latent(model, images):
-    """The average KL divergence of each latent dimension."""
-    mean, log_var = model.encode(images)
-    return jnp.mean(0.5 * (mean**2 + jnp.exp(log_var) - 1 - log_var), axis=0)
-
-
-def report(name, model):
-    """Print how well a model rebuilds, how many latents it uses and how good its samples are."""
-    rebuilt = model.reconstruct(test_images)
-    samples = model.sample(256)
-    print(
-        f"{name}: rebuild error {jnp.mean((rebuilt - test_images) ** 2):.4f},",
-        f"latents in use {jnp.sum(kl_per_latent(model, test_images) > 0.1)},",
-        f"sample error {jnp.mean((samples - blobs(centres_of(samples))) ** 2):.4f}",
-    )
-
-
-for beta in (0.01, 0.1, 1.0, 4.0):
-    report(f"beta {beta}", train_vae(VAETrainingConfig(beta=beta, kl_annealing="none")))
-```
-
-The sample error compares each generated image with a perfect blob in the same place. A small `beta` rebuilds well but leaves the latent values far from the standard normal, so the samples are poor. At 1.0 the model uses two latents, as many as the data needs, and the rebuilt images get worse. At 4.0 it ignores the latents and always returns the average image. This is called posterior collapse.
-
-Where that happens depends on the data. With the squared error, the loss fits images whose pixels carry normal noise with variance `beta / 2`. For `beta=1` the standard deviation is 0.7, which is large for values in [0, 1]. An image with more pixels has a larger error sum, so it supports a larger `beta`.
-
-`VAETrainer` takes the weight from `VAETrainingConfig`. The `kl_weight` of the model's config applies only to `model.loss_fn`, for loops of your own.
-
-### Against Collapse
-
-Two settings help when a model ignores its latents. Both have a cost:
-
-```python
-report(
-    "warm-up",
-    train_vae(VAETrainingConfig(beta=1.0, kl_annealing="linear", kl_warmup_steps=300)),
-)
-report(
-    "free bits",
-    train_vae(VAETrainingConfig(beta=2.0, kl_annealing="none", free_bits=0.5)),
-)
-```
-
-- A warm-up raises the weight from zero over `kl_warmup_steps`, so the model learns to use the latents before the KL term pushes back. `"sigmoid"` and `"cyclical"` are other shapes. The default is a linear warm-up over 10,000 steps, so a shorter run never reaches `beta`.
-- Free bits give every latent dimension an amount of KL that costs nothing, in nats. All the dimensions are then used, also the ones that the data does not need.
+The loss balances reconstruction error against the KL divergence from a standard normal prior, controlled by `beta`, KL warm-up schedules, and free bits. See [KL Weight and Posterior Collapse](vae-kl-regularization.md) for a runnable comparison across `beta` values, linear warm-up, and free bits on the same dataset.
 
 ## The Latent Space
 
@@ -194,6 +148,12 @@ The blob moves from one place to the other. In pixel space, a mixture of the two
 A traversal changes one latent value and keeps the others. Pick a dimension with a large KL divergence, since the decoder ignores one near zero:
 
 ```python
+def kl_per_latent(model, images):
+    """The average KL divergence of each latent dimension."""
+    mean, log_var = model.encode(images)
+    return jnp.mean(0.5 * (mean**2 + jnp.exp(log_var) - 1 - log_var), axis=0)
+
+
 kl = kl_per_latent(model, test_images)
 print(kl.round(2))
 
@@ -330,6 +290,7 @@ Lower the learning rate, or set `gradient_clip_norm` in the `OptimizerConfig`. C
 
 ## Next Steps
 
+- [KL Weight and Posterior Collapse](vae-kl-regularization.md): comparing `beta`, warm-up schedules and free bits
 - [VAE Explained](../concepts/vae-explained.md): the theory
 - [VAE API Reference](../../api/models/vae.md): the classes and their arguments
 - [VAE MNIST Tutorial](../../tutorials/basic/vae-mnist.md): a complete example on real images
