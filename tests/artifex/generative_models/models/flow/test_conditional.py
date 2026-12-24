@@ -613,23 +613,41 @@ class TestMaskCreation:
         # Should be complements
         assert jnp.allclose(mask_even, 1 - mask_odd)
 
-    @pytest.mark.parametrize("shape", [(4, 4, 2), (4, 4, 3), (3, 5, 4)])
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            (4, 4),
+            (4, 5),
+            (4, 4, 2),
+            (4, 4, 3),
+            (3, 5, 4),
+            (2, 3, 4, 2),
+        ],
+    )
     @pytest.mark.parametrize("parity", [0, 1])
-    def test_spatial_checkerboard_mask_3d_images(self, shape: tuple[int, int, int], parity: int):
-        """3D checkerboard mask follows (h + w + parity) % 2 broadcast over channels (#150)."""
-        h, w, c = shape
-        mask = create_coupling_mask(shape, "checkerboard", 0, parity=parity).reshape(h, w, c)
-        expected_spatial = ((np.arange(h)[:, None] + np.arange(w)[None, :] + parity) % 2).astype(
-            np.float32
-        )
-        expected = np.broadcast_to(expected_spatial[..., None], shape)
+    def test_spatial_checkerboard_mask_multi_dim(self, shape: tuple[int, ...], parity: int):
+        """Checkerboard mask is spatial over 2D (H, W) and (*spatial, C) rank-3+ shapes (#150)."""
+        mask = create_coupling_mask(shape, "checkerboard", 0, parity=parity).reshape(shape)
+        if len(shape) == 2:
+            spatial_shape = shape
+            expected = (
+                (np.sum(np.indices(spatial_shape, dtype=np.int32), axis=0) + parity) % 2
+            ).astype(np.float32)
+        else:
+            spatial_shape = shape[:-1]
+            expected_spatial = (
+                (np.sum(np.indices(spatial_shape, dtype=np.int32), axis=0) + parity) % 2
+            ).astype(np.float32)
+            expected = np.broadcast_to(expected_spatial[..., None], shape)
+            # All channels at the same spatial site share the same mask value.
+            assert np.all(mask == mask[..., :1])
         np.testing.assert_array_equal(mask, expected)
 
-        # All channels at the same pixel share the same mask value.
-        assert np.all(mask == mask[:, :, :1])
-        # Horizontally and vertically adjacent pixels have opposite mask values.
-        assert np.all(mask[:, :-1, :] + mask[:, 1:, :] == 1.0)
-        assert np.all(mask[:-1, :, :] + mask[1:, :, :] == 1.0)
+        # Adjacent sites along every spatial axis have opposite mask values.
+        for axis in range(len(spatial_shape)):
+            left = np.take(mask, np.arange(spatial_shape[axis] - 1), axis=axis)
+            right = np.take(mask, np.arange(1, spatial_shape[axis]), axis=axis)
+            assert np.all(left + right == 1.0)
 
         # Explicit parity=1 complements parity=0 identically to layer_index=1.
         mask_layer1 = create_coupling_mask(shape, "checkerboard", 1, parity=parity).reshape(shape)
