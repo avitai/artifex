@@ -211,3 +211,34 @@ class TestMixture:
 
         # Check that we got samples
         assert samples.shape == (100,)
+
+
+def test_mixture_of_gaussians_refuses_nonpositive_or_nonfinite_weights_eager_and_jit() -> None:
+    """Zero, negative, and NaN mixture weights raise eagerly and inside nnx.jit."""
+    locs = jnp.zeros((3, 2), dtype=jnp.float32)
+    scales = jnp.ones((3, 2), dtype=jnp.float32)
+    err_type = jax.errors.JaxRuntimeError
+
+    for bad_weights in (
+        jnp.array([0.0, 0.5, 0.5], dtype=jnp.float32),
+        jnp.array([-0.1, 0.6, 0.5], dtype=jnp.float32),
+        jnp.array([jnp.nan, 0.5, 0.5], dtype=jnp.float32),
+        jnp.array([jnp.inf, 0.5, 0.5], dtype=jnp.float32),
+    ):
+        with pytest.raises(err_type, match="strictly positive and finite"):
+            MixtureOfGaussians(locs=locs, scales=scales, weights=bad_weights)
+
+    @nnx.jit
+    def _build_mog(w: jax.Array) -> jax.Array:
+        return MixtureOfGaussians(locs=locs, scales=scales, weights=w).logits[...]
+
+    for bad_weights in (
+        jnp.array([0.0, 0.5, 0.5], dtype=jnp.float32),
+        jnp.array([-0.1, 0.6, 0.5], dtype=jnp.float32),
+        jnp.array([jnp.nan, 0.5, 0.5], dtype=jnp.float32),
+    ):
+        with pytest.raises(err_type, match="strictly positive and finite"):
+            jax.block_until_ready(_build_mog(bad_weights))
+
+    valid = _build_mog(jnp.array([0.2, 0.3, 0.5], dtype=jnp.float32))
+    assert bool(jnp.all(jnp.isfinite(valid)))

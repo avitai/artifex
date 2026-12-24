@@ -58,15 +58,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`nnx.make_causal_mask`, `nnx.make_attention_mask`, and `nnx.combine_masks` with
   `dtype=jnp.bool_`) (#170). Moved `TransformerEncoderBlock`, `TransformerDecoderBlock`, and
   `TransformerAutoregressiveModel` onto Flax NNX boolean masks.
-- `artifex.generative_models.core.distributions.discrete`: parameterized `Bernoulli` and
-  `Categorical` exclusively on unconstrained finite `logits = nnx.Param(...)` (replacing raw
-  `probs = nnx.Param(...)` so optimizer updates stay on the probability simplex and changing
-  the NNX parameter path from `probs` to `logits`), exposed `probs` as a computed property
-  (`jax.nn.sigmoid` / `jax.nn.softmax`), refused boundary or `NaN` probabilities (outside
-  `(0, 1)` for `Bernoulli`, not strictly positive for `Categorical`) and non-finite `logits`
-  both eagerly and under `nnx.jit` via `substrax.control_flow.errors.error_if` (since `+-inf`
-  logits produce `NaN` under weight decay such as `optax.adamw` and on Bernoulli entropy/KL
-  gradients), and fixed batched `Categorical.mode` to take `argmax` along `axis=-1` (#144).
+- `artifex.generative_models.core.distributions.{discrete,mixture}`: parameterized `Bernoulli`
+  and `Categorical` exclusively on unconstrained finite `logits = nnx.Param(...)` (replacing
+  raw `probs = nnx.Param(...)` so optimizer updates stay on the probability simplex and
+  changing the NNX parameter path from `probs` to `logits`), exposed `probs` as a computed
+  property (`jax.nn.sigmoid` / `jax.nn.softmax`), refused boundary or non-finite probabilities
+  (outside `(0, 1)` for `Bernoulli`, not strictly positive and finite for `Categorical` and
+  `MixtureOfGaussians` weights) and non-finite `logits` both eagerly and under `nnx.jit` via
+  `substrax.control_flow.errors.error_if` (since `+-inf` logits produce `NaN` under weight
+  decay such as `optax.adamw` and on Bernoulli entropy/KL gradients), and fixed batched
+  `Categorical.mode` to take `argmax` along `axis=-1` (#144).
 
 ### Changed
 

@@ -18,7 +18,7 @@ def _validate_finite_logits(logits: ArrayLike, name: str) -> jax.Array:
         logits_arr,
         jnp.any(~jnp.isfinite(logits_arr)),
         f"{name} logits must be finite; for masked classes keep finite logits and apply "
-        "jnp.where(mask, logits, -jnp.inf) at use time.",
+        "jnp.where(mask, logits, jnp.finfo(logits.dtype).min) at use time.",
     )
 
 
@@ -34,13 +34,13 @@ def _probs_to_bernoulli_logits(probs: ArrayLike) -> jax.Array:
 
 
 def _probs_to_categorical_logits(probs: ArrayLike) -> jax.Array:
-    """Convert strictly positive Categorical probabilities to unconstrained logits."""
+    """Convert strictly positive finite probabilities to unconstrained logits."""
     probs_arr = jnp.asarray(probs)
     probs_arr = error_if(
         probs_arr,
-        jnp.any(~(probs_arr > 0.0)),
-        "Categorical probs must be strictly positive; for masked classes keep finite logits "
-        "and apply jnp.where(mask, logits, -jnp.inf) at use time.",
+        jnp.any(~(probs_arr > 0.0) | ~jnp.isfinite(probs_arr)),
+        "Categorical probs must be strictly positive and finite; for masked classes keep "
+        "finite logits and apply jnp.where(mask, logits, jnp.finfo(logits.dtype).min) at use time.",
     )
     return jnp.log(probs_arr)
 
