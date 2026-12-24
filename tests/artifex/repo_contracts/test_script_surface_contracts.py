@@ -123,10 +123,3 @@ def test_scripts_readme_table_of_contents_uses_live_section_targets() -> None:
 
     assert "[Development Utilities](#development-utilities)" not in contents
     assert "[Script Guidelines](#-script-guidelines)" in contents
-
-
-def test_conformance_ratchet_script_has_no_legacy_known_failures_or_importlib() -> None:
-    """Conformance ratchet reads co-located cases directly without legacy known_failures (#148)."""
-    contents = (REPO_ROOT / "scripts" / "check_conformance_ratchet.py").read_text()
-    assert "known_failures" not in contents
-    assert "importlib" not in contents

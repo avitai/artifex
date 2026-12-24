@@ -205,7 +205,7 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --no-tags --depth=1 origin "$BASE_REF"
-          uv run python scripts/check_conformance_ratchet.py --base FETCH_HEAD
+          PYTHONPATH=. uv run python scripts/check_conformance_ratchet.py --base FETCH_HEAD
 
       - name: Run integration tests
         shell: bash

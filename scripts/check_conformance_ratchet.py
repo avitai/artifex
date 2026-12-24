@@ -1,8 +1,8 @@
 """PR-diff monotonic ratchet for NNX conformance expected failures, skips, and exemptions.
 
 Usage:
-    uv run python scripts/check_conformance_ratchet.py --dump
-    uv run python scripts/check_conformance_ratchet.py --base origin/main
+    PYTHONPATH=. uv run python scripts/check_conformance_ratchet.py --dump
+    PYTHONPATH=. uv run python scripts/check_conformance_ratchet.py --base origin/main
 """
 
 from __future__ import annotations
@@ -16,13 +16,10 @@ import tempfile
 from pathlib import Path
 
 from substrax.testing.conformance_registry import check_conformance_ratchet, conformance_inventory
+from tests.artifex.nnx_conformance import cases as conformance_cases
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.append(str(REPO_ROOT))
-
-from tests.artifex.nnx_conformance import cases as conformance_cases  # noqa: E402
 
 
 def _extract_inventory(root: Path) -> dict[str, list[str]]:
