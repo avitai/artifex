@@ -88,8 +88,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - `scripts/check_conformance_ratchet.py`: removed the dead legacy `known_failures.py` fallback
-  branch and dynamic `importlib` loading now that conformance expectations live co-located in
-  `tests/artifex/nnx_conformance/cases.py` (#148).
+  branch, dynamic `importlib` loading, and import-time `sys.path` mutation; invoke with
+  `PYTHONPATH=.` so `tests/artifex/nnx_conformance/cases.py` is imported directly (#148).
 
 ## [0.1.27] - 2026-12-23
 
