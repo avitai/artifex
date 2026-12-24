@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+
 import jax
 import jax.numpy as jnp
 import jax.test_util as jtu
@@ -20,63 +22,96 @@ from artifex.generative_models.models.flow.neural_spline import SplineCouplingLa
 from artifex.generative_models.models.flow.real_nvp import CouplingLayer
 
 
+def _rand_like_tree(rng: np.random.RandomState, tree: object) -> object:
+    """Reproduce ``jax._src.public_test_util.rand_like`` for real float64 pytrees."""
+    return jax.tree.map(
+        lambda leaf: jnp.asarray(rng.randn(*np.shape(leaf)), dtype=jnp.float64),
+        tree,
+    )
+
+
+def _level_fd_error_bound(g: object, args: tuple[object, ...], *, eps: float) -> float:
+    """Return exact first-order central-difference error bound for ``check_jvp`` and ``check_vjp``.
+
+    Matches the exact ``np.random.RandomState(0)`` draws of ``check_jvp`` and ``check_vjp``
+    (``jax/_src/public_test_util.py:288-337``): ``tangent`` is drawn on ``args`` and
+    ``cotangent`` is drawn next from the same generator on ``g(*args)``. Each leaf's central
+    difference ``(fl(g(fl(a + eps t))) - fl(g(fl(a - eps t)))) / (2 eps)`` has three first-order
+    error terms:
+    - truncation: ``(eps^2 / 6) * |D^3 g(a)[t, t, t]|``;
+    - argument-addition rounding (``|fl(a +- eps t) - (a +- eps t)| <= u64 |a|``):
+      ``(u64 / eps) * sum_j |dg_i/da_j| * |a_j|``;
+    - output evaluation rounding: ``(u64 / eps) * |g_i(a)|``.
+    """
+    u64 = unit_roundoff(jnp.float64)
+    rng = np.random.RandomState(0)
+    tangent = _rand_like_tree(rng, args)
+    g0 = g(*args)  # type: ignore[operator]
+    cotangent = _rand_like_tree(rng, g0)
+
+    def _d1(*x: object) -> object:
+        return jax.jvp(g, x, tangent)[1]  # type: ignore[arg-type]
+
+    def _d2(*x: object) -> object:
+        return jax.jvp(_d1, x, tangent)[1]
+
+    d3 = jax.jvp(_d2, args, tangent)[1]
+
+    # Exact argument-rounding sensitivity sum_j |dg_i/da_j| * |a_j| for each output element i.
+    flat_args, unpack_args = jax.flatten_util.ravel_pytree(args)
+    abs_flat_args = jnp.abs(flat_args)
+
+    def _flat_g(v: jax.Array) -> jax.Array:
+        return jax.flatten_util.ravel_pytree(g(*unpack_args(v)))[0]  # type: ignore[operator]
+
+    jac_flat = jax.jacrev(_flat_g)(flat_args)
+    arg_round_flat = jnp.abs(jac_flat) @ abs_flat_args
+    flat_g0, _ = jax.flatten_util.ravel_pytree(g0)
+    flat_d3, _ = jax.flatten_util.ravel_pytree(d3)
+    flat_cot, _ = jax.flatten_util.ravel_pytree(cotangent)
+
+    leaf_err = (eps**2 / 6.0) * jnp.abs(flat_d3) + (u64 / eps) * (jnp.abs(flat_g0) + arg_round_flat)
+    jvp_max = float(jnp.max(leaf_err))
+
+    # For check_vjp, the checked quantity is scalar s(a) = <cotangent, g(a)>.
+    _, vjp_fn = jax.vjp(g, *args)  # type: ignore[arg-type]
+    cot_grads = vjp_fn(cotangent)
+    vjp_arg_round = sum(
+        float(jnp.sum(jnp.abs(cg) * jnp.abs(a)))
+        for cg, a in zip(jax.tree.leaves(cot_grads), jax.tree.leaves(args), strict=True)
+    )
+    vjp_trunc = (eps**2 / 6.0) * float(jnp.abs(jnp.dot(flat_cot, flat_d3)))
+    vjp_out_round = (u64 / eps) * float(jnp.sum(jnp.abs(flat_cot) * jnp.abs(flat_g0)))
+    vjp_bound = vjp_trunc + vjp_out_round + (u64 / eps) * vjp_arg_round
+    return max(jvp_max, vjp_bound)
+
+
 def _derive_check_grads_tol(
     fn: object,
     arg: object,
     *,
     eps: float,
     order: int,
-    seed: int,
-    num_probes: int = 8,
 ) -> float:
-    """Derive the central-difference error bound for ``jax.test_util.check_grads`` via AD.
+    """Derive ``check_grads`` error bound on the exact functions ``check_grads`` differences.
 
-    ``check_grads`` checks each derivative level against a first-order central difference of
-    the AD derivative along random standard-normal directions ``v``
-    (``jax/_src/public_test_util.py:368-388``). For a scalar function ``g``, the central
-    difference ``(g(x + eps v) - g(x - eps v)) / (2 eps)`` has truncation plus cancellation
-    error ``(eps^2 / 6) * |D^3 g[v, v, v]| + (u / eps) * |g(x)|``. Evaluating ``|g|`` and
-    nested ``jax.jvp`` directional derivatives directly at ``arg`` over ``num_probes``
-    standard-normal directions gives a problem-derived bound; a factor of ``4.0`` covers the
-    tail ratio between ``check_grads``'s internal normal draw and ``num_probes`` probes.
+    Mirrors ``jax._src.public_test_util.check_grads`` (lines 368-383) at orders 1 and 2 in
+    ``("fwd", "rev")`` modes with zero arbitrary safety factor:
+    - order 1: ``fn`` at ``(arg,)``;
+    - order 2 fwd: ``functools.partial(jax.jvp, fn)`` at ``((arg,), (arg,))``;
+    - order 2 rev: ``f_vjp(*x) = jax.vjp(fn, *x)[1](jax.vjp(fn, *x)[0])`` at ``(arg,)``.
     """
-    u64 = unit_roundoff(jnp.float64)
-    rng = np.random.default_rng(seed)
+    levels: list[tuple[object, tuple[object, ...]]] = [(fn, (arg,))]
+    if order >= 2:
+        levels.append((functools.partial(jax.jvp, fn), ((arg,), (arg,))))
 
-    def _rand_like(tree: object) -> object:
-        return jax.tree.map(
-            lambda leaf: jnp.asarray(rng.standard_normal(leaf.shape), dtype=jnp.float64),
-            tree,
-        )
+        def _f_vjp(*x: object) -> object:
+            out_primal, vjp_fn = jax.vjp(fn, *x)  # type: ignore[arg-type]
+            return vjp_fn(out_primal)
 
-    def _directional_deriv(func: object, v: object) -> object:
-        return lambda x: jax.jvp(func, (x,), (v,))[1]  # type: ignore[arg-type]
+        levels.append((_f_vjp, (arg,)))
 
-    g0_abs = float(jnp.abs(fn(arg)))  # type: ignore[operator]
-    max_bound = 0.0
-    for _ in range(num_probes):
-        v1 = _rand_like(arg)
-        # Order 1: central diff of f along v1 -> needs |f| and |D^3 f[v1, v1, v1]|.
-        d1 = _directional_deriv(fn, v1)
-        d2 = _directional_deriv(d1, v1)
-        d3 = _directional_deriv(d2, v1)
-        d3_val = float(jnp.abs(d3(arg)))  # type: ignore[operator]
-        max_bound = max(max_bound, (eps**2 / 6.0) * d3_val + (u64 / eps) * g0_abs)
-
-        if order >= 2:
-            # Order 2: central diff of g1(x) = D f(x)[v1] along v2 -> needs |g1| and
-            # |D^3 g1[v2, v2, v2]| = |D^4 f[v1, v2, v2, v2]|.
-            v2 = _rand_like(arg)
-            g1_abs = float(jnp.abs(d1(arg)))  # type: ignore[operator]
-            g1_d1 = _directional_deriv(d1, v2)
-            g1_d2 = _directional_deriv(g1_d1, v2)
-            g1_d3 = _directional_deriv(g1_d2, v2)
-            g1_d3_val = float(jnp.abs(g1_d3(arg)))  # type: ignore[operator]
-            max_bound = max(max_bound, (eps**2 / 6.0) * g1_d3_val + (u64 / eps) * g1_abs)
-
-    # Factor 4.0 accounts for the tail ratio between check_grads's random normal draw and
-    # num_probes = 8 probe draws in dimension n.
-    return 4.0 * max_bound
+    return max(_level_fd_error_bound(g, a, eps=eps) for g, a in levels)
 
 
 def _cast_params_float64(module: nnx.Module) -> None:
@@ -157,7 +192,7 @@ def test_coupling_layers_check_grads_order_1_and_2(
             return jnp.sum(weights * out) + jnp.sum(ldj)
 
         eps = 1e-6
-        fd_tol = _derive_check_grads_tol(loss_fn, x_f64, eps=eps, order=2, seed=1580)
+        fd_tol = _derive_check_grads_tol(loss_fn, x_f64, eps=eps, order=2)
         jtu.check_grads(
             loss_fn,
             (x_f64,),
@@ -183,7 +218,7 @@ def test_coupling_layers_check_grads_order_1_and_2(
                 out, ldj = mod.forward(x_f64) if direction == "forward" else mod.inverse(x_f64)
             return jnp.sum(weights * out) + jnp.sum(ldj)
 
-        param_fd_tol = _derive_check_grads_tol(param_loss, params, eps=eps, order=1, seed=1581)
+        param_fd_tol = _derive_check_grads_tol(param_loss, params, eps=eps, order=1)
         jtu.check_grads(
             param_loss,
             (params,),
@@ -225,7 +260,7 @@ def test_coupling_check_grads_rejects_second_derivative_defect() -> None:
             return primal, tangent + defect
 
         eps = 1e-6
-        fd_tol = _derive_check_grads_tol(clean_loss, x_f64, eps=eps, order=2, seed=1582)
+        fd_tol = _derive_check_grads_tol(clean_loss, x_f64, eps=eps, order=2)
         # Passes at the old loose 1e-4 bound, fails at the derived first-difference bound.
         jtu.check_grads(
             perturbed_grad_term,
@@ -292,9 +327,29 @@ def test_coupling_layers_transforms_jit_vmap_jacfwd_jacrev_nnx_jit(
                 )
             return mod.forward(inp) if direction == "forward" else mod.inverse(inp)
 
+        def apply_batch(inp: jax.Array) -> tuple[jax.Array, jax.Array]:
+            if isinstance(layer, ConditionalCouplingLayer):
+                return (
+                    layer.forward(inp, condition=cond)
+                    if direction == "forward"
+                    else layer.inverse(inp, condition=cond)
+                )
+            return layer.forward(inp) if direction == "forward" else layer.inverse(inp)
+
         jitted_out, jitted_ldj = nnx_apply(layer, x, cond)
-        assert bool(jnp.allclose(vmapped_out, jitted_out, rtol=1e-12, atol=1e-12))
-        assert bool(jnp.allclose(vmapped_ldj, jitted_ldj, rtol=1e-12, atol=1e-12))
+        kappa_out, kappa_ldj_batch = mixed_condition_number(apply_batch, x)
+        assert_forward_error(
+            vmapped_out,
+            jitted_out,
+            condition=float(kappa_out),
+            what=f"{layer_kind}/{mask_type}/{direction} vmap vs nnx.jit output",
+        )
+        assert_forward_error(
+            vmapped_ldj,
+            jitted_ldj,
+            condition=float(kappa_ldj_batch),
+            what=f"{layer_kind}/{mask_type}/{direction} vmap vs nnx.jit log_det",
+        )
 
         # Exact Jacobian log-determinant matches reported log_det via both jacfwd and jacrev.
         def flat_single(xf: jax.Array) -> jax.Array:
@@ -304,7 +359,13 @@ def test_coupling_layers_transforms_jit_vmap_jacfwd_jacrev_nnx_jit(
         x0_flat = x[0].reshape(-1)
         jf = jax.jacfwd(flat_single)(x0_flat)
         jr = jax.jacrev(flat_single)(x0_flat)
-        assert bool(jnp.allclose(jf, jr, rtol=1e-12, atol=1e-12))
+        kappa_jac = float(mixed_condition_number(jax.jacfwd(flat_single), x0_flat))
+        assert_forward_error(
+            jr,
+            jf,
+            condition=kappa_jac,
+            what=f"{layer_kind}/{mask_type}/{direction} jacrev vs jacfwd",
+        )
         _, slogdet_ref = jnp.linalg.slogdet(jf)
         kappa_ldj = float(
             mixed_condition_number(
