@@ -8,7 +8,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
 import os
 import subprocess  # nosec B404
@@ -20,30 +19,19 @@ from substrax.testing.conformance_registry import check_conformance_ratchet, con
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.append(str(REPO_ROOT))
+
+from tests.artifex.nnx_conformance import cases as conformance_cases  # noqa: E402
 
 
 def _extract_inventory(root: Path) -> dict[str, list[str]]:
     """Return the conformance inventory for the checkout rooted at ``root``."""
     resolved_root = root.resolve()
-    root_str = str(resolved_root)
-    if root_str not in sys.path:
-        sys.path.insert(0, root_str)
-    conformance_cases = importlib.import_module("tests.artifex.nnx_conformance.cases")
-    cases = conformance_cases.all_cases()
-    exempt = conformance_cases.EXEMPT
-    inv = conformance_inventory(cases, exempt=exempt)
-    legacy_kf = resolved_root / "tests/artifex/nnx_conformance/known_failures.py"
-    if not inv["expected_failures"] and legacy_kf.exists():
-        known_failures = importlib.import_module(
-            "tests.artifex.nnx_conformance.known_failures"
-        ).KNOWN_FAILURES
-        not_applicable = conformance_cases.NOT_APPLICABLE
-        return {
-            "expected_failures": sorted(f"{name}::{check}" for name, check in known_failures),
-            "not_applicable": sorted(f"{name}::{check}" for name, check in not_applicable),
-            "exempt": sorted(set(exempt)),
-        }
-    return inv
+    cases_path = Path(conformance_cases.__file__ or "").resolve()
+    if not cases_path.is_relative_to(resolved_root):
+        raise RuntimeError(f"Expected conformance cases under {resolved_root}, loaded {cases_path}")
+    return conformance_inventory(conformance_cases.all_cases(), exempt=conformance_cases.EXEMPT)
 
 
 def _extract_inventory_at_rev(rev: str, repo_root: Path = REPO_ROOT) -> dict[str, list[str]]:
