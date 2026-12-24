@@ -96,9 +96,6 @@ def _apply_positional_encoding(
     return pos_encoding(x, rngs=rngs)
 
 
-# Helper for normalizing attention masks onto flax.nnx boolean masks
-
-
 class FeedForwardNetwork(nnx.Module):
     """Feed-forward network (MLP) for transformer blocks.
 
