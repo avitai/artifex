@@ -167,8 +167,7 @@ class NeuralSplineFlow(NormalizingFlow):
         super().__init__(config, rngs=rngs)
 
         for i in range(self.num_layers):
-            # layer_index=i+1 preserves even-index masking on layer 0 via create_coupling_mask
-            mask = create_coupling_mask(self.input_dim, "checkerboard", i + 1)
+            mask = create_coupling_mask(self.input_dim, "checkerboard", i, parity=1)
             self.flow_layers.append(
                 SplineCouplingLayer(
                     mask=mask,

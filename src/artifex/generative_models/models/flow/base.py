@@ -15,48 +15,79 @@ from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.configuration import FlowConfig
 
 
+def _checkerboard_base_mask(input_dim: int | Sequence[int]) -> np.ndarray:
+    """Build the parity-0 checkerboard mask for 1D, 2D, or ``(*spatial, C)`` inputs."""
+    if not isinstance(input_dim, Sequence) or len(input_dim) == 1:
+        total_dim = int(math.prod(input_dim)) if isinstance(input_dim, Sequence) else int(input_dim)
+        return (np.arange(total_dim, dtype=np.int32) % 2).astype(np.float32)
+    if len(input_dim) == 2:
+        h, w = int(input_dim[0]), int(input_dim[1])
+        spatial_sum = np.arange(h, dtype=np.int32)[:, None] + np.arange(w, dtype=np.int32)[None, :]
+        return (spatial_sum % 2).astype(np.float32).reshape(-1)
+    spatial_shape = tuple(int(d) for d in input_dim[:-1])
+    channels = int(input_dim[-1])
+    spatial_sum = np.sum(np.indices(spatial_shape, dtype=np.int32), axis=0)
+    base_spatial = (spatial_sum % 2).astype(np.float32)
+    return np.broadcast_to(base_spatial[..., None], (*spatial_shape, channels)).reshape(-1)
+
+
+def _channel_wise_base_mask(input_dim: int | Sequence[int]) -> np.ndarray:
+    """Build the parity-0 channel-wise split mask for ``(*spatial, C)`` inputs."""
+    if not isinstance(input_dim, Sequence) or len(input_dim) < 3:
+        raise ValueError(
+            "Channel-wise masking requires input_dim to be a tuple with "
+            "at least 3 dimensions (height, width, channels)"
+        )
+    channels = int(input_dim[-1])
+    mask_dim = channels // 2
+    base_mask = np.concatenate(
+        [
+            np.ones(mask_dim, dtype=np.float32),
+            np.zeros(channels - mask_dim, dtype=np.float32),
+        ]
+    )
+    spatial_size = int(math.prod(input_dim[:-1]))
+    return np.tile(base_mask, spatial_size)
+
+
 def create_coupling_mask(
     input_dim: int | Sequence[int],
     mask_type: str,
     layer_index: int,
+    *,
+    parity: int = 0,
 ) -> np.ndarray:
     """Create a host-side binary NumPy mask for a coupling layer.
+
+    For 3D image inputs ``(H, W, C)`` (or higher-rank ``(*spatial, C)``), the
+    ``"checkerboard"`` pattern alternates spatially as ``(h + w + layer_index + parity) % 2``
+    and broadcasts identically across all channels ``C`` (Dinh, Sohl-Dickstein & Bengio,
+    ICLR 2017, Section 3.6). For 1D vector inputs it alternates across feature indices.
 
     Args:
         input_dim: Total feature dimension or spatial shape ``(H, W, C)``.
         mask_type: ``"checkerboard"`` or ``"channel-wise"``.
-        layer_index: Coupling layer index; odd layers invert the base mask.
+        layer_index: Coupling layer index; odd indices invert the base mask.
+        parity: Explicit base polarity (``0`` or ``1``); ``1`` complements the
+            layer-0 mask without shifting ``layer_index``.
 
     Returns:
         1D binary NumPy mask of length ``math.prod(input_dim)`` (or ``input_dim``).
 
     Raises:
-        ValueError: If ``mask_type`` is unknown or ``channel-wise`` is requested
-            for a non-3D ``input_dim``.
+        ValueError: If ``mask_type`` is unknown, ``parity`` is not ``0`` or ``1``,
+            or ``channel-wise`` is requested for a non-3D ``input_dim``.
     """
+    if parity not in (0, 1):
+        raise ValueError(f"parity must be 0 or 1, got {parity}")
     if mask_type == "checkerboard":
-        total_dim = int(math.prod(input_dim)) if isinstance(input_dim, Sequence) else int(input_dim)
-        base_mask = (np.arange(total_dim, dtype=np.int32) % 2).astype(np.float32)
+        base_mask = _checkerboard_base_mask(input_dim)
     elif mask_type == "channel-wise":
-        if not isinstance(input_dim, Sequence) or len(input_dim) < 3:
-            raise ValueError(
-                "Channel-wise masking requires input_dim to be a tuple with "
-                "at least 3 dimensions (height, width, channels)"
-            )
-        channels = input_dim[-1]
-        mask_dim = channels // 2
-        base_mask = np.concatenate(
-            [
-                np.ones(mask_dim, dtype=np.float32),
-                np.zeros(channels - mask_dim, dtype=np.float32),
-            ]
-        )
-        spatial_size = input_dim[0] * input_dim[1]
-        base_mask = np.tile(base_mask, spatial_size)
+        base_mask = _channel_wise_base_mask(input_dim)
     else:
         raise ValueError(f"Unknown mask type: {mask_type}")
 
-    return base_mask if layer_index % 2 == 0 else np.float32(1.0) - base_mask
+    return base_mask if (layer_index + parity) % 2 == 0 else np.float32(1.0) - base_mask
 
 
 def parse_coupling_mask(

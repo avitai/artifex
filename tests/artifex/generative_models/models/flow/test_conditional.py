@@ -7,6 +7,7 @@ mathematical correctness of the transformations.
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from flax import nnx
 
@@ -14,6 +15,7 @@ from artifex.generative_models.core.configuration import (
     ConditionalFlowConfig,
     CouplingNetworkConfig,
 )
+from artifex.generative_models.models.flow.base import create_coupling_mask, parse_coupling_mask
 from artifex.generative_models.models.flow.conditional import (
     ConditionalCouplingLayer,
     ConditionalNormalizingFlow,
@@ -597,8 +599,6 @@ class TestMaskCreation:
 
     def test_checkerboard_mask_pattern(self):
         """Test checkerboard mask has correct pattern."""
-        from artifex.generative_models.models.flow.base import create_coupling_mask
-
         mask = create_coupling_mask(8, "checkerboard", 0)
 
         # Checkerboard pattern: alternating 0s and 1s
@@ -607,18 +607,41 @@ class TestMaskCreation:
 
     def test_alternating_masks(self):
         """Test that masks alternate between layers."""
-        from artifex.generative_models.models.flow.base import create_coupling_mask
-
         mask_even = create_coupling_mask(8, "checkerboard", 0)
         mask_odd = create_coupling_mask(8, "checkerboard", 1)
 
         # Should be complements
         assert jnp.allclose(mask_even, 1 - mask_odd)
 
+    @pytest.mark.parametrize("shape", [(4, 4, 2), (4, 4, 3), (3, 5, 4)])
+    @pytest.mark.parametrize("parity", [0, 1])
+    def test_spatial_checkerboard_mask_3d_images(self, shape: tuple[int, int, int], parity: int):
+        """3D checkerboard mask follows (h + w + parity) % 2 broadcast over channels (#150)."""
+        h, w, c = shape
+        mask = create_coupling_mask(shape, "checkerboard", 0, parity=parity).reshape(h, w, c)
+        expected_spatial = ((np.arange(h)[:, None] + np.arange(w)[None, :] + parity) % 2).astype(
+            np.float32
+        )
+        expected = np.broadcast_to(expected_spatial[..., None], shape)
+        np.testing.assert_array_equal(mask, expected)
+
+        # All channels at the same pixel share the same mask value.
+        assert np.all(mask == mask[:, :, :1])
+        # Horizontally and vertically adjacent pixels have opposite mask values.
+        assert np.all(mask[:, :-1, :] + mask[:, 1:, :] == 1.0)
+        assert np.all(mask[:-1, :, :] + mask[1:, :, :] == 1.0)
+
+        # Explicit parity=1 complements parity=0 identically to layer_index=1.
+        mask_layer1 = create_coupling_mask(shape, "checkerboard", 1, parity=parity).reshape(shape)
+        np.testing.assert_array_equal(mask + mask_layer1, np.ones(shape, dtype=np.float32))
+
+    def test_create_coupling_mask_rejects_invalid_parity(self):
+        """Explicit parity accepts only 0 or 1."""
+        with pytest.raises(ValueError, match="parity"):
+            create_coupling_mask((4, 4, 2), "checkerboard", 0, parity=2)
+
     def test_parse_coupling_mask_rejects_non_binary_values(self):
         """Non-binary masks such as 0.5 or -1 must be rejected."""
-        from artifex.generative_models.models.flow.base import parse_coupling_mask
-
         with pytest.raises(ValueError, match="binary"):
             parse_coupling_mask([0.0, 0.5, 1.0, 0.0])
         with pytest.raises(ValueError, match="binary"):
