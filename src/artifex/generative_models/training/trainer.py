@@ -91,82 +91,6 @@ def _stateful_extension_entries(
     return entries
 
 
-class _StaticCallable:
-    """Identity-hashed wrapper for callables whose fields include unhashable JAX arrays."""
-
-    __slots__ = ("fn",)
-
-    def __init__(self, fn: LossFn) -> None:
-        self.fn = fn
-
-    def __hash__(self) -> int:
-        return id(self.fn)
-
-    def __eq__(self, other: object) -> bool:
-        return isinstance(other, _StaticCallable) and self.fn is other.fn
-
-    def __call__(
-        self,
-        model: nnx.Module,
-        batch: dict[str, Any],
-        rng: jax.Array,
-        step: jax.Array,
-    ) -> tuple[jax.Array, dict[str, Any]]:
-        return self.fn(model, batch, rng, step)
-
-
-def _as_static_loss_fn(loss_fn: LossFn) -> LossFn:
-    """Return ``loss_fn`` if hashable, else an identity-hashed wrapper for ``static_argnames``."""
-    try:
-        hash(loss_fn)
-    except TypeError:
-        return _StaticCallable(loss_fn)
-    return loss_fn
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class _CompiledStepSpec:
-    """Static compilation key for the shared training step."""
-
-    static_loss_fn: LossFn | None
-    optimizer: optax.GradientTransformation
-
-
-@nnx.jit(static_argnames=("step_spec",))
-def _compiled_train_step(
-    model: nnx.Module,
-    objective: nnx.Module | None,
-    opt_state: Any,
-    step_inputs: tuple[dict[str, Any], jax.Array, jax.Array],
-    *,
-    step_spec: _CompiledStepSpec,
-) -> tuple[jax.Array, dict[str, Any], Any]:
-    """Run one compiled training step shared across ``Trainer`` instances.
-
-    Follows Flax NNX's lifted-transform training pattern (``flax`` v0.12.12
-    ``examples/nnx_toy_examples/02_lifted_transforms.py``): a single module-level
-    ``@nnx.jit`` function takes the model, optional stateful objective module,
-    optimizer state, and step inputs, updating both modules in place so
-    structurally identical trainers share one compiled XLA executable.
-    """
-    batch, step_rng, step_index = step_inputs
-    if objective is not None:
-        active_loss_fn = cast(LossFn, objective)
-    elif step_spec.static_loss_fn is not None:
-        active_loss_fn = step_spec.static_loss_fn
-    else:
-        raise TypeError("either objective or static_loss_fn must be provided")
-
-    (loss, metrics), grads = objective_value_and_grad(
-        model, active_loss_fn, batch, step_rng, step_index
-    )
-    param_grads = cast(optax.Updates, nnx.state(grads, nnx.Param))
-    params = cast(optax.Params, nnx.state(model, nnx.Param))
-    updates, new_opt_state = step_spec.optimizer.update(param_grads, opt_state, params)
-    nnx.update(model, optax.apply_updates(params, updates))
-    return loss, metrics, new_opt_state
-
-
 class Trainer:
     """Low-level trainer for NNX-based generative models.
 
@@ -293,6 +217,8 @@ class Trainer:
 
         # Training state (step counter and rng)
         self.step = 0
+        # The compiled gradient step, built on first use (see _build_compiled_step).
+        self._compiled_step: Callable[..., tuple[jax.Array, dict[str, Any], Any]] | None = None
 
     def _give_parameters_their_own_dtype(self) -> None:
         """Make every parameter strongly typed, so that the step compiles once.
@@ -449,12 +375,43 @@ class Trainer:
             return False
         return any(getattr(callback, "should_stop", False) is True for callback in self.callbacks)
 
-    def train_step(self, batch: dict[str, Any]) -> dict[str, Any]:
-        """Execute a single training step through the shared compiled gradient step.
+    def _build_compiled_step(self) -> Callable[..., tuple[jax.Array, dict[str, Any], Any]]:
+        """Compile the gradient step once: loss, gradients, optimizer update.
 
-        The step (loss, gradients, optimizer update) is compiled once per model,
-        objective, optimizer, and batch structure across ``Trainer`` instances;
-        callbacks, logging and the metric history run around it in Python.
+        The compiled function takes the model, the objective's module if it is one, the
+        optimizer state, a batch and ``(step_rng, step_index)``, updates both modules in
+        place and returns ``(loss, metrics, new_opt_state)``. Everything with a Python
+        side effect (callbacks, logging, metric history) stays outside.
+        """
+        loss_fn = self.loss_fn
+        optimizer = self._require_optimizer()
+
+        @nnx.jit
+        def compiled_step(
+            model: nnx.Module,
+            objective: nnx.Module | None,
+            opt_state: Any,
+            batch: dict[str, Any],
+            step_state: tuple[jax.Array, jax.Array],
+        ) -> tuple[jax.Array, dict[str, Any], Any]:
+            step_rng, step_index = step_state
+
+            (loss, metrics), grads = objective_value_and_grad(
+                model, loss_fn if objective is None else objective, batch, step_rng, step_index
+            )
+            param_grads = cast(optax.Updates, nnx.state(grads, nnx.Param))
+            params = cast(optax.Params, nnx.state(model, nnx.Param))
+            updates, new_opt_state = optimizer.update(param_grads, opt_state, params)
+            nnx.update(model, optax.apply_updates(params, updates))
+            return loss, metrics, new_opt_state
+
+        return compiled_step
+
+    def train_step(self, batch: dict[str, Any]) -> dict[str, Any]:
+        """Execute a single training step through the compiled gradient step.
+
+        The step (loss, gradients, optimizer update) is compiled once per batch
+        shape; callbacks, logging and the metric history run around it in Python.
 
         Args:
             batch: Batch of training data
@@ -466,17 +423,14 @@ class Trainer:
             self.callbacks.on_batch_begin(self, self.step)
 
         self.rng, step_rng = jax.random.split(self.rng)
-        objective = objective_module(self.loss_fn)
-        step_spec = _CompiledStepSpec(
-            static_loss_fn=None if objective is not None else _as_static_loss_fn(self.loss_fn),
-            optimizer=self._require_optimizer(),
-        )
-        loss, metrics, self.opt_state = _compiled_train_step(
+        if self._compiled_step is None:
+            self._compiled_step = self._build_compiled_step()
+        loss, metrics, self.opt_state = self._compiled_step(
             self.model,
-            objective,
+            objective_module(self.loss_fn),
             self.opt_state,
-            (batch, step_rng, jnp.asarray(self.step, dtype=jnp.int32)),
-            step_spec=step_spec,
+            batch,
+            (step_rng, jnp.asarray(self.step, dtype=jnp.int32)),
         )
 
         self.step += 1

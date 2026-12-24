@@ -128,6 +128,12 @@ class VAETrainer(nnx.Module):
             config: VAE training configuration. Uses defaults if not provided.
         """
         self.config = config or VAETrainingConfig()
+        # Hold numeric schedule scalars as immutable jax.Arrays (not nnx.Variables) so
+        # sweeps over beta, kl_warmup_steps, or cyclical_period lower to identical XLA HLO
+        # while keeping VAETrainer stateless for checkpointing.
+        self._beta = jnp.asarray(self.config.beta, dtype=jnp.float32)
+        self._kl_warmup_steps = jnp.asarray(self.config.kl_warmup_steps, dtype=jnp.float32)
+        self._cyclical_period = jnp.asarray(self.config.cyclical_period, dtype=jnp.float32)
 
     def get_kl_weight(self, step: int | jax.Array) -> jax.Array:
         """Compute KL weight based on annealing schedule.
@@ -141,11 +147,11 @@ class VAETrainer(nnx.Module):
             KL weight multiplier (0.0 to beta).
         """
         step = jnp.asarray(step, dtype=jnp.float32)
-        beta = self.config.beta
-        warmup = jnp.maximum(1.0, self.config.kl_warmup_steps)
+        beta = self._beta
+        warmup = jnp.maximum(1.0, self._kl_warmup_steps)
 
         if self.config.kl_annealing == "none":
-            return jnp.asarray(beta)
+            return beta
 
         if self.config.kl_annealing == "linear":
             progress = jnp.minimum(1.0, step / warmup)
@@ -153,20 +159,20 @@ class VAETrainer(nnx.Module):
 
         if self.config.kl_annealing == "sigmoid":
             # Sigmoid annealing centered at warmup_steps/2
-            center = self.config.kl_warmup_steps / 2
-            scale = jnp.maximum(1.0, self.config.kl_warmup_steps / 10)
+            center = self._kl_warmup_steps / 2.0
+            scale = jnp.maximum(1.0, self._kl_warmup_steps / 10.0)
             x = (step - center) / scale
             progress = 1 / (1 + jnp.exp(-x))
             return beta * progress
 
         if self.config.kl_annealing == "cyclical":
             # Cyclical annealing with linear ramp within each cycle
-            cycle_position = step % self.config.cyclical_period
-            half_period = jnp.maximum(1.0, self.config.cyclical_period / 2)
+            cycle_position = step % self._cyclical_period
+            half_period = jnp.maximum(1.0, self._cyclical_period / 2.0)
             progress = jnp.minimum(1.0, cycle_position / half_period)
             return beta * progress
 
-        return jnp.asarray(beta)
+        return beta
 
     def apply_free_bits(self, kl_per_dim: jax.Array) -> jax.Array:
         """Apply free bits constraint to KL divergence.
