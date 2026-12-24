@@ -128,9 +128,9 @@ class VAETrainer(nnx.Module):
             config: VAE training configuration. Uses defaults if not provided.
         """
         self.config = config or VAETrainingConfig()
-        # Hold numeric schedule scalars as immutable jax.Arrays (not nnx.Variables) so
-        # sweeps over beta, kl_warmup_steps, or cyclical_period lower to identical XLA HLO
-        # while keeping VAETrainer stateless for checkpointing.
+        # Store numeric schedule scalars as plain jax.Array attributes so sweeps over
+        # beta, kl_warmup_steps, or cyclical_period lower to identical XLA HLO and
+        # checkpoints preserve them in objective state (as optax.inject_hyperparams does).
         self._beta = jnp.asarray(self.config.beta, dtype=jnp.float32)
         self._kl_warmup_steps = jnp.asarray(self.config.kl_warmup_steps, dtype=jnp.float32)
         self._cyclical_period = jnp.asarray(self.config.cyclical_period, dtype=jnp.float32)

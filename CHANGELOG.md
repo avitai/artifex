@@ -66,11 +66,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   14-epoch training runs and outputs intact while bringing each page's fresh-interpreter runtime
   comfortably inside the 60 s CI child-process budget.
 - `artifex.generative_models.training.trainers.vae_trainer`: store `VAETrainer` scalar schedule
-  hyperparameters (`beta`, `kl_warmup_steps`, `cyclical_period`) as non-trainable `nnx.Variable`
-  leaves so multi-run sweeps across `beta` or annealing durations lower to identical XLA HLO and
-  hit JAX's persistent compilation cache without retaining deleted `Trainer` closures; enable
-  JAX's persistent compilation cache around the four-run `beta` sweep in
-  `docs/user-guide/models/vae-kl-regularization.md` (#171).
+  hyperparameters (`beta`, `kl_warmup_steps`, `cyclical_period`) as plain `jax.Array` attributes
+  so multi-run sweeps across `beta` or annealing durations lower to identical XLA HLO and hit
+  JAX's persistent compilation cache (stored under `extensions["objective"]` in checkpoints,
+  following `optax.inject_hyperparams`); enable a scoped persistent compilation cache around the
+  four-run `beta` sweep in `docs/user-guide/models/vae-kl-regularization.md` (#171).
 
 ### Fixed
 
