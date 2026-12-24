@@ -1,13 +1,12 @@
 """Conditional VAE Implementation."""
 
-from typing import Any
+from typing import Any, cast
 
 import jax
 import jax.numpy as jnp
 from flax import nnx
 from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import require_rngs
 from artifex.generative_models.core.configuration.vae_config import ConditionalVAEConfig
 from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.models.vae.base import VAE
@@ -144,8 +143,8 @@ class ConditionalVAE(VAE):
         Args:
             x: Input data
             y: Conditioning information (optional)
-            rngs: Optional call-time random number generators; omitted or in
-                ``.eval()`` mode uses the posterior mean deterministically.
+            rngs: Call-time random number generators; required in training mode,
+                unused in ``.eval()`` mode where the posterior mean is used.
             **kwargs: Additional arguments for compatibility
 
         Returns:
@@ -161,11 +160,10 @@ class ConditionalVAE(VAE):
         # Encode with conditioning
         mean, log_var = self.encode(x_flat, y=y)
 
-        # Reparameterize (inherited from VAE) only during training with call-time rngs
-        if self.deterministic or rngs is None:
+        if self.deterministic:
             z = mean
         else:
-            z = self.reparameterize(mean, log_var, rngs=rngs)
+            z = self.reparameterize(mean, log_var, rngs=cast(nnx.Rngs, rngs))
 
         # Decode with conditioning
         reconstructed = self.decode(z, y=y)
@@ -236,8 +234,7 @@ class ConditionalVAE(VAE):
         *,
         temperature: float = 1.0,
         y: jax.Array | None = None,
-        rngs: nnx.Rngs | None = None,
-        **kwargs: Any,
+        rngs: nnx.Rngs,
     ) -> jax.Array:
         """Sample from the model with conditioning.
 
@@ -246,12 +243,10 @@ class ConditionalVAE(VAE):
             temperature: Temperature parameter controlling randomness
             y: Conditioning information (optional)
             rngs: Call-time random number generators
-            **kwargs: Additional arguments for compatibility
 
         Returns:
             Generated samples
         """
-        del kwargs
         # Prepare condition
         if y is None:
             y = jnp.zeros((n_samples, self.condition_dim))
@@ -261,7 +256,7 @@ class ConditionalVAE(VAE):
 
         y = self._prepare_condition(y, n_samples)
 
-        sample_key = stream_key(require_rngs(rngs, "ConditionalVAE.sample"), "sample")
+        sample_key = stream_key(rngs, self.rng_collection)
 
         # Sample from prior
         z = jax.random.normal(sample_key, (n_samples, self.latent_dim)) * temperature
@@ -275,8 +270,7 @@ class ConditionalVAE(VAE):
         *,
         temperature: float = 1.0,
         y: jax.Array | None = None,
-        rngs: nnx.Rngs | None = None,
-        **kwargs: Any,
+        rngs: nnx.Rngs,
     ) -> jax.Array:
         """Generate samples from the model with conditioning.
 
@@ -285,12 +279,11 @@ class ConditionalVAE(VAE):
             temperature: Temperature parameter controlling randomness
             y: Conditioning information (optional)
             rngs: Call-time random number generators
-            **kwargs: Additional arguments
 
         Returns:
             Generated samples
         """
-        return self.sample(n_samples=n_samples, temperature=temperature, y=y, rngs=rngs, **kwargs)
+        return self.sample(n_samples=n_samples, temperature=temperature, y=y, rngs=rngs)
 
     def reconstruct(
         self,
@@ -322,7 +315,7 @@ class ConditionalVAE(VAE):
         if deterministic:
             z = mean
         else:
-            z = self.reparameterize(mean, log_var, rngs=rngs)
+            z = self.reparameterize(mean, log_var, rngs=cast(nnx.Rngs, rngs))
 
         # Decode with conditioning
         return view.decode(z, y=y)

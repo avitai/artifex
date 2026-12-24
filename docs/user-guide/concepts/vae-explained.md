@@ -989,7 +989,7 @@ Repeat latent vector for each timestep
 
    ```python
    x = batch
-   outputs = vae(x)
+   outputs = vae(x, rngs=nnx.Rngs(sample=0))
    x_recon, mu, log_var = outputs["reconstructed"], outputs["mean"], outputs["log_var"]
    kl_per_dim = -0.5 * (1 + log_var - mu ** 2 - jnp.exp(log_var))
 

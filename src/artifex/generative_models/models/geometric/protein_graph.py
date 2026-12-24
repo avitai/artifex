@@ -8,8 +8,6 @@ import jax.numpy as jnp
 from flax import nnx
 from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import require_rngs
-
 
 logger = logging.getLogger(__name__)
 
@@ -372,12 +370,12 @@ class ProteinGraphModel(GraphModel):
 
         return adjacency
 
-    def sample(self, n_samples: int = 1, *, rngs: nnx.Rngs | None = None) -> jax.Array:
+    def sample(self, n_samples: int = 1, *, rngs: nnx.Rngs) -> jax.Array:
         """Generate protein samples from the model.
 
         Args:
             n_samples: Number of samples to generate
-            rngs: Optional random number generator keys
+            rngs: Call-time random number generator keys
 
         Returns:
             Generated coordinates with shape [n_samples, num_nodes, 3]
@@ -387,7 +385,7 @@ class ProteinGraphModel(GraphModel):
         num_nodes = self.total_num_atoms
 
         # Generate random initial coordinates (standard normal)
-        key = stream_key(require_rngs(rngs, "ProteinGraphModel.sample"), "sample")
+        key = stream_key(rngs, self.rng_collection)
 
         # Generate random coordinates directly
         coordinates = jax.random.normal(key, shape=(n_samples, num_nodes, 3))
@@ -396,9 +394,7 @@ class ProteinGraphModel(GraphModel):
         # In a real implementation, we would run a diffusion model or other refinement
         return coordinates
 
-    def protein_sample(
-        self, n_samples: int = 1, *, rngs: nnx.Rngs | None = None
-    ) -> dict[str, jax.Array]:
+    def protein_sample(self, n_samples: int = 1, *, rngs: nnx.Rngs) -> dict[str, jax.Array]:
         """Generate protein samples with protein-specific format.
 
         Args:
@@ -412,10 +408,8 @@ class ProteinGraphModel(GraphModel):
                 - atom_mask: Atom mask
                   [n_samples, num_residues, num_atoms_per_residue]
         """
-        active_rngs = require_rngs(rngs, "ProteinGraphModel.protein_sample")
-
         # Get coordinates using our sample method
-        coordinates = self.sample(n_samples, rngs=active_rngs)
+        coordinates = self.sample(n_samples, rngs=rngs)
 
         # Reshape to protein format
         atom_positions = coordinates.reshape(
@@ -430,16 +424,14 @@ class ProteinGraphModel(GraphModel):
             "atom_mask": atom_mask,
         }
 
-    def generate(
-        self, batch_size: int = 1, *, rngs: nnx.Rngs | None = None
-    ) -> dict[str, jax.Array]:
+    def generate(self, batch_size: int = 1, *, rngs: nnx.Rngs) -> dict[str, jax.Array]:
         """Generate protein samples with protein-specific format.
 
         This is an alias for protein_sample to maintain consistent API.
 
         Args:
             batch_size: Number of samples to generate
-            rngs: Optional random number generator keys
+            rngs: Call-time random number generator keys
 
         Returns:
             Dictionary with:

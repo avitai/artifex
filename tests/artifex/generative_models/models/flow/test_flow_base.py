@@ -380,3 +380,22 @@ class TestNormalizingFlow:
         # Since the transformation is identity, log_prob should equal log_prob_fn(x)
         expected_log_prob = model.log_prob_fn(input_data)
         assert jnp.allclose(log_prob, expected_log_prob)
+
+    def test_flow_generate_and_sample_require_rngs_and_reject_unknown_kwargs(self, config, rngs):
+        """NormalizingFlow generate/sample require nnx.Rngs and reject misspelled kwargs."""
+        model = NormalizingFlow(config, rngs=rngs)
+
+        for bad_rngs in (None, jax.random.key(0), nnx.Rngs(sample=0).sample):
+            with pytest.raises(TypeError):
+                model.generate(2, rngs=bad_rngs)  # type: ignore[arg-type]
+            with pytest.raises(TypeError):
+                model.sample(2, rngs=bad_rngs)  # type: ignore[arg-type]
+
+        with pytest.raises(TypeError):
+            model.generate(2)  # type: ignore[call-arg]
+        with pytest.raises(TypeError):
+            model.sample(2)  # type: ignore[call-arg]
+        with pytest.raises(TypeError):
+            model.generate(num_samples=16, rngs=nnx.Rngs(sample=1))  # type: ignore[call-arg]
+        with pytest.raises(TypeError):
+            model.sample(num_samples=16, rngs=nnx.Rngs(sample=1))  # type: ignore[call-arg]

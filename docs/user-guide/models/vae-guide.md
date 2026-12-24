@@ -120,11 +120,11 @@ cnn_model = VAE(
     rngs=nnx.Rngs(0),
 )
 
-outputs = cnn_model(test_images[:4])
+outputs = cnn_model(test_images[:4], rngs=nnx.Rngs(sample=1))
 print({name: value.shape for name, value in outputs.items()})
 ```
 
-A forward pass returns the rebuilt images, the mean and the log-variance of the latent values, and the latent values `z`. Pass call-time `rngs` in training mode to draw `z` stochastically; in `.eval()` mode or when `rngs` is omitted, `z` is the posterior mean deterministically.
+A forward pass returns the rebuilt images, the mean and the log-variance of the latent values, and the latent values `z`. Pass call-time `rngs` in training mode to draw `z` stochastically; in `.eval()` mode `z` is the posterior mean deterministically.
 
 ## The Weight of the KL Term
 

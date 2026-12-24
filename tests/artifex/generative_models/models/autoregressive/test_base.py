@@ -176,9 +176,12 @@ class TestAutoregressiveModel:
         assert jnp.all(sequences < model.vocab_size)
 
     def test_generate_without_rngs(self, model):
-        """Test generation without call-time rngs raises ValueError."""
-        with pytest.raises(ValueError, match="requires call-time rngs"):
+        """Test generation without call-time rngs or invalid rngs raises TypeError."""
+        with pytest.raises(TypeError):
             model.generate(n_samples=1)
+        for bad_rngs in (None, nnx.Rngs(sample=0).sample):
+            with pytest.raises(TypeError):
+                model.generate(n_samples=1, rngs=bad_rngs)
 
     def test_compute_loss_basic(self, model, batch_data):
         """Test basic loss computation."""

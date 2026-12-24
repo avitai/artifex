@@ -8,14 +8,13 @@ This module implements Stable Diffusion using proper components:
 The design follows HuggingFace Diffusers' UNet2DConditionModel patterns.
 """
 
-from typing import Any
+from typing import Any, cast
 
 import jax
 import jax.numpy as jnp
 from flax import nnx
 from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import require_rngs
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import StableDiffusionConfig
 from artifex.generative_models.models.backbones.unet_cross_attention import UNet2DCondition
@@ -231,9 +230,7 @@ class StableDiffusionModel(nnx.Module):
             Tuple of (noisy_samples, noise)
         """
         if noise is None:
-            noise_key = stream_key(
-                require_rngs(rngs, "StableDiffusionModel.forward_diffusion"), "noise"
-            )
+            noise_key = stream_key(cast(nnx.Rngs, rngs), "noise")
             noise = jax.random.normal(noise_key, x.shape)
 
         # Get schedule values
@@ -279,7 +276,7 @@ class StableDiffusionModel(nnx.Module):
         images: jax.Array,
         text_tokens: jax.Array,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
     ) -> dict[str, jax.Array]:
         """Single training step.
 
@@ -292,16 +289,15 @@ class StableDiffusionModel(nnx.Module):
             Dictionary containing canonical loss terms.
         """
         batch_size = images.shape[0]
-        active_rngs = require_rngs(rngs, "StableDiffusionModel.train_step")
 
         # Encode images to latent space
         mean, _ = self.encode_image(images)
         latents = mean * self.latent_scale_factor
 
         # Sample noise and timesteps
-        noise = jax.random.normal(stream_key(active_rngs, "noise"), latents.shape)
+        noise = jax.random.normal(stream_key(rngs, "noise"), latents.shape)
         timesteps = jax.random.randint(
-            stream_key(active_rngs, "timestep"),
+            stream_key(rngs, "timestep"),
             (batch_size,),
             0,
             self.noise_steps,

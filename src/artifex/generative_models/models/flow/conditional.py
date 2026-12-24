@@ -392,16 +392,14 @@ class ConditionalNormalizingFlow(NormalizingFlow):
         n_samples: int = 1,
         condition: jax.Array | None = None,
         *,
-        rngs: nnx.Rngs | None = None,
-        **kwargs,
+        rngs: nnx.Rngs,
     ) -> jax.Array:
         """Generate conditional samples from the flow model.
 
         Args:
             n_samples: Number of samples to generate
             condition: Conditioning information for generation
-            rngs: Random number generators
-            **kwargs: Additional keyword arguments
+            rngs: Call-time random number generators
 
         Returns:
             Generated conditional samples
@@ -521,16 +519,14 @@ class ConditionalRealNVP(ConditionalNormalizingFlow):
         n_samples: int,
         class_labels: jax.Array,
         *,
-        rngs: nnx.Rngs | None = None,
-        **kwargs,
+        rngs: nnx.Rngs,
     ) -> jax.Array:
         """Generate samples conditioned on class labels.
 
         Args:
             n_samples: Number of samples to generate
             class_labels: Class labels for conditioning
-            rngs: Random number generators
-            **kwargs: Additional keyword arguments
+            rngs: Call-time random number generators
 
         Returns:
             Generated class-conditional samples
@@ -544,4 +540,4 @@ class ConditionalRealNVP(ConditionalNormalizingFlow):
             # Assume already one-hot encoded
             condition = class_labels
 
-        return self.generate(n_samples, condition=condition, rngs=rngs, **kwargs)
+        return self.generate(n_samples, condition=condition, rngs=rngs)

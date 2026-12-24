@@ -3,6 +3,7 @@
 import flax.nnx as nnx
 import jax
 import jax.numpy as jnp
+from substrax.rng import SAMPLE_STREAM, stream_key
 
 from artifex.generative_models.core.configuration.gan_config import WGANConfig
 from artifex.generative_models.core.configuration.network_configs import (
@@ -364,6 +365,8 @@ class WGAN(nnx.Module):
     ``generate`` runs the generator in inference mode, whatever the mode of the model.
     """
 
+    rng_collection: str = SAMPLE_STREAM
+
     def __init__(
         self,
         config: WGANConfig,
@@ -416,7 +419,7 @@ class WGAN(nnx.Module):
             Generated samples
         """
         # Sample latent vectors
-        z = jax.random.normal(rngs.sample(), (n_samples, self.latent_dim))
+        z = jax.random.normal(stream_key(rngs, self.rng_collection), (n_samples, self.latent_dim))
 
         # Generate samples
         return inference_view(self.generator)(z)

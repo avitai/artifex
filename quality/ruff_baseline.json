@@ -577,9 +577,9 @@
       "RET505": 1
     },
     "src/artifex/generative_models/models/audio/base.py": {
-      "ANN003": 2,
+      "ANN003": 1,
       "ANN204": 1,
-      "ARG002": 2,
+      "ARG002": 1,
       "RET504": 1,
       "RET505": 1
     },
@@ -588,9 +588,9 @@
       "PLR0913": 1
     },
     "src/artifex/generative_models/models/audio/wavenet.py": {
-      "ANN003": 3,
+      "ANN003": 2,
       "ANN204": 4,
-      "ARG002": 3,
+      "ARG002": 2,
       "RET504": 3
     },
     "src/artifex/generative_models/models/autoregressive/base.py": {
@@ -700,22 +700,20 @@
       "PLR0913": 4
     },
     "src/artifex/generative_models/models/flow/base.py": {
-      "ANN003": 4,
+      "ANN003": 2,
       "ANN204": 2,
-      "ARG002": 5,
+      "ARG002": 4,
       "C901": 1,
       "RET504": 3
     },
     "src/artifex/generative_models/models/flow/conditional.py": {
       "ANN001": 2,
-      "ANN003": 2,
-      "ARG002": 10
+      "ARG002": 9
     },
     "src/artifex/generative_models/models/flow/glow.py": {
-      "ANN003": 2,
       "ANN202": 3,
       "ANN204": 5,
-      "ARG002": 5
+      "ARG002": 4
     },
     "src/artifex/generative_models/models/flow/iaf.py": {
       "ANN002": 1,
@@ -739,10 +737,10 @@
       "ARG002": 2
     },
     "src/artifex/generative_models/models/flow/real_nvp.py": {
-      "ANN003": 2,
+      "ANN003": 1,
       "ANN202": 1,
       "ANN204": 2,
-      "ARG002": 3
+      "ARG002": 2
     },
     "src/artifex/generative_models/models/gan/base.py": {
       "ANN204": 3,
@@ -794,7 +792,6 @@
     },
     "src/artifex/generative_models/models/geometric/graph.py": {
       "ANN204": 1,
-      "B009": 1,
       "RET504": 1
     },
     "src/artifex/generative_models/models/geometric/mesh.py": {

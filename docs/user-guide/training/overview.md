@@ -166,7 +166,8 @@ from artifex.benchmarks.metrics.precision_recall import create_precision_recall_
 
 def encoder_features(images):
     """The latent means of the trained VAE."""
-    return model(images)["mean"]
+    mean, _ = model.encode(images)
+    return mean
 
 
 quality = MetricsLogger(

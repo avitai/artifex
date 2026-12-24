@@ -7,6 +7,7 @@ and the reference implementation from https://github.com/Lornatang/conditional_g
 import flax.nnx as nnx
 import jax
 import jax.numpy as jnp
+from substrax.rng import SAMPLE_STREAM, stream_key
 
 from artifex.generative_models.core.configuration.gan_config import ConditionalGANConfig
 from artifex.generative_models.core.configuration.network_configs import (
@@ -411,6 +412,8 @@ class ConditionalGAN(nnx.Module):
     ``generate`` runs the generator in inference mode, whatever the mode of the model.
     """
 
+    rng_collection: str = SAMPLE_STREAM
+
     def __init__(
         self,
         config: "ConditionalGANConfig",
@@ -470,12 +473,14 @@ class ConditionalGAN(nnx.Module):
             Generated samples
         """
         # Sample latent vectors
-        z = jax.random.normal(rngs.sample(), (n_samples, self.latent_dim))
+        z = jax.random.normal(stream_key(rngs, self.rng_collection), (n_samples, self.latent_dim))
 
         # Handle labels
         if labels is None:
             # Generate random labels if none provided
-            label_indices = jax.random.randint(rngs.sample(), (n_samples,), 0, self.num_classes)
+            label_indices = jax.random.randint(
+                stream_key(rngs, self.rng_collection), (n_samples,), 0, self.num_classes
+            )
             labels = jax.nn.one_hot(label_indices, self.num_classes)
         elif labels.ndim == 1:
             # Convert label indices to one-hot

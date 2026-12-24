@@ -83,7 +83,10 @@ def _trained(family: str) -> VAE:
     model = _BUILDERS[family](nnx.Rngs(params=0, sample=1))
     for seed in range(3):
         batch = 3.0 * jax.random.uniform(jax.random.key(seed), (32, _FEATURES))
-        model(batch)
+        if family == "vq":
+            model(batch)
+        else:
+            model(batch, rngs=nnx.Rngs(sample=seed))
     return model
 
 

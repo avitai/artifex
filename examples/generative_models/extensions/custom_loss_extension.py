@@ -185,8 +185,17 @@ def train(curves: jax.Array, extensions_config: dict[str, ExtensionConfig]) -> d
 
     batch = {"data": curves}
     metrics: dict[str, jax.Array] = {}
+    base_key = jax.random.key(1)
     for step in range(STEPS):
-        _, metrics = train_step(trainer, model, optimizer, batch, step)
+        _, metrics = train_step(
+            trainer,
+            model,
+            optimizer,
+            batch,
+            step,
+            rng=jax.random.fold_in(base_key, step),
+        )
+    model.eval()
     reconstructed = model(curves)["reconstructed"]
     return {
         **{name: float(value) for name, value in metrics.items()},

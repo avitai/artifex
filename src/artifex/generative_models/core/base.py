@@ -10,6 +10,7 @@ from typing import Any
 
 import jax
 from flax import nnx
+from substrax.rng import SAMPLE_STREAM
 
 from artifex.generative_models.core.layers._utils import (
     get_activation_function as _get_activation_function,
@@ -18,24 +19,6 @@ from artifex.generative_models.core.layers._utils import (
 
 # Type aliases
 PyTree = Any
-
-
-def require_rngs(rngs: nnx.Rngs | None, method_name: str) -> nnx.Rngs:
-    """Return call-time ``rngs`` or raise ``ValueError`` when omitted.
-
-    Args:
-        rngs: Caller-provided ``nnx.Rngs`` instance or ``None``.
-        method_name: Fully qualified method name included in the error message.
-
-    Returns:
-        The provided ``nnx.Rngs`` instance.
-
-    Raises:
-        ValueError: If ``rngs`` is ``None``.
-    """
-    if rngs is None:
-        raise ValueError(f"{method_name} requires call-time rngs (pass rngs=nnx.Rngs(...)).")
-    return rngs
 
 
 class GenerativeModule(nnx.Module):
@@ -86,6 +69,8 @@ class GenerativeModel(GenerativeModule):
     objectives remain on the concrete model families that meaningfully support
     them.
     """
+
+    rng_collection: str = SAMPLE_STREAM
 
     def __init__(
         self,

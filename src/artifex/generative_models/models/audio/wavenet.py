@@ -8,7 +8,6 @@ import jax.numpy as jnp
 from flax import nnx
 from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import require_rngs
 from artifex.generative_models.core.layers._utils import get_activation_function
 
 from .base import AudioModelConfig, BaseAudioModel
@@ -382,8 +381,7 @@ class WaveNetAudioModel(BaseAudioModel):
         duration: float | None = None,
         seed_audio: jnp.ndarray | None = None,
         *,
-        rngs: nnx.Rngs | None = None,
-        **kwargs,
+        rngs: nnx.Rngs,
     ) -> jnp.ndarray:
         """Generate audio samples autoregressively.
 
@@ -395,15 +393,14 @@ class WaveNetAudioModel(BaseAudioModel):
             n_samples: Number of samples to generate
             duration: Duration in seconds (uses the modality config's if None)
             seed_audio: Optional seed audio to condition on
-            rngs: Random number generators
-            **kwargs: Additional generation parameters
+            rngs: Call-time random number generators
 
         Returns:
             Generated audio samples
         """
         n_timesteps = self.modality_config.time_steps(duration)
 
-        key = stream_key(require_rngs(rngs, "WaveNetAudioModel.generate"), "sample")
+        key = stream_key(rngs, self.rng_collection)
 
         # Initialize with seed or zeros
         if seed_audio is not None:

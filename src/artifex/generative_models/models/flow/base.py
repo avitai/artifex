@@ -11,7 +11,7 @@ import numpy as np
 from flax import nnx
 from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import GenerativeModel, require_rngs
+from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.configuration import FlowConfig
 
 
@@ -260,9 +260,9 @@ class NormalizingFlow(GenerativeModel):
         else:
             raise ValueError(f"Unsupported base distribution: {self.base_distribution_type}")
 
-    def _get_sampling_key(self, rngs: nnx.Rngs | None = None) -> jax.Array:
+    def _get_sampling_key(self, rngs: nnx.Rngs) -> jax.Array:
         """Resolve the call-time sampling key for flow generation."""
-        return stream_key(require_rngs(rngs, "NormalizingFlow.sample"), "sample")
+        return stream_key(rngs, self.rng_collection)
 
     def forward(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
         """Forward transformation through all flow layers.
@@ -346,13 +346,12 @@ class NormalizingFlow(GenerativeModel):
             "log_prob_x": log_prob,  # Alias for convenience
         }
 
-    def generate(self, n_samples: int = 1, *, rngs: nnx.Rngs | None = None, **kwargs) -> jax.Array:
+    def generate(self, n_samples: int = 1, *, rngs: nnx.Rngs) -> jax.Array:
         """Generate samples from the flow model.
 
         Args:
             n_samples: Number of samples to generate
-            rngs: Optional random number generators
-            **kwargs: Additional keyword arguments
+            rngs: Call-time random number generators
 
         Returns:
             Generated samples
@@ -401,15 +400,14 @@ class NormalizingFlow(GenerativeModel):
             "avg_log_prob": jnp.mean(log_prob),
         }
 
-    def sample(self, n_samples: int = 1, *, rngs: nnx.Rngs | None = None, **kwargs) -> jax.Array:
+    def sample(self, n_samples: int = 1, *, rngs: nnx.Rngs) -> jax.Array:
         """Sample from the flow model (alias for generate).
 
         Args:
             n_samples: Number of samples to generate
-            rngs: Optional random number generators
-            **kwargs: Additional keyword arguments
+            rngs: Call-time random number generators
 
         Returns:
             Generated samples
         """
-        return self.generate(n_samples, rngs=rngs, **kwargs)
+        return self.generate(n_samples, rngs=rngs)

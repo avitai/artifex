@@ -233,6 +233,7 @@ def cases() -> dict[str, Case]:
                 jax.random.randint(jax.random.fold_in(key, 1), (BATCH,), 0, _STEPS),
             ),
             has_batch_stats=True,
+            rng_streams=("sample", "noise", "timestep"),
         ),
         f"{_DIFFUSION}.dit.DiTModel": Case(
             build=lambda r: dit.DiTModel(dit_config, rngs=r),

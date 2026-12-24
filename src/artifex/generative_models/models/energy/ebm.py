@@ -17,7 +17,6 @@ import jax.numpy as jnp
 from flax import nnx
 from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import require_rngs
 from artifex.generative_models.core.configuration.energy_config import (
     DeepEBMConfig,
     EBMConfig,
@@ -114,7 +113,7 @@ class EBM(EnergyBasedModel):
         self,
         batch: dict[str, jax.Array],
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
     ) -> dict[str, Any]:
         """Compute the losses of a batch with persistent contrastive divergence.
 
@@ -124,8 +123,7 @@ class EBM(EnergyBasedModel):
 
         Args:
             batch: Training batch
-            rngs: Dropout keys for the loss; required for a network with dropout.
-                The MCMC chains draw from the model's ``noise`` and ``sample`` streams.
+            rngs: Call-time RNG streams for dropout and the MCMC chains.
 
         Returns:
             Dictionary containing loss and metrics
@@ -134,9 +132,8 @@ class EBM(EnergyBasedModel):
         real_data = self._extract_data_from_batch(batch)
 
         # Extract raw JAX keys from call-time rngs BEFORE any traced operations
-        active_rngs = require_rngs(rngs, "EBM.train_step")
-        noise_key = stream_key(active_rngs, "noise")
-        sample_key = stream_key(active_rngs, "sample")
+        noise_key = stream_key(rngs, "noise")
+        sample_key = stream_key(rngs, self.rng_collection)
 
         # Add small amount of noise to real data (training trick)
         small_noise = jax.random.normal(noise_key, real_data.shape) * 0.005
@@ -168,7 +165,7 @@ class EBM(EnergyBasedModel):
         self,
         n_samples: int,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
     ) -> jax.Array:
         """Draw samples that the training chains left in the buffer, with replacement.
 
@@ -188,7 +185,7 @@ class EBM(EnergyBasedModel):
         if self.sample_buffer.num_samples == 0:
             raise RuntimeError("Sample buffer is empty")
 
-        sample_key = stream_key(require_rngs(rngs, "EBM.sample_from_buffer"), "sample")
+        sample_key = stream_key(rngs, self.rng_collection)
         return self.sample_buffer.sample(n_samples, key=sample_key)
 
 

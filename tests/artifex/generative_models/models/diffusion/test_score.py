@@ -314,11 +314,14 @@ class TestLossFunction:
         assert loss >= 0
 
     def test_loss_requires_call_time_rngs(self, simple_config, base_rngs, input_data):
-        """Test loss raises ValueError when call-time rngs is omitted."""
+        """Test loss raises TypeError when call-time rngs is omitted or invalid."""
         model = ScoreDiffusionModel(simple_config, rngs=base_rngs)
 
-        with pytest.raises(ValueError, match="rngs"):
-            model.loss(input_data, rngs=None)
+        with pytest.raises(TypeError):
+            model.loss(input_data)  # type: ignore[call-arg]
+        for bad_rngs in (None, jax.random.key(0), nnx.Rngs(sample=0).sample):
+            with pytest.raises(TypeError, match="rngs"):
+                model.loss(input_data, rngs=bad_rngs)  # type: ignore[arg-type]
 
     def test_loss_reproducibility(self, simple_config, base_rngs, input_data):
         """Test loss is reproducible with same rngs."""
@@ -374,11 +377,14 @@ class TestSampling:
         assert trajectory.shape == (num_steps + 1, num_samples, *simple_config.input_shape)
 
     def test_sample_requires_call_time_rngs(self, simple_config, base_rngs):
-        """Test sample raises ValueError when call-time rngs is omitted."""
+        """Test sample raises TypeError when call-time rngs is omitted or invalid."""
         model = ScoreDiffusionModel(simple_config, rngs=base_rngs)
 
-        with pytest.raises(ValueError, match="rngs"):
-            model.sample(2, rngs=None, num_steps=5)
+        with pytest.raises(TypeError):
+            model.sample(2, num_steps=5)  # type: ignore[call-arg]
+        for bad_rngs in (None, jax.random.key(0), nnx.Rngs(sample=0).sample):
+            with pytest.raises(TypeError, match="rngs"):
+                model.sample(2, rngs=bad_rngs, num_steps=5)  # type: ignore[arg-type]
 
     def test_sample_different_seeds(self, simple_config):
         """Test different seeds produce different samples."""

@@ -134,7 +134,7 @@ class TestVAEBuilder:
         x = jnp.ones((batch_size, 28, 28, 1))
 
         # Forward pass
-        outputs = vae(x)
+        outputs = vae(x, rngs=rngs)
 
         # Check outputs
         assert "reconstructed" in outputs

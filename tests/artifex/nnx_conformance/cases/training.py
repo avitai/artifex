@@ -83,7 +83,9 @@ def cases() -> dict[str, Case]:
         return trainer.compute_loss(extended(_Autoencoder(rngs=nnx.Rngs(0))), {"data": x}, 1)
 
     def vae_objective(objective: nnx.Module, x: jax.Array) -> PyTree:
-        return objective(extended(_Autoencoder(rngs=nnx.Rngs(0))), {"data": x}, None, 1)
+        return objective(
+            extended(_Autoencoder(rngs=nnx.Rngs(0))), {"data": x}, jax.random.key(0), 1
+        )
 
     def token_loss(trainer: AutoregressiveTrainer, tokens: jax.Array) -> PyTree:
         model = extended(_TokenModel(rngs=nnx.Rngs(0)))

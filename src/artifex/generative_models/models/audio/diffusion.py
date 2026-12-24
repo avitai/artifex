@@ -170,14 +170,14 @@ class AudioDiffusionModel(DiffusionModel):
         n_samples: int = 1,
         duration: float | None = None,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
     ) -> jnp.ndarray:
         """Draw audio waveforms with the ancestral sampler.
 
         Args:
             n_samples: Number of waveforms to draw
             duration: Duration in seconds (uses modality config default if None)
-            rngs: Optional RNG streams overriding the model-owned RNGs
+            rngs: Call-time RNG streams
 
         Returns:
             Audio waveforms of shape (n_samples, sequence_length)

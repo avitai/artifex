@@ -145,11 +145,13 @@ def cases() -> dict[str, Case]:
             build=lambda r: base.VAE(_vae_config(VAEConfig), rngs=r),
             inputs=normal(_VAE_FEATURES),
             has_batch_stats=True,
+            rng_streams=("sample",),
         ),
         f"{_VAE}.beta_vae.BetaVAE": Case(
             build=lambda r: beta_vae.BetaVAE(_vae_config(BetaVAEConfig, beta_default=2.0), rngs=r),
             inputs=normal(_VAE_FEATURES),
             has_batch_stats=True,
+            rng_streams=("sample",),
         ),
         f"{_VAE}.beta_vae.BetaVAEWithCapacity": Case(
             build=lambda r: beta_vae.BetaVAEWithCapacity(
@@ -157,6 +159,7 @@ def cases() -> dict[str, Case]:
             ),
             inputs=normal(_VAE_FEATURES),
             has_batch_stats=True,
+            rng_streams=("sample",),
         ),
         f"{_VAE}.conditional.ConditionalVAE": Case(
             build=lambda r: conditional.ConditionalVAE(
@@ -166,8 +169,9 @@ def cases() -> dict[str, Case]:
                 rngs=r,
             ),
             inputs=_features_and_labels,
-            call=lambda module, x, labels: module(x, y=labels),
+            call=lambda module, x, labels, *, rngs: module(x, y=labels, rngs=rngs),
             has_batch_stats=True,
+            rng_streams=("sample",),
         ),
         f"{_VAE}.vq_vae.VQVAE": Case(
             build=lambda r: vq_vae.VQVAE(

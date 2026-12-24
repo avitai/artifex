@@ -7,7 +7,7 @@ import jax.numpy as jnp
 from flax import nnx
 from substrax.rng import require_key
 
-from artifex.generative_models.core.base import GenerativeModel, require_rngs
+from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.sampling.inference import run_in_inference_mode
 from artifex.generative_models.core.sampling.tokens import decode_tokens
 
@@ -89,7 +89,7 @@ class AutoregressiveModel(GenerativeModel):
         self,
         n_samples: int = 1,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
         max_length: int | None = None,
         temperature: float = 1.0,
         top_k: int | None = None,
@@ -100,7 +100,7 @@ class AutoregressiveModel(GenerativeModel):
 
         Args:
             n_samples: Number of samples to generate
-            rngs: Random number generators
+            rngs: Call-time random number generators
             max_length: Maximum generation length (uses sequence_length if None)
             temperature: Sampling temperature (higher = more random)
             top_k: Top-k sampling (only consider k most likely tokens)
@@ -110,8 +110,6 @@ class AutoregressiveModel(GenerativeModel):
         Returns:
             Generated sequences [n_samples, max_length]
         """
-        active_rngs = require_rngs(rngs, "AutoregressiveModel.generate")
-
         if max_length is None:
             max_length = self.sequence_length
 
@@ -119,7 +117,7 @@ class AutoregressiveModel(GenerativeModel):
         return self._continue(
             sequences,
             1,
-            rngs=active_rngs,
+            rngs=rngs,
             temperature=temperature,
             top_k=top_k,
             top_p=top_p,
@@ -158,7 +156,7 @@ class AutoregressiveModel(GenerativeModel):
             _decode,
             self,
             sequences,
-            self._get_rng_key(rngs, "sample"),
+            self._get_rng_key(rngs, self.rng_collection),
             kwargs,
             start=start,
             temperature=temperature,
@@ -290,7 +288,7 @@ class AutoregressiveModel(GenerativeModel):
         conditioning: jax.Array,
         n_samples: int = 1,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
         temperature: float = 1.0,
         **kwargs: Any,
     ) -> jax.Array:
@@ -299,15 +297,13 @@ class AutoregressiveModel(GenerativeModel):
         Args:
             conditioning: Conditioning prefix [batch_size, prefix_length]
             n_samples: Number of samples per conditioning
-            rngs: Random number generators
+            rngs: Call-time random number generators
             temperature: Sampling temperature
             **kwargs: Additional keyword arguments
 
         Returns:
             Generated sequences [batch_size * n_samples, total_length]
         """
-        active_rngs = require_rngs(rngs, "AutoregressiveModel.sample_with_conditioning")
-
         batch_size, prefix_length = conditioning.shape
         remaining_length = self.sequence_length - prefix_length
 
@@ -323,7 +319,7 @@ class AutoregressiveModel(GenerativeModel):
         sequences = sequences.at[:, :prefix_length].set(expanded_conditioning.astype(jnp.int32))
 
         return self._continue(
-            sequences, prefix_length, rngs=active_rngs, temperature=temperature, **kwargs
+            sequences, prefix_length, rngs=rngs, temperature=temperature, **kwargs
         )
 
     def _get_rng_key(self, rngs: nnx.Rngs | jax.Array | None, key_name: str) -> jax.Array:
