@@ -15,7 +15,7 @@ from artifex.generative_models.core.base import GenerativeModel, GenerativeModul
 `GenerativeModule` is the low-level base for Artifex components.
 
 - constructor: `GenerativeModule(*, rngs: nnx.Rngs, precision: jax.lax.Precision | None = None)`
-- consumes `rngs` during layer initialization without storing it on the module (stored RNG state lives on `GenerativeModel`)
+- consumes `rngs` during layer initialization without storing it on the module
 - keeps precision handling local to the module owner
 
 ## GenerativeModel
@@ -24,12 +24,12 @@ from artifex.generative_models.core.base import GenerativeModel, GenerativeModul
 The interface is deliberately narrow:
 
 - `GenerativeModel.__call__(x, *args, **kwargs)`
-- `GenerativeModel.generate(n_samples=1, **kwargs)`
+- `GenerativeModel.generate(n_samples=1, *, rngs, **kwargs)`
 - `GenerativeModel.loss_fn(batch, model_outputs, **kwargs)` for single-objective families only
 
-Shared models use **stored module RNG state** instead of call-time RNG plumbing.
-Switch modes with `model.train()` and `model.eval()`; this shared layer does not
-teach a generic `training=` keyword.
+Shared models take **call-time `rngs`** on stochastic methods instead of storing RNG state on the
+module. Switch modes with `model.train()` and `model.eval()`; this shared layer does not teach a
+generic `training=` keyword.
 
 ## Objective Ownership
 

@@ -335,7 +335,8 @@ class DiffusionTestUtils:
         if hasattr(model, "forward_process"):
             xt = model.forward_process(x0, timesteps)
         elif hasattr(model, "q_sample"):
-            xt = model.q_sample(x0, timesteps, rngs=nnx.Rngs(default=jax.random.key(42)))
+            noise = jax.random.normal(jax.random.key(42), x0.shape)
+            xt = model.q_sample(x0, timesteps, noise)
         else:
             # Manual forward process for testing
             if hasattr(model, "alphas_cumprod"):

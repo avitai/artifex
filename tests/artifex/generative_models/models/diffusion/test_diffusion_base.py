@@ -5,6 +5,7 @@ Backbone is created internally via create_backbone factory from config.backbone.
 """
 
 import dataclasses
+import inspect
 
 import jax
 import jax.numpy as jnp
@@ -149,6 +150,15 @@ class TestDiffusionModel:
         diff_start = jnp.mean(jnp.abs(x_t - input_data))
         diff_end = jnp.mean(jnp.abs(x_t_max - input_data))
         assert diff_end > diff_start
+
+    def test_q_sample_requires_noise(self, model, input_data):
+        """Calling q_sample without explicit noise fails at the call signature."""
+        params = inspect.signature(model.q_sample).parameters
+        assert params["noise"].default is inspect.Parameter.empty
+        assert "rngs" not in params
+        t = jnp.zeros((input_data.shape[0],), dtype=jnp.int32)
+        with pytest.raises(TypeError, match=r"missing 1 required positional argument: 'noise'"):
+            model.q_sample(input_data, t)  # type: ignore[call-arg]
 
     def test_extract_into_tensor(self, model):
         """Test _extract_into_tensor method."""

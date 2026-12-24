@@ -19,15 +19,15 @@ from artifex.generative_models.models.diffusion import (
 
 ## Shared Runtime Contract
 
-The live base diffusion surface uses stored module RNG state and NNX train/eval
+The live base diffusion surface uses call-time `rngs` for stochastic methods and NNX train/eval
 mode management.
 
 - `DiffusionModel.__call__(x, timesteps, *, conditioning=None, **kwargs)`
-- `DiffusionModel.q_sample(x_start, t, noise=None)`
+- `DiffusionModel.q_sample(x_start, t, noise)`
 - `DiffusionModel.prediction(x, timesteps, *, conditioning=None, guidance=None, potential_guidance=None)`
   is the backbone's prediction in the model's `prediction_type` space, guided when `guidance` or
   `potential_guidance` is set
-- `DiffusionModel.sample(n_samples=1, *, rngs=None, shape=None, conditioning=None, guidance=None, potential_guidance=None, x0_projection=None)`
+- `DiffusionModel.sample(n_samples=1, *, rngs, shape=None, conditioning=None, guidance=None, potential_guidance=None, x0_projection=None)`
   runs the ancestral sampler and projects the predicted clean signal with the call-time
   `x0_projection`, or `DiffusionConfig.x0_projection` when that is `None`
 - `guidance=ClassifierFreeGuidance(unconditional_conditioning=..., scale=...)` runs the
@@ -46,7 +46,7 @@ mode management.
 `DDPMModel` is the canonical denoising diffusion implementation currently
 exported from the top-level package.
 
-- `DDPMModel.sample(n_samples=1, *, rngs=None, shape=None, scheduler="ddpm", steps=None, eta=0.0, conditioning=None, guidance=None, potential_guidance=None, x0_projection=None)`
+- `DDPMModel.sample(n_samples=1, *, rngs, shape=None, scheduler="ddpm", steps=None, eta=0.0, conditioning=None, guidance=None, potential_guidance=None, x0_projection=None)`
 - `DDPMConfig.input_shape` uses the public HWC convention and must match the
   configured backbone channel count
 - `DiffusionConfig.x0_projection` (default `None`) maps the clean-signal estimate at

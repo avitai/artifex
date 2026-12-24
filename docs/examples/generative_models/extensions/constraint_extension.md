@@ -1,6 +1,6 @@
 # Keeping a Model's Output Inside Known Bounds
 
-> Ran in 4.9 s on 1 cpu (python 3.12.14, jax 0.11.1, substrax 0.1.45, avitai-artifex 0.1.22), from [`examples/generative_models/extensions/constraint_extension.py`](https://github.com/avitai/artifex/blob/main/examples/generative_models/extensions/constraint_extension.py) ([notebook](https://github.com/avitai/artifex/blob/main/examples/generative_models/extensions/constraint_extension.ipynb)). Run it from the repository root:
+> Ran in 5.7 s on 1 cpu (python 3.12.14, jax 0.12.1, substrax 0.1.53, avitai-artifex 0.1.27), from [`examples/generative_models/extensions/constraint_extension.py`](https://github.com/avitai/artifex/blob/main/examples/generative_models/extensions/constraint_extension.py) ([notebook](https://github.com/avitai/artifex/blob/main/examples/generative_models/extensions/constraint_extension.ipynb)). Run it from the repository root:
 
 ```bash
 source ./activate.sh
@@ -44,6 +44,9 @@ from artifex.generative_models.extensions import BoxConstraintExtension
 from artifex.generative_models.factory import create_model_with_extensions
 from artifex.generative_models.training.trainers import VAETrainer, VAETrainingConfig
 ```
+
+    An NVIDIA GPU may be present on this machine, but a CUDA-enabled jaxlib is not installed. Falling back to cpu.
+
 
 ## Core Concepts
 
@@ -187,8 +190,8 @@ if __name__ == "__main__":
     main()
 ```
 
-        without: rate 0.0933, largest 0.1711
-    constrained: rate 0.0190, largest 0.0427
+        without: rate 0.0923, largest 0.1928
+    constrained: rate 0.0210, largest 0.0331
       projected: rate 0.0000, largest 0.0000
 
 
@@ -215,4 +218,4 @@ the reconstruction loss. Solution: raise `weight`, or use `project()` where the 
 - Set only `upper`, which leaves the other side free.
 - Use `FlatBottomConstraintConfig` with a `tolerance` that allows a small excess at no cost.
 
-<!-- substrax-notebooks: {"page": {"body": "e0be24f5fb368f6e0c677277dbbdc54a832774c6cb22e3fd5e36f50c56f9c86a", "figures": {}, "record": "d93f97cc77d3cb13d43be4e5c52846b92c7067aa3d62b310a372daf42cca8259"}, "provenance": {"device": "1 cpu", "outputs": [[], [], [], [], ["text"]], "seconds": 4.9, "sha256": "dc911fe89b505c18926a1fd0a2b5313d0c56e25c2e2fd2696f326f95982becd0", "source": "examples/generative_models/extensions/constraint_extension.py", "versions": {"avitai-artifex": "0.1.22", "jax": "0.11.1", "python": "3.12.14", "substrax": "0.1.45"}}} -->
+<!-- substrax-notebooks: {"page": {"body": "811ff00a2bdc208f9cdb1f84a0c62871837308a85b20f36bda7963503309184e", "figures": {}, "record": "7a71c27f1e1fecdbc0784691054fc7cc5db2e32ef76c2e367041c469b0ebccd8"}, "provenance": {"device": "1 cpu", "outputs": [[], [], [], [], ["text"]], "seconds": 5.7, "sha256": "09dba583c0fd6d5b836685a791ba083f46afa2bd530c4333b385e6b6802231ed", "source": "examples/generative_models/extensions/constraint_extension.py", "versions": {"avitai-artifex": "0.1.27", "jax": "0.12.1", "python": "3.12.14", "substrax": "0.1.53"}}} -->

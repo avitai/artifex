@@ -4,7 +4,6 @@ Integrates the Diffusion Transformer backbone with the diffusion framework.
 """
 
 from collections.abc import Callable
-from typing import cast
 
 import jax
 import jax.numpy as jnp
@@ -149,6 +148,9 @@ class DiTModel(GenerativeModel):
 
         Returns:
             Denoised sample [batch, height, width, channels]
+
+        Raises:
+            TypeError: If ``rngs`` is None when ``t[0] > 0``.
         """
         cfg_scale_value = self.cfg_scale if cfg_scale is None else cfg_scale
 
@@ -207,7 +209,9 @@ class DiTModel(GenerativeModel):
 
         # Add noise for non-final steps
         if t[0] > 0:
-            key = stream_key(cast(nnx.Rngs, rngs), self.rng_collection)
+            if rngs is None:
+                raise TypeError("sample_step requires call-time rngs when t > 0")
+            key = stream_key(rngs, self.rng_collection)
 
             noise = jax.random.normal(key, x_t.shape)
 

@@ -1,6 +1,6 @@
 # Writing and Registering a Loss Extension
 
-> Ran in 4.9 s on 1 cpu (python 3.12.14, jax 0.11.1, substrax 0.1.45, avitai-artifex 0.1.22), from [`examples/generative_models/extensions/custom_loss_extension.py`](https://github.com/avitai/artifex/blob/main/examples/generative_models/extensions/custom_loss_extension.py) ([notebook](https://github.com/avitai/artifex/blob/main/examples/generative_models/extensions/custom_loss_extension.ipynb)). Run it from the repository root:
+> Ran in 4.8 s on 1 cpu (python 3.12.14, jax 0.12.1, substrax 0.1.53, avitai-artifex 0.1.27), from [`examples/generative_models/extensions/custom_loss_extension.py`](https://github.com/avitai/artifex/blob/main/examples/generative_models/extensions/custom_loss_extension.py) ([notebook](https://github.com/avitai/artifex/blob/main/examples/generative_models/extensions/custom_loss_extension.ipynb)). Run it from the repository root:
 
 ```bash
 source ./activate.sh
@@ -48,6 +48,9 @@ from artifex.generative_models.extensions.registry import get_extensions_registr
 from artifex.generative_models.factory import create_model_with_extensions
 from artifex.generative_models.training.trainers import VAETrainer, VAETrainingConfig
 ```
+
+    An NVIDIA GPU may be present on this machine, but a CUDA-enabled jaxlib is not installed. Falling back to cpu.
+
 
 ## Core Concepts
 
@@ -233,9 +236,9 @@ if __name__ == "__main__":
 ```
 
     roughness of the data:              0.02195
-    roughness without the extension:    0.00484
-    roughness with the extension:       0.00162
-    weighted term in the last metrics:  0.08070
+    roughness without the extension:    0.00488
+    roughness with the extension:       0.00160
+    weighted term in the last metrics:  0.08150
 
 
 ## Troubleshooting
@@ -264,4 +267,4 @@ factory does this.
 - Raise the weight and watch the reconstructions flatten.
 - Penalise second differences, so that straight slopes cost nothing.
 
-<!-- substrax-notebooks: {"page": {"body": "0b7d10a4b84053f8e4b99283b593df80ca5ca4e84a61132301e863c1ce029617", "figures": {}, "record": "b1dff74d7a77876e29aeb97b88968b36bc7f186a563b573232bd0a7735fce7ab"}, "provenance": {"device": "1 cpu", "outputs": [[], [], [], [], [], ["text"]], "seconds": 4.9, "sha256": "cdeb218edf3d738c4cae9a0cd1404b1a07a65526bd5b42778bad1623636b06e5", "source": "examples/generative_models/extensions/custom_loss_extension.py", "versions": {"avitai-artifex": "0.1.22", "jax": "0.11.1", "python": "3.12.14", "substrax": "0.1.45"}}} -->
+<!-- substrax-notebooks: {"page": {"body": "d3d8bf262f57e7c9ad330386595613ccc81b65090740dfd56f60bdcd7e6f2bcc", "figures": {}, "record": "5b5c46343915106ca11fd5ae5d8c36ee725c4a00ea88eedb1aa11ada0965e327"}, "provenance": {"device": "1 cpu", "outputs": [[], [], [], [], [], ["text"]], "seconds": 4.8, "sha256": "0e07e69e1ffd1ba7602d228d318e49bd057de1dc42b2e8a324df2ed084835afb", "source": "examples/generative_models/extensions/custom_loss_extension.py", "versions": {"avitai-artifex": "0.1.27", "jax": "0.12.1", "python": "3.12.14", "substrax": "0.1.53"}}} -->

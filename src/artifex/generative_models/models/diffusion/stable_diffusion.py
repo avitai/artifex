@@ -8,7 +8,7 @@ This module implements Stable Diffusion using proper components:
 The design follows HuggingFace Diffusers' UNet2DConditionModel patterns.
 """
 
-from typing import Any, cast
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -214,25 +214,21 @@ class StableDiffusionModel(nnx.Module):
         self,
         x: jax.Array,
         t: jax.Array,
-        noise: jax.Array | None = None,
-        *,
-        rngs: nnx.Rngs | None = None,
+        noise: jax.Array,
     ) -> tuple[jax.Array, jax.Array]:
         """Add noise to samples according to diffusion schedule.
+
+        Follows HuggingFace diffusers' ``DDPMScheduler.add_noise`` split: the caller
+        draws ``noise`` and ``forward_diffusion`` applies the schedule coefficients.
 
         Args:
             x: Clean samples
             t: Timestep indices
-            noise: Optional pre-generated noise
-            rngs: Call-time random number generators (required when ``noise`` is None)
+            noise: Pre-generated Gaussian noise matching ``x.shape``
 
         Returns:
             Tuple of (noisy_samples, noise)
         """
-        if noise is None:
-            noise_key = stream_key(cast(nnx.Rngs, rngs), "noise")
-            noise = jax.random.normal(noise_key, x.shape)
-
         # Get schedule values
         sqrt_alpha = expand_dims_to_match(self.sqrt_alphas_cumprod[t], x.ndim)
         sqrt_one_minus_alpha = expand_dims_to_match(self.sqrt_one_minus_alphas_cumprod[t], x.ndim)

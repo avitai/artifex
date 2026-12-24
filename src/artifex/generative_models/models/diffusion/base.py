@@ -327,25 +327,21 @@ class DiffusionModel(GenerativeModel):
         self,
         x_start: jax.Array,
         t: jax.Array,
-        noise: jax.Array | None = None,
-        *,
-        rngs: nnx.Rngs | None = None,
+        noise: jax.Array,
     ) -> jax.Array:
         """Sample from the forward diffusion process q(x_t | x_0).
+
+        Follows HuggingFace diffusers' ``DDPMScheduler.add_noise`` split: the caller
+        draws ``noise`` and ``q_sample`` applies the schedule coefficients.
 
         Args:
             x_start: Starting clean data (x_0)
             t: Timesteps
-            noise: Optional pre-generated noise
-            rngs: Call-time random number generators (required when ``noise`` is None)
+            noise: Pre-generated Gaussian noise matching ``x_start.shape``
 
         Returns:
             Noisy samples x_t
         """
-        if noise is None:
-            noise_key = stream_key(cast(nnx.Rngs, rngs), "noise")
-            noise = jax.random.normal(noise_key, x_start.shape)
-
         # Get the appropriate amount of noise for timesteps t
         sqrt_alphas_cumprod_t = self._extract_into_tensor(
             self.sqrt_alphas_cumprod, t, x_start.shape

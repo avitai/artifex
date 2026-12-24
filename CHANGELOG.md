@@ -45,7 +45,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `**kwargs` from `VAE.generate`, `ConditionalVAE.{sample,generate}`,
   `NormalizingFlow.{sample,generate}`, `Glow.{sample,generate}`, `RealNVP.generate`,
   `ConditionalNormalizingFlow.generate`, `BaseAudioModel.generate`, and
-  `WaveNetAudioModel.generate`. Updated all NNX conformance cases, tests, docs, and examples.
+  `WaveNetAudioModel.generate`. `DiffusionModel.q_sample` and
+  `StableDiffusionModel.forward_diffusion` now require an explicit `noise` array (matching
+  diffusers `DDPMScheduler.add_noise`) instead of drawing noise internally; `DDPMModel._ddim_step`
+  and `DiTModel.sample_step` validate call-time `rngs` explicitly without `cast`. Updated all NNX
+  conformance cases, tests, docs, and examples.
 
 ### Changed
 

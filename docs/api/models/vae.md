@@ -17,15 +17,14 @@ The base VAE now uses the typed config surface rather than raw constructor parts
 - `VAE(config: VAEConfig, *, rngs: nnx.Rngs, precision=None)`
 - `encode(x)`
 - `decode(z)`
-- `reparameterize(mean, log_var)`
-- `__call__(x)`
+- `reparameterize(mean, log_var, *, rngs)`
+- `__call__(x, *, rngs=None)`
 - `loss_fn(batch, model_outputs, *, beta=None, reconstruction_loss_fn=None)`
-- `sample(n_samples=1, *, temperature=1.0)`
+- `sample(n_samples=1, *, rngs, temperature=1.0)`
 
-The module uses stored RNG state on the instance, so these base methods no longer
-teach call-time RNG arguments. The config owns encoder and decoder structure;
-do not construct the base VAE by passing raw encoder, decoder, and latent-dim
-objects directly.
+Stochastic VAE methods take call-time `rngs: nnx.Rngs` instead of storing RNG state on the
+instance. The config owns encoder and decoder structure; do not construct the base VAE by passing
+raw encoder, decoder, and latent-dim objects directly.
 
 ## Live Top-Level Exports
 
@@ -62,6 +61,6 @@ config = VAEConfig(
 x = jnp.zeros((4, 28, 28, 1))
 
 model = VAE(config=config, rngs=nnx.Rngs(0))
-outputs = model(x)
+outputs = model(x, rngs=nnx.Rngs(1))
 losses = model.loss_fn({'x': x}, outputs)
 ```

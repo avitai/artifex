@@ -4,6 +4,8 @@ This module provides complete tests for the StableDiffusionModel,
 which uses proper components: UNet2DCondition, CLIPTextEncoder, SpatialEncoder/Decoder.
 """
 
+import inspect
+
 import jax
 import jax.numpy as jnp
 import pytest
@@ -436,8 +438,9 @@ class TestStableDiffusionForwardDiffusion:
 
         x = jnp.ones((2, 32, 32, 3))
         t = jnp.array([10, 20])
+        noise_in = jax.random.normal(base_rngs.noise(), x.shape)
 
-        noisy, noise = model.forward_diffusion(x, t, rngs=base_rngs)
+        noisy, noise = model.forward_diffusion(x, t, noise_in)
 
         assert noisy.shape == x.shape
         assert noise.shape == x.shape
@@ -448,8 +451,9 @@ class TestStableDiffusionForwardDiffusion:
 
         x = jax.random.normal(jax.random.key(60), (2, 32, 32, 3))
         t = jnp.array([25, 25])
+        noise_in = jax.random.normal(base_rngs.noise(), x.shape)
 
-        noisy, noise = model.forward_diffusion(x, t, rngs=base_rngs)
+        noisy, noise = model.forward_diffusion(x, t, noise_in)
 
         assert jnp.all(jnp.isfinite(noisy))
         assert jnp.all(jnp.isfinite(noise))
@@ -498,6 +502,17 @@ class TestStableDiffusionForwardDiffusion:
         diff_low = jnp.mean(jnp.abs(noisy_low - x))
         diff_high = jnp.mean(jnp.abs(noisy_high - x))
         assert diff_high > diff_low
+
+    def test_forward_diffusion_requires_noise(self, sd_config, base_rngs):
+        """Calling forward_diffusion without explicit noise fails at the call signature."""
+        model = StableDiffusionModel(sd_config, rngs=base_rngs)
+        params = inspect.signature(model.forward_diffusion).parameters
+        assert params["noise"].default is inspect.Parameter.empty
+        assert "rngs" not in params
+        x = jnp.ones((2, 32, 32, 3))
+        t = jnp.array([10, 20])
+        with pytest.raises(TypeError, match=r"missing 1 required positional argument: 'noise'"):
+            model.forward_diffusion(x, t)  # type: ignore[call-arg]
 
 
 class TestStableDiffusionTrainStep:
