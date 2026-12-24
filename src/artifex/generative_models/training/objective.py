@@ -167,16 +167,13 @@ def evaluate_objective(
 
 
 def objective_state(loss_fn: Callable[..., Any]) -> nnx.State:
-    """Return the mutable ``nnx.Variable`` state the objective holds.
-
-    Only ``nnx.Variable`` leaves are returned; immutable ``jax.Array`` data attributes
-    are excluded (see ``require_separate_state``).
+    """Return the state the objective holds, which no model holds (see ``require_separate_state``).
 
     Args:
         loss_fn: The objective.
 
     Returns:
-        The ``nnx.Variable`` state, empty for a plain function or a module with no Variables.
+        The state, empty for a plain function or a module that holds none.
     """
     objective = objective_module(loss_fn)
-    return nnx.State({}) if objective is None else nnx.state(objective, nnx.Variable)
+    return nnx.State({}) if objective is None else nnx.state(objective)

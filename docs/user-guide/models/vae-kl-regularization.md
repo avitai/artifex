@@ -105,7 +105,12 @@ def report(name, model):
 import tempfile
 from jax.experimental.compilation_cache import compilation_cache
 
+_prev_cache_dir = jax.config.jax_compilation_cache_dir
+_prev_min_secs = jax.config.jax_persistent_cache_min_compile_time_secs
+_prev_min_bytes = jax.config.jax_persistent_cache_min_entry_size_bytes
+
 with tempfile.TemporaryDirectory(prefix="artifex-vae-cache-") as cache_dir:
+    compilation_cache.reset_cache()
     jax.config.update("jax_compilation_cache_dir", cache_dir)
     jax.config.update("jax_persistent_cache_min_compile_time_secs", 0.0)
     jax.config.update("jax_persistent_cache_min_entry_size_bytes", -1)
@@ -113,7 +118,9 @@ with tempfile.TemporaryDirectory(prefix="artifex-vae-cache-") as cache_dir:
         for beta in (0.01, 0.1, 1.0, 4.0):
             report(f"beta {beta}", train_vae(VAETrainingConfig(beta=beta, kl_annealing="none")))
     finally:
-        jax.config.update("jax_compilation_cache_dir", None)
+        jax.config.update("jax_compilation_cache_dir", _prev_cache_dir)
+        jax.config.update("jax_persistent_cache_min_compile_time_secs", _prev_min_secs)
+        jax.config.update("jax_persistent_cache_min_entry_size_bytes", _prev_min_bytes)
         compilation_cache.reset_cache()
 ```
 

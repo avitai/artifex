@@ -375,12 +375,47 @@ class TestGenericTrainer:
         model = _extended(TinyVAE(rngs=nnx.Rngs(0)), {"learned": _learned()})
         state = _trainer(model, _vae().create_loss_fn()).checkpoint_state()
         assert len(jax.tree.leaves(state["model"])) == len(_leaves(model))
-        assert "extensions" not in state
+        assert set(state["extensions"]) == {"objective"}
+        assert set(state["extensions"]["objective"]["trainer"]) == {
+            "_beta",
+            "_cyclical_period",
+            "_kl_warmup_steps",
+        }
 
     def test_an_extension_cannot_take_the_objective_entry(self) -> None:
         model, objective = TinyVAE(rngs=nnx.Rngs(0)), _vae().create_loss_fn()
         with pytest.raises(ValueError, match="objective"):
             _trainer(model, objective, extensions={"objective": _counting()})
+
+    def test_plain_array_objective_state_survives_checkpoint_save_and_restore(
+        self, tmp_path
+    ) -> None:
+        """An objective holding a plain-array running average keeps its value across restore."""
+
+        class RunningAverageObjective(nnx.Module):
+            def __init__(self) -> None:
+                self.avg = jnp.zeros((), dtype=jnp.float32)
+
+            def __call__(self, model, batch, rng, step):
+                del rng, step
+                outputs = model(batch["image"])
+                loss = jnp.mean((outputs["reconstructed"] - batch["image"]) ** 2)
+                self.avg = 0.5 * self.avg + 0.5 * loss
+                return loss, {"avg": self.avg}
+
+        batch = {"image": IMAGES[:4]}
+        model, objective = TinyVAE(rngs=nnx.Rngs(0)), RunningAverageObjective()
+        trainer = _trainer(model, objective, workdir=str(tmp_path))
+        for _ in range(3):
+            trainer.train_step(batch)
+        saved_avg = float(objective.avg)
+        assert saved_avg > 0.0
+        trainer.save_checkpoint()
+
+        resumed_model, resumed_objective = TinyVAE(rngs=nnx.Rngs(0)), RunningAverageObjective()
+        resumed = _trainer(resumed_model, resumed_objective, workdir=str(tmp_path))
+        resumed.load_checkpoint()
+        assert float(resumed_objective.avg) == saved_avg
 
 
 def _separate_steps(model: nnx.Module, loss_fn: Callable) -> None:
