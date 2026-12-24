@@ -13,9 +13,16 @@ import jax
 import jax.numpy as jnp
 import pytest
 from flax import nnx
+from flax.nnx.nn.attention import dot_product_attention_weights
+from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
+import artifex.generative_models.core.layers as layers_pkg
+from artifex.generative_models.core.layers import (
+    causal as causal_mod,
+    transformers as transformers_mod,
+)
+from artifex.generative_models.core.layers.flash_attention import flash_dot_product_attention
 from artifex.generative_models.core.layers.transformers import (
-    create_attention_mask,
     create_transformer,
     FeedForwardNetwork,
     TransformerDecoder,
@@ -159,116 +166,111 @@ class TestFeedForwardNetwork:
             FeedForwardNetwork(in_features=4, dropout_rate=0.1)
 
 
-class TestCreateAttentionMask:
-    """Tests for the create_attention_mask function."""
+class TestBooleanAttentionMasks:
+    """Tests for Flax NNX boolean attention masks and removal of additive duplicates (#170)."""
 
-    def test_2d_mask_encoder(self):
-        """Test creating attention mask from 2D input for encoder."""
-        # Create a 2D mask [batch, length]
-        batch_size = 2
-        seq_length = 3
-        num_heads = 4
+    def test_duplicate_additive_mask_helpers_are_removed(self) -> None:
+        """Duplicate mask helpers are removed from core.layers in favor of flax.nnx."""
+        for name in ("create_causal_mask", "create_attention_mask", "apply_causal_mask"):
+            assert not hasattr(causal_mod, name)
+            assert not hasattr(layers_pkg, name)
+        assert not hasattr(transformers_mod, "create_attention_mask")
+        assert hasattr(causal_mod, "shift_right")
 
-        # Test with a mask where all positions are valid (1)
-        mask = jnp.ones((batch_size, seq_length))
-        attention_mask = create_attention_mask(mask, num_heads, is_decoder=False)
+    @pytest.mark.parametrize("dtype", [jnp.float16, jnp.bfloat16, jnp.float32])
+    def test_combined_causal_and_padding_boolean_mask_matches_nnx_in_float16(
+        self, dtype: jnp.dtype
+    ) -> None:
+        """Combined causal + padding boolean masks stay finite on all-masked rows and match nnx."""
+        batch, seq_len, num_heads, head_dim = 2, 4, 2, 8
+        q = jax.random.normal(jax.random.key(0), (batch, seq_len, num_heads, head_dim), dtype=dtype)
+        k = jax.random.normal(jax.random.key(1), (batch, seq_len, num_heads, head_dim), dtype=dtype)
+        v = jax.random.normal(jax.random.key(2), (batch, seq_len, num_heads, head_dim), dtype=dtype)
+        # Row 0 has 2 valid tokens + 2 padded; row 1 is fully masked (every query row all-False).
+        valid = jnp.array([[True, True, False, False], [False, False, False, False]])
 
-        # Expected shape: [batch, num_heads, seq_length, seq_length]
-        expected_shape = (batch_size, num_heads, seq_length, seq_length)
-        assert attention_mask.shape == expected_shape
-
-        # All values should be 1 (no masking) since input was all ones
-        assert jnp.all(attention_mask == 1.0)
-
-        # Test with a mask where some positions are masked (0)
-        mask = jnp.array([[1, 1, 0], [1, 0, 0]])
-        attention_mask = create_attention_mask(mask, num_heads, is_decoder=False)
-
-        # Check specific positions for symmetric encoder mask
-        # First batch: positions involving index 2 should be 0
-        assert jnp.all(attention_mask[0, :, 0, 2] == 0)
-        assert jnp.all(attention_mask[0, :, 1, 2] == 0)
-        assert jnp.all(attention_mask[0, :, 2, 0] == 0)
-        assert jnp.all(attention_mask[0, :, 2, 1] == 0)
-        assert jnp.all(attention_mask[0, :, 2, 2] == 0)
-
-        # Valid positions should be 1
-        assert jnp.all(attention_mask[0, :, 0, 0] == 1)
-        assert jnp.all(attention_mask[0, :, 0, 1] == 1)
-        assert jnp.all(attention_mask[0, :, 1, 0] == 1)
-        assert jnp.all(attention_mask[0, :, 1, 1] == 1)
-
-    def test_2d_mask_decoder_causal(self):
-        """Test creating attention mask from 2D input for decoder (causal)."""
-        batch_size = 2
-        seq_length = 3
-        num_heads = 4
-
-        # Test with a mask where all positions are valid (1)
-        mask = jnp.ones((batch_size, seq_length))
-        attention_mask = create_attention_mask(mask, num_heads, is_decoder=True)
-
-        # Expected shape: [batch, num_heads, seq_length, seq_length]
-        expected_shape = (batch_size, num_heads, seq_length, seq_length)
-        assert attention_mask.shape == expected_shape
-
-        # Check causal pattern (upper triangular should be 0)
-        # For position (i,j), if j > i, attention_mask should be 0
-        for i in range(seq_length):
-            for j in range(seq_length):
-                if j > i:
-                    assert jnp.all(attention_mask[:, :, i, j] == 0)
-                else:
-                    assert jnp.all(attention_mask[:, :, i, j] == 1)
-
-    def test_3d_mask_cross_attention(self):
-        """Test creating attention mask from 3D input (cross-attention)."""
-        batch_size = 2
-        query_len = 3
-        key_len = 4
-        num_heads = 4
-
-        # Create a 3D mask [batch, query_len, key_len]
-        mask = jnp.ones((batch_size, query_len, key_len))
-        attention_mask = create_attention_mask(mask, num_heads)
-
-        # Expected shape: [batch, num_heads, query_len, key_len]
-        expected_shape = (batch_size, num_heads, query_len, key_len)
-        assert attention_mask.shape == expected_shape
-
-        # All values should be 1 (no masking) since input was all ones
-        assert jnp.all(attention_mask == 1.0)
-
-        # Test with partial masking
-        mask = jnp.array(
-            [
-                [[1, 1, 0, 0], [1, 0, 0, 0], [0, 0, 0, 0]],  # First batch
-                [[1, 1, 1, 0], [1, 1, 0, 0], [1, 0, 0, 0]],  # Second batch
-            ]
+        causal = nnx.make_causal_mask(valid, dtype=jnp.bool_)
+        padding = nnx.make_attention_mask(
+            valid, valid, pairwise_fn=jnp.logical_and, dtype=jnp.bool_
         )
-        attention_mask = create_attention_mask(mask, num_heads)
+        combined = nnx.combine_masks(causal, padding, dtype=jnp.bool_)
+        assert combined is not None
+        assert combined.dtype == jnp.bool_
+        assert combined.shape == (batch, 1, seq_len, seq_len)
 
-        # Check that masking is preserved
-        assert jnp.all(attention_mask[0, :, 0, 2] == 0)
-        assert jnp.all(attention_mask[0, :, 0, 3] == 0)
-        assert jnp.all(attention_mask[0, :, 0, 0] == 1)
-        assert jnp.all(attention_mask[0, :, 0, 1] == 1)
+        with jax.debug_nans(True), jax.debug_infs(True):
+            out = jax.jit(lambda qq, kk, vv, m: flash_dot_product_attention(qq, kk, vv, mask=m))(
+                q, k, v, combined
+            )
+            ref = nnx.dot_product_attention(q, k, v, mask=combined)
+            assert bool(jnp.all(jnp.isfinite(out)))
+            assert bool(jnp.all(jnp.isfinite(ref)))
 
-    def test_head_broadcasting(self):
-        """Test that masks are properly broadcast to all attention heads."""
-        batch_size = 1
-        seq_length = 2
-        num_heads = 8
+            # Masked attention weights are identically 0.0 on unmasked query rows.
+            weights = dot_product_attention_weights(q, k, mask=combined)
+            assert bool(jnp.all(jnp.isfinite(weights)))
+            assert float(jnp.max(jnp.abs(weights[0, :, 0, 1:]))) == 0.0
+            assert float(jnp.max(jnp.abs(weights[0, :, 1, 2:]))) == 0.0
 
-        mask = jnp.array([[1, 0]])  # Simple 2D mask
-        attention_mask = create_attention_mask(mask, num_heads, is_decoder=False)
+            # Unmasked query rows match nnx.dot_product_attention within problem-conditioned error.
+            with jax.enable_x64(True):
 
-        # Should have correct shape
-        assert attention_mask.shape == (batch_size, num_heads, seq_length, seq_length)
+                def _unmasked_ref(qq: jax.Array, kk: jax.Array, vv: jax.Array) -> jax.Array:
+                    return nnx.dot_product_attention(qq, kk, vv, mask=combined)[0, :2]
 
-        # All heads should have identical masks
-        for h in range(num_heads):
-            assert jnp.array_equal(attention_mask[0, h], attention_mask[0, 0])
+                kappa = float(
+                    mixed_condition_number(
+                        _unmasked_ref,
+                        q.astype(jnp.float64),
+                        k.astype(jnp.float64),
+                        v.astype(jnp.float64),
+                    )
+                )
+                ref64 = ref[0, :2].astype(jnp.float64)
+            assert_forward_error(
+                out[0, :2],
+                ref64,
+                condition=max(kappa, 1.0),
+                what=f"boolean causal+padding attention ({dtype})",
+            )
+
+            # Compose cleanly under vmap and grad.
+            def _single_loss(
+                qq: jax.Array, kk: jax.Array, vv: jax.Array, m: jax.Array
+            ) -> jax.Array:
+                return jnp.sum(
+                    flash_dot_product_attention(qq[None], kk[None], vv[None], mask=m[None])
+                )
+
+            grads = jax.jit(jax.vmap(jax.grad(_single_loss, argnums=(0, 1, 2))))(q, k, v, combined)
+            assert all(bool(jnp.all(jnp.isfinite(g))) for g in grads)
+
+    def test_transformer_blocks_accept_2d_and_3d_masks_under_jit_and_grad(self) -> None:
+        """Encoder and decoder blocks normalize 2D/3D masks via flax.nnx boolean masks."""
+        rngs = nnx.Rngs(0)
+        enc = TransformerEncoderBlock(hidden_dim=16, num_heads=4, rngs=rngs)
+        dec = TransformerDecoderBlock(hidden_dim=16, num_heads=4, rngs=rngs)
+        x = jax.random.normal(jax.random.key(3), (2, 4, 16))
+        memory = jax.random.normal(jax.random.key(4), (2, 5, 16))
+        pad_2d = jnp.array([[1, 1, 0, 0], [0, 0, 0, 0]], dtype=jnp.int32)
+        cross_3d = jnp.ones((2, 4, 5), dtype=jnp.bool_).at[0, :, 3:].set(False)
+
+        with jax.debug_nans(True), jax.debug_infs(True):
+            enc_loss, enc_grads = nnx.jit(
+                nnx.value_and_grad(lambda m, inp, msk: jnp.sum(m(inp, mask=msk)))
+            )(enc, x, pad_2d)
+            assert bool(jnp.isfinite(enc_loss))
+            assert all(bool(jnp.all(jnp.isfinite(g))) for g in jax.tree.leaves(enc_grads))
+
+            dec_loss, dec_grads = nnx.jit(
+                nnx.value_and_grad(
+                    lambda m, inp, mem, sm, cm: jnp.sum(
+                        m(inp, mem, self_attention_mask=sm, cross_attention_mask=cm)
+                    )
+                )
+            )(dec, x, memory, pad_2d, cross_3d)
+            assert bool(jnp.isfinite(dec_loss))
+            assert all(bool(jnp.all(jnp.isfinite(g))) for g in jax.tree.leaves(dec_grads))
 
 
 class TestTransformerEncoderBlock:

@@ -5,14 +5,14 @@ resolves, and autoregressive decoding requires `init_cache(...)` to be called
 once before the first `decode=True` pass.
 """
 
-import logging
 from collections.abc import Callable
-from typing import Literal
+from typing import cast, Literal
 
 import jax
 import jax.numpy as jnp
 from flax import nnx
 from jax.typing import DTypeLike
+from substrax.math import as_bool_mask
 
 from artifex.generative_models.core.layers._utils import get_activation_function
 from artifex.generative_models.core.layers.flash_attention import flash_dot_product_attention
@@ -96,8 +96,7 @@ def _apply_positional_encoding(
     return pos_encoding(x, rngs=rngs)
 
 
-# Configure logger
-logger = logging.getLogger(__name__)
+# Helper for normalizing attention masks onto flax.nnx boolean masks
 
 
 class FeedForwardNetwork(nnx.Module):
@@ -222,50 +221,43 @@ def attention_dropout_rngs(
     return rngs if attention.dropout_rate > 0 else None
 
 
-def create_attention_mask(
+def _prepare_boolean_attention_mask(
     mask: jax.Array,
-    num_heads: int,
+    *,
     is_decoder: bool = False,
 ) -> jax.Array:
-    """Create proper attention mask for multi-head attention.
+    """Normalize a 2D, 3D, or 4D attention mask into a boolean ``[batch, heads_or_1, q, k]`` mask.
+
+    Uses ``flax.nnx.make_attention_mask``, ``flax.nnx.make_causal_mask``, and
+    ``flax.nnx.combine_masks`` with ``dtype=jnp.bool_`` so masking floors are applied once
+    inside attention without additive ``finfo.min + finfo.min`` overflow and without
+    materializing redundant per-head copies.
 
     Args:
-        mask: Input mask of shape [batch, length] or [batch, query_len, key_len].
-        num_heads: Number of attention heads.
-        is_decoder: Whether the mask is for a decoder (causal).
+        mask: Input mask of shape ``[batch, length]``, ``[batch, q_len, k_len]``, or
+            ``[batch, heads_or_1, q_len, k_len]``.
+        is_decoder: When ``True`` and ``mask`` is 2D, combine key padding with a causal mask.
 
     Returns:
-        Attention mask of shape [batch, num_heads, query_len, key_len].
+        Boolean attention mask broadcastable to ``[batch, num_heads, q_len, k_len]``.
+
+    Raises:
+        ValueError: If ``mask.ndim`` is not 2, 3, or 4.
     """
-    # Handle 2D mask [batch, length]
-    if mask.ndim == 2:
-        batch_size, seq_length = mask.shape
-
-        # For encoder: Create symmetric mask [batch, 1, length, length]
-        # For decoder: Create causal mask [batch, 1, length, length]
+    valid = as_bool_mask(mask)
+    if valid.ndim == 2:
         if is_decoder:
-            # Create causal mask
-            causal_mask = jnp.tril(jnp.ones((seq_length, seq_length)))
-            # Combine with padding mask
-            mask = mask[:, None, None, :] * causal_mask[None, None, :, :]
-        else:
-            # Create symmetric mask for encoder
-            mask = mask[:, None, None, :] * mask[:, None, :, None]
-
-    # Handle 3D mask [batch, query_len, key_len]
-    elif mask.ndim == 3:
-        # Add head dimension
-        mask = mask[:, None, :, :]
-
-    # Make sure we have the right number of heads
-    if mask.shape[1] == 1:
-        # Broadcast to all heads
-        batch, _, query_len, key_len = mask.shape
-        mask = jnp.broadcast_to(mask, (batch, num_heads, query_len, key_len))
-    elif mask.shape[1] != num_heads:
-        logger.warning(f"Mask shape {mask.shape} incompatible with {num_heads} attention heads")
-
-    return mask
+            causal_mask = nnx.make_causal_mask(valid, dtype=jnp.bool_)
+            key_mask = nnx.make_attention_mask(
+                jnp.ones_like(valid), valid, pairwise_fn=jnp.logical_and, dtype=jnp.bool_
+            )
+            return cast(jax.Array, nnx.combine_masks(causal_mask, key_mask, dtype=jnp.bool_))
+        return nnx.make_attention_mask(valid, valid, pairwise_fn=jnp.logical_and, dtype=jnp.bool_)
+    if valid.ndim == 3:
+        return valid[:, None, :, :]
+    if valid.ndim == 4:
+        return valid
+    raise ValueError(f"mask must have rank 2, 3, or 4, got shape {valid.shape}")
 
 
 class TransformerEncoderBlock(nnx.Module):
@@ -388,7 +380,7 @@ class TransformerEncoderBlock(nnx.Module):
         """
         # Process mask if provided
         if mask is not None:
-            mask = create_attention_mask(mask, self.num_heads, is_decoder=False)
+            mask = _prepare_boolean_attention_mask(mask, is_decoder=False)
 
         # Self-attention with pre-normalization
         residual = x
@@ -568,13 +560,13 @@ class TransformerDecoderBlock(nnx.Module):
         """
         # Process masks if provided
         if self_attention_mask is not None:
-            self_attention_mask = create_attention_mask(
-                self_attention_mask, self.num_heads, is_decoder=True
+            self_attention_mask = _prepare_boolean_attention_mask(
+                self_attention_mask, is_decoder=True
             )
 
         if cross_attention_mask is not None:
-            cross_attention_mask = create_attention_mask(
-                cross_attention_mask, self.num_heads, is_decoder=False
+            cross_attention_mask = _prepare_boolean_attention_mask(
+                cross_attention_mask, is_decoder=False
             )
 
         # Self-attention with pre-normalization

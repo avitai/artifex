@@ -11,7 +11,6 @@ from substrax.math import as_bool_mask
 
 from artifex.generative_models.core.configuration import TransformerConfig
 from artifex.generative_models.core.layers import (
-    create_causal_mask,
     LearnedPositionalEncoding,
     SinusoidalPositionalEncoding,
     TransformerEncoderBlock,
@@ -145,9 +144,6 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
             rngs=rngs,
         )
 
-        # Create causal mask
-        self.causal_mask = create_causal_mask(config.sequence_length)
-
     def __call__(
         self,
         x: jax.Array,
@@ -179,17 +175,23 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         if self.dropout_rate > 0:
             embeddings = self.dropout(embeddings, rngs=rngs)
 
-        # Create attention mask for current sequence length
+        # Create boolean causal mask for current sequence length via flax.nnx
         seq_len = x.shape[1]
-        attention_mask = self.causal_mask[:seq_len, :seq_len]
-
-        # Expand mask for batch and heads: [1, 1, seq_len, seq_len]
-        attention_mask = attention_mask[None, None, :, :]
+        attention_mask = nnx.make_causal_mask(
+            jnp.ones((1, seq_len), dtype=jnp.bool_), dtype=jnp.bool_
+        )
         if mask is not None:
             # Without its own token, a padded position at the start would have nothing to
             # attend to, and the softmax of an empty set spreads over every later token.
-            own_token = jnp.eye(seq_len, dtype=jnp.bool_)
-            attention_mask = attention_mask & (as_bool_mask(mask)[:, None, None, :] | own_token)
+            valid = as_bool_mask(mask)
+            key_mask = nnx.make_attention_mask(
+                jnp.ones_like(valid), valid, pairwise_fn=jnp.logical_and, dtype=jnp.bool_
+            )
+            own_token = jnp.eye(seq_len, dtype=jnp.bool_)[None, None, :, :]
+            attention_mask = cast(
+                jax.Array,
+                nnx.combine_masks(attention_mask, key_mask | own_token, dtype=jnp.bool_),
+            )
 
         # Pass through transformer layers
         hidden_states = embeddings

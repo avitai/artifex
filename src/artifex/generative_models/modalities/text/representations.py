@@ -76,15 +76,15 @@ class TextProcessor(nnx.Module):
         }
 
     def create_causal_mask(self, seq_len: int) -> jax.Array:
-        """Create causal attention mask.
+        """Create boolean causal attention mask via ``flax.nnx.make_causal_mask``.
 
         Args:
-            seq_len: Sequence length
+            seq_len: Sequence length.
 
         Returns:
-            Causal mask [seq_len, seq_len]
+            Boolean causal mask ``[seq_len, seq_len]`` where ``True`` allows attention.
         """
-        return jnp.tril(jnp.ones((seq_len, seq_len)))
+        return nnx.make_causal_mask(jnp.ones((1, seq_len), dtype=jnp.bool_), dtype=jnp.bool_)[0, 0]
 
     def truncate_sequences(
         self,

@@ -6,30 +6,12 @@
 
 ## Overview
 
-Causal utilities for autoregressive models.
+Causal sequence utilities for autoregressive models.
 
-This module provides utility functions commonly used in autoregressive models,
-particularly for creating causal masks and shifting sequences.
+For causal and padding attention masks, use `flax.nnx.make_causal_mask`,
+`flax.nnx.make_attention_mask`, and `flax.nnx.combine_masks` with `dtype=jnp.bool_`.
 
 ## Functions
-
-### apply_causal_mask
-
-```python
-def apply_causal_mask()
-```
-
-### create_attention_mask
-
-```python
-def create_attention_mask()
-```
-
-### create_causal_mask
-
-```python
-def create_causal_mask()
-```
 
 ### shift_right
 
@@ -40,5 +22,5 @@ def shift_right()
 ## Module Statistics
 
 - **Classes:** 0
-- **Functions:** 4
+- **Functions:** 1
 - **Imports:** 2

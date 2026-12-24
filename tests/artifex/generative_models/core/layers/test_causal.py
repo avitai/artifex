@@ -1,4 +1,4 @@
-"""Tests for dtype-safe mask floors across causal, NLP, CLIP, and flow trainer (#162)."""
+"""Tests for dtype-safe mask floors across NLP, CLIP, and flow trainer (#162)."""
 
 from __future__ import annotations
 
@@ -9,41 +9,12 @@ from flax import nnx
 from substrax.testing.accuracy import assert_forward_error
 
 from artifex.generative_models.core.configuration import TextEmbeddingConfig
-from artifex.generative_models.core.layers.causal import (
-    apply_causal_mask,
-    create_attention_mask,
-)
 from artifex.generative_models.extensions.nlp.embeddings import TextEmbeddings
 from artifex.generative_models.models.diffusion.clip_text_encoder import CLIPTextEncoder
 from artifex.generative_models.training.trainers.flow_trainer import (
     FlowTrainer,
     FlowTrainingConfig,
 )
-
-
-@pytest.mark.parametrize("dtype", [jnp.float16, jnp.bfloat16, jnp.float32])
-def test_masked_attention_stays_finite_in_float16_on_all_masked_row(dtype: jnp.dtype) -> None:
-    """Default mask floors use jnp.finfo(dtype).min with zero -inf overflow across dtypes."""
-    with jax.numpy_dtype_promotion("strict"), jax.debug_nans(True), jax.debug_infs(True):
-        mask = create_attention_mask(4, 4, causal=True, dtype=dtype)
-        assert mask.dtype == dtype
-        assert bool(jnp.all(jnp.isfinite(mask)))
-        assert float(mask[0, 1]) == float(jnp.finfo(dtype).min)
-
-        logits = jnp.ones((2, 4, 4), dtype=dtype)
-        masked_logits = jax.jit(apply_causal_mask)(logits)
-        assert masked_logits.dtype == dtype
-        assert bool(jnp.all(jnp.isfinite(masked_logits)))
-        probs = jax.nn.softmax(masked_logits, axis=-1)
-        assert bool(jnp.all(jnp.isfinite(probs)))
-        assert float(jnp.max(jnp.abs(probs[:, 0, 1:]))) == 0.0
-
-        # Grad and vmap compose cleanly under strict promotion and debug_nans.
-        grad_fn = jax.jit(
-            jax.vmap(jax.grad(lambda x: jnp.sum(jax.nn.softmax(apply_causal_mask(x), axis=-1))))
-        )
-        grads = grad_fn(logits)
-        assert bool(jnp.all(jnp.isfinite(grads)))
 
 
 @pytest.mark.parametrize("dtype", [jnp.float16, jnp.bfloat16, jnp.float32])

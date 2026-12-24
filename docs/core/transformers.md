@@ -137,12 +137,6 @@ def __init__()
 def __init__()
 ```
 
-### create_attention_mask
-
-```python
-def create_attention_mask()
-```
-
 ### create_transformer
 
 ```python
@@ -152,5 +146,5 @@ def create_transformer()
 ## Module Statistics
 
 - **Classes:** 5
-- **Functions:** 12
+- **Functions:** 11
 - **Imports:** 6
