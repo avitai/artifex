@@ -58,6 +58,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`nnx.make_causal_mask`, `nnx.make_attention_mask`, and `nnx.combine_masks` with
   `dtype=jnp.bool_`) (#170). Moved `TransformerEncoderBlock`, `TransformerDecoderBlock`, and
   `TransformerAutoregressiveModel` onto Flax NNX boolean masks.
+- `artifex.generative_models.core.distributions.discrete`: parameterized `Bernoulli` and
+  `Categorical` exclusively on unconstrained `logits = nnx.Param(...)` (replacing raw
+  `probs = nnx.Param(...)` so optimizer updates stay on the probability simplex and changing
+  the NNX parameter path from `probs` to `logits`), exposed `probs` as a computed property
+  (`jax.nn.sigmoid` / `jax.nn.softmax`), preserved exact `-inf` logits (`p = 0`) for
+  zero-probability `Categorical` classes without clamping, and refused concrete `Bernoulli`
+  boundary probabilities `<= 0` or `>= 1` at construction (#144).
 
 ### Changed
 
