@@ -33,7 +33,6 @@ class ActNormLayer(FlowLayer):
         # Identity transform at construction: bias = 0, logs = 0 -> y = x.
         self.logs = nnx.Param(jnp.zeros((1, 1, 1, num_channels)))
         self.bias = nnx.Param(jnp.zeros((1, 1, 1, num_channels)))
-        self.initialized = False
 
     def initialize_from_data(self, x: jax.Array, *, eps: float = 1e-6) -> None:
         """Initialize ``bias`` and ``logs`` in place so ``forward(x)`` has zero mean and unit std.
@@ -65,7 +64,6 @@ class ActNormLayer(FlowLayer):
         safe_std = jnp.maximum(std, jnp.asarray(eps, dtype=std.dtype))
         self.bias[...] = (-mean).astype(self.bias[...].dtype)
         self.logs[...] = (-jnp.log(safe_std)).astype(self.logs[...].dtype)
-        self.initialized = True
 
     def forward(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
         """Forward transformation without mutating module state.
@@ -318,11 +316,15 @@ class AffineCouplingLayer(FlowLayer):
             )
             current_channels = h_dim
         self.nn_layers = nnx.List(layers)
+        # Kingma & Dhariwal (2018), section 3.3 ("Zero initialization"): zero-initializing
+        # the final convolution makes every coupling layer start as an exact identity.
         self.nn_output = nnx.Conv(
             in_features=current_channels,
             out_features=out_channels * 2,
             kernel_size=(3, 3),
             padding="SAME",
+            kernel_init=nnx.initializers.zeros_init(),
+            bias_init=nnx.initializers.zeros_init(),
             rngs=rngs,
         )
 

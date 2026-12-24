@@ -494,12 +494,13 @@ config = GlowConfig(
     blocks_per_scale=6,
 )
 
-# Create Glow model
+# Create Glow model and calibrate ActNorm from an initial batch
 rngs = nnx.Rngs(params=0, sample=1)
 model = Glow(config, rngs=rngs)
+images = jax.random.normal(rngs.sample(), (16, 32, 32, 3))
+model.initialize_from_data(images)
 
 # Training
-images = jax.random.normal(rngs.sample(), (16, 32, 32, 3))
 outputs = model(images, rngs=rngs)
 loss = -jnp.mean(outputs["log_prob"])
 
@@ -588,23 +589,24 @@ layer = ActNormLayer(
 ```python
 from artifex.generative_models.models.flow.glow import ActNormLayer
 
-# Create ActNorm layer
+# Create ActNorm layer (starts as exact identity with full (1, 1, 1, C) params)
 layer = ActNormLayer(num_channels=32, rngs=rngs)
 
-# Forward (initializes from data on first call)
+# Explicit pre-training data-dependent initialization (preserves GraphDef)
 x = jax.random.normal(rngs.sample(), (16, 8, 8, 32))
+layer.initialize_from_data(x)
 y, log_det = layer.forward(x, rngs=rngs)
 
-# After initialization, parameters are learned
-print(f"Scale: {layer.logs[...].shape}")  # (1, 1, 32)
-print(f"Bias: {layer.bias[...].shape}")   # (1, 1, 32)
+# Parameters have full (1, 1, 1, C) shape from construction
+print(f"Scale: {layer.logs[...].shape}")  # (1, 1, 1, 32)
+print(f"Bias: {layer.bias[...].shape}")   # (1, 1, 1, 32)
 ```
 
 **Features:**
 
-- Data-dependent initialization on first forward pass
-- Learnable per-channel scale and bias
-- Efficient Jacobian computation
+- Explicit data-dependent initialization via `initialize_from_data(x)` before training
+- Eager `(1, 1, 1, C)` learnable per-channel scale and bias parameters
+- Efficient Jacobian computation without forward-pass state mutation
 
 ---
 

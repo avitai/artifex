@@ -68,6 +68,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `substrax.control_flow.errors.error_if` (since `+-inf` logits produce `NaN` under weight
   decay such as `optax.adamw` and on Bernoulli entropy/KL gradients), and fixed batched
   `Categorical.mode` to take `argmax` along `axis=-1` (#144).
+- `artifex.generative_models.models.flow.glow`: initialized `ActNormLayer` parameters eagerly at
+  full `(1, 1, 1, C)` rank (previously `(1, 1, C)`, breaking earlier checkpoints), replaced
+  `AffineCouplingLayer`'s lazy dense subnetwork with an eagerly built convolutional subnetwork
+  whose output convolution is zero-initialized per Kingma & Dhariwal (2018, section 3.3)
+  (breaking earlier checkpoints), removed `ActNormLayer.initialized` and implicit first-call
+  initialization in favor of explicit pre-training `initialize_from_data(x)` on `ActNormLayer`,
+  `GlowBlock`, and `Glow`, rejected single-channel `GlowConfig.image_shape` at validation, and
+  turned all 12 Glow NNX conformance xfails into passing checks (#141).
 
 ### Added
 
@@ -79,12 +87,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `artifex.generative_models.models.flow.glow`: initialized `ActNormLayer` parameters eagerly at
-  full `(1, 1, 1, C)` rank and built `AffineCouplingLayer`'s convolutional subnetwork eagerly in
-  `__init__` (removing lazy first-call state mutation and `_build_network`), exposing explicit
-  pre-training data-dependent initialization via `initialize_from_data(x)` on `ActNormLayer`,
-  `GlowBlock`, and `Glow`, rejecting single-channel `GlowConfig.image_shape` at config validation,
-  and turning all 12 Glow NNX conformance xfails into passing checks.
 - `docs/user-guide/models`: moved the six-model KL weight and posterior collapse study from
   `vae-guide.md` to a standalone runnable companion page `vae-kl-regularization.md`, keeping all
   14-epoch training runs and outputs intact while bringing each page's fresh-interpreter runtime

@@ -591,12 +591,15 @@ tx = optax.chain(
 Batch normalization or ActNorm stabilizes intermediate representations:
 
 ```python
-# ActNorm: data-dependent initialization. The first forward pass sets the per-channel
-# bias to -mean and the log-scale to -log(std) of that batch, so it comes out with zero
-# mean and unit variance
+# ActNorm: explicit pre-training data-dependent initialization sets the per-channel
+# bias to -mean and log-scale to -log(std) of that batch so the output has zero
+# mean and unit standard deviation without mutating state during forward passes
 first_batch = x_logit  # [batch, height, width, channels]
 actnorm = ActNormLayer(num_channels=1, rngs=nnx.Rngs(0))
+actnorm.initialize_from_data(first_batch)
 y, log_det = actnorm.forward(first_batch)
+assert jnp.allclose(jnp.mean(y, axis=(0, 1, 2)), 0.0, atol=1e-5)
+assert jnp.allclose(jnp.std(y, axis=(0, 1, 2)), 1.0, atol=1e-5)
 # Then treat as learnable parameters (actnorm.bias, actnorm.logs are nnx.Param)
 ```
 

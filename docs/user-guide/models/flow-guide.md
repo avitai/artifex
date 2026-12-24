@@ -167,12 +167,16 @@ config = GlowConfig(
     blocks_per_scale=6,              # Sequential Glow blocks
 )
 
-# Create Glow model
+# Create Glow model and calibrate ActNorm from an initial training batch
 rngs = nnx.Rngs(params=0, sample=1)
 model = Glow(config, rngs=rngs)
+images = jax.random.normal(rngs.sample(), (16, 32, 32, 3)) * 2.5 + 1.0
+model.initialize_from_data(images)
+first_actnorm_out, _ = model.flow_layers[0].actnorm.forward(images)
+assert jnp.allclose(jnp.mean(first_actnorm_out, axis=(0, 1, 2)), 0.0, atol=1e-5)
+assert jnp.allclose(jnp.std(first_actnorm_out, axis=(0, 1, 2)), 1.0, atol=1e-5)
 
 # Training
-images = jax.random.normal(rngs.sample(), (16, 32, 32, 3))
 outputs = model(images, rngs=rngs)
 loss = -jnp.mean(outputs["log_prob"])
 
