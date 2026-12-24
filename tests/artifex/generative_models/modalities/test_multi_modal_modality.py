@@ -497,7 +497,7 @@ class TestMultiModalModality:
         }
 
         # Test dropout
-        outputs_train = dropout(inputs)
+        outputs_train = dropout(inputs, rngs=rngs)
         assert len(outputs_train) <= len(inputs)  # Some modalities dropped
 
         # Test deterministic mode

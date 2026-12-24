@@ -10,7 +10,7 @@ from flax import nnx
 from substrax.testing.nnx_conformance import Case
 from substrax.typing import PyTree
 
-from tests.artifex.nnx_conformance.cases.expectations import glow_lazy_state, stored_rngs_view
+from tests.artifex.nnx_conformance.cases.expectations import glow_lazy_state
 from tests.artifex.nnx_conformance.cases.inputs import BATCH, normal
 
 
@@ -111,7 +111,6 @@ def cases() -> dict[str, Case]:
             ),
             inputs=normal(_FLOW_DIM),
             call=_model_both_ways,
-            expectations=stored_rngs_view(),
         ),
         f"{_FLOW}.conditional.ConditionalCouplingLayer": Case(
             build=lambda r: conditional.ConditionalCouplingLayer(
@@ -129,7 +128,6 @@ def cases() -> dict[str, Case]:
             ),
             inputs=_features_and_condition,
             call=_conditioned_both_ways,
-            expectations=stored_rngs_view(),
         ),
         f"{_FLOW}.conditional.ConditionalRealNVP": Case(
             build=lambda r: conditional.ConditionalRealNVP(
@@ -140,7 +138,6 @@ def cases() -> dict[str, Case]:
             ),
             inputs=_features_and_condition,
             call=_conditioned_both_ways,
-            expectations=stored_rngs_view(),
         ),
         f"{_FLOW}.glow.ActNormLayer": Case(
             build=lambda r: glow.ActNormLayer(channels, rngs=r),
@@ -179,7 +176,7 @@ def cases() -> dict[str, Case]:
             ),
             inputs=normal(*_GLOW_IMAGE),
             call=_model_both_ways,
-            expectations=glow_lazy_state(include_stored_rngs_view=True),
+            expectations=glow_lazy_state(),
         ),
         f"{_FLOW}.made.MADE": Case(
             build=lambda r: made.MADE(_FLOW_DIM, [8, 8], rngs=r, activation="tanh"),
@@ -194,7 +191,6 @@ def cases() -> dict[str, Case]:
             build=lambda r: maf.MAF(_flow_config(MAFConfig, num_layers=2), rngs=r),
             inputs=normal(_FLOW_DIM),
             call=_model_both_ways,
-            expectations=stored_rngs_view(),
         ),
         f"{_FLOW}.iaf.IAFLayer": Case(
             build=lambda r: iaf.IAFLayer(_FLOW_DIM, [8, 8], rngs=r),
@@ -205,7 +201,6 @@ def cases() -> dict[str, Case]:
             build=lambda r: iaf.IAF(_flow_config(IAFConfig, num_layers=2), rngs=r),
             inputs=normal(_FLOW_DIM),
             call=_model_both_ways,
-            expectations=stored_rngs_view(),
         ),
         f"{_FLOW}.neural_spline.SplineCouplingLayer": Case(
             build=lambda r: spline.SplineCouplingLayer(_mask(), [8, 8], num_bins=4, rngs=r),
@@ -218,7 +213,6 @@ def cases() -> dict[str, Case]:
             ),
             inputs=normal(_FLOW_DIM),
             call=_model_both_ways,
-            expectations=stored_rngs_view(),
         ),
         f"{_FLOW}.flow_matching.FlowMatchingModel": Case(
             build=lambda r: flow_matching.FlowMatchingModel(

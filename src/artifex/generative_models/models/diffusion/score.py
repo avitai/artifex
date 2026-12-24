@@ -7,7 +7,9 @@ data distribution by solving the reverse SDE.
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import stream_key
 
+from artifex.generative_models.core.base import require_rngs
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import ScoreDiffusionConfig
 from artifex.generative_models.core.sampling.inference import run_in_inference_mode
@@ -140,20 +142,19 @@ class ScoreDiffusionModel(DiffusionModel):
         Returns:
             Loss value.
         """
-        if rngs is None:
-            rngs = self.rngs
+        active_rngs = require_rngs(rngs, "ScoreDiffusionModel.loss")
 
         batch_size = x.shape[0]
 
         # Sample random time steps
-        t = jax.random.uniform(rngs.timestep(), (batch_size,))
+        t = jax.random.uniform(stream_key(active_rngs, "timestep"), (batch_size,))
 
         # Get noise level and expand for broadcasting
         sigma = self._get_sigma(t)
         sigma_expanded = expand_dims_to_match(sigma, x.ndim)
 
         # Add isotropic Gaussian noise matching the reverse SDE prior
-        eps = jax.random.normal(rngs.noise(), x.shape, dtype=x.dtype)
+        eps = jax.random.normal(stream_key(active_rngs, "noise"), x.shape, dtype=x.dtype)
         noisy_x = x + sigma_expanded * eps
 
         # Predict score
@@ -195,15 +196,14 @@ class ScoreDiffusionModel(DiffusionModel):
             the initial noise followed by the state after each step, of shape
             ``(num_steps + 1, n_samples, *input_shape)``.
         """
-        if rngs is None:
-            rngs = self.rngs
+        active_rngs = require_rngs(rngs, "ScoreDiffusionModel.sample")
 
-        noise = jax.random.normal(rngs.sample(), (n_samples, *self.input_dim))
+        noise = jax.random.normal(stream_key(active_rngs, "sample"), (n_samples, *self.input_dim))
         return run_in_inference_mode(
             _integrate_reverse_sde,
             self,
             noise,
-            rngs.noise(),
+            stream_key(active_rngs, "noise"),
             num_steps=num_steps,
             return_trajectory=return_trajectory,
             x0_projection=x0_projection,

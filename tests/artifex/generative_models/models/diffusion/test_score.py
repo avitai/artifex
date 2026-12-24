@@ -313,14 +313,12 @@ class TestLossFunction:
 
         assert loss >= 0
 
-    def test_loss_uses_default_rngs(self, simple_config, base_rngs, input_data):
-        """Test loss can use default rngs when not provided."""
+    def test_loss_requires_call_time_rngs(self, simple_config, base_rngs, input_data):
+        """Test loss raises ValueError when call-time rngs is omitted."""
         model = ScoreDiffusionModel(simple_config, rngs=base_rngs)
 
-        # Should not raise when rngs is not provided
-        loss = model.loss(input_data, rngs=None)
-
-        assert jnp.isfinite(loss)
+        with pytest.raises(ValueError, match="rngs"):
+            model.loss(input_data, rngs=None)
 
     def test_loss_reproducibility(self, simple_config, base_rngs, input_data):
         """Test loss is reproducible with same rngs."""
@@ -375,14 +373,12 @@ class TestSampling:
         # The initial noise, then the state after each step
         assert trajectory.shape == (num_steps + 1, num_samples, *simple_config.input_shape)
 
-    def test_sample_uses_default_rngs(self, simple_config, base_rngs):
-        """Test sample can use default rngs when not provided."""
+    def test_sample_requires_call_time_rngs(self, simple_config, base_rngs):
+        """Test sample raises ValueError when call-time rngs is omitted."""
         model = ScoreDiffusionModel(simple_config, rngs=base_rngs)
 
-        # Should not raise when rngs is not provided
-        samples = model.sample(2, rngs=None, num_steps=5)
-
-        assert jnp.all(jnp.isfinite(samples))
+        with pytest.raises(ValueError, match="rngs"):
+            model.sample(2, rngs=None, num_steps=5)
 
     def test_sample_different_seeds(self, simple_config):
         """Test different seeds produce different samples."""
@@ -400,8 +396,8 @@ class TestSampling:
         )
         model2 = ScoreDiffusionModel(simple_config, rngs=base_rngs2)
 
-        samples1 = model1.sample(4, num_steps=5)
-        samples2 = model2.sample(4, num_steps=5)
+        samples1 = model1.sample(4, rngs=base_rngs1, num_steps=5)
+        samples2 = model2.sample(4, rngs=base_rngs2, num_steps=5)
 
         # Different seeds should produce different samples
         assert not jnp.allclose(samples1, samples2)
@@ -455,7 +451,10 @@ class TestReverseSDE:
         ``sigma_min**2``, the variance of the exact reverse process at ``t = 0``.
         """
         model = _injected_model(_PointMassScore())
-        samples = np.asarray(model.sample(4096, num_steps=self.NUM_STEPS), dtype=np.float64)
+        samples = np.asarray(
+            model.sample(4096, rngs=nnx.Rngs(sample=1, noise=2), num_steps=self.NUM_STEPS),
+            dtype=np.float64,
+        )
         count = samples.size
         expected = self._scheme_variance()
 
@@ -473,13 +472,15 @@ class TestReverseSDE:
             return score(self, x, t)
 
         monkeypatch.setattr(ScoreDiffusionModel, "score", traced_score)
-        _injected_model(_PointMassScore()).sample(2, num_steps=50)
+        _injected_model(_PointMassScore()).sample(2, rngs=nnx.Rngs(sample=1, noise=2), num_steps=50)
         assert len(traces) == 1
 
     def test_sample_runs_under_nnx_jit(self) -> None:
         """``sample`` composes with ``nnx.jit`` and returns finite values of the right shape."""
         model = _injected_model(_PointMassScore())
-        samples = nnx.jit(lambda m: m.sample(3, num_steps=20))(model)
+        samples = nnx.jit(lambda m: m.sample(3, rngs=nnx.Rngs(sample=1, noise=2), num_steps=20))(
+            model
+        )
         assert samples.shape == (3, 4)
         assert bool(jnp.all(jnp.isfinite(samples)))
 
@@ -504,7 +505,7 @@ class TestWeightedScoreMatching:
         times the rest.
         """
         model = _injected_model(_PointMassScore())
-        loss = model.loss(jnp.zeros((256, 4)))
+        loss = model.loss(jnp.zeros((256, 4)), rngs=nnx.Rngs(noise=2, timestep=3))
         eps = float(jnp.finfo(jnp.float32).eps)
         assert float(loss) < 16 * eps**2 * 1.5
 
@@ -516,7 +517,7 @@ class TestWeightedScoreMatching:
         ``z**2 / sigma**2``, whose expectation over these noise levels is about 590.
         """
         model = _injected_model(_ZeroScore())
-        loss = float(model.loss(jnp.zeros((256, 4))))
+        loss = float(model.loss(jnp.zeros((256, 4)), rngs=nnx.Rngs(noise=2, timestep=3)))
         assert abs(loss - 1.0) < 5.0 * np.sqrt(2.0 / 1024)
 
 

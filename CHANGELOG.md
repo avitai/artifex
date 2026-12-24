@@ -23,6 +23,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `validate_non_negative_int` now reject `bool` and non-`int` values (such as `float` or
   `numpy.integer`, e.g. `2.5` or `np.int64(3)`) with `TypeError` across all configuration
   and model call sites (#145).
+- `artifex.generative_models`: removed stored `self.rngs` attributes from `GenerativeModel`,
+  all model families (`VAE`, `ConditionalVAE`, `VQVAE`, `DiffusionModel`, `DDPMModel`, `DiTModel`,
+  `LatentDiffusionModel`, `ScoreDiffusionModel`, `StableDiffusionModel`,
+  `StableDiffusionPipeline`, `EBM`, `DeepEBM`, `NormalizingFlow`, `GAN`, `ConditionalGAN`,
+  `DCGAN`, `WGAN`, `AutoregressiveModel`, `PixelCNN`, `TransformerAutoregressiveModel`,
+  `WaveNetModel`, `AudioModel`, `AudioWaveNet`, `GraphModel`, `ProteinGraphModel`,
+  `ProteinPointCloudModel`), and modality representations and evaluation suites (`ImageModality`,
+  `MultiModalModality`, `TabularModality`, `TextModality`, `BaseModality`). Stochastic call-time
+  methods (`sample`, `generate`, `reparameterize`, `forward_diffusion`, `denoise_step`, `loss_fn`,
+  `train_step`, `compute_loss`, `step`, `evaluate_batch`) now accept an explicit keyword-only
+  `rngs: nnx.Rngs` (or `key: jax.Array`) argument and raise `ValueError` via `require_rngs` when
+  omitted, while `VAE` and `LDMModel` implement `set_view(deterministic=...)` and run
+  deterministically on the posterior mean in `.eval()` / `nnx.view(..., deterministic=True)` mode
+  (or when `rngs=None`). Models hold no `RngCount` state under `nnx.jit`, `nnx.vmap`, `nnx.grad`,
+  `nnx.eval_shape`, and `nnx.view`. Updated all NNX conformance expectations, tests, docs, and
+  examples.
 
 ### Changed
 

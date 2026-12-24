@@ -6,7 +6,9 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 from substrax.math import safe_divide, safe_sqrt
+from substrax.rng import stream_key
 
+from artifex.generative_models.core.base import require_rngs
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import DDPMConfig
 from artifex.generative_models.core.configuration.projection_config import (
@@ -85,18 +87,25 @@ class DDPMModel(DiffusionModel):
         # Initialize parent class - handles backbone and noise schedule
         super().__init__(config, rngs=rngs, backbone=backbone)
 
-    def forward_diffusion(self, x: jax.Array, t: jax.Array) -> tuple[jax.Array, jax.Array]:
+    def forward_diffusion(
+        self,
+        x: jax.Array,
+        t: jax.Array,
+        *,
+        rngs: nnx.Rngs | None = None,
+    ) -> tuple[jax.Array, jax.Array]:
         """Forward diffusion process q(x_t | x_0).
 
         Args:
             x: Input data tensor
             t: Timestep indices
+            rngs: Call-time random number generators
 
         Returns:
             Tuple of (noisy_x, noise)
         """
-        # Generate noise using self.rngs
-        noise = jax.random.normal(self.rngs.noise(), x.shape)
+        noise_key = stream_key(require_rngs(rngs, "DDPMModel.forward_diffusion"), "noise")
+        noise = jax.random.normal(noise_key, x.shape)
 
         # Apply noise according to schedule
         noisy_x = self.q_sample(x, t, noise)
@@ -188,8 +197,8 @@ class DDPMModel(DiffusionModel):
         if scheduler != "ddim":
             raise ValueError(f"Unknown scheduler: {scheduler}")
         sample_shape = self._get_sample_shape() if shape is None else shape
-        active_rngs = self.rngs if rngs is None else rngs
-        key, init_key = jax.random.split(active_rngs.sample())
+        active_rngs = require_rngs(rngs, "DDPMModel.sample")
+        key, init_key = jax.random.split(stream_key(active_rngs, "sample"))
         noise = jax.random.normal(init_key, (n_samples, *sample_shape))
         levels = self._ddim_levels(self.noise_steps if steps is None else steps)
         prediction_arguments = {"conditioning": conditioning, "guidance": guidance}
@@ -326,8 +335,8 @@ class DDPMModel(DiffusionModel):
         """Single DDIM step."""
         step_key: jax.Array | None = None
         if eta > 0.0:
-            active_rngs = self.rngs if rngs is None else rngs
-            step_key = active_rngs.sample()
+            active_rngs = require_rngs(rngs, "DDPMModel._ddim_step")
+            step_key = stream_key(active_rngs, "sample")
         return self._ddim_step_from_key(
             x_t,
             (t, t_prev),

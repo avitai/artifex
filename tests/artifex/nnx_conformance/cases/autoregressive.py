@@ -5,7 +5,6 @@ from __future__ import annotations
 import jax
 from substrax.testing.nnx_conformance import Case
 
-from tests.artifex.nnx_conformance.cases.expectations import stored_rngs_view
 from tests.artifex.nnx_conformance.cases.inputs import BATCH, normal
 
 
@@ -85,14 +84,12 @@ def cases() -> dict[str, Case]:
             inputs=_pixels,
             has_dropout=True,
             rng_streams=("dropout",),
-            expectations=stored_rngs_view(),
         ),
         f"{_AUTOREGRESSIVE}.transformer.TransformerAutoregressiveModel": Case(
             build=lambda r: transformer.TransformerAutoregressiveModel(transformer_config, rngs=r),
             inputs=_tokens,
             has_dropout=True,
             rng_streams=("dropout",),
-            expectations=stored_rngs_view(),
         ),
         f"{_AUTOREGRESSIVE}.wavenet.CausalConv1D": Case(
             build=lambda r: wavenet.CausalConv1D(_CHANNELS, 3, kernel_size=2, dilation=2, rngs=r),
@@ -107,7 +104,6 @@ def cases() -> dict[str, Case]:
             inputs=_tokens,
             has_dropout=True,
             rng_streams=("dropout",),
-            expectations=stored_rngs_view(),
         ),
     }
 

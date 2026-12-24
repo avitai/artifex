@@ -382,7 +382,7 @@ for t in timesteps_to_show:
 
     # Apply forward diffusion
     # This is what happens during training: we add noise to clean images
-    noisy_x, added_noise = model.forward_diffusion(test_img, t_tensor)
+    noisy_x, added_noise = model.forward_diffusion(test_img, t_tensor, rngs=rngs)
 
     noisy_images.append(noisy_x[0])  # Remove batch dimension
     print(f"  t={t:4d}: noise_level={jnp.mean(added_noise**2):.4f}")
@@ -510,6 +510,7 @@ n_samples = 8
 samples_ddpm = model.sample(
     n_samples=n_samples,
     scheduler="ddpm",  # Use DDPM scheduler
+    rngs=rngs,
 )
 
 print(f"✅ Generated {n_samples} samples with DDPM")
@@ -544,6 +545,7 @@ samples_ddim = model.sample(
     n_samples=n_samples,
     scheduler="ddim",  # Use DDIM scheduler
     steps=50,  # Only 50 steps!
+    rngs=rngs,
 )
 
 print(f"✅ Generated {n_samples} samples with DDIM")

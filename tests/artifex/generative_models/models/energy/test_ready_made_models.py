@@ -121,9 +121,12 @@ def test_an_unknown_setting_is_an_error(name: str, unknown: str) -> None:
 
 
 def test_the_simple_model_trains_without_dropout_keys() -> None:
-    """A training step needs only a batch."""
+    """A training step needs only a batch and sampling/noise keys (no dropout stream)."""
     model = _simple(rngs=nnx.Rngs(0), hidden_dims=(8,), mcmc_steps=2)
 
-    metrics = model.train_step({"data": jax.random.normal(jax.random.key(0), (4, 6))})
+    metrics = model.train_step(
+        {"data": jax.random.normal(jax.random.key(0), (4, 6))},
+        rngs=nnx.Rngs(noise=1, sample=2),
+    )
 
     assert jnp.isfinite(metrics["total_loss"])

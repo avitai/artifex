@@ -239,7 +239,7 @@ print(f"Training complete in {time.time() - start:.1f}s")
 # Generate new samples
 print()
 print("Generating samples...")
-samples = model.sample(n_samples=16)
+samples = model.sample(n_samples=16, rngs=nnx.Rngs(sample=1))
 print(f"Generated {samples.shape[0]} samples")
 
 # Reconstruct test images

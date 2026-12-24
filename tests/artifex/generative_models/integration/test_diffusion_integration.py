@@ -167,7 +167,7 @@ class TestDiffusionIntegration:
         model = DDPMModel(ddpm_config, rngs=rngs)
 
         n_samples = 2
-        samples = model.sample(n_samples)
+        samples = model.sample(n_samples, rngs=rngs)
 
         assert samples.shape == (n_samples, 16, 16, 3)
         assert jnp.all(jnp.isfinite(samples))
@@ -187,12 +187,12 @@ class TestDiffusionIntegration:
 
         # Test forward diffusion in latent space
         t = jnp.array([5, 10])
-        noisy_latent, noise = model.forward_diffusion(mean, t)
+        noisy_latent, noise = model.forward_diffusion(mean, t, rngs=rngs)
         assert noisy_latent.shape == mean.shape
         assert noise.shape == mean.shape
 
         # Test full forward pass (encode → diffuse → denoise → decode)
-        output = model(x)
+        output = model(x, rngs=rngs)
         assert "predicted_noise" in output
         assert "reconstructed" in output
         assert "mean" in output
@@ -204,7 +204,7 @@ class TestDiffusionIntegration:
 
         # Test end-to-end sampling
         n_samples = 2
-        samples = model.sample(n_samples)
+        samples = model.sample(n_samples, rngs=rngs)
         assert samples.shape[0] == n_samples
 
     def test_score_diffusion_integration(self, rngs, score_config):
@@ -227,7 +227,7 @@ class TestDiffusionIntegration:
         assert jnp.all(jnp.isfinite(score))
 
         # Test sampling
-        samples = model.sample(n_samples=1, num_steps=10)
+        samples = model.sample(n_samples=1, rngs=rngs, num_steps=10)
         assert samples.shape[0] == 1
         assert samples.shape[1:] == x_0.shape[1:]
 
@@ -260,7 +260,7 @@ class TestDiffusionIntegration:
         model_output = model(x, t)
 
         # Compute loss using model outputs
-        loss_dict = model.loss_fn({"x": x}, model_output)
+        loss_dict = model.loss_fn({"x": x}, model_output, rngs=rngs)
 
         assert "total_loss" in loss_dict
         assert jnp.isfinite(loss_dict["total_loss"])

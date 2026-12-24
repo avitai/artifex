@@ -212,7 +212,7 @@ def demonstrate_factory_pattern(model_config):
     echo(f"  Output keys: {list(outputs.keys())}")
 
     # Generate samples
-    samples = model.generate(n_samples=2)
+    samples = model.generate(n_samples=2, rngs=rngs)
     echo("✓ Generation successful")
     echo(f"  Generated shape: {samples.shape}")
 

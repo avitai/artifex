@@ -63,8 +63,8 @@ def _reconstruct(model: VAE, x: jax.Array) -> jax.Array:
 
 
 _CALLS: dict[str, Callable[[VAE, jax.Array], jax.Array]] = {
-    "sample": lambda model, _: model.sample(3),
-    "generate": lambda model, _: model.generate(3),
+    "sample": lambda model, _: model.sample(3, rngs=nnx.Rngs(sample=7)),
+    "generate": lambda model, _: model.generate(3, rngs=nnx.Rngs(sample=7)),
     "reconstruct": _reconstruct,
     "interpolate": lambda model, x: model.interpolate(x[:1], x[1:2], steps=3),
     "latent_traversal": lambda model, x: model.latent_traversal(x[:1], dim=0, steps=3),
@@ -117,13 +117,14 @@ def test_running_statistics_and_mode_stay(family: str, call: str) -> None:
 
 @pytest.mark.parametrize("call", ["interpolate", "latent_traversal"])
 def test_walks_draw_no_random_key(call: str) -> None:
-    """The walks use the means, so a model with a default stream keeps its place in it."""
+    """The walks use the means, store no RNG state, and repeat identically."""
     model = _BUILDERS["vae"](nnx.Rngs(0))
-    count = int(model.rngs.default.count[...])
+    assert not hasattr(model, "rngs")
 
-    _CALLS[call](model, _inputs())
+    first = _CALLS[call](model, _inputs())
+    second = _CALLS[call](model, _inputs())
 
-    assert int(model.rngs.default.count[...]) == count
+    assert bool(jnp.array_equal(first, second))
 
 
 @pytest.mark.parametrize("call", ["interpolate", "latent_traversal"])

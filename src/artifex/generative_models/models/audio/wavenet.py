@@ -6,7 +6,9 @@ from typing import Any, cast
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import stream_key
 
+from artifex.generative_models.core.base import require_rngs
 from artifex.generative_models.core.layers._utils import get_activation_function
 
 from .base import AudioModelConfig, BaseAudioModel
@@ -401,7 +403,7 @@ class WaveNetAudioModel(BaseAudioModel):
         """
         n_timesteps = self.modality_config.time_steps(duration)
 
-        key = (rngs or self.rngs).sample()
+        key = stream_key(require_rngs(rngs, "WaveNetAudioModel.generate"), "sample")
 
         # Initialize with seed or zeros
         if seed_audio is not None:

@@ -446,9 +446,6 @@ class ConditionalGAN(nnx.Module):
         # Create conditional discriminator with config object
         self.discriminator = ConditionalDiscriminator(config=config.discriminator, rngs=rngs)
 
-        # Store RNGs for sampling
-        self.rngs = rngs
-
         # Store configuration (extract from nested configs via composition)
         self.num_classes = config.generator.conditional.num_classes
         self.latent_dim = config.generator.latent_dim

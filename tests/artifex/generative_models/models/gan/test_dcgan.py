@@ -366,8 +366,8 @@ class TestDCGAN:
 
         # Create batch dict
         batch = {"x": real_data}
-        generator_loss = dcgan.generator_objective(batch)
-        discriminator_loss = dcgan.discriminator_objective(batch)
+        generator_loss = dcgan.generator_objective(batch, rngs=nnx.Rngs(sample=1))
+        discriminator_loss = dcgan.discriminator_objective(batch, rngs=nnx.Rngs(sample=2))
 
         assert "total_loss" in generator_loss
         assert "generator_loss" in generator_loss

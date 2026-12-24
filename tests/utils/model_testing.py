@@ -335,7 +335,7 @@ class DiffusionTestUtils:
         if hasattr(model, "forward_process"):
             xt = model.forward_process(x0, timesteps)
         elif hasattr(model, "q_sample"):
-            xt = model.q_sample(x0, timesteps)
+            xt = model.q_sample(x0, timesteps, rngs=nnx.Rngs(default=jax.random.key(42)))
         else:
             # Manual forward process for testing
             if hasattr(model, "alphas_cumprod"):
@@ -391,17 +391,18 @@ class DiffusionTestUtils:
         Raises:
             AssertionError: If reverse process is invalid
         """
+        sample_rngs = nnx.Rngs(default=jax.random.key(43))
         if hasattr(model, "reverse_process"):
             x0_pred = model.reverse_process(xt, timesteps)
         elif hasattr(model, "sample"):
             # Use model's sampling method
             if num_steps is not None:
-                x0_pred = model.sample(xt.shape, num_steps=num_steps)
+                x0_pred = model.sample(xt.shape, num_steps=num_steps, rngs=sample_rngs)
             else:
-                x0_pred = model.sample(xt.shape)
+                x0_pred = model.sample(xt.shape, rngs=sample_rngs)
         elif hasattr(model, "p_sample"):
             # Single step reverse
-            x0_pred = model.p_sample(xt, timesteps)
+            x0_pred = model.p_sample(xt, timesteps, rngs=sample_rngs)
         else:
             raise AssertionError("Model does not support reverse process testing")
 
@@ -429,9 +430,10 @@ class DiffusionTestUtils:
             AssertionError: If sampling is invalid
         """
         samples = []
+        sample_rngs = nnx.Rngs(default=jax.random.key(42))
         for i in range(num_samples):
-            # Each call draws from the model's own RNG streams, so calls differ.
-            sample = model.sample(n_samples)
+            # Each call advances the caller-owned RNG stream, so calls differ.
+            sample = model.sample(n_samples, rngs=sample_rngs)
             assert sample.shape == (n_samples, *sample_shape), f"Sample {i} has wrong shape"
             assert jnp.all(jnp.isfinite(sample)), f"Sample {i} contains non-finite values"
             samples.append(sample)

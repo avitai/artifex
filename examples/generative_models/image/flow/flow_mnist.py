@@ -344,7 +344,7 @@ Generate new digits from the trained model.
 echo("\nGenerating samples...")
 n_samples = 16
 
-generated_samples = model.generate(n_samples=n_samples)
+generated_samples = model.generate(n_samples=n_samples, rngs=nnx.Rngs(sample=1))
 
 # Denormalize from [-1, 1] to [0, 1]
 generated_samples = (generated_samples * 0.5) + 0.5

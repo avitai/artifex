@@ -454,6 +454,7 @@ class TestWaveNetGeneration:
             conditioning=conditioning,
             n_samples=n_samples,
             max_new_tokens=max_new_tokens,
+            rngs=base_rngs,
         )
 
         expected_length = len(conditioning) + max_new_tokens
@@ -470,6 +471,7 @@ class TestWaveNetGeneration:
             conditioning=conditioning,
             n_samples=n_samples,
             max_new_tokens=max_new_tokens,
+            rngs=base_rngs,
         )
 
         # Check that all samples start with the conditioning sequence

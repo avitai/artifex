@@ -148,7 +148,11 @@ class TestModelPerformance:
         model = create_model(config, rngs=nnx.Rngs(params=rng, sample=rng))
         n_samples = 8
         # n_samples sets the output shape, so it is a Python constant of the compiled program.
-        sample = nnx.jit(lambda model: model.sample(n_samples=n_samples))
+        sample = nnx.jit(
+            lambda model: model.sample(
+                n_samples=n_samples, rngs=nnx.Rngs(sample=jax.random.key(42))
+            )
+        )
         jax.block_until_ready(sample(model))
 
         result = benchmark(_blocking(sample, model))
@@ -368,7 +372,7 @@ class TestMemoryUsage:
 
             # Should not raise memory errors
             mu, logvar = model.encode(test_batch)
-            z = model.reparameterize(mu, logvar)
+            z = model.reparameterize(mu, logvar, rngs=nnx.Rngs(sample=rng))
             reconstruction = model.decode(z)
 
             # Verify shapes

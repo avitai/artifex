@@ -331,16 +331,16 @@ class TestBetaVAE:
         assert log_var.shape == (x.shape[0], latent_dim)
 
         # Test reparameterize method
-        z = beta_vae.reparameterize(mean, log_var)
+        z = beta_vae.reparameterize(mean, log_var, rngs=rngs)
         assert z.shape == (x.shape[0], latent_dim)
 
         # Test decode method
         reconstructed = beta_vae.decode(z)
         assert reconstructed.shape == x.shape
 
-        # Test sample method (uses self.rngs internally)
+        # Test sample method
         n_samples = 5
-        samples = beta_vae.sample(n_samples)
+        samples = beta_vae.sample(n_samples, rngs=rngs)
         assert samples.shape == (n_samples, x.shape[1])
 
 

@@ -35,8 +35,8 @@ class ImageMetrics:
             rngs: Random number generators
         """
         super().__init__()
+        del rngs
         self.config = config
-        self.rngs = rngs
 
     def compute_metric(
         self, generated_images: jnp.ndarray, reference_images: jnp.ndarray | None = None
@@ -317,7 +317,6 @@ class ImageEvaluationSuite:
         """
         super().__init__()
         self.config = config
-        self.rngs = rngs
 
         # Default metrics
         if metrics is None:

@@ -9,11 +9,6 @@ from substrax.testing.nnx_conformance import Case
 from substrax.typing import PyTree
 
 from tests.artifex.nnx_conformance.cases.backbones import dit_inputs, unet1d_config
-from tests.artifex.nnx_conformance.cases.expectations import (
-    eval_draws_stored_rngs,
-    shared_rngs_pipeline,
-    stored_rngs_view,
-)
 from tests.artifex.nnx_conformance.cases.inputs import BATCH, normal
 from tests.artifex.nnx_conformance.cases.vae import decoder_config, encoder_config
 
@@ -191,19 +186,16 @@ def cases() -> dict[str, Case]:
             build=lambda r: base.DiffusionModel(_diffusion_config(DiffusionConfig), rngs=r),
             inputs=_signal_and_steps,
             call=_denoise_and_posterior,
-            expectations=stored_rngs_view(),
         ),
         f"{_DIFFUSION}.ddpm.DDPMModel": Case(
             build=lambda r: ddpm.DDPMModel(_diffusion_config(DDPMConfig), rngs=r),
             inputs=_signal_and_steps,
             call=_denoise_and_posterior,
-            expectations=stored_rngs_view(),
         ),
         f"{_DIFFUSION}.ddim.DDIMModel": Case(
             build=lambda r: ddim.DDIMModel(_diffusion_config(DDIMConfig), rngs=r),
             inputs=_signal_and_steps,
             call=_denoise_and_posterior,
-            expectations=stored_rngs_view(),
         ),
         # The labels are per-row state, so a module mapped over single rows still holds every
         # row's label: the row check cannot express that row i reads label i alone, which
@@ -225,7 +217,6 @@ def cases() -> dict[str, Case]:
                 jax.random.uniform(jax.random.fold_in(key, 1), (BATCH,), minval=0.1),
             ),
             call=lambda module, x, t: module.score(x, t),
-            expectations=stored_rngs_view(),
         ),
         f"{_DIFFUSION}.latent.SimpleEncoder": Case(
             build=lambda r: latent.SimpleEncoder(simple_image, 3, [8, 6], rngs=r),
@@ -242,12 +233,10 @@ def cases() -> dict[str, Case]:
                 jax.random.randint(jax.random.fold_in(key, 1), (BATCH,), 0, _STEPS),
             ),
             has_batch_stats=True,
-            expectations=eval_draws_stored_rngs(view_outputs_differ=True),
         ),
         f"{_DIFFUSION}.dit.DiTModel": Case(
             build=lambda r: dit.DiTModel(dit_config, rngs=r),
             inputs=dit_inputs,
-            expectations=stored_rngs_view(),
         ),
         f"{_DIFFUSION}.clip_text_encoder.CLIPTextEncoder": Case(
             build=lambda r: clip_text_encoder.CLIPTextEncoder(
@@ -266,7 +255,6 @@ def cases() -> dict[str, Case]:
                 jax.random.normal(key, (BATCH, 4, 4, 2)),
                 jax.random.randint(jax.random.fold_in(key, 1), (BATCH,), 0, _STEPS),
             ),
-            expectations=stored_rngs_view(),
         ),
         f"{_DIFFUSION}.stable_diffusion_pipeline.StableDiffusionPipeline": Case(
             build=lambda r: stable_diffusion_pipeline.StableDiffusionPipeline(
@@ -274,13 +262,11 @@ def cases() -> dict[str, Case]:
             ),
             inputs=_image_latents_and_steps,
             call=_pipeline_round_trip,
-            expectations=shared_rngs_pipeline(),
         ),
         "artifex.generative_models.models.audio.diffusion.AudioDiffusionModel": Case(
             build=lambda r: audio.AudioDiffusionModel(audio_config, rngs=r),
             inputs=_signal_and_steps,
             call=_denoise_and_posterior,
-            expectations=stored_rngs_view(),
         ),
         f"{_DIFFUSION}.consistency.ConsistencyModel": Case(
             build=lambda r: consistency.ConsistencyModel(

@@ -52,7 +52,7 @@ loss = -jnp.mean(log_prob)
 
 # Generate samples (latent → data)
 model.eval()
-samples = model.generate(n_samples=16)
+samples = model.generate(n_samples=16, rngs=rngs)
 ```
 
 ## Creating Flow Models

@@ -245,17 +245,19 @@ class TestEnergyBasedModelProperties:
         )
         ebm2 = EnergyBasedModel(energy_fn2, rngs=nnx.Rngs(1000))
 
-        # Generate samples from each (uses internal rngs)
+        # Generate samples from each with identical call-time rngs
         samples1 = ebm1.generate(
             n_samples=4,
             shape=(6,),
             n_steps=10,
+            rngs=nnx.Rngs(1000),
         )
 
         samples2 = ebm2.generate(
             n_samples=4,
             shape=(6,),
             n_steps=10,
+            rngs=nnx.Rngs(1000),
         )
 
         # Should be identical with same seed (same init = same RNG sequence)

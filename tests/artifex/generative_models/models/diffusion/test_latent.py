@@ -450,7 +450,7 @@ class TestLDMModel:
 
         batch_size = 2
         x = jnp.ones((batch_size, 16, 16, 1))  # Image input
-        outputs = model(x)
+        outputs = model(x, rngs=base_rngs)
 
         # Check all expected keys
         assert "reconstructed" in outputs
@@ -500,7 +500,7 @@ class TestLDMModel:
 
         batch_size = 2
         x = jnp.ones((batch_size, 16, 16, 1))
-        loss = model.loss(x)
+        loss = model.loss(x, rngs=base_rngs)
 
         # Loss should be finite and reasonable
         assert jnp.isfinite(loss)
@@ -515,7 +515,7 @@ class TestLDMModel:
 
         def loss_fn(m):
             mean, logvar = m.encode(x)
-            z = m.reparameterize(mean, logvar, rngs=m.rngs)
+            z = m.reparameterize(mean, logvar, rngs=nnx.Rngs(sample=jax.random.key(99)))
             recon = m.decode(z)
             return jnp.mean((recon - x) ** 2)
 
@@ -544,7 +544,7 @@ class TestLDMModel:
         x = jnp.ones((batch_size, 16, 16, 1))
         t = jnp.array([10, 25])
 
-        outputs = model(x, t)
+        outputs = model(x, t, rngs=base_rngs)
 
         assert jnp.all(jnp.isfinite(outputs["reconstructed"]))
         assert jnp.all(jnp.isfinite(outputs["predicted_noise"]))
@@ -555,7 +555,7 @@ class TestLDMModel:
 
         batch_size = 2
         x = jnp.ones((batch_size, 16, 16, 1))
-        outputs = model(x)
+        outputs = model(x, rngs=base_rngs)
 
         assert outputs["reconstructed"].shape == (batch_size, 16, 16, 1)
         assert jnp.all(jnp.isfinite(outputs["reconstructed"]))
@@ -621,7 +621,7 @@ class TestLDMSampling:
         model = LDMModel(config=sample_ldm_config, rngs=base_rngs)
 
         num_samples = 2
-        samples = model.sample(num_samples)
+        samples = model.sample(num_samples, rngs=base_rngs)
 
         # Check output shape
         assert samples.shape == (num_samples, *sample_ldm_config.input_shape)
@@ -638,8 +638,8 @@ class TestLDMSampling:
         rngs2 = nnx.Rngs(default=jax.random.key(999))
         model2 = LDMModel(config=sample_ldm_config, rngs=rngs2)
 
-        samples1 = model1.sample(2)
-        samples2 = model2.sample(2)
+        samples1 = model1.sample(2, rngs=rngs1)
+        samples2 = model2.sample(2, rngs=rngs2)
 
         # Samples from different seeds should be different (with high probability)
         assert not jnp.allclose(samples1, samples2, atol=1e-5)
@@ -706,7 +706,7 @@ class TestLDMEdgeCases:
 
         x = jnp.ones((1, *small_ldm_config.input_shape))
         mean, logvar = model.encode(x)
-        z = model.reparameterize(mean, logvar, rngs=model.rngs)
+        z = model.reparameterize(mean, logvar, rngs=base_rngs)
         recon = model.decode(z)
 
         assert recon.shape == (1, *small_ldm_config.input_shape)
@@ -740,9 +740,65 @@ class TestLDMEdgeCases:
 
         x = jnp.ones((2, *small_ldm_config.input_shape)) * 0.5
         mean, logvar = model.encode(x)
-        z = model.reparameterize(mean, logvar, rngs=model.rngs)
+        z = model.reparameterize(mean, logvar, rngs=base_rngs)
         recon = model.decode(z)
 
         # Output should have same shape as input
         assert recon.shape == x.shape
         assert jnp.all(jnp.isfinite(recon))
+
+    def test_ldm_eval_mode_transforms_and_seeded_training_trajectory(self, small_ldm_config):
+        """LDM stores no rngs, is bitwise deterministic in eval, and matches seeded training."""
+        abstract_model = nnx.eval_shape(lambda: LDMModel(config=small_ldm_config, rngs=nnx.Rngs(0)))
+        assert not hasattr(abstract_model, "rngs")
+
+        model = LDMModel(config=small_ldm_config, rngs=nnx.Rngs(0))
+        assert not hasattr(model, "rngs")
+        x = jax.random.normal(jax.random.key(7), (2, *small_ldm_config.input_shape))
+        t = jnp.array([1, 2], dtype=jnp.int32)
+
+        eval_view = nnx.view(
+            model, deterministic=True, use_running_average=True, raise_if_not_found=False
+        )
+        assert eval_view.deterministic is True
+        model.eval()
+        out1 = model(x, t)
+        out2 = model(x, t)
+        assert bool(jnp.array_equal(out1["predicted_noise"], out2["predicted_noise"]))
+        assert bool(
+            jnp.array_equal(
+                eval_view(x, t, rngs=nnx.Rngs(sample=99, noise=100))["predicted_noise"],
+                out1["predicted_noise"],
+            )
+        )
+
+        @nnx.vmap(in_axes=(None, 0, 0))
+        def vmapped_eval(m, xi, ti):
+            return m(xi[None, ...], ti[None])["predicted_noise"][0]
+
+        vmap_out = vmapped_eval(model, x, t)
+        assert vmap_out.shape == out1["predicted_noise"].shape
+        assert jnp.all(jnp.isfinite(vmap_out))
+
+        def run_trajectory(seed: int) -> list[jax.Array]:
+            m = LDMModel(config=small_ldm_config, rngs=nnx.Rngs(0))
+            m.train()
+            step_rngs = nnx.Rngs(sample=seed, noise=seed + 1, timestep=seed + 2)
+
+            @nnx.jit
+            def step(mod: LDMModel, inp: jax.Array, ts: jax.Array, r: nnx.Rngs) -> jax.Array:
+                def loss_fn(inner: LDMModel, call_rngs: nnx.Rngs) -> jax.Array:
+                    out = inner(inp, ts, rngs=call_rngs)
+                    return jnp.mean((out["predicted_noise"] - out["true_noise"]) ** 2)
+
+                loss_val, grads = nnx.value_and_grad(loss_fn)(mod, r)
+                params = nnx.state(mod, nnx.Param)
+                nnx.update(mod, jax.tree.map(lambda p, g: p - 1e-3 * g, params, grads))
+                return loss_val
+
+            return [step(m, x, t, step_rngs) for _ in range(3)]
+
+        traj_a = run_trajectory(seed=140)
+        traj_b = run_trajectory(seed=140)
+        for la, lb in zip(traj_a, traj_b, strict=True):
+            assert bool(jnp.array_equal(la, lb))

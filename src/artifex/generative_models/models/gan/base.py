@@ -6,8 +6,9 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import stream_key
 
-from artifex.generative_models.core.base import GenerativeModel
+from artifex.generative_models.core.base import GenerativeModel, require_rngs
 from artifex.generative_models.core.configuration.gan_config import GANConfig
 from artifex.generative_models.core.configuration.network_configs import (
     DiscriminatorConfig,
@@ -283,15 +284,6 @@ class GAN(GenerativeModel):
         # Store config
         self.config = config
 
-        # Store RNG for dynamic use in generation and objective evaluation
-        # Validate that 'sample' stream exists
-        if "sample" not in rngs:
-            raise ValueError(
-                "rngs must contain 'sample' stream for GAN. "
-                "Initialize with: nnx.Rngs(params=0, dropout=1, sample=2)"
-            )
-        self.rngs = rngs
-
         generator_config = config.generator
         discriminator_config = config.discriminator
         if not isinstance(generator_config, GeneratorConfig):
@@ -366,7 +358,7 @@ class GAN(GenerativeModel):
         Returns:
             Generated samples of shape (n_samples, *output_shape[1:])
         """
-        sample_rng = rngs.sample()
+        sample_rng = stream_key(rngs, "sample")
 
         # Sample latent vectors from standard normal distribution
         z = jax.random.normal(sample_rng, (n_samples, self.latent_dim))
@@ -374,9 +366,9 @@ class GAN(GenerativeModel):
         # Generate samples through generator network
         return inference_view(self.generator)(z)
 
-    def _sample_latents(self, batch_size: int) -> jax.Array:
-        """Sample latent vectors using the model-managed RNG stream."""
-        sample_rng = self.rngs.sample()
+    def _sample_latents(self, batch_size: int, *, rngs: nnx.Rngs) -> jax.Array:
+        """Sample latent vectors from call-time RNG streams."""
+        sample_rng = stream_key(rngs, "sample")
         return jax.random.normal(sample_rng, (batch_size, self.latent_dim))
 
     def _compute_generator_loss(self, fake_scores: jax.Array) -> jax.Array:
@@ -414,9 +406,12 @@ class GAN(GenerativeModel):
             ``total_loss`` and ``generator_loss`` (the same value) and ``fake_scores_mean``.
         """
         real_data = self._extract_data_from_batch(batch, ("x", "data"))
-        z = self._sample_latents(real_data.shape[0])
-        fake_samples = call_with_accepted_keywords(self.generator, z, rngs=rngs)
-        fake_scores = call_with_accepted_keywords(self.discriminator, fake_samples, rngs=rngs)
+        active_rngs = require_rngs(rngs, "GAN.generator_objective")
+        z = self._sample_latents(real_data.shape[0], rngs=active_rngs)
+        fake_samples = call_with_accepted_keywords(self.generator, z, rngs=active_rngs)
+        fake_scores = call_with_accepted_keywords(
+            self.discriminator, fake_samples, rngs=active_rngs
+        )
         generator_loss = self._compute_generator_loss(fake_scores)
 
         return {
@@ -442,12 +437,15 @@ class GAN(GenerativeModel):
             ``fake_scores_mean``.
         """
         real_data = self._extract_data_from_batch(batch, ("x", "data"))
-        z = self._sample_latents(real_data.shape[0])
+        active_rngs = require_rngs(rngs, "GAN.discriminator_objective")
+        z = self._sample_latents(real_data.shape[0], rngs=active_rngs)
         fake_samples = jax.lax.stop_gradient(
-            call_with_accepted_keywords(self.generator, z, rngs=rngs)
+            call_with_accepted_keywords(self.generator, z, rngs=active_rngs)
         )
-        real_scores = call_with_accepted_keywords(self.discriminator, real_data, rngs=rngs)
-        fake_scores = call_with_accepted_keywords(self.discriminator, fake_samples, rngs=rngs)
+        real_scores = call_with_accepted_keywords(self.discriminator, real_data, rngs=active_rngs)
+        fake_scores = call_with_accepted_keywords(
+            self.discriminator, fake_samples, rngs=active_rngs
+        )
         discriminator_loss = self._compute_discriminator_loss(real_scores, fake_scores)
 
         return {

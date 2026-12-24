@@ -255,11 +255,11 @@ class TestGAN:
         with pytest.raises(TypeError, match="config must be GANConfig"):
             GAN(config="not a config", rngs=rngs)
 
-    def test_init_requires_sample_stream(self, gan_config):
-        """Test that GAN requires 'sample' stream in rngs."""
-        rngs_no_sample = nnx.Rngs(params=jax.random.key(0))
-        with pytest.raises(ValueError, match="'sample' stream"):
-            GAN(config=gan_config, rngs=rngs_no_sample)
+    def test_init_stores_no_rngs_and_requires_no_sample_stream(self, gan_config):
+        """Test that GAN accepts params-only init rngs and stores no self.rngs."""
+        rngs_params_only = nnx.Rngs(params=jax.random.key(0))
+        gan = GAN(config=gan_config, rngs=rngs_params_only)
+        assert not hasattr(gan, "rngs")
 
     def test_call(self, rngs, gan_config, input_data):
         """Test forward pass of GAN."""
@@ -318,7 +318,7 @@ class TestGAN:
         )
         gan = GAN(config=config, rngs=rngs)
 
-        result = gan.generator_objective(input_data, rngs=nnx.Rngs(dropout=3))
+        result = gan.generator_objective(input_data, rngs=nnx.Rngs(dropout=3, sample=4))
 
         loss = result["total_loss"]
         assert jnp.isscalar(loss) or loss.shape == ()
@@ -357,7 +357,7 @@ class TestGAN:
         )
         gan = GAN(config=config, rngs=rngs)
 
-        result = gan.discriminator_objective(input_data, rngs=nnx.Rngs(dropout=3))
+        result = gan.discriminator_objective(input_data, rngs=nnx.Rngs(dropout=3, sample=4))
 
         loss = result["total_loss"]
         assert jnp.isfinite(loss)
@@ -394,8 +394,10 @@ class TestGAN:
         )
         gan = GAN(config=config, rngs=rngs)
 
-        generator_result = gan.generator_objective(input_data, rngs=nnx.Rngs(dropout=3))
-        discriminator_result = gan.discriminator_objective(input_data, rngs=nnx.Rngs(dropout=3))
+        generator_result = gan.generator_objective(input_data, rngs=nnx.Rngs(dropout=3, sample=4))
+        discriminator_result = gan.discriminator_objective(
+            input_data, rngs=nnx.Rngs(dropout=3, sample=5)
+        )
 
         assert jnp.isfinite(generator_result["total_loss"])
         assert jnp.isfinite(discriminator_result["total_loss"])

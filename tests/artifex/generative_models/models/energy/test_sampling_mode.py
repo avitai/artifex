@@ -31,7 +31,7 @@ def test_scoring_and_generating_keep_the_mode(is_evaluating: bool) -> None:
 
     model.score(jnp.ones((2, 3)))
     assert model.energy_fn.layers[0].dropout.deterministic is is_evaluating
-    model.generate(2, shape=(3,), n_steps=2)
+    model.generate(2, shape=(3,), n_steps=2, rngs=nnx.Rngs(sample=2))
     assert model.energy_fn.layers[0].dropout.deterministic is is_evaluating
 
 

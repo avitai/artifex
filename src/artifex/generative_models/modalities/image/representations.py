@@ -9,6 +9,7 @@ import functools
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import SAMPLE_STREAM, stream_key
 
 from .base import ImageModalityConfig
 
@@ -24,8 +25,8 @@ class ImageProcessor(nnx.Module):
             rngs: Random number generators
         """
         super().__init__()
+        del rngs
         self.config = config
-        self.rngs = rngs
 
     def normalize(self, images: jax.Array) -> jax.Array:
         """Normalize images to [0, 1] or [-1, 1] range.
@@ -112,12 +113,12 @@ class AugmentationProcessor(nnx.Module):
             rngs: Random number generators
         """
         super().__init__()
+        del rngs
         self.config = config
         self.rotation_range = rotation_range
         self.zoom_range = zoom_range
         self.flip_horizontal = flip_horizontal
         self.brightness_range = brightness_range
-        self.rngs = rngs
 
     def random_flip(self, images: jax.Array, key: jax.Array) -> jax.Array:
         """Randomly flip images horizontally.
@@ -165,19 +166,25 @@ class AugmentationProcessor(nnx.Module):
         adjusted = images * brightness_factors
         return jnp.clip(adjusted, 0.0, 1.0)
 
-    def augment_batch(self, images: jax.Array) -> jax.Array:
+    def augment_batch(self, images: jax.Array, *, rngs: nnx.Rngs | None = None) -> jax.Array:
         """Apply augmentation to a batch of images.
 
         Args:
             images: Batch of images
+            rngs: Call-time random number generators (required when augmentation is enabled)
 
         Returns:
             Augmented images
+
+        Raises:
+            ValueError: If ``augmentation`` is enabled and ``rngs`` is not provided.
         """
         if not self.config.augmentation:
             return images
 
-        key = self.rngs.sample()
+        if rngs is None:
+            raise ValueError("AugmentationProcessor.augment_batch requires call-time rngs.")
+        key = stream_key(rngs, SAMPLE_STREAM)
         keys = jax.random.split(key, 3)
 
         # Apply augmentations sequentially
@@ -205,9 +212,9 @@ class MultiScaleProcessor(nnx.Module):
             rngs: Random number generators
         """
         super().__init__()
+        del rngs
         self.config = config
         self.scales = scales or [32, 64, 128, 256]
-        self.rngs = rngs
 
     def resize_image(self, image: jax.Array, new_size: tuple[int, int]) -> jax.Array:
         """Resize an image with the configured ``resize_method``.
