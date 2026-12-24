@@ -59,14 +59,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `dtype=jnp.bool_`) (#170). Moved `TransformerEncoderBlock`, `TransformerDecoderBlock`, and
   `TransformerAutoregressiveModel` onto Flax NNX boolean masks.
 - `artifex.generative_models.core.distributions.discrete`: parameterized `Bernoulli` and
-  `Categorical` exclusively on unconstrained `logits = nnx.Param(...)` (replacing raw
+  `Categorical` exclusively on unconstrained finite `logits = nnx.Param(...)` (replacing raw
   `probs = nnx.Param(...)` so optimizer updates stay on the probability simplex and changing
   the NNX parameter path from `probs` to `logits`), exposed `probs` as a computed property
-  (`jax.nn.sigmoid` / `jax.nn.softmax`), refused boundary probabilities (`<= 0` or `>= 1` for
-  `Bernoulli`, `<= 0` for `Categorical`) both eagerly and under `nnx.jit` via
-  `substrax.control_flow.errors.error_if` (since `+-inf` logits produce `NaN` under weight
-  decay such as `optax.adamw` and on Bernoulli entropy/KL gradients), and fixed batched
-  `Categorical.mode` to take `argmax` along `axis=-1` (#144).
+  (`jax.nn.sigmoid` / `jax.nn.softmax`), refused boundary or `NaN` probabilities (outside
+  `(0, 1)` for `Bernoulli`, not strictly positive for `Categorical`) and non-finite `logits`
+  both eagerly and under `nnx.jit` via `substrax.control_flow.errors.error_if` (since `+-inf`
+  logits produce `NaN` under weight decay such as `optax.adamw` and on Bernoulli entropy/KL
+  gradients), and fixed batched `Categorical.mode` to take `argmax` along `axis=-1` (#144).
 
 ### Changed
 

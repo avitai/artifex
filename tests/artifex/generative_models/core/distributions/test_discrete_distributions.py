@@ -334,38 +334,72 @@ def test_bernoulli_and_categorical_probs_init_use_unconstrained_logits_under_opt
     )
 
 
-def test_bernoulli_and_categorical_refuse_boundary_probs_eager_and_under_jit() -> None:
-    """Boundary probabilities raise eagerly and inside nnx.jit; deliberate logits stay allowed."""
-    # Eager refusal for Bernoulli {0, 1} and Categorical <= 0 (weight decay turns +-inf into NaN).
-    with pytest.raises((ValueError, RuntimeError), match="strictly in \\(0, 1\\)"):
+def test_bernoulli_and_categorical_refuse_invalid_probs_and_nonfinite_logits() -> None:
+    """Boundary/NaN probs and non-finite logits raise eagerly and inside nnx.jit."""
+    err_type = jax.errors.JaxRuntimeError
+    # Eager refusal for Bernoulli {0, 1, nan} and Categorical {<= 0, nan}.
+    with pytest.raises(err_type, match=r"strictly in \(0, 1\)"):
         Bernoulli(probs=jnp.array(0.0, dtype=jnp.float32))
-    with pytest.raises((ValueError, RuntimeError), match="strictly in \\(0, 1\\)"):
+    with pytest.raises(err_type, match=r"strictly in \(0, 1\)"):
         Bernoulli(probs=jnp.array(1.0, dtype=jnp.float32))
-    with pytest.raises((ValueError, RuntimeError), match="strictly positive"):
+    with pytest.raises(err_type, match=r"strictly in \(0, 1\)"):
+        Bernoulli(probs=jnp.array(jnp.nan, dtype=jnp.float32))
+    with pytest.raises(err_type, match="strictly positive"):
         Categorical(probs=jnp.array([0.0, 0.3, 0.7], dtype=jnp.float32))
-    with pytest.raises((ValueError, RuntimeError), match="strictly positive"):
+    with pytest.raises(err_type, match="strictly positive"):
         Categorical(probs=jnp.array([-0.1, 0.4, 0.7], dtype=jnp.float32))
+    with pytest.raises(err_type, match="strictly positive"):
+        Categorical(probs=jnp.array([jnp.nan, 0.5, 0.5], dtype=jnp.float32))
+
+    # Non-finite logits are also refused (weight decay turns +-inf into NaN).
+    with pytest.raises(err_type, match="must be finite"):
+        Bernoulli(logits=jnp.array(-jnp.inf, dtype=jnp.float32))
+    with pytest.raises(err_type, match="must be finite"):
+        Bernoulli(logits=jnp.array(jnp.nan, dtype=jnp.float32))
+    with pytest.raises(err_type, match="must be finite"):
+        Categorical(logits=jnp.array([-jnp.inf, 0.0, 0.5], dtype=jnp.float32))
+    with pytest.raises(err_type, match="must be finite"):
+        Categorical(logits=jnp.array([jnp.nan, 0.0, 0.5], dtype=jnp.float32))
 
     # Traced refusal under nnx.jit.
     @nnx.jit
-    def _build_bernoulli(p: jax.Array) -> jax.Array:
+    def _build_bernoulli_probs(p: jax.Array) -> jax.Array:
         return Bernoulli(probs=p).logits[...]
 
     @nnx.jit
-    def _build_categorical(p: jax.Array) -> jax.Array:
+    def _build_categorical_probs(p: jax.Array) -> jax.Array:
         return Categorical(probs=p).logits[...]
 
-    with pytest.raises((ValueError, RuntimeError), match="strictly in \\(0, 1\\)"):
-        jax.block_until_ready(_build_bernoulli(jnp.array(1.0, dtype=jnp.float32)))
-    with pytest.raises((ValueError, RuntimeError), match="strictly positive"):
-        jax.block_until_ready(_build_categorical(jnp.array([0.0, 0.3, 0.7], dtype=jnp.float32)))
+    @nnx.jit
+    def _build_categorical_logits(logits: jax.Array) -> jax.Array:
+        return Categorical(logits=logits).logits[...]
 
-    # Valid probabilities still construct cleanly inside nnx.jit.
-    assert bool(jnp.isfinite(_build_bernoulli(jnp.array(0.7, dtype=jnp.float32))))
+    with pytest.raises(err_type, match=r"strictly in \(0, 1\)"):
+        jax.block_until_ready(_build_bernoulli_probs(jnp.array(1.0, dtype=jnp.float32)))
+    with pytest.raises(err_type, match=r"strictly in \(0, 1\)"):
+        jax.block_until_ready(_build_bernoulli_probs(jnp.array(jnp.nan, dtype=jnp.float32)))
+    with pytest.raises(err_type, match="strictly positive"):
+        jax.block_until_ready(
+            _build_categorical_probs(jnp.array([0.0, 0.3, 0.7], dtype=jnp.float32))
+        )
+    with pytest.raises(err_type, match="strictly positive"):
+        jax.block_until_ready(
+            _build_categorical_probs(jnp.array([jnp.nan, 0.5, 0.5], dtype=jnp.float32))
+        )
+    with pytest.raises(err_type, match="must be finite"):
+        jax.block_until_ready(
+            _build_categorical_logits(jnp.array([-jnp.inf, 0.0, 0.5], dtype=jnp.float32))
+        )
+
+    # Valid probabilities and finite logits still construct cleanly inside nnx.jit.
+    assert bool(jnp.isfinite(_build_bernoulli_probs(jnp.array(0.7, dtype=jnp.float32))))
     assert bool(
-        jnp.all(jnp.isfinite(_build_categorical(jnp.array([0.2, 0.3, 0.5], dtype=jnp.float32))))
+        jnp.all(
+            jnp.isfinite(_build_categorical_probs(jnp.array([0.2, 0.3, 0.5], dtype=jnp.float32)))
+        )
     )
-
-    # Deliberate -inf logit passed via logits= still keeps probability 0.0.
-    explicit_zero = Categorical(logits=jnp.array([-jnp.inf, 0.0, 0.0], dtype=jnp.float32))
-    assert float(explicit_zero.probs[0]) == 0.0
+    assert bool(
+        jnp.all(
+            jnp.isfinite(_build_categorical_logits(jnp.array([-1.0, 0.0, 0.5], dtype=jnp.float32)))
+        )
+    )

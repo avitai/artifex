@@ -11,13 +11,24 @@ from substrax.rng import SAMPLE_STREAM
 from .base import Distribution
 
 
+def _validate_finite_logits(logits: ArrayLike, name: str) -> jax.Array:
+    """Validate that trainable logits contain only finite values."""
+    logits_arr = jnp.asarray(logits)
+    return error_if(
+        logits_arr,
+        jnp.any(~jnp.isfinite(logits_arr)),
+        f"{name} logits must be finite; for masked classes keep finite logits and apply "
+        "jnp.where(mask, logits, -jnp.inf) at use time.",
+    )
+
+
 def _probs_to_bernoulli_logits(probs: ArrayLike) -> jax.Array:
     """Convert Bernoulli probabilities in ``(0, 1)`` to unconstrained logits."""
     probs_arr = jnp.asarray(probs)
     probs_arr = error_if(
         probs_arr,
-        jnp.any((probs_arr <= 0.0) | (probs_arr >= 1.0)),
-        "Bernoulli probs must lie strictly in (0, 1); pass logits for boundary values.",
+        jnp.any(~((probs_arr > 0.0) & (probs_arr < 1.0))),
+        "Bernoulli probs must lie strictly in (0, 1); for degenerate outcomes mask at use time.",
     )
     return jnp.log(probs_arr) - jnp.log1p(-probs_arr)
 
@@ -27,10 +38,40 @@ def _probs_to_categorical_logits(probs: ArrayLike) -> jax.Array:
     probs_arr = jnp.asarray(probs)
     probs_arr = error_if(
         probs_arr,
-        jnp.any(probs_arr <= 0.0),
-        "Categorical probs must be strictly positive; pass logits for zero-probability classes.",
+        jnp.any(~(probs_arr > 0.0)),
+        "Categorical probs must be strictly positive; for masked classes keep finite logits "
+        "and apply jnp.where(mask, logits, -jnp.inf) at use time.",
     )
     return jnp.log(probs_arr)
+
+
+def _validate_num_classes(
+    arr: jax.Array,
+    num_classes: int | None,
+    param_name: str,
+) -> None:
+    """Validate trailing category dimension when ``num_classes`` is provided."""
+    if num_classes is not None and arr.shape[-1] != num_classes:
+        raise ValueError(f"{param_name}.shape[-1] must match num_classes.")
+
+
+def _resolve_categorical_logits(
+    probs: jax.Array | None,
+    logits: jax.Array | None,
+    num_classes: int | None,
+) -> jax.Array:
+    """Validate and resolve initial unconstrained finite logits for Categorical."""
+    if probs is not None and logits is not None:
+        raise ValueError("Cannot specify both probs and logits.")
+    if probs is not None:
+        _validate_num_classes(probs, num_classes, "probs")
+        return _probs_to_categorical_logits(probs)
+    if logits is not None:
+        _validate_num_classes(logits, num_classes, "logits")
+        return _validate_finite_logits(logits, "Categorical")
+    if num_classes is None:
+        raise ValueError("Must specify either probs, logits, or num_classes.")
+    return jnp.zeros((num_classes,))
 
 
 class Bernoulli(Distribution):
@@ -67,8 +108,8 @@ class Bernoulli(Distribution):
             self.logits = nnx.Param(jnp.zeros(()))
         elif probs is not None:
             self.logits = nnx.Param(_probs_to_bernoulli_logits(probs))
-        else:
-            self.logits = nnx.Param(logits)
+        elif logits is not None:
+            self.logits = nnx.Param(_validate_finite_logits(logits, "Bernoulli"))
 
     @property
     def probs(self) -> jax.Array:
@@ -119,27 +160,7 @@ class Categorical(Distribution):
         """
         super().__init__(rng_collection=rng_collection)
         self.num_classes = num_classes
-
-        if probs is not None and logits is not None:
-            raise ValueError("Cannot specify both probs and logits.")
-
-        if probs is None and logits is None and num_classes is None:
-            raise ValueError("Must specify either probs, logits, or num_classes.")
-
-        if num_classes is not None and (probs is not None or logits is not None):
-            if probs is not None and probs.shape[-1] != num_classes:
-                raise ValueError("probs.shape[-1] must match num_classes.")
-            if logits is not None and logits.shape[-1] != num_classes:
-                raise ValueError("logits.shape[-1] must match num_classes.")
-
-        # Initialize unconstrained logits parameter (no clamping so zero-prob classes keep p = 0)
-        if probs is None and logits is None:
-            # Initialize with uniform logits (equal probabilities)
-            self.logits = nnx.Param(jnp.zeros((self.num_classes,)))
-        elif probs is not None:
-            self.logits = nnx.Param(_probs_to_categorical_logits(probs))
-        else:
-            self.logits = nnx.Param(logits)
+        self.logits = nnx.Param(_resolve_categorical_logits(probs, logits, num_classes))
 
     @property
     def probs(self) -> jax.Array:
