@@ -4,11 +4,13 @@ import jax
 import jax.numpy as jnp
 import pytest
 from flax import nnx
+from substrax.testing.accuracy import assert_forward_error
 
 from artifex.generative_models.core.configuration import (
     CouplingNetworkConfig,
     RealNVPConfig,
 )
+from artifex.generative_models.models.flow.base import create_coupling_mask
 from artifex.generative_models.models.flow.real_nvp import CouplingLayer, RealNVP
 
 
@@ -330,3 +332,34 @@ class TestRealNVP:
                 latent_dim=4,
                 num_coupling_layers=0,
             )
+
+
+def test_coupling_layer_3d_spatial_checkerboard_transforms_and_bijection() -> None:
+    """CouplingLayer with 3D spatial checkerboard mask composes with nnx.jit, vmap, and grad."""
+    shape = (4, 4, 2)
+    flat_dim = 4 * 4 * 2
+    mask = create_coupling_mask(shape, "checkerboard", 0, parity=0)
+    layer = CouplingLayer(mask=mask, hidden_dims=[16, 16], rngs=nnx.Rngs(params=0))
+    x = jax.random.normal(jax.random.key(7), (3, flat_dim), dtype=jnp.float32)
+
+    @nnx.jit
+    def _roundtrip(mod: CouplingLayer, batch: jax.Array) -> tuple[jax.Array, jax.Array, jax.Array]:
+        z, ld_fwd = mod.forward(batch)
+        x_rec, ld_inv = mod.inverse(z)
+        return z, x_rec, ld_fwd + ld_inv
+
+    z, x_rec, ld_sum = _roundtrip(layer, x)
+    # Masked pixels are bitwise preserved across all channels at the same spatial site.
+    assert bool(jnp.array_equal(z[:, mask == 1.0], x[:, mask == 1.0]))
+    assert_forward_error(x_rec, x, condition=16.0, what="3D checkerboard coupling roundtrip")
+    assert float(jnp.max(jnp.abs(ld_sum))) <= 64.0 * float(jnp.finfo(jnp.float32).eps) * flat_dim
+
+    # vmap over single samples matches batched forward.
+    z_vmapped, _ = jax.vmap(lambda row: layer.forward(row[None, :]))(x)
+    assert_forward_error(
+        z_vmapped[:, 0, :], z, condition=16.0, what="3D checkerboard coupling vmap"
+    )
+
+    # Parameter gradients are finite.
+    grads = nnx.grad(lambda mod: jnp.mean(mod.forward(x)[0] ** 2))(layer)
+    assert all(bool(jnp.all(jnp.isfinite(leaf))) for leaf in jax.tree.leaves(grads))
