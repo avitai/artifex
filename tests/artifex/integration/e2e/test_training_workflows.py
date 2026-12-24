@@ -136,19 +136,20 @@ class TestTrainingWorkflows:
         assert mu.shape == expected_shape
         assert logvar.shape == expected_shape
 
-        z = model.reparameterize(mu, logvar)
+        call_rngs = nnx.Rngs(sample=jax.random.key(42))
+        z = model.reparameterize(mu, logvar, rngs=call_rngs)
         assert z.shape == expected_shape
 
         reconstruction = model.decode(z)
         assert reconstruction.shape == batch.shape
 
-        model_outputs = model(batch)
+        model_outputs = model(batch, rngs=call_rngs)
         loss_dict = model.loss_fn(batch, model_outputs)
         assert jnp.isfinite(loss_dict["total_loss"])
         assert "reconstruction_loss" in loss_dict
         assert "kl_loss" in loss_dict
 
-        samples = model.sample(n_samples=num_samples)
+        samples = model.sample(n_samples=num_samples, rngs=call_rngs)
         assert samples.shape == (num_samples, *image_size)
         assert jnp.all(jnp.isfinite(reconstruction))
         assert jnp.all(jnp.isfinite(samples))
@@ -207,7 +208,10 @@ class TestTrainingWorkflows:
         assert pred_noise.shape == noise.shape
         assert jnp.all(jnp.isfinite(pred_noise))
 
-        samples = model.sample(e2e_config["num_samples"])
+        samples = model.sample(
+            e2e_config["num_samples"],
+            rngs=nnx.Rngs(sample=jax.random.key(55), noise=jax.random.key(56)),
+        )
         assert samples.shape == (e2e_config["num_samples"], *tuple(image_size))
         assert jnp.all(jnp.isfinite(samples))
 
@@ -233,8 +237,9 @@ class TestTrainingWorkflows:
         assert jnp.all(jnp.isfinite(real_logits))
         assert jnp.all(jnp.isfinite(fake_logits))
 
-        generator_metrics = model.generator_objective(real_batch)
-        discriminator_metrics = model.discriminator_objective(real_batch)
+        gan_rngs = nnx.Rngs(sample=jax.random.key(62))
+        generator_metrics = model.generator_objective(real_batch, rngs=gan_rngs)
+        discriminator_metrics = model.discriminator_objective(real_batch, rngs=gan_rngs)
         assert jnp.isfinite(generator_metrics["total_loss"])
         assert jnp.isfinite(discriminator_metrics["total_loss"])
 
@@ -279,7 +284,7 @@ class TestTrainingWorkflows:
         assert log_prob.shape == (batch_size,)
         assert jnp.all(jnp.isfinite(log_prob))
 
-        samples = model.sample(num_samples, rngs=nnx.Rngs(params=jax.random.key(62)))
+        samples = model.sample(num_samples, rngs=nnx.Rngs(sample=jax.random.key(62)))
         assert samples.shape == (num_samples, config.input_dim)
         assert jnp.all(jnp.isfinite(samples))
 
@@ -327,10 +332,15 @@ class TestTrainingWorkflows:
 
         num_samples = e2e_config["num_samples"]
         results = {
-            "VAE": vae_model.sample(n_samples=num_samples),
-            "Diffusion": diffusion_model.sample(num_samples),
+            "VAE": vae_model.sample(
+                n_samples=num_samples, rngs=nnx.Rngs(sample=jax.random.key(68))
+            ),
+            "Diffusion": diffusion_model.sample(
+                num_samples,
+                rngs=nnx.Rngs(sample=jax.random.key(69), noise=jax.random.key(72)),
+            ),
             "DCGAN": dcgan_model.generate(num_samples, rngs=nnx.Rngs(sample=jax.random.key(70))),
-            "RealNVP": realnvp_model.sample(num_samples, rngs=nnx.Rngs(params=jax.random.key(71))),
+            "RealNVP": realnvp_model.sample(num_samples, rngs=nnx.Rngs(sample=jax.random.key(71))),
         }
 
         for model_name, samples in results.items():

@@ -192,7 +192,7 @@ class TestDiffusionModelGeneration:
         """Test that sample method works."""
         model = DiffusionModel(diffusion_config, rngs=rngs)
 
-        samples = model.sample(n_samples=2)
+        samples = model.sample(n_samples=2, rngs=rngs)
 
         expected_shape = (2, *diffusion_config.input_shape)
         assert samples.shape == expected_shape
@@ -211,7 +211,7 @@ class TestDiffusionModelGeneration:
         model_outputs = model(x, timesteps)
 
         # Compute loss
-        result = model.loss_fn(x, model_outputs)
+        result = model.loss_fn(x, model_outputs, rngs=rngs)
 
         assert isinstance(result, dict)
         assert "total_loss" in result

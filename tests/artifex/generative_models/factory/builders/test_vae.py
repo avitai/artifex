@@ -179,7 +179,7 @@ class TestVAEBuilder:
         assert log_var.shape == (batch_size, 20)
 
         # Sample z from the latent distribution
-        z = vae.reparameterize(mean, log_var)
+        z = vae.reparameterize(mean, log_var, rngs=rngs)
         assert z.shape == (batch_size, 20)
 
         # Test decode
@@ -199,7 +199,7 @@ class TestVAEBuilder:
 
         # Generate samples
         num_samples = 3
-        samples = vae.sample(num_samples)
+        samples = vae.sample(num_samples, rngs=rngs)
 
         assert samples.shape == (num_samples, 28, 28, 1)
 
