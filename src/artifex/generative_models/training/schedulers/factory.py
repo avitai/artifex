@@ -1,8 +1,6 @@
 """Learning rate schedules built from ``SchedulerConfig``."""
 
-import dataclasses
 from collections.abc import Callable
-from functools import lru_cache
 
 import jax.numpy as jnp
 import optax
@@ -178,25 +176,12 @@ _BUILDERS: dict[str, Callable[[SchedulerConfig, float], optax.Schedule]] = {
 }
 
 
-@lru_cache(maxsize=64)
-def _cached_scheduler(config: SchedulerConfig, base_lr: float) -> optax.Schedule:
-    """Build and cache a stateless ``optax.Schedule`` by its canonical specification."""
-    schedule = _BUILDERS[config.scheduler_type](config, base_lr)
-    warmup_steps = config.warmup_steps
-    if warmup_steps == 0:
-        return schedule
-    warmup = optax.linear_schedule(0.0, base_lr, warmup_steps)
-    return optax.join_schedules([warmup, schedule], boundaries=[warmup_steps])
-
-
 def create_scheduler(scheduler_config: SchedulerConfig, base_lr: float) -> optax.Schedule:
     """Create the learning rate schedule of a configuration.
 
     With ``warmup_steps``, the rate first rises linearly from zero to ``base_lr`` and the
     configured schedule starts after it. ``total_steps``, ``cycle_length`` of the cosine schedule
-    and ``milestones`` count from the start of the run, so they include the warmup. Schedules are
-    stateless functions of the step count and are cached by their numerical fields so trainers with
-    identical schedules share one callable identity under ``nnx.jit``.
+    and ``milestones`` count from the start of the run, so they include the warmup.
 
     Args:
         scheduler_config: Scheduler configuration.
@@ -205,7 +190,9 @@ def create_scheduler(scheduler_config: SchedulerConfig, base_lr: float) -> optax
     Returns:
         A function from the step count to the learning rate.
     """
-    canonical = dataclasses.replace(
-        scheduler_config, name="cached_schedule", description="", tags=()
-    )
-    return _cached_scheduler(canonical, float(base_lr))
+    schedule = _BUILDERS[scheduler_config.scheduler_type](scheduler_config, base_lr)
+    warmup_steps = scheduler_config.warmup_steps
+    if warmup_steps == 0:
+        return schedule
+    warmup = optax.linear_schedule(0.0, base_lr, warmup_steps)
+    return optax.join_schedules([warmup, schedule], boundaries=[warmup_steps])

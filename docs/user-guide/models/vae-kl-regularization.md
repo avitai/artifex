@@ -102,8 +102,19 @@ def report(name, model):
     )
 
 
-for beta in (0.01, 0.1, 1.0, 4.0):
-    report(f"beta {beta}", train_vae(VAETrainingConfig(beta=beta, kl_annealing="none")))
+import tempfile
+from jax.experimental.compilation_cache import compilation_cache
+
+with tempfile.TemporaryDirectory(prefix="artifex-vae-cache-") as cache_dir:
+    jax.config.update("jax_compilation_cache_dir", cache_dir)
+    jax.config.update("jax_persistent_cache_min_compile_time_secs", 0.0)
+    jax.config.update("jax_persistent_cache_min_entry_size_bytes", -1)
+    try:
+        for beta in (0.01, 0.1, 1.0, 4.0):
+            report(f"beta {beta}", train_vae(VAETrainingConfig(beta=beta, kl_annealing="none")))
+    finally:
+        jax.config.update("jax_compilation_cache_dir", None)
+        compilation_cache.reset_cache()
 ```
 
 The sample error compares each generated image with a perfect blob in the same place. A small `beta` rebuilds well but leaves the latent values far from the standard normal, so the samples are poor. At 1.0 the model uses two latents, as many as the data needs, and the rebuilt images get worse. At 4.0 it ignores the latents and always returns the average image. This is called posterior collapse.
