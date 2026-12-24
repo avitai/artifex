@@ -65,6 +65,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `vae-guide.md` to a standalone runnable companion page `vae-kl-regularization.md`, keeping all
   14-epoch training runs and outputs intact while bringing each page's fresh-interpreter runtime
   comfortably inside the 60 s CI child-process budget.
+- `artifex.generative_models.training`: replaced per-instance `Trainer._build_compiled_step`
+  closures with a single module-level `@nnx.jit` training step (`_compiled_train_step`) and
+  cached stateless `create_scheduler` and `create_optimizer` factories by configuration values so
+  structurally identical `Trainer` instances share one compiled XLA executable (#171).
 
 ### Fixed
 
