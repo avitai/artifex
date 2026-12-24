@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `2048` (dataclass default) and `512` (`mesh.yaml`) to `642`, changing the deformation
   head output size `num_vertices * 3` and invalidating existing `MeshModel` checkpoints
   (#145).
+- `artifex.generative_models.core.configuration.validation`: `validate_positive_int` and
+  `validate_non_negative_int` now reject `bool` and non-`int` values (such as `float` or
+  `numpy.integer`, e.g. `2.5` or `np.int64(3)`) with `TypeError` across all configuration
+  and model call sites (#145).
 
 ### Changed
 
