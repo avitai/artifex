@@ -69,6 +69,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   decay such as `optax.adamw` and on Bernoulli entropy/KL gradients), and fixed batched
   `Categorical.mode` to take `argmax` along `axis=-1` (#144).
 
+### Added
+
+- `tests/artifex/generative_models/models/flow/test_coupling_gradients.py`: added `float64`
+  first- and second-order `jax.test_util.check_grads` (`modes=("fwd", "rev")`) and transform
+  (`jit`, `vmap`, `jacfwd`, `jacrev`, `nnx.jit`, `slogdet`) verification across `CouplingLayer`,
+  `ConditionalCouplingLayer`, and `SplineCouplingLayer` for both checkerboard and channel-wise
+  masks.
+
 ### Changed
 
 - `docs/user-guide/models`: moved the six-model KL weight and posterior collapse study from
