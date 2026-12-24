@@ -265,6 +265,18 @@ class TestBooleanAttentionMasks:
             assert bool(jnp.array_equal(dec_out[0, :2], dec_out_perturbed[0, :2]))
             assert bool(jnp.array_equal(dec_out[1, :3], dec_out_perturbed[1, :3]))
 
+            # Left-padded decoder self-attention exercises key_mask on keys preceding valid queries.
+            left_pad_2d = jnp.array([[0, 0, 1, 1], [0, 1, 1, 1]], dtype=jnp.int32)
+            x_left_perturbed = x.at[0, :2].set(100.0).at[1, :1].set(-50.0)
+            dec_left = nnx.jit(lambda m, inp, mem, sm: m(inp, mem, self_attention_mask=sm))(
+                dec, x, memory, left_pad_2d
+            )
+            dec_left_perturbed = nnx.jit(
+                lambda m, inp, mem, sm: m(inp, mem, self_attention_mask=sm)
+            )(dec, x_left_perturbed, memory, left_pad_2d)
+            assert bool(jnp.array_equal(dec_left[0, 2:], dec_left_perturbed[0, 2:]))
+            assert bool(jnp.array_equal(dec_left[1, 1:], dec_left_perturbed[1, 1:]))
+
             # Include an all-masked row as well to exercise nnx.value_and_grad finiteness.
             all_masked_2d = jnp.array([[1, 1, 0, 0], [0, 0, 0, 0]], dtype=jnp.int32)
             enc_loss, enc_grads = nnx.jit(
