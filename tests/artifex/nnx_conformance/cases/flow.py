@@ -10,7 +10,6 @@ from flax import nnx
 from substrax.testing.nnx_conformance import Case
 from substrax.typing import PyTree
 
-from tests.artifex.nnx_conformance.cases.expectations import glow_lazy_state
 from tests.artifex.nnx_conformance.cases.inputs import BATCH, normal
 
 
@@ -143,7 +142,6 @@ def cases() -> dict[str, Case]:
             build=lambda r: glow.ActNormLayer(channels, rngs=r),
             inputs=normal(*_GLOW_IMAGE),
             call=_both_ways,
-            expectations=glow_lazy_state(include_actnorm_grad=True),
         ),
         f"{_FLOW}.glow.InvertibleConv1x1": Case(
             build=lambda r: glow.InvertibleConv1x1(channels, rngs=r),
@@ -154,13 +152,11 @@ def cases() -> dict[str, Case]:
             build=lambda r: glow.AffineCouplingLayer(channels, [8], rngs=r),
             inputs=normal(*_GLOW_IMAGE),
             call=_both_ways,
-            expectations=glow_lazy_state(include_coupling_grad=True),
         ),
         f"{_FLOW}.glow.GlowBlock": Case(
             build=lambda r: glow.GlowBlock(channels, [8], rngs=r),
             inputs=normal(*_GLOW_IMAGE),
             call=_both_ways,
-            expectations=glow_lazy_state(),
         ),
         f"{_FLOW}.glow.Glow": Case(
             build=lambda r: glow.Glow(
@@ -176,7 +172,6 @@ def cases() -> dict[str, Case]:
             ),
             inputs=normal(*_GLOW_IMAGE),
             call=_model_both_ways,
-            expectations=glow_lazy_state(),
         ),
         f"{_FLOW}.made.MADE": Case(
             build=lambda r: made.MADE(_FLOW_DIM, [8, 8], rngs=r, activation="tanh"),
