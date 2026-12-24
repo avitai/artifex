@@ -309,12 +309,18 @@ class FlowTrainer:
                 "Sinkhorn OT coupling did not converge within sinkhorn_iters; "
                 "increase sinkhorn_iters or sinkhorn_epsilon.",
             )
-        n_active = jnp.maximum(jnp.sum(active_mask.astype(cost.dtype)), 1.0)
+        n_active = jnp.maximum(
+            jnp.sum(active_mask.astype(cost.dtype)),
+            jnp.ones((), dtype=cost.dtype),
+        )
         col_probs = n_active * plan.T
+        one = jnp.ones((), dtype=col_probs.dtype)
+        zero = jnp.zeros((), dtype=col_probs.dtype)
+        floor = jnp.asarray(jnp.finfo(col_probs.dtype).min, dtype=col_probs.dtype)
         logits = jnp.where(
-            col_probs > 0.0,
-            jnp.log(jnp.where(col_probs > 0.0, col_probs, 1.0)),
-            -1e30,
+            col_probs > zero,
+            jnp.log(jnp.where(col_probs > zero, col_probs, one)),
+            floor,
         )
         sampled_indices = jax.random.categorical(key, logits, axis=-1)
         identity_indices = jnp.arange(batch_size, dtype=sampled_indices.dtype)

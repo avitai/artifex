@@ -31,6 +31,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   14-epoch training runs and outputs intact while bringing each page's fresh-interpreter runtime
   comfortably inside the 60 s CI child-process budget.
 
+### Fixed
+
+- `artifex.generative_models`: replaced hardcoded `-1e9` and `-1e30` mask floors with
+  `jnp.finfo(dtype).min` in `core.layers.causal` (`create_attention_mask`, `apply_causal_mask`),
+  `extensions.nlp.embeddings.TextEmbeddings` (max pooling via `jnp.where`), and
+  `training.trainers.flow_trainer.FlowTrainer` (Sinkhorn OT categorical logits), preventing
+  `-inf` overflow and `NaN` gradients in `float16`; fixed `CLIPTextEncoder` to pass a boolean
+  keep-mask to `TransformerEncoder` (`nnx.MultiHeadAttention` applies `jnp.finfo(dtype).min`
+  internally) instead of an inverted additive `-1e9` bias.
+
 ## [0.1.27] - 2026-12-23
 
 ### Breaking

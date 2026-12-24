@@ -149,14 +149,10 @@ class CLIPTextEncoder(nnx.Module):
         # Combine: [batch_size, seq_len, embedding_dim]
         x = token_emb + pos_emb[None, :, :]
 
-        # Create attention mask for transformer if provided
+        # Create boolean keep-mask for transformer (True = attend, False = padding);
+        # MultiHeadAttention applies jnp.finfo(dtype).min internally for False positions.
         if attention_mask is not None:
-            # Convert to the format expected by transformer
-            # [batch_size, 1, 1, seq_len] for broadcasting
-            attn_mask = attention_mask[:, None, None, :]
-            # Convert 0/1 mask to attention bias
-            # 0 (padding) -> -1e9 (ignore), 1 (real) -> 0 (attend)
-            attn_mask = (1.0 - attn_mask) * -1e9
+            attn_mask = (attention_mask > 0)[:, None, None, :]
         else:
             attn_mask = None
 
@@ -168,8 +164,7 @@ class CLIPTextEncoder(nnx.Module):
 
         # Apply attention mask to zero out padding positions
         if attention_mask is not None:
-            # Expand mask to match embedding dimension
-            mask = attention_mask[:, :, None]  # [batch_size, seq_len, 1]
+            mask = (attention_mask > 0)[:, :, None].astype(x.dtype)
             x = x * mask
 
         return x

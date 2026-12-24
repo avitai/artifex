@@ -199,9 +199,6 @@
     "src/artifex/generative_models/core/layers/attention_backend.py": {
       "PLR0913": 1
     },
-    "src/artifex/generative_models/core/layers/causal.py": {
-      "RET505": 1
-    },
     "src/artifex/generative_models/core/layers/clifford/_functional.py": {
       "PLR0913": 2,
       "RET504": 1
@@ -338,7 +335,7 @@
       "PLR0913": 2
     },
     "src/artifex/generative_models/extensions/base/extensions.py": {
-      "ARG002": 4
+      "ARG002": 1
     },
     "src/artifex/generative_models/extensions/nlp/embeddings.py": {
       "C901": 1,
