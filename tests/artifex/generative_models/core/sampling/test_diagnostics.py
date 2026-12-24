@@ -7,7 +7,7 @@ import math
 import jax
 import jax.numpy as jnp
 import pytest
-from substrax.testing.accuracy import assert_forward_error
+from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
 from artifex.generative_models.core.sampling import effective_sample_size
 
@@ -113,18 +113,19 @@ class TestEffectiveSampleSize:
         # Within the same 2-column batched FFT layout, an infinite neighbour changes zero bits.
         assert jnp.array_equal(ess[1], ref_pair[1])
         assert jnp.array_equal(ess_jit[1], ref_pair_jit[1])
-        # Against the single-column FFT path (reordered butterfly sums), error stays within
-        # the unit-roundoff forward bound (30 * u, condition=1.0).
+        # Against the single-column FFT path (reordered butterfly sums), bound forward error
+        # with the problem's Gohberg-Koltracht mixed condition number.
+        ess_cond = mixed_condition_number(effective_sample_size, clean_neighbor)
         assert_forward_error(
             ess[1],
             ref_single,
-            condition=1.0,
+            condition=ess_cond,
             what="ESS clean neighbour eager vs single-column",
         )
         assert_forward_error(
             ess_jit[1],
             ref_single,
-            condition=1.0,
+            condition=ess_cond,
             what="ESS clean neighbour jit vs single-column",
         )
 
