@@ -5,7 +5,6 @@ Backbone is created internally via create_backbone factory from config.backbone.
 """
 
 import dataclasses
-import inspect
 
 import jax
 import jax.numpy as jnp
@@ -151,14 +150,20 @@ class TestDiffusionModel:
         diff_end = jnp.mean(jnp.abs(x_t_max - input_data))
         assert diff_end > diff_start
 
-    def test_q_sample_requires_noise(self, model, input_data):
-        """Calling q_sample without explicit noise fails at the call signature."""
-        params = inspect.signature(model.q_sample).parameters
-        assert params["noise"].default is inspect.Parameter.empty
-        assert "rngs" not in params
-        t = jnp.zeros((input_data.shape[0],), dtype=jnp.int32)
-        with pytest.raises(TypeError, match=r"missing 1 required positional argument: 'noise'"):
-            model.q_sample(input_data, t)  # type: ignore[call-arg]
+    def test_q_sample_matches_schedule_formula(self, model, input_data):
+        """q_sample matches sqrt(abar_t) * x_0 + sqrt(1 - abar_t) * noise from the schedule."""
+        batch_size = input_data.shape[0]
+        t = jnp.arange(batch_size, dtype=jnp.int32)
+        noise = jax.random.normal(jax.random.key(99), input_data.shape, dtype=input_data.dtype)
+        got = model.q_sample(input_data, t, noise)
+        expected_schedule = model.noise_schedule.q_sample(input_data, t, noise)
+        assert bool(jnp.array_equal(got, expected_schedule))
+        shape = (batch_size,) + (1,) * (input_data.ndim - 1)
+        expected = (
+            model.sqrt_alphas_cumprod[t].reshape(shape) * input_data
+            + model.sqrt_one_minus_alphas_cumprod[t].reshape(shape) * noise
+        )
+        assert bool(jnp.array_equal(got, expected))
 
     def test_extract_into_tensor(self, model):
         """Test _extract_into_tensor method."""

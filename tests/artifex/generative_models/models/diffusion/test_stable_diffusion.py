@@ -4,8 +4,6 @@ This module provides complete tests for the StableDiffusionModel,
 which uses proper components: UNet2DCondition, CLIPTextEncoder, SpatialEncoder/Decoder.
 """
 
-import inspect
-
 import jax
 import jax.numpy as jnp
 import pytest
@@ -503,16 +501,20 @@ class TestStableDiffusionForwardDiffusion:
         diff_high = jnp.mean(jnp.abs(noisy_high - x))
         assert diff_high > diff_low
 
-    def test_forward_diffusion_requires_noise(self, sd_config, base_rngs):
-        """Calling forward_diffusion without explicit noise fails at the call signature."""
+    def test_forward_diffusion_matches_schedule_formula(self, sd_config, base_rngs):
+        """forward_diffusion matches sqrt(abar_t) * x + sqrt(1 - abar_t) * noise."""
         model = StableDiffusionModel(sd_config, rngs=base_rngs)
-        params = inspect.signature(model.forward_diffusion).parameters
-        assert params["noise"].default is inspect.Parameter.empty
-        assert "rngs" not in params
-        x = jnp.ones((2, 32, 32, 3))
-        t = jnp.array([10, 20])
-        with pytest.raises(TypeError, match=r"missing 1 required positional argument: 'noise'"):
-            model.forward_diffusion(x, t)  # type: ignore[call-arg]
+        x = jax.random.normal(jax.random.key(70), (2, 32, 32, 3))
+        t = jnp.array([5, 25])
+        noise = jax.random.normal(jax.random.key(71), x.shape)
+        noisy, returned_noise = model.forward_diffusion(x, t, noise)
+        assert bool(jnp.array_equal(returned_noise, noise))
+        shape = (x.shape[0],) + (1,) * (x.ndim - 1)
+        expected = (
+            model.sqrt_alphas_cumprod[t].reshape(shape) * x
+            + model.sqrt_one_minus_alphas_cumprod[t].reshape(shape) * noise
+        )
+        assert bool(jnp.array_equal(noisy, expected))
 
 
 class TestStableDiffusionTrainStep:
