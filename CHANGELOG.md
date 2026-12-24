@@ -62,9 +62,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Categorical` exclusively on unconstrained `logits = nnx.Param(...)` (replacing raw
   `probs = nnx.Param(...)` so optimizer updates stay on the probability simplex and changing
   the NNX parameter path from `probs` to `logits`), exposed `probs` as a computed property
-  (`jax.nn.sigmoid` / `jax.nn.softmax`), preserved exact `-inf` logits (`p = 0`) for
-  zero-probability `Categorical` classes without clamping, and refused concrete `Bernoulli`
-  boundary probabilities `<= 0` or `>= 1` at construction (#144).
+  (`jax.nn.sigmoid` / `jax.nn.softmax`), refused boundary probabilities (`<= 0` or `>= 1` for
+  `Bernoulli`, `<= 0` for `Categorical`) both eagerly and under `nnx.jit` via
+  `substrax.control_flow.errors.error_if` (since `+-inf` logits produce `NaN` under weight
+  decay such as `optax.adamw` and on Bernoulli entropy/KL gradients), and fixed batched
+  `Categorical.mode` to take `argmax` along `axis=-1` (#144).
 
 ### Changed
 
