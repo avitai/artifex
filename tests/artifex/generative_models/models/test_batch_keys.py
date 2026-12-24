@@ -95,4 +95,11 @@ def test_a_batch_without_a_known_key_is_reported(
     outputs = {"logits": jnp.zeros((1, 4, 8)), "logits_spatial": jnp.zeros((1, 4, 4, 1, 256))}
 
     with pytest.raises(ValueError, match=r"misspelled.*'x'"):
-        model.loss_fn({"misspelled": jnp.zeros((1, 4))}, outputs)
+        if isinstance(model, DDPMModel):
+            model.loss_fn(
+                {"misspelled": jnp.zeros((1, 4))},
+                outputs,
+                rngs=nnx.Rngs(0, noise=1, timestep=2, sample=3),
+            )
+        else:
+            model.loss_fn({"misspelled": jnp.zeros((1, 4))}, outputs)

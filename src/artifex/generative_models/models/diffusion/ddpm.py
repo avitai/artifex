@@ -1,6 +1,6 @@
 """DDPM (Denoising Diffusion Probabilistic Models) implementation."""
 
-from typing import Any, cast
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -333,7 +333,9 @@ class DDPMModel(DiffusionModel):
         """Single DDIM step."""
         step_key: jax.Array | None = None
         if eta > 0.0:
-            step_key = stream_key(cast(nnx.Rngs, rngs), self.rng_collection)
+            if rngs is None:
+                raise TypeError("_ddim_step requires call-time rngs when eta > 0.0")
+            step_key = stream_key(rngs, self.rng_collection)
         return self._ddim_step_from_key(
             x_t,
             (t, t_prev),

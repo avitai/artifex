@@ -97,7 +97,7 @@ class DDIMModel(DDPMModel):
             t_prev: Previous timestep (``-1`` denotes the clean terminal state)
             predicted_noise: Raw model prediction (epsilon, x_0, or v per ``prediction_type``)
             eta: DDIM interpolation parameter (0=deterministic, 1=DDPM)
-            rngs: Optional RNG streams overriding the model-owned RNGs
+            rngs: Call-time RNG streams (required when ``eta > 0``; unused when ``eta == 0``)
             x0_projection: Optional runtime clean-estimate projector overriding
                 ``self.config.x0_projection``
 

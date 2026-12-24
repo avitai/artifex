@@ -15,14 +15,13 @@ def test_core_base_api_docs_use_live_shared_interface_contract() -> None:
     banned_terms = [
         "rngs: nnx.Rngs | None = None,\n    training: bool = False,",
         "outputs = model(batch, timesteps, training=True, rngs=rngs)",
-        "loss_dict = model.loss_fn(batch, outputs, rngs=rngs)",
-        "samples = model.generate(n_samples=16, rngs=rngs)",
+        "stored module RNG state",
         "latent = model.encode(batch, rngs=rngs)",
     ]
     required_terms = [
         "model.train()",
         "model.eval()",
-        "stored module RNG state",
+        "call-time `rngs`",
         "single-objective",
         "multi-objective",
         "generator_objective",
@@ -58,7 +57,9 @@ def test_diffusion_api_docs_match_live_exports_and_signatures() -> None:
     banned_terms = [
         "__call__(x, timesteps, *, rngs=None, training=False, **kwargs)",
         "q_sample(x_start, t, noise=None, *, rngs=None)",
+        "q_sample(x_start, t, noise=None)",
         "loss_fn(batch, model_outputs, *, rngs=None, **kwargs)",
+        "stored module RNG state",
         "DDIMModel",
         "StableDiffusionModel",
         "TextEncoder",
@@ -66,12 +67,12 @@ def test_diffusion_api_docs_match_live_exports_and_signatures() -> None:
     ]
     required_terms = [
         "DiffusionModel.__call__(x, timesteps, *, conditioning=None, **kwargs)",
-        "DiffusionModel.q_sample(x_start, t, noise=None)",
+        "DiffusionModel.q_sample(x_start, t, noise)",
         "DiffusionModel.prediction(x, timesteps, *, conditioning=None, guidance=None, "
         "potential_guidance=None)",
-        "DiffusionModel.sample(n_samples=1, *, rngs=None, shape=None, conditioning=None, "
+        "DiffusionModel.sample(n_samples=1, *, rngs, shape=None, conditioning=None, "
         "guidance=None, potential_guidance=None, x0_projection=None)",
-        'DDPMModel.sample(n_samples=1, *, rngs=None, shape=None, scheduler="ddpm", steps=None, '
+        'DDPMModel.sample(n_samples=1, *, rngs, shape=None, scheduler="ddpm", steps=None, '
         "eta=0.0, conditioning=None, guidance=None, potential_guidance=None, x0_projection=None)",
         "from artifex.generative_models.extensions import PotentialGuidanceExtension",
         "from artifex.generative_models.core.sampling import ClassifierFreeGuidance",
@@ -87,7 +88,7 @@ def test_diffusion_api_docs_match_live_exports_and_signatures() -> None:
 
 
 def test_vae_api_docs_match_live_constructor_and_method_signatures() -> None:
-    """VAE API docs should use the config-based constructor and stored RNG story."""
+    """VAE API docs should use the config-based constructor and call-time RNG story."""
     docs = (REPO_ROOT / "docs/api/models/vae.md").read_text(encoding="utf-8")
     payload = run_repo_json(
         "from substrax.testing import report; import artifex.generative_models.models.vae as m; "
@@ -104,16 +105,15 @@ def test_vae_api_docs_match_live_constructor_and_method_signatures() -> None:
         "latent_dim: int",
         "vae.encode(x, rngs=rngs)",
         "vae.decode(z, rngs=rngs)",
-        "vae.reparameterize(mean, log_var, rngs=rngs)",
-        "outputs = vae(x, rngs=rngs)",
+        "uses stored RNG state",
     ]
     required_terms = [
         "VAE(config: VAEConfig, *, rngs: nnx.Rngs, precision=None)",
         "encode(x)",
         "decode(z)",
-        "reparameterize(mean, log_var)",
+        "reparameterize(mean, log_var, *, rngs)",
         "loss_fn(batch, model_outputs, *, beta=None, reconstruction_loss_fn=None)",
-        "stored RNG state",
+        "call-time `rngs: nnx.Rngs`",
     ]
 
     for banned in banned_terms:

@@ -194,7 +194,8 @@ class TestDDPMModel:
 
         # Add noise to data
         t = jnp.array([50])  # Middle timestep
-        noisy_data = model.q_sample(diffusion_test_data, t, rngs=base_rngs)
+        noise = jax.random.normal(base_rngs.noise(), diffusion_test_data.shape)
+        noisy_data = model.q_sample(diffusion_test_data, t, noise)
 
         # Test reverse step
         if hasattr(model, "p_sample_loop"):
@@ -226,7 +227,8 @@ class TestDDPMModel:
         # Test with noise prediction
         if hasattr(model, "forward") or hasattr(model, "__call__"):
             # Add noise to create noisy input
-            noisy_data = model.q_sample(diffusion_test_data, test_timesteps, rngs=base_rngs)
+            noise = jax.random.normal(base_rngs.noise(), diffusion_test_data.shape)
+            noisy_data = model.q_sample(diffusion_test_data, test_timesteps, noise)
 
             # Forward pass should predict noise
             predicted_noise = ModelTestRunner.test_forward_pass(
@@ -337,7 +339,8 @@ class TestDDPMModel:
 
         # Basic functionality should work with any schedule
         timesteps = jnp.array([10, 50])
-        noisy_data = model.q_sample(diffusion_test_data, timesteps, rngs=base_rngs)
+        noise = jax.random.normal(base_rngs.noise(), diffusion_test_data.shape)
+        noisy_data = model.q_sample(diffusion_test_data, timesteps, noise)
 
         assert noisy_data.shape == diffusion_test_data.shape
         assert jnp.all(jnp.isfinite(noisy_data))
@@ -624,6 +627,21 @@ class TestDDPMDDIMSampling:
 
         x_prev = ddpm_model._ddim_step(x_t, t, t_prev, predicted_noise, eta=0.0, rngs=base_rngs)
 
+        assert x_prev.shape == x_t.shape
+        assert jnp.all(jnp.isfinite(x_prev))
+
+    def test_ddim_step_requires_rngs_when_eta_positive(self, ddpm_model, base_rngs):
+        """Stochastic _ddim_step (eta > 0) requires call-time rngs."""
+        batch_size = 2
+        x_t = jax.random.normal(jax.random.key(0), (batch_size, 8, 8, 1))
+        t = jnp.full((batch_size,), 15, dtype=jnp.int32)
+        t_prev = jnp.full((batch_size,), 10, dtype=jnp.int32)
+        predicted_noise = jax.random.normal(jax.random.key(1), x_t.shape)
+
+        with pytest.raises(TypeError, match="rngs"):
+            ddpm_model._ddim_step(x_t, t, t_prev, predicted_noise, eta=0.5)
+
+        x_prev = ddpm_model._ddim_step(x_t, t, t_prev, predicted_noise, eta=0.5, rngs=base_rngs)
         assert x_prev.shape == x_t.shape
         assert jnp.all(jnp.isfinite(x_prev))
 
