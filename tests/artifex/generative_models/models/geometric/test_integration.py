@@ -58,7 +58,7 @@ def mesh_model():
     config = MeshConfig(
         name="test_mesh",
         network=network,
-        num_vertices=64,
+        subdivision_level=1,
         vertex_dim=3,
     )
     rngs = nnx.Rngs(params=jax.random.key(1))

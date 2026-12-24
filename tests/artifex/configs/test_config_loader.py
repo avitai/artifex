@@ -303,7 +303,8 @@ class TestLoadYamlConfig:
         assert mesh.network is not None
         assert mesh.network.embed_dim == 256
         assert mesh.network.edge_features_dim == 64
-        assert mesh.num_vertices == 512
+        assert mesh.subdivision_level == 3
+        assert mesh.num_vertices == 642
         assert mesh.vertex_dim == 3
         assert not hasattr(mesh, "num_faces")
         assert "num_faces" not in mesh_yaml

@@ -112,7 +112,7 @@ mesh_network_config = MeshNetworkConfig(
 mesh_config = MeshConfig(
     name="demo_mesh",
     network=mesh_network_config,
-    num_vertices=512,
+    subdivision_level=3,
 )
 mesh_model = create_model(mesh_config, rngs=rngs)
 ```
@@ -125,9 +125,9 @@ mesh_model = create_model(mesh_config, rngs=rngs)
 
 **Key parameters:**
 
-- `num_vertices`: Number of mesh vertices
+- `subdivision_level`: Icosphere subdivision level (`10 * 4**level + 2` vertices, `20 * 4**level` faces)
 - `edge_features_dim`: Size of learned edge features
-- retained topology is derived from the sphere template plus the chosen vertex budget
+- retained topology is derived from the subdivided unit icosphere template
 - training uses vertex reconstruction; standalone mesh losses live in `geometric-losses-demo`
 
 ### 3. Voxel Models
@@ -236,10 +236,10 @@ sample = point_cloud_model.sample(1, rngs=rngs)
    loss_dict = point_cloud_model.get_loss_fn()({"target": sample}, {"positions": sample})
    ```
 
-2. **Vary mesh vertex budget** - Explore a denser sphere-template mesh:
+2. **Vary icosphere subdivision level** - Explore a denser sphere-template mesh:
 
    ```python
-   "num_vertices": 1024,
+   "subdivision_level": 4,
    ```
 
 3. **Scale voxel size** - Balance memory vs. detail:

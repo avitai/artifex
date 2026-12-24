@@ -104,7 +104,7 @@ class TestGeometricBuilder:
         config = MeshConfig(
             name="test_mesh",
             network=mesh_network_config,
-            num_vertices=2048,
+            subdivision_level=3,
             vertex_dim=3,
         )
 
@@ -221,9 +221,10 @@ class TestGeometricBuilder:
         valid = MeshConfig(
             name="valid_mesh",
             network=mesh_network,
-            num_vertices=2048,
+            subdivision_level=3,
         )
-        assert valid.num_vertices == 2048
+        assert valid.subdivision_level == 3
+        assert valid.num_vertices == 642
         assert valid.vertex_dim == 3
 
     def test_voxel_config_validation(self):

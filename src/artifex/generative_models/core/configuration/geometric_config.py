@@ -147,11 +147,14 @@ class MeshNetworkConfig(BaseNetworkConfig):
 class MeshConfig(GeometricConfig):
     """Configuration for mesh models.
 
-    Mesh models generate 3D meshes by deforming a retained sphere template.
+    Mesh models generate 3D meshes by deforming a subdivided unit icosphere template
+    with ``10 * 4**subdivision_level + 2`` vertices and ``20 * 4**subdivision_level``
+    triangular faces (matching ``pytorch3d.utils.ico_sphere``).
 
     Attributes:
         network: Configuration for the mesh network architecture
-        num_vertices: Vertex budget for the retained sphere-template topology
+        subdivision_level: Non-negative icosphere subdivision level (``0`` = 12 vertices,
+            ``1`` = 42, ``2`` = 162, ``3`` = 642, ``4`` = 2562)
         vertex_dim: Dimensionality of each vertex (typically 3 for XYZ)
     """
 
@@ -159,8 +162,13 @@ class MeshConfig(GeometricConfig):
 
     network: MeshNetworkConfig
 
-    num_vertices: int = 2048
+    subdivision_level: int = 3
     vertex_dim: int = 3
+
+    @property
+    def num_vertices(self) -> int:
+        """Number of vertices in the subdivided icosphere template."""
+        return 10 * (4**self.subdivision_level) + 2
 
     def __post_init__(self) -> None:
         """Validate Mesh configuration."""
@@ -169,7 +177,14 @@ class MeshConfig(GeometricConfig):
         if not isinstance(self.network, MeshNetworkConfig):
             raise TypeError(f"network must be MeshNetworkConfig, got {type(self.network).__name__}")
 
-        validate_positive_int(self.num_vertices, "num_vertices")
+        if (
+            isinstance(self.subdivision_level, bool)
+            or not isinstance(self.subdivision_level, int)
+            or self.subdivision_level < 0
+        ):
+            raise ValueError(
+                f"subdivision_level must be a non-negative integer, got {self.subdivision_level}"
+            )
         validate_positive_int(self.vertex_dim, "vertex_dim")
 
 
