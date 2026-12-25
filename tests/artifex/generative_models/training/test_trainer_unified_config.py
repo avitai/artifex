@@ -4,6 +4,7 @@ import ast
 import dataclasses
 import inspect
 
+import jax
 import jax.numpy as jnp
 import optax
 import pytest
@@ -115,6 +116,7 @@ class TestTrainerUnifiedConfig:
                 model=model,
                 optimizer=optimizer,
                 training_config=valid_training_config,
+                rng=jax.random.key(0),
             )
 
     def test_trainer_requires_training_configuration(self, model, optimizer, explicit_loss_fn):
@@ -125,6 +127,7 @@ class TestTrainerUnifiedConfig:
                 model=model,
                 optimizer=optimizer,
                 training_config={"learning_rate": 1e-3, "batch_size": 32},
+                rng=jax.random.key(0),
                 loss_fn=explicit_loss_fn,
             )
 
@@ -134,6 +137,7 @@ class TestTrainerUnifiedConfig:
                 model=model,
                 optimizer=optimizer,
                 training_config="invalid",
+                rng=jax.random.key(0),
                 loss_fn=explicit_loss_fn,
             )
 
@@ -143,6 +147,7 @@ class TestTrainerUnifiedConfig:
                 model=model,
                 optimizer=optimizer,
                 training_config=None,
+                rng=jax.random.key(0),
                 loss_fn=explicit_loss_fn,
             )
 
@@ -154,6 +159,7 @@ class TestTrainerUnifiedConfig:
             model=model,
             optimizer=optimizer,
             training_config=valid_training_config,
+            rng=jax.random.key(0),
             loss_fn=explicit_loss_fn,
         )
 
@@ -171,6 +177,7 @@ class TestTrainerUnifiedConfig:
             model=model,
             optimizer=optimizer,
             training_config=valid_training_config,
+            rng=jax.random.key(0),
             loss_fn=explicit_loss_fn,
         )
 
@@ -198,6 +205,7 @@ class TestTrainerUnifiedConfig:
             model=model,
             optimizer=optimizer,
             training_config=config,
+            rng=jax.random.key(0),
             loss_fn=explicit_loss_fn,
             train_data_loader=lambda: None,  # Mock data loader
             workdir=str(workdir),
@@ -225,6 +233,7 @@ class TestTrainerUnifiedConfig:
                 model=model,
                 optimizer=optimizer,
                 training_config=legacy_config,
+                rng=jax.random.key(0),
                 loss_fn=explicit_loss_fn,
             )
 
@@ -248,6 +257,7 @@ class TestTrainerUnifiedConfig:
             model=model,
             optimizer=optimizer,
             training_config=minimal_config,
+            rng=jax.random.key(0),
             loss_fn=explicit_loss_fn,
         )
         assert trainer.training_config == minimal_config
@@ -260,6 +270,7 @@ class TestTrainerUnifiedConfig:
             model=model,
             optimizer=optimizer,
             training_config=valid_training_config,
+            rng=jax.random.key(0),
             loss_fn=explicit_loss_fn,
         )
 

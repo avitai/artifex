@@ -77,7 +77,7 @@ def _objective(model, batch, rng, step):
 def _trainer(model: nnx.Module) -> Trainer:
     optimizer = OptimizerConfig(name="sgd", optimizer_type="sgd", learning_rate=0.1)
     config = TrainingConfig(name="run", batch_size=4, num_epochs=1, optimizer=optimizer)
-    return Trainer(model=model, training_config=config, loss_fn=_objective)
+    return Trainer(model=model, training_config=config, rng=jax.random.key(0), loss_fn=_objective)
 
 
 OUTPUTS = jnp.asarray([1.0, 3.0])

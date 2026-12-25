@@ -54,7 +54,12 @@ class TestTrainingUnifiedConfiguration:
         }
 
         with pytest.raises(TypeError, match="training_config must be a TrainingConfig"):
-            Trainer(model=model, training_config=dict_config, loss_fn=self._explicit_loss_fn)
+            Trainer(
+                model=model,
+                training_config=dict_config,
+                rng=jax.random.key(0),
+                loss_fn=self._explicit_loss_fn,
+            )
 
     def test_trainer_requires_explicit_loss_fn(self):
         """Generic Trainer should require an explicit objective."""
@@ -73,7 +78,7 @@ class TestTrainingUnifiedConfiguration:
         )
 
         with pytest.raises(TypeError, match="loss_fn"):
-            Trainer(model=model, training_config=training_config)
+            Trainer(model=model, training_config=training_config, rng=jax.random.key(0))
 
     def test_optimizer_configuration_structure(self):
         """Test that optimizer configuration is properly typed."""
@@ -175,6 +180,7 @@ class TestTrainingUnifiedConfiguration:
         trainer = Trainer(
             model=model,
             training_config=training_config,
+            rng=jax.random.key(0),
             loss_fn=self._explicit_loss_fn,
         )
 
@@ -249,4 +255,9 @@ class TestTrainingUnifiedConfiguration:
 
         # Should raise error when training_config is None
         with pytest.raises(TypeError, match="training_config is required"):
-            Trainer(model=model, training_config=None, loss_fn=self._explicit_loss_fn)
+            Trainer(
+                model=model,
+                training_config=None,
+                rng=jax.random.key(0),
+                loss_fn=self._explicit_loss_fn,
+            )

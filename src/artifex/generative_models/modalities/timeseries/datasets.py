@@ -10,6 +10,7 @@ import jax
 import jax.numpy as jnp
 from datarax.sources import MemorySource, MemorySourceConfig
 from flax import nnx
+from substrax.rng import stream_key
 
 
 # ---------------------------------------------------------------------------
@@ -26,7 +27,7 @@ def generate_synthetic_timeseries(
     noise_level: float = 0.1,
     trend_strength: float = 0.0,
     seasonal_period: int | None = None,
-    key: jax.Array | None = None,
+    key: jax.Array,
 ) -> dict[str, jnp.ndarray]:
     """Generate synthetic timeseries data.
 
@@ -39,7 +40,7 @@ def generate_synthetic_timeseries(
         noise_level: Standard deviation of noise to add.
         trend_strength: Strength of linear trend component.
         seasonal_period: Period for seasonal patterns.
-        key: Optional RNG key. If None, uses jax.random.key(0).
+        key: Explicit RNG key.
 
     Returns:
         Dictionary with 'timeseries' array of shape
@@ -58,9 +59,6 @@ def generate_synthetic_timeseries(
         raise ValueError("num_samples must be positive")
     if noise_level < 0:
         raise ValueError("noise_level must be non-negative")
-
-    if key is None:
-        key = jax.random.key(0)
 
     keys = jax.random.split(key, num_samples)
 
@@ -208,7 +206,7 @@ def create_synthetic_timeseries_dataset(
     pattern_type: str = "sinusoidal",
     noise_level: float = 0.1,
     *,
-    rngs: nnx.Rngs | None = None,
+    rngs: nnx.Rngs,
     **kwargs: Any,
 ) -> Any:
     """Create a synthetic timeseries dataset as a MemorySource.
@@ -225,10 +223,7 @@ def create_synthetic_timeseries_dataset(
     Returns:
         MemorySource backed by generated timeseries data.
     """
-    if rngs is None:
-        rngs = nnx.Rngs(42)
-
-    key = rngs.sample() if rngs is not None else jax.random.key(0)
+    key = stream_key(rngs, "sample")
     data = generate_synthetic_timeseries(
         num_samples,
         sequence_length=sequence_length,
@@ -246,7 +241,7 @@ def create_simple_timeseries_dataset(
     sequence_length: int = 50,
     num_samples: int = 100,
     *,
-    rngs: nnx.Rngs | None = None,
+    rngs: nnx.Rngs,
     **kwargs: Any,
 ) -> Any:
     """Create a simple timeseries dataset for testing.

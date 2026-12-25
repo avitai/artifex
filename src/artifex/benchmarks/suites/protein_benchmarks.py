@@ -32,7 +32,7 @@ class ProteinStructureBenchmark(Benchmark):
     def __init__(
         self,
         num_samples: int = 100,
-        random_seed: int | None = 42,
+        random_seed: int = 42,
         demo_mode: bool = False,
     ) -> None:
         """Initialize the protein structure benchmark.
@@ -90,9 +90,7 @@ class ProteinStructureBenchmark(Benchmark):
             raise ValueError("Dataset is required for protein structure benchmark")
 
         # Create proper RNG for sampling
-        key = jax.random.PRNGKey(0)  # Default fallback
-        if self.random_seed is not None:
-            key = jax.random.PRNGKey(self.random_seed)
+        key = jax.random.key(self.random_seed)
 
         # Get model name if available
         model_name = getattr(model, "model_name", "unknown")
@@ -242,7 +240,7 @@ class ProteinBenchmarkSuite:
     def __init__(
         self,
         num_samples: int = 100,
-        random_seed: int | None = 42,
+        random_seed: int = 42,
         demo_mode: bool = False,
     ) -> None:
         """Initialize the protein benchmark suite.

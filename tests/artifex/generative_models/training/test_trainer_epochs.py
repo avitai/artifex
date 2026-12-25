@@ -65,6 +65,7 @@ def test_every_epoch_visits_each_record_once_in_a_fresh_order(tmp_path) -> None:
     trainer = Trainer(
         model=_Linear(rngs=nnx.Rngs(0)),
         training_config=_config(),
+        rng=jax.random.key(0),
         loss_fn=_loss_fn,
         workdir=str(tmp_path),
     )
@@ -90,6 +91,7 @@ def test_train_builds_one_pipeline_per_call(monkeypatch: pytest.MonkeyPatch, tmp
     trainer = Trainer(
         model=_Linear(rngs=nnx.Rngs(0)),
         training_config=_config(),
+        rng=jax.random.key(0),
         loss_fn=_loss_fn,
         workdir=str(tmp_path),
     )
@@ -105,6 +107,7 @@ def test_train_step_is_traced_once_for_same_shape_batches(tmp_path) -> None:
     trainer = Trainer(
         model=_Linear(rngs=nnx.Rngs(0)),
         training_config=_config(),
+        rng=jax.random.key(0),
         loss_fn=counter.wrap(_loss_fn),
         workdir=str(tmp_path),
     )

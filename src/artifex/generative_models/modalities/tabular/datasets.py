@@ -10,6 +10,7 @@ import jax
 import jax.numpy as jnp
 from datarax.sources import MemorySource, MemorySourceConfig
 from flax import nnx
+from substrax.rng import stream_key
 
 from .base import TabularModalityConfig
 
@@ -23,23 +24,20 @@ def generate_synthetic_tabular_data(
     modality_config: TabularModalityConfig,
     num_samples: int,
     *,
-    key: jax.Array | None = None,
+    key: jax.Array,
 ) -> dict[str, jnp.ndarray]:
     """Generate synthetic tabular data with mixed feature types.
 
     Args:
         modality_config: Tabular modality configuration with feature definitions.
         num_samples: Number of samples to generate.
-        key: Optional RNG key. If None, uses jax.random.key(0).
+        key: Explicit RNG key.
 
     Returns:
         Dictionary mapping feature names to data arrays.
     """
     mc = modality_config.validate_feature_consistency()
     data: dict[str, jnp.ndarray] = {}
-
-    if key is None:
-        key = jax.random.key(0)
 
     key, *subkeys = jax.random.split(key, 5)
 
@@ -200,10 +198,7 @@ def create_synthetic_tabular_dataset(
     binary_features = tuple(f"bin_{i}" for i in range(num_binary))
 
     categorical_vocab_sizes: dict[str, int] = {}
-    if "config" in rngs:
-        key = rngs.config()
-    else:
-        key = jax.random.key(123)
+    key = stream_key(rngs, "config")
 
     for i, feature in enumerate(categorical_features):
         feature_key = jax.random.fold_in(key, i)
@@ -232,10 +227,7 @@ def create_synthetic_tabular_dataset(
         max_categorical_cardinality=max_categorical_cardinality,
     )
 
-    if "tabular" in rngs:
-        gen_key = rngs.tabular()
-    else:
-        gen_key = jax.random.key(0)
+    gen_key = stream_key(rngs, "tabular")
 
     data = generate_synthetic_tabular_data(modality_config, num_samples, key=gen_key)
 
@@ -273,10 +265,7 @@ def create_simple_tabular_dataset(
         max_categorical_cardinality=10,
     )
 
-    if "tabular" in rngs:
-        gen_key = rngs.tabular()
-    else:
-        gen_key = jax.random.key(0)
+    gen_key = stream_key(rngs, "tabular")
 
     data = generate_synthetic_tabular_data(modality_config, num_samples, key=gen_key)
 

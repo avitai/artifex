@@ -68,7 +68,7 @@ def test_every_consumer_reads_the_same_settings(consumer):
 
 def test_vocabulary_coverage_uses_the_default_vocabulary_size():
     """Coverage divides by the same default vocabulary size as the other text code."""
-    suite = TextEvaluationSuite(_config(), rngs=nnx.Rngs(0))
+    suite = TextEvaluationSuite(_config())
 
     coverage = suite.compute_vocabulary_coverage(jnp.array([[5, 6, 6, 0]]))
 

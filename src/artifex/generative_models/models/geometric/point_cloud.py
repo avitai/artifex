@@ -7,6 +7,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import stream_key
 
 
 logger = logging.getLogger(__name__)
@@ -200,22 +201,17 @@ class PointCloudModel(GeometricModel):
         processed_outputs, extension_outputs = self.apply_extensions(normalized_x, outputs)
         return {**processed_outputs, "extension_outputs": extension_outputs}
 
-    def sample(self, n_samples: int, *, rngs: nnx.Rngs | None = None) -> jax.Array:
+    def sample(self, n_samples: int, *, rngs: nnx.Rngs) -> jax.Array:
         """Generate point cloud samples.
 
         Args:
             n_samples: Number of samples to generate.
-            rngs: Optional random number generator keys.
+            rngs: Random number generator keys.
 
         Returns:
             Generated point clouds with shape [n_samples, num_points, 3]
         """
-        # Use the provided rngs or create a default one
-        if rngs is None:
-            rngs = nnx.Rngs(params=jax.random.PRNGKey(0))
-
-        # Get the params key for random number generation
-        key = rngs.params()
+        key = stream_key(rngs, "params")
 
         # Create random normal vectors
         shape = (n_samples, self.num_points, self.embed_dim)
@@ -229,7 +225,7 @@ class PointCloudModel(GeometricModel):
         # Project to 3D coordinates
         return self.coord_proj(embedded)
 
-    def generate(self, n_samples: int = 1, *, rngs: nnx.Rngs | None = None) -> jax.Array:
+    def generate(self, n_samples: int = 1, *, rngs: nnx.Rngs) -> jax.Array:
         """Generate point cloud samples. Alias for sample.
 
         Args:

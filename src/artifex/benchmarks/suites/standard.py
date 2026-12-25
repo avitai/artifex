@@ -33,24 +33,28 @@ def get_performance_suite() -> list[Benchmark]:
             batch_size=1,
             num_runs=100,
             warmup_runs=10,
+            random_seed=42,
         ),
         LatencyBenchmark(
             method="sample",
             batch_size=16,
             num_runs=100,
             warmup_runs=10,
+            random_seed=42,
         ),
         LatencyBenchmark(
             method="predict",
             batch_size=1,
             num_runs=100,
             warmup_runs=10,
+            random_seed=42,
         ),
         LatencyBenchmark(
             method="predict",
             batch_size=16,
             num_runs=100,
             warmup_runs=10,
+            random_seed=42,
         ),
     ]
 

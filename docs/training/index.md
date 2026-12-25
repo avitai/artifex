@@ -56,6 +56,7 @@ training_config = TrainingConfig(
 trainer = Trainer(
     Autoencoder(rngs=nnx.Rngs(0)),
     training_config,
+    rng=jax.random.key(0),
     loss_fn=reconstruction_loss,
     callbacks=CallbackList(
         [EarlyStoppingCallback(EarlyStoppingConfig(monitor="loss", patience=3))]

@@ -57,6 +57,7 @@ trainer = Trainer(
         num_epochs=2,
         optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-2),
     ),
+    rng=jax.random.key(0),
     loss_fn=loss_fn,
     callbacks=callbacks,
 )

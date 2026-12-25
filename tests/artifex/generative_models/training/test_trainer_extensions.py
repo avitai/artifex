@@ -1,5 +1,7 @@
 """Extensions given to the generic Trainer hold state that a checkpoint keeps."""
 
+from typing import Any
+
 import jax
 import jax.numpy as jnp
 import pytest
@@ -37,11 +39,13 @@ def _loss(
     return loss, {}
 
 
-def _trainer(extensions: dict[str, Extension] | None = None, **arguments: str) -> Trainer:
+def _trainer(extensions: dict[str, Extension] | None = None, **arguments: Any) -> Trainer:
     optimizer = OptimizerConfig(name="sgd", optimizer_type="sgd", learning_rate=0.1)
+    rng = arguments.pop("rng", jax.random.key(0))
     return Trainer(
         model=nnx.Linear(3, 2, rngs=nnx.Rngs(0)),
         training_config=TrainingConfig(name="run", batch_size=4, num_epochs=1, optimizer=optimizer),
+        rng=rng,
         loss_fn=_loss,
         extensions=extensions,
         **arguments,

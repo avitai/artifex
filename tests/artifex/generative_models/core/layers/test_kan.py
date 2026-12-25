@@ -593,7 +593,7 @@ class TestSineKANLayer:
     def test_grid_update(self, rngs, sample_x):
         """Test D expansion."""
         layer = SineKANLayer(n_in=N_IN, n_out=N_OUT, D=3, rngs=rngs)
-        layer.update_grid(sample_x, d_new=6)
+        layer.update_grid(sample_x, d_new=6, rngs=rngs)
         assert layer.D == 6
         y = layer(sample_x, deterministic=True)
         assert y.shape == (BATCH, N_OUT)

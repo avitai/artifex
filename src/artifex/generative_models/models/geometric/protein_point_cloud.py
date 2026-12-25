@@ -127,12 +127,12 @@ class ProteinPointCloudModel(PointCloudModel):
 
         return results
 
-    def sample(self, n_samples: int = 1, *, rngs: nnx.Rngs | None = None) -> jax.Array:
+    def sample(self, n_samples: int = 1, *, rngs: nnx.Rngs) -> jax.Array:
         """Generate samples from the model.
 
         Args:
             n_samples: Number of samples to generate.
-            rngs: Optional random number generator keys.
+            rngs: Random number generator keys.
 
         Returns:
             Generated samples with shape [n_samples, num_residues, num_atoms, 3].
@@ -147,14 +147,14 @@ class ProteinPointCloudModel(PointCloudModel):
 
         return outputs
 
-    def generate(self, batch_size: int = 1, *, rngs: nnx.Rngs | None = None) -> jax.Array:
+    def generate(self, batch_size: int = 1, *, rngs: nnx.Rngs) -> jax.Array:
         """Generate samples from the model.
 
         This is an alias for sample to maintain consistent API with other models.
 
         Args:
             batch_size: Number of samples to generate.
-            rngs: Optional random number generator keys.
+            rngs: Random number generator keys.
 
         Returns:
             Generated samples with shape [batch_size, num_residues, num_atoms, 3].

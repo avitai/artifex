@@ -118,8 +118,8 @@ class Trainer:
         optimizer: optax.GradientTransformation | None = None,
         train_data_loader: Callable | None = None,
         workdir: str | None = None,
-        rng: jax.Array | None = None,
         *,
+        rng: jax.Array,
         loss_fn: LossFn,
         metrics_logger: MetricsLogger | None = None,
         logger: Logger | None = None,
@@ -178,7 +178,7 @@ class Trainer:
         self.training_config = training_config
         self.train_data_loader = train_data_loader
         self.workdir = workdir
-        self.rng = rng if rng is not None else jax.random.PRNGKey(0)
+        self.rng = rng
         if not callable(loss_fn):
             raise TypeError("loss_fn must be callable")
         require_separate_state(model, loss_fn)
@@ -657,7 +657,10 @@ class Trainer:
             Record-weighted average of the objective's metrics and its loss
         """
         source = MemorySource(MemorySourceConfig(), data)
-        pipeline = create_data_pipeline(source, batch_size=batch_size)
+        self.rng, eval_pipeline_rng = jax.random.split(self.rng)
+        pipeline = create_data_pipeline(
+            source, batch_size=batch_size, rngs=nnx.Rngs(eval_pipeline_rng)
+        )
         weighted: list[tuple[dict[str, Any], int]] = []
 
         for batch in pipeline:

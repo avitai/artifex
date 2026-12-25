@@ -115,6 +115,7 @@ flow_trainer = FlowTrainer(FlowTrainingConfig(time_sampling="logit_normal"))
 trainer = Trainer(
     model=model,
     training_config=training_config,
+    rng=jax.random.key(0),
     loss_fn=flow_trainer.create_loss_fn(),
     callbacks=CallbackList([]),
 )

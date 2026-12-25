@@ -30,7 +30,7 @@
   "tests/artifex/benchmarks/datasets/test_protein_data_configuration.py::TestSyntheticProteinDatasetWithDataConfig::test_protein_rejects_dict_config": 0.002,
   "tests/artifex/benchmarks/datasets/test_synthetic_datasets.py::test_create_square_clips_to_image_boundaries": 0.235,
   "tests/artifex/benchmarks/datasets/test_synthetic_datasets.py::test_gaussian_mixture_dataset_is_reproducible_and_described": 1.338,
-  "tests/artifex/benchmarks/datasets/test_synthetic_datasets.py::test_gaussian_mixture_handles_default_seed_and_empty_components": 0.953,
+  "tests/artifex/benchmarks/datasets/test_synthetic_datasets.py::test_gaussian_mixture_handles_explicit_seed_and_empty_components": 0.953,
   "tests/artifex/benchmarks/datasets/test_synthetic_datasets.py::test_image_dataset_contains_bounded_shape_images_and_metadata": 0.761,
   "tests/artifex/benchmarks/metrics/test_audio_metrics_calibrax_semantics.py::test_audio_metrics_return_zero_for_identical_artifex_inputs": 1.295,
   "tests/artifex/benchmarks/metrics/test_audio_metrics_calibrax_semantics.py::test_mcd_metric_preserves_artifex_mfcc_pipeline_semantics": 1.24,

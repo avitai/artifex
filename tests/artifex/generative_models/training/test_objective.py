@@ -162,8 +162,9 @@ def _trainer(model: nnx.Module, loss_fn: Callable, **arguments: Any) -> Trainer:
     optimizer = arguments.pop("optimizer", None) or OptimizerConfig(
         name="sgd", optimizer_type="sgd", learning_rate=LEARNING_RATE
     )
+    rng = arguments.pop("rng", jax.random.key(0))
     config = TrainingConfig(name="run", batch_size=4, num_epochs=1, optimizer=optimizer)
-    return Trainer(model=model, training_config=config, loss_fn=loss_fn, **arguments)
+    return Trainer(model=model, training_config=config, rng=rng, loss_fn=loss_fn, **arguments)
 
 
 def _optimizer(model: nnx.Module) -> nnx.Optimizer:

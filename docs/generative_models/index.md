@@ -83,6 +83,7 @@ trainer = Trainer(
         name="vae_training",
         optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-3),
     ),
+    rng=jax.random.key(0),
     loss_fn=VAETrainer().create_loss_fn(loss_type="mse"),
 )
 

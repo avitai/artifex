@@ -59,9 +59,8 @@ class AutoregressiveModel(GenerativeModel):
 
             precision: Numerical precision for computations
         """
-        resolved_rngs = rngs if rngs is not None else nnx.Rngs(params=jax.random.key(0))
         super().__init__(
-            rngs=resolved_rngs,
+            rngs=rngs,
             precision=precision,
         )
 

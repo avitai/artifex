@@ -512,6 +512,7 @@ class TestSyntheticTimeseriesDataset:
             num_features=2,
             pattern_type="sinusoidal",
             noise_level=0.1,
+            key=rngs.sample(),
         )
         assert data["timeseries"].shape == (100, 50, 2)
 
@@ -577,7 +578,7 @@ class TestSyntheticTimeseriesDataset:
 class TestTimeseriesEvaluationSuite:
     """Test cases for TimeseriesEvaluationSuite."""
 
-    def test_initialization(self, rngs):
+    def test_initialization(self):
         """Test evaluation suite initialization."""
         evaluator = TimeseriesEvaluationSuite(
             config=TimeseriesModalityConfig(
@@ -588,7 +589,6 @@ class TestTimeseriesEvaluationSuite:
             sequence_length=100,
             num_features=2,
             max_lag=20,
-            rngs=rngs,
         )
 
         assert evaluator.sequence_length == 100
@@ -605,7 +605,6 @@ class TestTimeseriesEvaluationSuite:
             ),
             sequence_length=50,
             num_features=1,
-            rngs=rngs,
         )
 
         # Create test data
@@ -645,7 +644,6 @@ class TestTimeseriesEvaluationSuite:
             ),
             sequence_length=50,
             num_features=1,
-            rngs=rngs,
         )
 
         real_data = jnp.ones((10, 50, 1))
@@ -664,7 +662,6 @@ class TestTimeseriesEvaluationSuite:
             ),
             sequence_length=50,
             num_features=1,
-            rngs=rngs,
         )
 
         data = jnp.ones((5, 50, 1))
@@ -679,7 +676,7 @@ class TestTimeseriesEvaluationSuite:
 class TestFactoryFunctions:
     """Test cases for factory functions."""
 
-    def test_create_synthetic_timeseries_dataset(self) -> None:
+    def test_create_synthetic_timeseries_dataset(self, rngs) -> None:
         """Test synthetic dataset factory function."""
         source = create_synthetic_timeseries_dataset(
             sequence_length=30,
@@ -687,6 +684,7 @@ class TestFactoryFunctions:
             num_samples=50,
             pattern_type="sinusoidal",
             noise_level=0.05,
+            rngs=rngs,
         )
 
         assert isinstance(source, MemorySource)
@@ -694,11 +692,12 @@ class TestFactoryFunctions:
         item = source[0]
         assert item["timeseries"].shape == (30, 2)
 
-    def test_create_simple_timeseries_dataset(self) -> None:
+    def test_create_simple_timeseries_dataset(self, rngs) -> None:
         """Test simple dataset factory function."""
         source = create_simple_timeseries_dataset(
             sequence_length=25,
             num_samples=20,
+            rngs=rngs,
         )
 
         assert isinstance(source, MemorySource)
@@ -741,6 +740,7 @@ class TestTimeseriesIntegration:
             num_features=1,
             num_samples=20,
             pattern_type="sinusoidal",
+            rngs=rngs,
         )
 
         # Get a batch of data

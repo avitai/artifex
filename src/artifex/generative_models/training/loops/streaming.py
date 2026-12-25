@@ -118,7 +118,7 @@ def create_data_pipeline(
     source: DataSourceModule,
     batch_size: int = 32,
     *,
-    rngs: nnx.Rngs | None = None,
+    rngs: nnx.Rngs,
     shuffle: bool = False,
     drop_last: bool = False,
 ) -> Pipeline:
@@ -136,8 +136,7 @@ def create_data_pipeline(
     Args:
         source: A datarax DataSourceModule (e.g. MemorySource).
         batch_size: Number of samples per batch.
-        rngs: Optional ``nnx.Rngs`` for stochastic stages and epoch shuffling.
-            Defaults to ``nnx.Rngs(0)``.
+        rngs: ``nnx.Rngs`` for stochastic stages and epoch shuffling.
         shuffle: Whether each epoch serves records in a fresh random order.
         drop_last: Whether the epoch's ragged final batch is dropped (PyTorch's rule)
             rather than served short.
@@ -149,7 +148,7 @@ def create_data_pipeline(
         source=source,
         stages=[],
         batch_size=batch_size,
-        rngs=rngs if rngs is not None else nnx.Rngs(0),
+        rngs=rngs,
         shuffle=shuffle,
         drop_last=drop_last,
     )

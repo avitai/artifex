@@ -5,7 +5,6 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from calibrax.metrics.functional.statistical import autocorrelation, skewness
-from flax import nnx
 
 from ..base import BaseEvaluationSuite
 from .base import TimeseriesModalityConfig
@@ -28,8 +27,6 @@ class TimeseriesEvaluationSuite(BaseEvaluationSuite):
         sequence_length: int,
         num_features: int = 1,
         max_lag: int | None = None,
-        *,
-        rngs: nnx.Rngs | None = None,
     ):
         """Initialize the timeseries evaluation suite.
 
@@ -38,11 +35,8 @@ class TimeseriesEvaluationSuite(BaseEvaluationSuite):
             sequence_length: Length of the time series
             num_features: Number of features per timestep
             max_lag: Maximum lag for autocorrelation analysis
-            rngs: Random number generator keys
         """
-        if rngs is None:
-            rngs = nnx.Rngs(42)
-        super().__init__(config, rngs=rngs)
+        super().__init__(config)
         self.sequence_length = sequence_length
         self.num_features = num_features
         self.max_lag = max_lag if max_lag is not None else min(50, sequence_length // 4)
@@ -436,7 +430,6 @@ def compute_timeseries_metrics(
         config=config,
         sequence_length=sequence_length,
         num_features=num_features,
-        rngs=kwargs.pop("rngs", nnx.Rngs(42)),
         **kwargs,
     )
 

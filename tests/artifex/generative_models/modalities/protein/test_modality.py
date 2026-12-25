@@ -8,6 +8,7 @@ import importlib
 from collections.abc import Mapping
 
 import pytest
+from flax import nnx
 
 from artifex.generative_models.core.configuration import (
     ProteinExtensionConfig,
@@ -73,7 +74,8 @@ def test_protein_modality_get_extensions():
     modality = ProteinModality()
 
     # Get extensions with default config
-    extensions = modality.get_extensions(ProteinExtensionsConfig(name="empty"))
+    rngs = nnx.Rngs(0)
+    extensions = modality.get_extensions(ProteinExtensionsConfig(name="empty"), rngs=rngs)
     assert isinstance(extensions, Mapping)  # nnx.Dict is a Mapping, not dict
     assert len(extensions) == 0  # Empty config = no extensions
 
@@ -91,7 +93,7 @@ def test_protein_modality_get_extensions():
             bond_angle_weight=1.5,
         ),
     )
-    extensions = modality.get_extensions(config)
+    extensions = modality.get_extensions(config, rngs=nnx.Rngs(0))
     assert isinstance(extensions, Mapping)
     assert "bond_length" in extensions
     assert "bond_angle" in extensions
@@ -106,7 +108,7 @@ def test_protein_modality_get_extensions():
             embedding_dim=32,
         ),
     )
-    extensions = modality.get_extensions(config)
+    extensions = modality.get_extensions(config, rngs=nnx.Rngs(0))
     assert isinstance(extensions, Mapping)
     assert "protein_mixin" in extensions
     assert extensions["protein_mixin"].embedding_dim == 32
@@ -123,7 +125,7 @@ def test_protein_modality_get_extensions_all():
         bond_angle=ProteinExtensionConfig(name="bond_angle", weight=1.5, bond_angle_weight=1.5),
         mixin=ProteinMixinConfig(name="protein_mixin", embedding_dim=32),
     )
-    extensions = modality.get_extensions(config)
+    extensions = modality.get_extensions(config, rngs=nnx.Rngs(0))
 
     # Verify extensions
     assert isinstance(extensions, Mapping)  # nnx.Dict is a Mapping, not dict
@@ -137,7 +139,7 @@ def test_protein_modality_rejects_legacy_dict_contract():
     modality = ProteinModality()
 
     with pytest.raises(TypeError, match="ProteinExtensionsConfig"):
-        modality.get_extensions({})
+        modality.get_extensions({}, rngs=nnx.Rngs(0))
 
 
 def test_create_default_protein_config_returns_typed_bundle():

@@ -1255,6 +1255,7 @@ trainer = Trainer(
         name="custom_vae",
         optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-3),
     ),
+    rng=jax.random.key(0),
     loss_fn=custom_vae_objective,
 )
 

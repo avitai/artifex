@@ -5,6 +5,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import stream_key
 
 from artifex.generative_models.core.configuration.geometric_config import (
     VoxelConfig,
@@ -52,7 +53,7 @@ class VoxelModel(GeometricModel):
         self.latent_proj = nnx.Linear(
             in_features=self.latent_dim,
             out_features=init_features,
-            rngs=rngs or nnx.Rngs(),
+            rngs=rngs,
         )
 
         # Create lists for 3D convolutional decoder
@@ -89,7 +90,7 @@ class VoxelModel(GeometricModel):
                     kernel_size=(4, 4, 4),
                     strides=(stride, stride, stride),
                     padding="SAME",
-                    rngs=rngs or nnx.Rngs(),
+                    rngs=rngs,
                 )
             )
 
@@ -100,7 +101,7 @@ class VoxelModel(GeometricModel):
                         nnx.BatchNorm(
                             num_features=out_channels,
                             use_running_average=False,
-                            rngs=rngs or nnx.Rngs(),
+                            rngs=rngs,
                             use_fast_variance=False,
                         )
                     )
@@ -137,6 +138,9 @@ class VoxelModel(GeometricModel):
 
         Returns:
             Tuple of voxel grid and auxiliary outputs
+
+        Raises:
+            TypeError: If ``x`` is ``None`` and ``rngs`` is ``None``.
         """
         # Check if input is a voxel grid or a latent vector
         is_voxel_grid = x is not None and len(x.shape) > 2
@@ -148,12 +152,9 @@ class VoxelModel(GeometricModel):
 
         # Setup latent vector
         if x is None:
-            # Sample random latent vector
             if rngs is None:
-                rngs = nnx.Rngs(params=jax.random.PRNGKey(0))
-
-            # Get the params key for random number generation
-            key = rngs.params()
+                raise TypeError("VoxelModel requires explicit rngs when x is None")
+            key = stream_key(rngs, "params")
             latent_shape = (1, self.latent_dim)
             latent = jax.random.normal(key, shape=latent_shape)
         else:
@@ -190,26 +191,21 @@ class VoxelModel(GeometricModel):
         self,
         n_samples: int,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
         threshold: float | None = None,
     ) -> jax.Array:
         """Generate voxel grid samples.
 
         Args:
             n_samples: Number of samples to generate.
-            rngs: Optional random number generator keys.
+            rngs: Random number generator keys.
             threshold: Optional threshold for binary voxels.
 
         Returns:
             Generated voxel grids with shape
             [n_samples, resolution, resolution, resolution]
         """
-        # Use the provided rngs or create a default one
-        if rngs is None:
-            rngs = nnx.Rngs(params=jax.random.PRNGKey(0))
-
-        # Get the params key for random number generation
-        key = rngs.params()
+        key = stream_key(rngs, "params")
 
         # Sample latent vectors and decode them through the learned voxel model.
         latents = jax.random.normal(key, shape=(n_samples, self.latent_dim))
@@ -225,7 +221,7 @@ class VoxelModel(GeometricModel):
         self,
         n_samples: int = 1,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
         threshold: float | None = None,
         **kwargs,
     ) -> jax.Array:
@@ -233,7 +229,7 @@ class VoxelModel(GeometricModel):
 
         Args:
             n_samples: Number of samples to generate
-            rngs: Optional random number generator keys
+            rngs: Random number generator keys
             threshold: Optional threshold for binary voxels
             **kwargs: Additional keyword arguments
 
@@ -241,11 +237,6 @@ class VoxelModel(GeometricModel):
             Generated voxel grids with shape
             [n_samples, resolution, resolution, resolution]
         """
-        # Use the provided rngs
-        if rngs is None:
-            rngs = nnx.Rngs(params=jax.random.PRNGKey(0))
-
-        # Call sample with the appropriate parameters
         return self.sample(n_samples=n_samples, rngs=rngs, threshold=threshold)
 
     def get_loss_fn(self, auxiliary: dict[str, Any] | None = None) -> Any:

@@ -211,7 +211,8 @@ class OptimizationBenchmark(Benchmark):
         metrics_config: OptimizationMetricsConfig | None = None,
         batch_size: int = 32,
         num_epochs: int = 10,
-        random_seed: int | None = None,
+        *,
+        random_seed: int,
     ) -> None:
         """Initialize the optimization benchmark.
 
@@ -306,10 +307,7 @@ class OptimizationBenchmark(Benchmark):
         # Dataset is already validated above
 
         # Create RNG key
-        if self.random_seed is not None:
-            key = jax.random.PRNGKey(self.random_seed)
-        else:
-            key = jax.random.PRNGKey(0)
+        key = jax.random.key(self.random_seed)
 
         # Create rngs object for NNX models
         try:
@@ -355,7 +353,7 @@ class OptimizationBenchmark(Benchmark):
         for epoch in range(self.num_epochs):
             epochs_completed = epoch + 1
             # Shuffle data indices
-            epoch_key = jax.random.fold_in(key, epoch + (self.random_seed or 0))
+            epoch_key = jax.random.fold_in(key, epoch + self.random_seed)
             indices = jax.random.permutation(epoch_key, data_size)
 
             # Mini-batch training
@@ -527,7 +525,8 @@ class TrainingConvergenceBenchmark(OptimizationBenchmark):
         metrics_config: OptimizationMetricsConfig | None = None,
         batch_size: int = 32,
         num_epochs: int = 10,
-        random_seed: int | None = None,
+        *,
+        random_seed: int,
     ) -> None:
         """Initialize the training convergence benchmark.
 
@@ -583,7 +582,8 @@ class OptimizerComparisonBenchmark(Benchmark):
         metrics_config: OptimizationMetricsConfig | None = None,
         batch_size: int = 32,
         num_epochs: int = 10,
-        random_seed: int | None = None,
+        *,
+        random_seed: int,
     ) -> None:
         """Initialize the optimizer comparison benchmark.
 
@@ -670,9 +670,7 @@ class OptimizerComparisonBenchmark(Benchmark):
                 )
 
             # Create a separate random seed for each optimizer
-            seed = None
-            if self.random_seed is not None:
-                seed = self.random_seed + i * 1000
+            seed = self.random_seed + i * 1000
 
             # Create and run optimization benchmark
             benchmark = OptimizationBenchmark(

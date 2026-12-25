@@ -9,7 +9,6 @@ from dataclasses import dataclass
 import jax
 import jax.numpy as jnp
 from calibrax.metrics.functional.text import perplexity
-from flax import nnx
 
 from artifex.generative_models.core.configuration import ModalityConfig
 from artifex.generative_models.modalities.text.base import resolve_text_params
@@ -37,17 +36,13 @@ class TextEvaluationSuite:
     def __init__(
         self,
         config: ModalityConfig,
-        *,
-        rngs: nnx.Rngs,
     ):
         """Initialize text evaluation suite.
 
         Args:
             config: Text modality configuration
-            rngs: Random number generators
         """
         super().__init__()
-        del rngs
         self.config = config
 
         # Extract text parameters for easier access
@@ -388,8 +383,6 @@ def compute_text_metrics(
     config: ModalityConfig,
     reference_tokens: jax.Array | None = None,
     log_probs: jax.Array | None = None,
-    *,
-    rngs: nnx.Rngs,
 ) -> TextMetrics:
     """Compute complete text metrics.
 
@@ -398,12 +391,11 @@ def compute_text_metrics(
         config: Text modality configuration
         reference_tokens: Reference sequences for comparison
         log_probs: Log probabilities for perplexity computation
-        rngs: Random number generators
 
     Returns:
         Computed text metrics
     """
-    evaluator = TextEvaluationSuite(config=config, rngs=rngs)
+    evaluator = TextEvaluationSuite(config=config)
     return evaluator.evaluate_batch(
         generated_tokens=generated_tokens,
         reference_tokens=reference_tokens,

@@ -1,5 +1,6 @@
 """Tests for tabular datasets backed by datarax MemorySource."""
 
+import jax
 import numpy as np
 import pytest
 from datarax import Pipeline
@@ -49,12 +50,12 @@ class TestGenerateSyntheticTabularData:
     """Test pure tabular data generation function."""
 
     def test_basic_generation(self, simple_modality_config) -> None:
-        data = generate_synthetic_tabular_data(simple_modality_config, 50)
+        data = generate_synthetic_tabular_data(simple_modality_config, 50, key=jax.random.key(0))
         assert isinstance(data, dict)
         assert set(data.keys()) == {"age", "income", "category", "education", "is_member"}
 
     def test_correct_shapes(self, simple_modality_config) -> None:
-        data = generate_synthetic_tabular_data(simple_modality_config, 100)
+        data = generate_synthetic_tabular_data(simple_modality_config, 100, key=jax.random.key(0))
         for value in data.values():
             assert value.shape == (100,)
 
@@ -63,7 +64,7 @@ class TestComputeFeatureStatistics:
     """Test feature statistics computation."""
 
     def test_statistics(self, simple_modality_config) -> None:
-        data = generate_synthetic_tabular_data(simple_modality_config, 100)
+        data = generate_synthetic_tabular_data(simple_modality_config, 100, key=jax.random.key(0))
         stats = compute_feature_statistics(data, simple_modality_config, 100)
         assert "age" in stats
         assert stats["age"]["type"] == "numerical"

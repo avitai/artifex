@@ -209,19 +209,19 @@ def test_optimization_benchmark_initialization_invalid_params():
     """Test that initialization with invalid parameters raises errors."""
     # Test negative batch size
     with pytest.raises(ValueError, match="Batch size must be positive"):
-        OptimizationBenchmark(batch_size=-5)
+        OptimizationBenchmark(batch_size=-5, random_seed=42)
 
     # Test zero batch size
     with pytest.raises(ValueError, match="Batch size must be positive"):
-        OptimizationBenchmark(batch_size=0)
+        OptimizationBenchmark(batch_size=0, random_seed=42)
 
     # Test negative num_epochs
     with pytest.raises(ValueError, match="Number of epochs must be positive"):
-        OptimizationBenchmark(num_epochs=-1)
+        OptimizationBenchmark(num_epochs=-1, random_seed=42)
 
     # Test zero num_epochs
     with pytest.raises(ValueError, match="Number of epochs must be positive"):
-        OptimizationBenchmark(num_epochs=0)
+        OptimizationBenchmark(num_epochs=0, random_seed=42)
 
 
 def test_optimization_benchmark_run(trainer, dataset):
@@ -321,23 +321,23 @@ def test_training_convergence_invalid_params():
     """Test that initialization with invalid parameters raises errors."""
     # Test non-numeric target loss
     with pytest.raises(ValueError, match="Target loss must be a number"):
-        TrainingConvergenceBenchmark(target_loss="not a number")
+        TrainingConvergenceBenchmark(target_loss="not a number", random_seed=42)
 
     # Test negative max_iterations
     with pytest.raises(ValueError, match="Maximum iterations must be positive"):
-        TrainingConvergenceBenchmark(target_loss=0.1, max_iterations=-100)
+        TrainingConvergenceBenchmark(target_loss=0.1, max_iterations=-100, random_seed=42)
 
     # Test zero max_iterations
     with pytest.raises(ValueError, match="Maximum iterations must be positive"):
-        TrainingConvergenceBenchmark(target_loss=0.1, max_iterations=0)
+        TrainingConvergenceBenchmark(target_loss=0.1, max_iterations=0, random_seed=42)
 
     # Test negative batch size
     with pytest.raises(ValueError, match="Batch size must be positive"):
-        TrainingConvergenceBenchmark(target_loss=0.1, batch_size=-5)
+        TrainingConvergenceBenchmark(target_loss=0.1, batch_size=-5, random_seed=42)
 
     # Test negative num_epochs
     with pytest.raises(ValueError, match="Number of epochs must be positive"):
-        TrainingConvergenceBenchmark(target_loss=0.1, num_epochs=-1)
+        TrainingConvergenceBenchmark(target_loss=0.1, num_epochs=-1, random_seed=42)
 
 
 def test_optimizer_comparison_benchmark(dataset, optimizer_config):
@@ -386,18 +386,26 @@ def test_optimizer_comparison_invalid_params():
 
     # Test empty optimizer_configs
     with pytest.raises(ValueError, match="optimizer_configs cannot be empty"):
-        OptimizerComparisonBenchmark(optimizer_configs=[], trainer_factory=trainer_factory)
+        OptimizerComparisonBenchmark(
+            optimizer_configs=[], trainer_factory=trainer_factory, random_seed=42
+        )
 
     # Test negative batch size
     with pytest.raises(ValueError, match="Batch size must be positive"):
         OptimizerComparisonBenchmark(
-            optimizer_configs=[{"lr": 0.1}], trainer_factory=trainer_factory, batch_size=-5
+            optimizer_configs=[{"lr": 0.1}],
+            trainer_factory=trainer_factory,
+            batch_size=-5,
+            random_seed=42,
         )
 
     # Test zero num_epochs
     with pytest.raises(ValueError, match="Number of epochs must be positive"):
         OptimizerComparisonBenchmark(
-            optimizer_configs=[{"lr": 0.1}], trainer_factory=trainer_factory, num_epochs=0
+            optimizer_configs=[{"lr": 0.1}],
+            trainer_factory=trainer_factory,
+            num_epochs=0,
+            random_seed=42,
         )
 
 
@@ -413,6 +421,7 @@ def test_optimizer_comparison_invalid_factory(dataset):
         trainer_factory=invalid_trainer_factory,
         batch_size=16,
         num_epochs=2,
+        random_seed=42,
     )
 
     with pytest.raises(TypeError, match="does not implement TrainerProtocol"):
@@ -427,6 +436,7 @@ def test_optimizer_comparison_invalid_factory(dataset):
         trainer_factory=failing_factory,
         batch_size=16,
         num_epochs=2,
+        random_seed=42,
     )
 
     with pytest.raises(ValueError, match="Error creating trainer for optimizer config"):
@@ -550,9 +560,11 @@ def test_rng_handling(dataset):
 
         def init(self, rng_key, *, rngs):
             self.init_called = True
-            # Verify rng_key is a JAX PRNGKey
+            # Verify rng_key is a typed JAX PRNG key
             assert isinstance(rng_key, jax.Array), "rng_key should be a JAX array"
-            assert rng_key.shape == (2,), "rng_key should be a JAX PRNGKey with shape (2,)"
+            assert jnp.issubdtype(rng_key.dtype, jax.dtypes.prng_key), (
+                "rng_key should be a typed JAX PRNG key"
+            )
 
             # Verify rngs is an NNX Rngs object
             assert isinstance(rngs, nnx.Rngs), "rngs should be an nnx.Rngs object"

@@ -81,6 +81,7 @@ class TestTrainerSchedulerIntegration:
         trainer = Trainer(
             model=simple_model,
             training_config=training_config,
+            rng=jax.random.key(0),
             loss_fn=simple_loss_fn,
         )
 
@@ -107,6 +108,7 @@ class TestTrainerSchedulerIntegration:
         trainer = Trainer(
             model=simple_model,
             training_config=training_config,
+            rng=jax.random.key(0),
             loss_fn=simple_loss_fn,
         )
 
@@ -133,6 +135,7 @@ class TestTrainerSchedulerIntegration:
         trainer = Trainer(
             model=simple_model,
             training_config=training_config,
+            rng=jax.random.key(0),
             loss_fn=simple_loss_fn,
         )
 
@@ -157,6 +160,7 @@ class TestTrainerSchedulerIntegration:
         trainer = Trainer(
             model=simple_model,
             training_config=training_config,
+            rng=jax.random.key(0),
             loss_fn=simple_loss_fn,
         )
 
@@ -181,6 +185,7 @@ class TestTrainerSchedulerIntegration:
         trainer = Trainer(
             model=simple_model,
             training_config=training_config,
+            rng=jax.random.key(0),
             loss_fn=simple_loss_fn,
         )
 
@@ -205,6 +210,7 @@ class TestTrainerSchedulerIntegration:
         trainer = Trainer(
             model=simple_model,
             training_config=training_config,
+            rng=jax.random.key(0),
             loss_fn=simple_loss_fn,
         )
 
@@ -229,6 +235,7 @@ class TestTrainerSchedulerIntegration:
         trainer = Trainer(
             model=simple_model,
             training_config=training_config,
+            rng=jax.random.key(0),
             loss_fn=simple_loss_fn,
         )
 
@@ -253,6 +260,7 @@ class TestTrainerSchedulerIntegration:
         trainer = Trainer(
             model=simple_model,
             training_config=training_config,
+            rng=jax.random.key(0),
             loss_fn=simple_loss_fn,
         )
 
@@ -277,6 +285,7 @@ class TestTrainerSchedulerIntegration:
         trainer = Trainer(
             model=simple_model,
             training_config=training_config,
+            rng=jax.random.key(0),
             loss_fn=simple_loss_fn,
         )
 
@@ -300,7 +309,12 @@ class TestTrainerSchedulerIntegration:
             batch_size=4,
             num_epochs=2,
         )
-        trainer = Trainer(model=model, training_config=training_config, loss_fn=simple_loss_fn)
+        trainer = Trainer(
+            model=model,
+            training_config=training_config,
+            rng=jax.random.key(0),
+            loss_fn=simple_loss_fn,
+        )
         batch = {"x": jax.random.normal(jax.random.PRNGKey(0), (4, 4))}
 
         metrics = trainer.train_step(batch)
@@ -409,6 +423,7 @@ class TestTrainerSchedulerCorrectness:
         trainer = Trainer(
             model=simple_model,
             training_config=training_config,
+            rng=jax.random.key(0),
             loss_fn=simple_loss_fn,
         )
 

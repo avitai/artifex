@@ -10,7 +10,6 @@ import jax.numpy as jnp
 from calibrax.metrics.functional.divergence import kolmogorov_smirnov_distance
 from calibrax.metrics.functional.generative import distance_to_closest_record, memorization_rate
 from calibrax.metrics.functional.statistical import correlation_preservation
-from flax import nnx
 
 from ..base import BaseEvaluationSuite
 from .base import TabularModalityConfig
@@ -111,19 +110,13 @@ class TabularEvaluationSuite(BaseEvaluationSuite):
     def __init__(
         self,
         config: TabularModalityConfig,
-        *,
-        rngs: nnx.Rngs | None = None,
     ):
         """Initialize tabular evaluation suite.
 
         Args:
             config: Tabular modality configuration
-            rngs: Random number generators (unused but kept for consistency)
         """
-        # Create rngs if not provided
-        if rngs is None:
-            rngs = nnx.Rngs(42)
-        super().__init__(config, rngs=rngs)
+        super().__init__(config)
         # Override to ensure correct type
         self.config: TabularModalityConfig = config
 
@@ -493,8 +486,7 @@ def compute_tabular_metrics(
     Returns:
         dictionary of evaluation metrics
     """
-    # Create evaluator with standard RNG
-    evaluator = TabularEvaluationSuite(config, rngs=nnx.Rngs(42))
+    evaluator = TabularEvaluationSuite(config)
 
     # Convert to jax.Array for compatibility with base class
     # This is a workaround since the base class expects arrays but tabular data is naturally dict

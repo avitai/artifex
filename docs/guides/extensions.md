@@ -85,7 +85,7 @@ training_config = TrainingConfig(
     optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-3),
     checkpoint_dir=Path(tempfile.mkdtemp()),
 )
-generic = Trainer(model, training_config, loss_fn=trainer.create_loss_fn())
+generic = Trainer(model, training_config, rng=jax.random.key(0), loss_fn=trainer.create_loss_fn())
 metrics = generic.train_step(batch)
 ```
 
@@ -179,6 +179,7 @@ history = LossHistory(CallbackExtensionConfig(name="history", frequency=10))
 generic = Trainer(
     model,
     training_config,
+    rng=jax.random.key(0),
     loss_fn=trainer.create_loss_fn(),
     callbacks=CallbackList([history]),
 )

@@ -120,7 +120,7 @@ def _ids_per_epoch(trainer: Trainer) -> list[list[int]]:
 
 class TestCreateDataPipeline:
     def test_the_default_serves_every_record_once_with_a_short_final_batch(self) -> None:
-        pipeline = create_data_pipeline(_source(), batch_size=_BATCH)
+        pipeline = create_data_pipeline(_source(), batch_size=_BATCH, rngs=nnx.Rngs(0))
 
         batches = list(pipeline)
 
@@ -131,7 +131,9 @@ class TestCreateDataPipeline:
         assert ids == list(range(_N))
 
     def test_drop_last_serves_only_full_batches(self) -> None:
-        pipeline = create_data_pipeline(_source(), batch_size=_BATCH, drop_last=True)
+        pipeline = create_data_pipeline(
+            _source(), batch_size=_BATCH, rngs=nnx.Rngs(0), drop_last=True
+        )
 
         assert len(pipeline) == _FULL_BATCHES
         batches = list(pipeline)
@@ -181,7 +183,11 @@ class TestScheduleHorizon:
 
     def test_a_step_before_training_with_a_derived_horizon_is_refused(self, tmp_path: Path) -> None:
         trainer = _trainer(tmp_path, config=_config(scheduler=_cosine()))
-        batch = next(iter(create_data_pipeline(_source(), batch_size=_BATCH, drop_last=True))).data
+        batch = next(
+            iter(
+                create_data_pipeline(_source(), batch_size=_BATCH, rngs=nnx.Rngs(0), drop_last=True)
+            )
+        ).data
 
         with pytest.raises(ValueError, match="cycle_length"):
             trainer.train_step(batch)
@@ -203,7 +209,11 @@ class TestScheduleHorizon:
 
         assert trainer.optimizer is not None
         assert trainer.schedule_horizon is None
-        batch = next(iter(create_data_pipeline(_source(), batch_size=_BATCH, drop_last=True))).data
+        batch = next(
+            iter(
+                create_data_pipeline(_source(), batch_size=_BATCH, rngs=nnx.Rngs(0), drop_last=True)
+            )
+        ).data
         assert "loss" in trainer.train_step(batch)
 
 
