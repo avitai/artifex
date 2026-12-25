@@ -166,6 +166,12 @@ def test_norm_layers_two_pass_transforms_and_accuracy(norm_kind: str) -> None:
     )
 
     stacked = jnp.stack([x, x + jnp.float32(10.0)], axis=0)
+    x_shifted_f64 = jnp.asarray(np.asarray(stacked[1], dtype=np.float64))
+    with jax.enable_x64(True):
+        ref_out_shifted = _reference_norm_f64(x_shifted_f64, axes, eps)
+        norm_kappa_shifted = float(
+            mixed_condition_number(lambda v: _reference_norm_f64(v, axes, eps), x_shifted_f64)
+        )
     graphdef, state = nnx.split(two_pass)
 
     def pure_apply(st: nnx.State, arr: jax.Array) -> jax.Array:
@@ -178,7 +184,13 @@ def test_norm_layers_two_pass_transforms_and_accuracy(norm_kind: str) -> None:
         vmapped[0],
         ref_out,
         condition=norm_kappa,
-        what=f"{norm_kind} vmapped two-pass norm output",
+        what=f"{norm_kind} vmapped[0] two-pass norm output",
+    )
+    assert_forward_error(
+        vmapped[1],
+        ref_out_shifted,
+        condition=norm_kappa_shifted,
+        what=f"{norm_kind} vmapped[1] two-pass norm output",
     )
 
 
@@ -188,12 +200,30 @@ def test_bfloat16_two_pass_layer_norm_dtype_and_transforms() -> None:
     x_bf16 = jnp.asarray(256.0, dtype=jnp.bfloat16) + jnp.linspace(
         -16.0, 16.0, 1024, dtype=jnp.bfloat16
     )
-    x_f64 = jnp.asarray(np.asarray(x_bf16.astype(jnp.float32), dtype=np.float64))
+    x_row = x_bf16[None, :]
+    x_shifted_row = x_row + jnp.asarray(4.0, dtype=jnp.bfloat16)
+    x_f64 = jnp.asarray(np.asarray(x_row.astype(jnp.float32), dtype=np.float64))
+    x_shifted_f64 = jnp.asarray(np.asarray(x_shifted_row.astype(jnp.float32), dtype=np.float64))
+    weights_bf16 = jnp.linspace(0.1, 1.0, x_row.size, dtype=jnp.bfloat16).reshape(x_row.shape)
+    weights_f64 = jnp.asarray(np.asarray(weights_bf16.astype(jnp.float32), dtype=np.float64))
     eps = 1e-5
     with jax.enable_x64(True):
-        ref_out = _reference_norm_f64(x_f64[None, :], (1,), eps)
-        kappa = float(
-            mixed_condition_number(lambda v: _reference_norm_f64(v, (1,), eps), x_f64[None, :])
+        ref_out = _reference_norm_f64(x_f64, (1,), eps)
+        kappa = float(mixed_condition_number(lambda v: _reference_norm_f64(v, (1,), eps), x_f64))
+        ref_out_shifted = _reference_norm_f64(x_shifted_f64, (1,), eps)
+        kappa_shifted = float(
+            mixed_condition_number(lambda v: _reference_norm_f64(v, (1,), eps), x_shifted_f64)
+        )
+        ref_grad = jax.grad(lambda v: jnp.sum(_reference_norm_f64(v, (1,), eps) * weights_f64))(
+            x_f64
+        )
+        grad_kappa = float(
+            mixed_condition_number(
+                lambda v: jax.grad(
+                    lambda z: jnp.sum(_reference_norm_f64(z, (1,), eps) * weights_f64)
+                )(v),
+                x_f64,
+            )
         )
 
     ln_two = nnx.LayerNorm(
@@ -203,7 +233,7 @@ def test_bfloat16_two_pass_layer_norm_dtype_and_transforms() -> None:
         use_fast_variance=False,
         rngs=nnx.Rngs(0),
     )
-    out_two = nnx.jit(lambda m, v: m(v))(ln_two, x_bf16[None, :])
+    out_two = nnx.jit(lambda m, v: m(v))(ln_two, x_row)
     assert out_two.dtype == jnp.bfloat16
     assert_forward_error(
         out_two,
@@ -212,20 +242,34 @@ def test_bfloat16_two_pass_layer_norm_dtype_and_transforms() -> None:
         what="bfloat16 two-pass LayerNorm output",
     )
 
-    grad_bf16 = nnx.jit(lambda m, v: nnx.grad(lambda mod, arr: jnp.sum(mod(arr)), argnums=1)(m, v))(
-        ln_two, x_bf16[None, :]
-    )
+    grad_bf16 = nnx.jit(
+        lambda m, v: nnx.grad(lambda mod, arr: jnp.sum(mod(arr) * weights_bf16), argnums=1)(m, v)
+    )(ln_two, x_row)
     assert grad_bf16.dtype == jnp.bfloat16
     assert jnp.all(jnp.isfinite(grad_bf16))
+    assert float(jnp.max(jnp.abs(grad_bf16.astype(jnp.float32)))) > 0.0
+    assert_forward_error(
+        grad_bf16,
+        ref_grad,
+        condition=grad_kappa,
+        what="bfloat16 two-pass LayerNorm input gradient",
+    )
 
     graphdef, state = nnx.split(ln_two)
     vmapped = jax.jit(jax.vmap(lambda arr: nnx.merge(graphdef, state)(arr)))(
-        jnp.stack([x_bf16[None, :], x_bf16[None, :] + jnp.asarray(4.0, dtype=jnp.bfloat16)], axis=0)
+        jnp.stack([x_row, x_shifted_row], axis=0)
     )
     assert vmapped.dtype == jnp.bfloat16
+    assert jnp.all(jnp.isfinite(vmapped))
     assert_forward_error(
         vmapped[0],
         ref_out,
         condition=kappa,
-        what="bfloat16 vmapped two-pass LayerNorm output",
+        what="bfloat16 vmapped[0] two-pass LayerNorm output",
+    )
+    assert_forward_error(
+        vmapped[1],
+        ref_out_shifted,
+        condition=kappa_shifted,
+        what="bfloat16 vmapped[1] two-pass LayerNorm output",
     )
