@@ -14,7 +14,7 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 from jax.typing import ArrayLike
-from substrax.math import safe_divide, scaled_norm
+from substrax.math import as_bool_mask, masked_mean, safe_divide, scaled_norm
 
 from artifex.generative_models.core.configuration import (
     BoxConstraintConfig,
@@ -141,14 +141,6 @@ def _extract_mask(batch: Any, mask_key: str | None) -> jax.Array | None:
     return None if raw_mask is None else jnp.asarray(raw_mask)
 
 
-def _masked_mean(values: jax.Array, mask: jax.Array | None) -> jax.Array:
-    """Compute a mean over all entries or over active masked entries."""
-    if mask is None:
-        return jnp.mean(values)
-    weights = jnp.asarray(mask, dtype=values.dtype)
-    return safe_divide(jnp.sum(values * weights), jnp.sum(weights))
-
-
 def _interval_metrics(
     excess: jax.Array,
     penalty: jax.Array,
@@ -157,13 +149,13 @@ def _interval_metrics(
 ) -> dict[str, jax.Array]:
     """Compute pure-array interval validation metrics."""
     if mask is not None:
-        active = jnp.asarray(mask) > 0
+        active = as_bool_mask(mask)
         masked_excess = jnp.where(active, excess, jnp.zeros_like(excess))
         violated = jnp.where(active, (excess > 0.0).astype(excess.dtype), jnp.zeros_like(excess))
-        mean_violation = _masked_mean(masked_excess, active)
-        violation_rate = _masked_mean(violated, active)
+        mean_violation = masked_mean(masked_excess, active)
+        violation_rate = masked_mean(violated, active)
         max_violation = jnp.max(masked_excess)
-        loss = _masked_mean(penalty, active)
+        loss = masked_mean(penalty, active)
     else:
         mean_violation = jnp.mean(excess)
         violation_rate = jnp.mean((excess > 0.0).astype(excess.dtype))
@@ -248,7 +240,11 @@ class _IntervalConstraint(ConstraintExtension):
         if not self.is_enabled():
             return jnp.asarray(0.0, dtype=values.dtype)
         mask = _extract_mask(batch, self.config.mask_key)
-        return _masked_mean(self._penalty(values), mask)
+        if mask is None:
+            return masked_mean(self._penalty(values))
+        active = as_bool_mask(mask)
+        safe_values = jnp.where(active, values, jnp.zeros_like(values))
+        return masked_mean(self._penalty(safe_values), active)
 
     def validate(self, outputs: Any) -> dict[str, jax.Array]:
         """Return the violation metrics of outputs, every entry included.

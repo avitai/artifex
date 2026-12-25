@@ -76,6 +76,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   initialization in favor of explicit pre-training `initialize_from_data(x)` on `ActNormLayer`,
   `GlowBlock`, and `Glow`, rejected single-channel `GlowConfig.image_shape` at validation, and
   turned all 12 Glow NNX conformance xfails into passing checks (#141).
+- `artifex.generative_models.training` and `artifex.generative_models.extensions.base.constraints`:
+  deleted `training.rl.utils.masked_mean` (and its re-exports from `training` and `training.rl`)
+  and `extensions.base.constraints._masked_mean`, switching all callers onto
+  `substrax.math.masked_mean` so inactive masked positions holding non-finite values are excluded
+  via `jnp.where` and empty masks return `0.0` with exact `0.0` gradient under `jax.debug_nans`.
 
 ### Added
 

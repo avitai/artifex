@@ -83,7 +83,6 @@ from artifex.generative_models.training.rl.utils import (
     compute_masked_kl_divergence,
     compute_masked_policy_entropy,
     compute_policy_entropy,
-    masked_mean,
     masked_normalize,
     normalize_advantages,
 )
@@ -142,7 +141,6 @@ __all__ = [
     "compute_discounted_returns",
     "compute_gae_advantages",
     "normalize_advantages",
-    "masked_mean",
     "masked_normalize",
     "compute_policy_entropy",
     "compute_masked_policy_entropy",

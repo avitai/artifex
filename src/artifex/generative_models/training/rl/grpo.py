@@ -7,6 +7,7 @@ from typing import Any, cast
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.math import masked_mean
 
 from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.training.rl.adapters import (
@@ -29,7 +30,6 @@ from artifex.generative_models.training.rl.utils import (
     compute_masked_clipped_surrogate_loss,
     compute_masked_kl_divergence,
     compute_masked_policy_entropy,
-    masked_mean,
 )
 
 
