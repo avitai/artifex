@@ -8,13 +8,19 @@ package exports.
 ```python
 from artifex.generative_models.core.sampling import (
     ClassifierFreeGuidance,
+    CleanEstimateProjector,
+    decode_tokens,
     effective_sample_size,
     euler_maruyama_step,
     hmc_sampling,
+    inference_view,
     mala_sampling,
     mcmc_sampling,
     milstein_step,
     nuts_sampling,
+    project_clean_estimate,
+    run_in_inference_mode,
+    sample_token,
     sde_sampling,
 )
 ```
@@ -81,6 +87,13 @@ the diagnostics of burn-in steps, use BlackJAX directly.
 - `euler_maruyama_step(state, t, dt, drift_fn, diffusion_fn, *, key)`
 - `milstein_step(state, t, dt, drift_fn, diffusion_fn, diffusion_grad_fn=None, *, key)`
 
+### Token decoding
+
+- `sample_token(logits, key, *, temperature=1.0, top_k=None, top_p=None)` draws one token per
+  row from filtered logits (temperature, then `top_k`, then nucleus `top_p`).
+- `decode_tokens(logits_of, sequences, start, key, *, ...)` runs left-to-right ancestral token
+  decoding inside `jax.lax.while_loop`, shared by all autoregressive models and trainers.
+
 ### Guidance
 
 - `ClassifierFreeGuidance(unconditional_conditioning, scale)` guides a prediction towards its
@@ -89,6 +102,13 @@ the diagnostics of burn-in steps, use BlackJAX directly.
   program. It is the `guidance` argument of the diffusion models' `prediction` and `sample`
   and of the flow-matching model's `velocity`, `integrate` and `sample`. See the
   [guidance reference](../models/guidance.md).
+
+### Where ancestral sampling lives
+
+There is no standalone `core.sampling.ancestral` or `inference.ancestral` module. Ancestral
+sampling (drawing each variable from its conditional given its parents in topological order)
+lives with the model families that define the factorization: diffusion reverse chains,
+autoregressive token decoding (`decode_tokens`), and latent prior-to-decoder sampling.
 
 ## Submodule Note
 

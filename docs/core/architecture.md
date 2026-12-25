@@ -116,7 +116,7 @@ The factory:
 - **protocols/**: Interface definitions for models, trainers, data loaders
 - **configuration/**: Frozen dataclass configs for all model types
 - **losses/**: Functional loss primitives (MSE, adversarial, perceptual)
-- **sampling/**: MCMC chains and ODE/SDE solvers
+- **sampling/**: MCMC chains, ODE/SDE solvers, token decoding, guidance, and projection
 - **distributions/**: Probability distributions for generative modeling
 - **evaluation/**: Metrics and benchmarks
 

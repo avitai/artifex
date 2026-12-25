@@ -457,7 +457,6 @@ nav:
               - inference/production.md
           - Coming Soon:
               - inference/adapter.md
-              - inference/ancestral.md
               - inference/autoregressive_generator.md
               - inference/base.md
               - inference/beam_search.md

@@ -2,7 +2,9 @@
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
+from scipy.stats import chisquare
 
 from artifex.generative_models.core.sampling.tokens import decode_tokens, sample_token
 
@@ -156,3 +158,73 @@ def test_sample_and_decode_tokens_work_under_strict_dtype_promotion() -> None:
                 pad_token_id=4,
             )
             assert decoded.tolist() == [[0, 1, 2, 3]]
+
+
+def test_sample_token_matches_filtered_renormalized_distribution_chi_squared() -> None:
+    """Filtered draws match exact renormalized probabilities at false-failure rate 1e-4."""
+    alpha = 1e-4
+    n_draws = 20_000
+    base_probs = np.array([0.40, 0.35, 0.15, 0.07, 0.03], dtype=np.float64)
+    temperature = 0.8
+    # Reference logits warper order: temperature -> top_k=3 -> top_p=0.85.
+    scaled = np.log(base_probs) / temperature
+    scaled_top_k = scaled[:3]
+    top_k_probs = np.exp(scaled_top_k - np.max(scaled_top_k))
+    top_k_probs /= top_k_probs.sum()
+    # Cumulative probabilities before each token: [0.0, p0, p0 + p1].
+    keep_mask = (np.cumsum(top_k_probs) - top_k_probs) < 0.85
+    expected_probs = top_k_probs[keep_mask]
+    expected_probs /= expected_probs.sum()
+    n_kept = int(keep_mask.sum())
+    assert n_kept == 2
+
+    logits = jnp.broadcast_to(jnp.log(jnp.asarray(base_probs, dtype=jnp.float32)), (n_draws, 5))
+    draws = np.asarray(
+        sample_token(logits, jax.random.key(42), temperature=temperature, top_k=3, top_p=0.85)
+    )
+    counts = np.bincount(draws, minlength=5)
+    assert int(counts[n_kept:].sum()) == 0
+
+    _, p_value = chisquare(counts[:n_kept], f_exp=expected_probs * n_draws)
+    assert p_value > alpha
+
+    # Positive control: an unfiltered distribution over the kept support fails the same test.
+    uniform_expected = np.full(n_kept, n_draws / n_kept)
+    _, wrong_p_value = chisquare(counts[:n_kept], f_exp=uniform_expected)
+    assert wrong_p_value < alpha
+
+
+def test_sample_token_near_zero_temperature_selects_argmax() -> None:
+    """As temperature approaches zero, draws concentrate on the argmax token."""
+    logits = jnp.broadcast_to(jnp.array([0.2, 1.5, 1.1, -0.4], dtype=jnp.float32), (256, 4))
+    draws = sample_token(logits, jax.random.key(11), temperature=1e-6)
+    assert jnp.all(draws == 1)
+
+
+def test_sample_token_large_vocabulary_float32_and_float64_calibration() -> None:
+    """Large-vocabulary draws match exact entropy in float32 and float64 (arXiv:2409.02908)."""
+    vocab_size = 16_384
+    n_draws = 10_000
+    ranks = np.arange(1, vocab_size + 1, dtype=np.float64)
+    probs = ranks ** (-1.1)
+    probs /= probs.sum()
+    neg_log_p = -np.log(probs)
+    true_entropy = float(np.sum(probs * neg_log_p))
+    true_std = float(np.sqrt(np.sum(probs * (neg_log_p - true_entropy) ** 2)))
+    mc_se = true_std / np.sqrt(n_draws)
+
+    with jax.enable_x64(True):
+        logits_f64 = jnp.log(jnp.asarray(probs, dtype=jnp.float64))
+        for dtype, logits in (
+            (jnp.float32, logits_f64.astype(jnp.float32)),
+            (jnp.float64, logits_f64),
+        ):
+            draws = np.asarray(
+                sample_token(jnp.broadcast_to(logits, (n_draws, vocab_size)), jax.random.key(123))
+            )
+            empirical_entropy = float(np.mean(neg_log_p[draws]))
+            # 4 Monte Carlo standard errors corresponds to two-sided false-failure rate < 1e-4.
+            assert abs(empirical_entropy - true_entropy) < 4.0 * mc_se, (
+                f"{dtype}: empirical_entropy={empirical_entropy:.4f}, "
+                f"true_entropy={true_entropy:.4f}, mc_se={mc_se:.4f}"
+            )
