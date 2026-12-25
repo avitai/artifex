@@ -2,6 +2,7 @@
 
 import importlib
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -124,3 +125,29 @@ def test_protein_losses_do_not_export_local_registry_or_composite_framework():
 
     assert not hasattr(losses_module, "CompositeLoss")
     assert not hasattr(losses_module, "LossRegistry")
+
+
+def test_rmsd_loss_zero_error_gradient_is_zero_under_debug_nans(protein_batch) -> None:
+    """create_rmsd_loss produces exact zero finite gradients at pred == target under debug_nans."""
+    batch, outputs = protein_batch
+    rmsd_loss_fn = create_rmsd_loss()
+    target = batch["atom_positions"]
+    mask = batch["atom_mask"]
+
+    def _loss(pred: jax.Array, m: jax.Array) -> jax.Array:
+        return rmsd_loss_fn({"atom_positions": target, "atom_mask": m}, {"atom_positions": pred})
+
+    with jax.debug_nans(True), jax.numpy_dtype_promotion("strict"):
+        val_zero, grad_zero = jax.jit(jax.value_and_grad(_loss))(target, mask)
+        assert float(val_zero) == 0.0
+        assert bool(jnp.all(jnp.isfinite(grad_zero)))
+        assert bool(jnp.all(grad_zero == 0.0))
+
+        # Perturbed prediction produces finite gradients and fractional mask follows mask > 0.
+        pred = outputs["atom_positions"]
+        val_pert, grad_pert = jax.jit(jax.value_and_grad(_loss))(pred, mask)
+        assert bool(jnp.isfinite(val_pert))
+        assert bool(jnp.all(jnp.isfinite(grad_pert)))
+
+        frac_mask = mask.at[:, 0, :].set(0.5)
+        assert jnp.array_equal(_loss(pred, frac_mask), _loss(pred, mask))
