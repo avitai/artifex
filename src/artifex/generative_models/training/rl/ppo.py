@@ -8,6 +8,7 @@ import jax
 import jax.numpy as jnp
 import optax
 from flax import nnx
+from substrax.math import masked_mean
 
 from artifex.generative_models.training.rl.adapters import (
     SequencePolicyAdapter,
@@ -25,7 +26,6 @@ from artifex.generative_models.training.rl.utils import (
     compute_masked_clipped_surrogate_loss,
     compute_masked_policy_entropy,
     compute_policy_entropy,
-    masked_mean,
     masked_normalize,
 )
 

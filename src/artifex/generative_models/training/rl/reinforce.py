@@ -7,6 +7,7 @@ from typing import Any, cast
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.math import masked_mean
 
 from artifex.generative_models.training.rl.adapters import SequencePolicyAdapter
 from artifex.generative_models.training.rl.configs import REINFORCEConfig
@@ -15,7 +16,6 @@ from artifex.generative_models.training.rl.types import SequenceRolloutBatch
 from artifex.generative_models.training.rl.utils import (
     compute_discounted_returns,
     compute_masked_policy_entropy,
-    masked_mean,
     masked_normalize,
     normalize_advantages,
 )

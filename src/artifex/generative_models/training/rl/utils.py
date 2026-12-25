@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
+from substrax.math import as_bool_mask, masked_mean
 
 
 def compute_discounted_returns(
@@ -114,30 +115,19 @@ def normalize_advantages(
     return (advantages - mean) / (std + eps)
 
 
-def masked_mean(
-    values: jax.Array,
-    mask: jax.Array,
-    eps: float = 1e-8,
-) -> jax.Array:
-    """Compute a mask-aware mean over rollout-aligned tensors."""
-    mask = mask.astype(values.dtype)
-    total = jnp.sum(values * mask)
-    normalizer = jnp.maximum(jnp.sum(mask), eps)
-    return total / normalizer
-
-
 def masked_normalize(
     values: jax.Array,
     mask: jax.Array,
     eps: float = 1e-8,
 ) -> jax.Array:
     """Normalize values over masked positions only."""
-    mask = mask.astype(values.dtype)
-    mean = masked_mean(values, mask, eps)
-    variance = masked_mean((values - mean) ** 2, mask, eps)
-    std = jnp.sqrt(variance + eps)
-    normalized = (values - mean) / std
-    return normalized * mask
+    active = as_bool_mask(mask)
+    zero = jnp.zeros((), dtype=values.dtype)
+    safe_values = jnp.where(active, values, zero)
+    mean = masked_mean(safe_values, active)
+    variance = masked_mean(jnp.square(jnp.where(active, safe_values - mean, zero)), active)
+    std = jnp.sqrt(variance + jnp.asarray(eps, dtype=values.dtype))
+    return jnp.where(active, (safe_values - mean) / std, zero)
 
 
 def compute_policy_entropy(log_probs: jax.Array) -> jax.Array:
@@ -167,9 +157,11 @@ def compute_masked_policy_entropy(
     mask: jax.Array,
 ) -> jax.Array:
     """Compute mean policy entropy over masked rollout positions."""
-    probs = jnp.exp(log_probs)
-    entropy = -jnp.sum(probs * log_probs, axis=-1)
-    return masked_mean(entropy, mask)
+    active = as_bool_mask(mask)
+    safe_lp = jnp.where(active[..., None], log_probs, jnp.zeros((), dtype=log_probs.dtype))
+    probs = jnp.exp(safe_lp)
+    entropy = -jnp.sum(probs * safe_lp, axis=-1)
+    return masked_mean(entropy, active)
 
 
 def compute_kl_divergence(
@@ -199,9 +191,14 @@ def compute_masked_kl_divergence(
     mask: jax.Array,
 ) -> jax.Array:
     """Compute mean KL divergence over masked rollout positions."""
-    probs = jnp.exp(policy_log_probs)
-    kl = jnp.sum(probs * (policy_log_probs - ref_log_probs), axis=-1)
-    return masked_mean(kl, mask)
+    active = as_bool_mask(mask)
+    zero_p = jnp.zeros((), dtype=policy_log_probs.dtype)
+    zero_r = jnp.zeros((), dtype=ref_log_probs.dtype)
+    safe_p = jnp.where(active[..., None], policy_log_probs, zero_p)
+    safe_r = jnp.where(active[..., None], ref_log_probs, zero_r)
+    probs = jnp.exp(safe_p)
+    kl = jnp.sum(probs * (safe_p - safe_r), axis=-1)
+    return masked_mean(kl, active)
 
 
 def compute_clipped_surrogate_loss(
@@ -260,11 +257,12 @@ def compute_masked_clipped_surrogate_loss(
     clip_param: float,
 ) -> jax.Array:
     """Compute a PPO clipped surrogate loss averaged over active masked rollout positions."""
-    active = mask > 0
+    active = as_bool_mask(mask)
     safe_lp = jnp.where(active, log_probs, jnp.zeros_like(log_probs))
     safe_old_lp = jnp.where(active, old_log_probs, jnp.zeros_like(old_log_probs))
-    clipped_min = _clipped_surrogate_min(safe_lp, safe_old_lp, advantages, clip_param)
-    return -masked_mean(clipped_min, mask)
+    safe_adv = jnp.where(active, advantages, jnp.zeros_like(advantages))
+    clipped_min = _clipped_surrogate_min(safe_lp, safe_old_lp, safe_adv, clip_param)
+    return -masked_mean(clipped_min, active)
 
 
 def compute_constant_horizon_surrogate_loss(

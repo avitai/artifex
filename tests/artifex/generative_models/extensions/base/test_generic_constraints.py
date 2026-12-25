@@ -199,6 +199,49 @@ class TestIntervalConstraints:
         assert jnp.array_equal(projected["x"], jnp.array([0.5, 1.0, 1.0]))
         assert jnp.array_equal(projected["other"], outputs["other"])
 
+    @pytest.mark.parametrize(
+        ("extension_class", "config_class"),
+        [
+            (BoxConstraintExtension, BoxConstraintConfig),
+            (FlatBottomConstraintExtension, FlatBottomConstraintConfig),
+        ],
+    )
+    def test_masked_padding_with_nonfinite_values_stays_finite_under_jit_vmap_grad(
+        self, extension_class, config_class
+    ) -> None:
+        """Inactive padded positions holding NaN must not poison loss or gradients."""
+        config = config_class(
+            name="masked_nan", lower=0.0, upper=1.0, tolerance=0.0, value_key="x", mask_key="valid"
+        )
+        extension = extension_class(config)
+        x = jnp.array([0.5, 3.0, jnp.nan], dtype=jnp.float32)
+        x_batched = jnp.stack([x, x])
+        valid = jnp.array([1.0, 1.0, 0.0], dtype=jnp.float32)
+
+        def loss_of(arr: jax.Array) -> jax.Array:
+            return extension.loss_fn({"valid": valid}, {"x": arr})
+
+        with jax.numpy_dtype_promotion("strict"):
+            val = loss_of(x)
+            val_jit = jax.jit(loss_of)(x)
+            grad_val = jax.grad(loss_of)(x)
+            batched = jax.vmap(loss_of)(x_batched)
+
+        assert float(val) == 2.0
+        assert float(val_jit) == 2.0
+        assert jnp.array_equal(batched, jnp.array([2.0, 2.0], dtype=jnp.float32))
+        assert jnp.array_equal(grad_val, jnp.array([0.0, 2.0, 0.0], dtype=jnp.float32))
+
+        finite_x = jnp.array([0.5, 3.0, 10.0], dtype=jnp.float32)
+        zero_mask = jnp.zeros((3,), dtype=jnp.float32)
+        with jax.debug_nans(True), jax.numpy_dtype_promotion("strict"):
+            zero_loss = extension.loss_fn({"valid": zero_mask}, {"x": finite_x})
+            zero_grad = jax.grad(lambda arr: extension.loss_fn({"valid": zero_mask}, {"x": arr}))(
+                finite_x
+            )
+        assert float(zero_loss) == 0.0
+        assert jnp.array_equal(zero_grad, jnp.zeros_like(finite_x))
+
     def test_only_the_flat_bottom_projection_keeps_the_tolerance(self) -> None:
         """A box projects onto its bounds, a flat bottom onto the interval it does not penalise."""
         bounds = {"lower": 0.0, "upper": 1.0, "tolerance": 0.25}
