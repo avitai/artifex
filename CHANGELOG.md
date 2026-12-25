@@ -128,6 +128,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `scripts/check_ruff_baseline.py`: fail whenever any recorded `(path, rule)` baseline entry has
+  `found != allowed` (catching stale inflated ceilings `0 < found < allowed` as well as regressions
+  `found > allowed`, following Betterer's exact-match CI baseline pattern) and instruct callers to
+  run `python scripts/check_ruff_baseline.py --write-baseline`; tightened the two existing stale
+  entries in `quality/ruff_baseline.json` (#174).
 - Updated sibling dependency pins to `substrax>=0.1.54,<0.1.55` (including
   `substrax[notebooks,testing]`), `calibrax>=0.1.40,<0.1.41`, and `datarax>=0.1.28,<0.1.29`.
 - `artifex.generative_models`: switched all five `error_if` imports (`core.distributions.discrete`,

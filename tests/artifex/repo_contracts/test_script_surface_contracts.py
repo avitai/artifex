@@ -1,4 +1,7 @@
+import json
 import re
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -123,3 +126,38 @@ def test_scripts_readme_table_of_contents_uses_live_section_targets() -> None:
 
     assert "[Development Utilities](#development-utilities)" not in contents
     assert "[Script Guidelines](#-script-guidelines)" in contents
+
+
+def test_ruff_baseline_check_fails_when_ceiling_exceeds_measured_count(tmp_path: Path) -> None:
+    """Any recorded ruff ceiling above the measured count must fail CI."""
+    baseline_src = REPO_ROOT / "quality" / "ruff_baseline.json"
+    payload = json.loads(baseline_src.read_text(encoding="utf-8"))
+    entries = payload["entries"]
+
+    target_path = next(iter(entries))
+    target_rule, recorded_count = next(iter(entries[target_path].items()))
+    assert recorded_count > 0
+    entries[target_path][target_rule] = recorded_count + 1
+
+    inflated_baseline = tmp_path / "ruff_baseline.json"
+    inflated_baseline.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(REPO_ROOT / "scripts" / "check_ruff_baseline.py"),
+            "--repo-root",
+            str(REPO_ROOT),
+            "--baseline",
+            str(inflated_baseline),
+        ],
+        cwd=REPO_ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode != 0
+    assert target_path in result.stdout
+    assert target_rule in result.stdout
+    assert "--write-baseline" in result.stdout
