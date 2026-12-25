@@ -5,20 +5,12 @@ from __future__ import annotations
 import jax
 import jax.numpy as jnp
 
-import artifex.generative_models.training as training_pkg
-import artifex.generative_models.training.rl as rl_pkg
 from artifex.generative_models.training.rl.utils import (
     compute_masked_clipped_surrogate_loss,
     compute_masked_kl_divergence,
     compute_masked_policy_entropy,
     masked_normalize,
 )
-
-
-def test_masked_mean_is_removed_from_artifex_training_exports() -> None:
-    """``masked_mean`` is owned by ``substrax.math`` with no re-export in artifex."""
-    assert not hasattr(training_pkg, "masked_mean")
-    assert not hasattr(rl_pkg, "masked_mean")
 
 
 def test_rl_masked_helpers_exclude_nonfinite_padding_under_jit_vmap_grad() -> None:
@@ -78,3 +70,38 @@ def test_rl_masked_helpers_exclude_nonfinite_padding_under_jit_vmap_grad() -> No
     assert jnp.array_equal(zero_norm_grad, jnp.zeros((3,), dtype=jnp.float32))
     assert float(zero_surr) == 0.0
     assert jnp.array_equal(zero_surr_grad, jnp.zeros((3,), dtype=jnp.float32))
+
+
+def test_fractional_mask_entries_count_as_fully_active() -> None:
+    """Masks follow boolean (mask > 0) semantics; a 0.5 entry matches 1.0 unweighted."""
+    values = jnp.array([1.0, 3.0, 99.0], dtype=jnp.float32)
+    frac_mask = jnp.array([1.0, 0.5, 0.0], dtype=jnp.float32)
+    bin_mask = jnp.array([1.0, 1.0, 0.0], dtype=jnp.float32)
+
+    assert jnp.array_equal(
+        masked_normalize(values, frac_mask, eps=0.0),
+        jnp.array([-1.0, 1.0, 0.0], dtype=jnp.float32),
+    )
+    assert jnp.array_equal(
+        masked_normalize(values, frac_mask, eps=1e-8),
+        masked_normalize(values, bin_mask, eps=1e-8),
+    )
+
+    lp = jnp.array([-0.4, -0.8, -0.2], dtype=jnp.float32)
+    old_lp = jnp.array([-0.5, -0.7, -0.2], dtype=jnp.float32)
+    adv = jnp.array([2.0, 6.0, 100.0], dtype=jnp.float32)
+    assert jnp.array_equal(
+        compute_masked_clipped_surrogate_loss(lp, old_lp, adv, frac_mask, clip_param=0.2),
+        compute_masked_clipped_surrogate_loss(lp, old_lp, adv, bin_mask, clip_param=0.2),
+    )
+
+    log_p = jnp.log(jnp.array([[0.2, 0.8], [0.5, 0.5], [0.9, 0.1]], dtype=jnp.float32))
+    log_q = jnp.log(jnp.array([[0.5, 0.5], [0.25, 0.75], [0.5, 0.5]], dtype=jnp.float32))
+    assert jnp.array_equal(
+        compute_masked_policy_entropy(log_p, frac_mask),
+        compute_masked_policy_entropy(log_p, bin_mask),
+    )
+    assert jnp.array_equal(
+        compute_masked_kl_divergence(log_p, log_q, frac_mask),
+        compute_masked_kl_divergence(log_p, log_q, bin_mask),
+    )

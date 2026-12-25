@@ -125,7 +125,7 @@ def masked_normalize(
     zero = jnp.zeros((), dtype=values.dtype)
     safe_values = jnp.where(active, values, zero)
     mean = masked_mean(safe_values, active)
-    variance = masked_mean(jnp.square(jnp.where(active, safe_values - mean, zero)), active)
+    variance = masked_mean(jnp.square(safe_values - mean), active)
     std = jnp.sqrt(variance + jnp.asarray(eps, dtype=values.dtype))
     return jnp.where(active, (safe_values - mean) / std, zero)
 

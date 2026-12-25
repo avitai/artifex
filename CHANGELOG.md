@@ -81,6 +81,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `extensions.base.constraints._masked_mean`, switching all callers onto
   `substrax.math.masked_mean` so inactive masked positions holding non-finite values are excluded
   via `jnp.where` and empty masks return `0.0` with exact `0.0` gradient under `jax.debug_nans`.
+  Because `substrax.math.masked_mean` treats masks as boolean (`mask > 0`, matching
+  `numpy.mean(where=...)`) rather than scalar weights, fractional mask entries now count as fully
+  active (unweighted) in `masked_normalize`, `compute_masked_policy_entropy`,
+  `compute_masked_kl_divergence`, `compute_masked_clipped_surrogate_loss`, and
+  `_IntervalConstraint.loss_fn` (`BoxConstraintExtension` / `FlatBottomConstraintExtension` with
+  `mask_key`).
 - `artifex.generative_models.core.configuration.validation`: deleted local
   `validate_positive_int` and `validate_non_negative_int` and migrated all 24 configuration,
   modality, backbone, energy, and callback call sites onto
