@@ -792,11 +792,11 @@ requires-dist = [
     { name = "beartype", marker = "extra == 'test'", specifier = ">=0.14.1" },
     { name = "blackjax", specifier = ">=1.6.2" },
     { name = "build", marker = "extra == 'dev'", specifier = ">=1.0.3" },
-    { name = "calibrax", specifier = ">=0.1.39,<0.1.40" },
+    { name = "calibrax", specifier = ">=0.1.40,<0.1.41" },
     { name = "coverage", marker = "extra == 'dev'", specifier = ">=7" },
     { name = "coverage", marker = "extra == 'test'", specifier = ">=7" },
     { name = "dacite", specifier = ">=1.8.0" },
-    { name = "datarax", specifier = ">=0.1.27,<0.1.28" },
+    { name = "datarax", specifier = ">=0.1.28,<0.1.29" },
     { name = "datasets", marker = "extra == 'benchmarks'", specifier = ">=2.14.0" },
     { name = "deadcode", marker = "extra == 'dev'", specifier = ">=2.4" },
     { name = "deptry", marker = "extra == 'dev'", specifier = ">=0.23" },
@@ -880,8 +880,8 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.1.5" },
     { name = "scikit-learn", specifier = ">=1.6.1" },
     { name = "scipy", specifier = ">=1.12.1" },
-    { name = "substrax", specifier = ">=0.1.53,<0.1.54" },
-    { name = "substrax", extras = ["notebooks", "testing"], marker = "extra == 'test'", specifier = ">=0.1.53,<0.1.54" },
+    { name = "substrax", specifier = ">=0.1.54,<0.1.55" },
+    { name = "substrax", extras = ["notebooks", "testing"], marker = "extra == 'test'", specifier = ">=0.1.54,<0.1.55" },
     { name = "tensorboard", marker = "extra == 'dev'", specifier = ">=2.16" },
     { name = "tensorboard", marker = "extra == 'logging'", specifier = ">=2.16" },
     { name = "tqdm", specifier = ">=4.67" },
@@ -1032,7 +1032,7 @@ wheels = [
 
 [[package]]
 name = "calibrax"
-version = "0.1.39"
+version = "0.1.40"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
@@ -1047,9 +1047,9 @@ dependencies = [
     { name = "scipy" },
     { name = "substrax" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/89/12/314285e971fcb96c3386831bbb400e6721cd2d6101c250f6cb3ef7d48a40/calibrax-0.1.39.tar.gz", hash = "sha256:3c854822d99fa1b576c246d1bed3a97352544420d3c5a169bf9c6dfb1d9a04ee", size = 340232, upload-time = "2026-12-23T00:53:31.888Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/94/92/5a250daae26acac62c81e134852e44422dc89f611d4650449193992f1285/calibrax-0.1.40.tar.gz", hash = "sha256:46456918a69b3b442eddd9f078916e066f0489268701aecd61c52b95465a4ec2", size = 363518, upload-time = "2026-12-25T00:29:31.289Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9c/26/78f69b96365bb4bc93919f29a02b18d14d699ec5f9f10d3826dccfb6aac2/calibrax-0.1.39-py3-none-any.whl", hash = "sha256:ddb896eeedc254573c1e606d82808427b291ef16f44b58ad4b47c5326a0810b4", size = 416795, upload-time = "2026-12-23T00:53:29.706Z" },
+    { url = "https://files.pythonhosted.org/packages/8f/73/11bb1609575a98300146b7ba1209ac4a4262162915b6853e99ce081c3aa3/calibrax-0.1.40-py3-none-any.whl", hash = "sha256:f16eb6634d5c7c2e07ebb21d1ff79bbc06383c92d33c2beb8ed4a66e892d899a", size = 438595, upload-time = "2026-12-25T00:29:29.669Z" },
 ]
 
 [[package]]
@@ -1474,7 +1474,7 @@ wheels = [
 
 [[package]]
 name = "datarax"
-version = "0.1.27"
+version = "0.1.28"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "array-record" },
@@ -1492,9 +1492,9 @@ dependencies = [
     { name = "substrax" },
     { name = "tomli-w" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/4d/fa/9d4efae150aa9896aa71059b4009ba54a661f3657b7be750122725243669/datarax-0.1.27.tar.gz", hash = "sha256:d5797fd2088b29c424daf9c706b6cd938ffbe3d6d98ed46581511312aa7a2908", size = 366564, upload-time = "2026-12-23T02:00:42.243Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/85/8b/a123fe08513ea06fc0efb576f5149a2ada499064cc69276d968a72e0640f/datarax-0.1.28.tar.gz", hash = "sha256:d987200b0c9fb67f8880ddfbdf7b9fd8ec34601f2bed0f40317bebf14117df63", size = 366564, upload-time = "2026-12-25T01:41:31.446Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/61/3e/99c3a43f9b9a0197e2b33bbd77905accb58bdc15ad79392cd8d6ee80fc7c/datarax-0.1.27-py3-none-any.whl", hash = "sha256:e03881dc5abe07151cc6d8d4b791c2072d34afdef5b5ca753d52788e123b9441", size = 430908, upload-time = "2026-12-23T02:00:40Z" },
+    { url = "https://files.pythonhosted.org/packages/a0/dc/81586d29f75e26ca905b9e14c5b181d7cd0c3cf2b2c096a4fc8ed56f1ba8/datarax-0.1.28-py3-none-any.whl", hash = "sha256:53a9200cfd4d7a0fa63449290cbde2e397278f44c09185e6dae2c1b96a3d1ee7", size = 430907, upload-time = "2026-12-25T01:41:29.492Z" },
 ]
 
 [[package]]
@@ -6413,7 +6413,7 @@ wheels = [
 
 [[package]]
 name = "substrax"
-version = "0.1.53"
+version = "0.1.54"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "chex" },
@@ -6425,9 +6425,9 @@ dependencies = [
     { name = "orbax-checkpoint" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/cd/d4/fef56b4dedda1979008dbee6ac21f20b9ddb6e4600a3143b0ac208459697/substrax-0.1.53.tar.gz", hash = "sha256:00a15166645df6822d4ca0e34d4c13b937e3fc24df80402254cd4271edd99a54", size = 324298, upload-time = "2026-12-22T21:11:13.324Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7e/e7/bc08b8a13af3729fd2ee3110cb9c5c6e1d25d3ab8c892fa8779dc91e0a78/substrax-0.1.54.tar.gz", hash = "sha256:9e421110cac84c8b3e0869d08343c96a4999ada155139ea54f18f92f23c36c6c", size = 336456, upload-time = "2026-12-24T23:11:50.492Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/89/44/e16b9f4cbfa3ad380406fb405a92ba30b5c2a3fa0971116261cee9793d6d/substrax-0.1.53-py3-none-any.whl", hash = "sha256:82daf7a189fd62cf1f857e0120ec2c96667b2d4317c63bb8fd2d33ee52cd2b99", size = 383645, upload-time = "2026-12-22T21:11:11.614Z" },
+    { url = "https://files.pythonhosted.org/packages/4e/12/630d80911bb49d6bb891df5974ff6ffaad04554d0f9017f6e5e131f21c45/substrax-0.1.54-py3-none-any.whl", hash = "sha256:9e8961284902654b82a8b0c48dad0d82b3f9a4ad9620c6417958617e6f4349e8", size = 397182, upload-time = "2026-12-24T23:11:48.842Z" },
 ]
 
 [package.optional-dependencies]
