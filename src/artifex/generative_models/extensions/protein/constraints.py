@@ -9,7 +9,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
-from substrax.math import safe_atan2, safe_norm
+from substrax.math import masked_mean, safe_atan2, safe_divide, safe_norm, safe_sqrt
 
 from artifex.generative_models.core.configuration import (
     ProteinDihedralConfig,
@@ -171,12 +171,19 @@ class ProteinBackboneConstraint(ConstraintExtension):
 
         bond_metrics = self._calculate_bond_metrics(coords, mask)
         angle_metrics = self._calculate_angle_metrics(coords, mask)
+        valid_mask = _validate_atom_mask(coords, mask)
+        bond_masks = _optional_bond_masks(valid_mask)
+        angle_masks = _optional_angle_masks(valid_mask)
 
-        n_ca_length_mean = jnp.mean(bond_metrics["distances"]["N-CA"])
-        ca_c_length_mean = jnp.mean(bond_metrics["distances"]["CA-C"])
-        c_n_length_mean = jnp.mean(bond_metrics["distances"]["C-N"])
-        n_ca_c_angle_mean = jnp.mean(angle_metrics["bond_angles"]["N-CA-C"])
-        ca_c_n_angle_mean = jnp.mean(angle_metrics["bond_angles"]["CA-C-N"])
+        n_ca_length_mean = masked_mean(bond_metrics["distances"]["N-CA"], bond_masks["N-CA"])
+        ca_c_length_mean = masked_mean(bond_metrics["distances"]["CA-C"], bond_masks["CA-C"])
+        c_n_length_mean = masked_mean(bond_metrics["distances"]["C-N"], bond_masks["C-N"])
+        n_ca_c_angle_mean = masked_mean(
+            angle_metrics["bond_angles"]["N-CA-C"], angle_masks["N-CA-C"]
+        )
+        ca_c_n_angle_mean = masked_mean(
+            angle_metrics["bond_angles"]["CA-C-N"], angle_masks["CA-C-N"]
+        )
 
         return {
             "distances": bond_metrics["distances"],
@@ -258,21 +265,9 @@ class ProteinBackboneConstraint(ConstraintExtension):
         Returns:
             dictionary with bond metrics
         """
-        # Skip masking if mask shape doesn't match what we expect
-        # This avoids broadcasting errors in integration tests
-        use_mask = True
-        if mask is not None:
-            # Check if mask and coords have compatible dimensions for the calculations
-            coord_shape = coords.shape[:-1]  # Ignore the coordinate dimension
-            mask_shape = mask.shape
-
-            if len(coord_shape) != len(mask_shape) or coord_shape[:-1] != mask_shape[:-1]:
-                # Shapes don't match as expected, so skip masking
-                use_mask = False
-                mask = None
-
-        # Calculate bond lengths
-        distances = calculate_bond_lengths(coords, mask if use_mask else None)
+        valid_mask = _validate_atom_mask(coords, mask)
+        distances = calculate_bond_lengths(coords, valid_mask)
+        bond_masks = _optional_bond_masks(valid_mask)
 
         # Calculate ideal values as JAX scalars matching coords.dtype
         ideal_lengths = {
@@ -281,17 +276,14 @@ class ProteinBackboneConstraint(ConstraintExtension):
             "C-N": jnp.asarray(self.ideal_bond_lengths["C-N"], dtype=coords.dtype),
         }
 
-        # Calculate deviations
-        deviations = {}
-        for bond_type, values in distances.items():
-            deviation = jnp.abs(values - ideal_lengths[bond_type])
-            deviations[bond_type] = deviation
-
-        # Calculate summary statistics
-        mean_deviations = {}
-        for bond_type, values in deviations.items():
-            mean_deviations[bond_type] = jnp.mean(values)
-
+        deviations = {
+            bond_type: jnp.abs(values - ideal_lengths[bond_type])
+            for bond_type, values in distances.items()
+        }
+        mean_deviations = {
+            bond_type: masked_mean(values, bond_masks[bond_type])
+            for bond_type, values in deviations.items()
+        }
         deviation_sum = sum(mean_deviations.values())
 
         return {
@@ -314,39 +306,22 @@ class ProteinBackboneConstraint(ConstraintExtension):
         Returns:
             dictionary with angle metrics
         """
-        # Skip masking if mask shape doesn't match what we expect
-        # This avoids broadcasting errors in integration tests
-        use_mask = True
-        if mask is not None:
-            # Check if mask and coords have compatible dimensions for the calculations
-            coord_shape = coords.shape[:-1]  # Ignore the coordinate dimension
-            mask_shape = mask.shape
+        valid_mask = _validate_atom_mask(coords, mask)
+        angles = calculate_bond_angles(coords, valid_mask)
+        angle_masks = _optional_angle_masks(valid_mask)
 
-            if len(coord_shape) != len(mask_shape) or coord_shape[:-1] != mask_shape[:-1]:
-                # Shapes don't match as expected, so skip masking
-                use_mask = False
-                mask = None
-
-        # Calculate bond angles
-        angles = calculate_bond_angles(coords, mask if use_mask else None)
-
-        # Calculate ideal values
         ideal_angles = {
             "N-CA-C": self.ideal_angles["N-CA-C"],
             "CA-C-N": self.ideal_angles["CA-C-N"],
         }
-
-        # Calculate violations
-        violations = {}
-        for angle_type, values in angles.items():
-            deviation = jnp.abs(values - ideal_angles[angle_type])
-            violations[angle_type] = deviation
-
-        # Calculate statistics
-        mean_violations = {}
-        for angle_type, values in violations.items():
-            mean_violations[angle_type] = jnp.mean(values)
-
+        violations = {
+            angle_type: jnp.abs(values - ideal_angles[angle_type])
+            for angle_type, values in angles.items()
+        }
+        mean_violations = {
+            angle_type: masked_mean(values, angle_masks[angle_type])
+            for angle_type, values in violations.items()
+        }
         violation_sum = sum(mean_violations.values())
 
         return {
@@ -367,53 +342,28 @@ class ProteinBackboneConstraint(ConstraintExtension):
         Returns:
             Bond length loss.
         """
-        # Calculate distances
-        distances = calculate_bond_lengths(coords, mask)
+        valid_mask = _validate_atom_mask(coords, mask)
+        distances = calculate_bond_lengths(coords, valid_mask)
+        bond_masks = _optional_bond_masks(valid_mask)
 
-        # Calculate errors (squared differences from ideal lengths)
-        total_error = jnp.array(0.0)
-        valid_count = 0
+        total_error = jnp.zeros((), dtype=coords.dtype)
+        valid_count = jnp.zeros((), dtype=coords.dtype)
 
         for bond_type, dist in distances.items():
-            if bond_type in self.ideal_bond_lengths:
-                ideal = self.ideal_bond_lengths[bond_type]
-                error = jnp.square(dist - ideal)
+            if bond_type not in self.ideal_bond_lengths:
+                continue
+            ideal = jnp.asarray(self.ideal_bond_lengths[bond_type], dtype=coords.dtype)
+            error = jnp.square(dist - ideal)
+            weights = bond_masks[bond_type]
+            if weights is None:
+                total_error = total_error + jnp.sum(error)
+                valid_count = valid_count + jnp.asarray(error.size, dtype=coords.dtype)
+            else:
+                w = jnp.asarray(weights, dtype=coords.dtype)
+                total_error = total_error + jnp.sum(error * w)
+                valid_count = valid_count + jnp.sum(w)
 
-                if mask is not None:
-                    # Apply appropriate mask based on bond type
-                    if bond_type == "N-CA":
-                        bond_mask = mask[..., 0] * mask[..., 1]  # N * CA mask
-                    elif bond_type == "CA-C":
-                        bond_mask = mask[..., 1] * mask[..., 2]  # CA * C mask
-                    elif bond_type == "C-N":
-                        # For C-N bonds between residues, we need to be careful
-                        # Make sure shapes match by handling edge cases
-                        if dist.shape[-1] < mask.shape[-2]:
-                            # For C-N bonds that span residues
-                            bond_mask = mask[..., :-1, 2] * mask[..., 1:, 0]
-                        else:
-                            # For other cases, use the whole mask
-                            bond_mask = mask[..., 2]
-                    else:
-                        bond_mask = jnp.ones_like(error)
-
-                    # Ensure shapes match before multiplication
-                    if bond_mask.shape == error.shape:
-                        error = error * bond_mask
-                        valid_count += jnp.sum(bond_mask)
-                    else:
-                        # Skip if shapes don't match to avoid errors
-                        continue
-                else:
-                    valid_count += error.size
-
-                total_error += jnp.sum(error)
-
-        # Normalize by number of valid bonds
-        valid_count = jnp.maximum(valid_count, 1.0)  # Avoid division by zero
-        normalized_loss = total_error / valid_count
-
-        return normalized_loss
+        return safe_divide(total_error, valid_count)
 
     def _calculate_angle_loss(self, coords: jax.Array, mask: jax.Array | None = None) -> jax.Array:
         """Calculate bond angle loss.
@@ -425,42 +375,28 @@ class ProteinBackboneConstraint(ConstraintExtension):
         Returns:
             Bond angle loss.
         """
-        # Calculate angles
-        angles = calculate_bond_angles(coords, mask)
+        valid_mask = _validate_atom_mask(coords, mask)
+        angles = calculate_bond_angles(coords, valid_mask)
+        angle_masks = _optional_angle_masks(valid_mask)
 
-        # Calculate errors (squared differences from ideal angles)
-        total_error = jnp.array(0.0)
-        valid_count = 0
+        total_error = jnp.zeros((), dtype=coords.dtype)
+        valid_count = jnp.zeros((), dtype=coords.dtype)
 
         for angle_type, angle in angles.items():
-            if angle_type in self.ideal_angles:
-                ideal = self.ideal_angles[angle_type]
-                error = jnp.square(angle - ideal)
+            if angle_type not in self.ideal_angles:
+                continue
+            ideal = jnp.asarray(self.ideal_angles[angle_type], dtype=coords.dtype)
+            error = jnp.square(angle - ideal)
+            weights = angle_masks[angle_type]
+            if weights is None:
+                total_error = total_error + jnp.sum(error)
+                valid_count = valid_count + jnp.asarray(error.size, dtype=coords.dtype)
+            else:
+                w = jnp.asarray(weights, dtype=coords.dtype)
+                total_error = total_error + jnp.sum(error * w)
+                valid_count = valid_count + jnp.sum(w)
 
-                if mask is not None:
-                    # Apply appropriate mask based on angle type
-                    if angle_type == "N-CA-C":
-                        angle_mask = mask[..., 0] * mask[..., 1] * mask[..., 2]  # N * CA * C mask
-                    elif angle_type == "CA-C-N":
-                        # For CA-C-N angles that span residues, be careful with the mask
-                        # This is a simplified approach
-                        angle_mask = jnp.ones_like(error)
-                        angle_mask = angle_mask.at[..., -1].set(0.0)  # Last residue has no next N
-                    else:
-                        angle_mask = jnp.ones_like(error)
-
-                    error = error * angle_mask
-                    valid_count += jnp.sum(angle_mask)
-                else:
-                    valid_count += error.size
-
-                total_error += jnp.sum(error)
-
-        # Normalize by number of valid angles
-        valid_count = jnp.maximum(valid_count, 1.0)  # Avoid division by zero
-        normalized_loss = total_error / valid_count
-
-        return normalized_loss
+        return safe_divide(total_error, valid_count)
 
     def _calculate_angles(self, v1: jax.Array, v2: jax.Array) -> jax.Array:
         """Calculate angles between two sets of vectors.
@@ -528,21 +464,105 @@ class ProteinBackboneConstraint(ConstraintExtension):
         # Calculate angle metrics
         angle_metrics = self._calculate_angle_metrics(coords)
 
-        # Compute summary statistics
+        # Compute summary statistics over valid bonds and angles
+        bond_masks = _optional_bond_masks(None)
+        angle_masks = _optional_angle_masks(None)
+        n_ca = bond_metrics["distances"]["N-CA"]
+        ca_c = bond_metrics["distances"]["CA-C"]
+        c_n = bond_metrics["distances"]["C-N"]
+        n_ca_c = angle_metrics["bond_angles"]["N-CA-C"]
+        ca_c_n = angle_metrics["bond_angles"]["CA-C-N"]
+
+        n_ca_mean = masked_mean(n_ca, bond_masks["N-CA"])
+        ca_c_mean = masked_mean(ca_c, bond_masks["CA-C"])
+        c_n_mean = masked_mean(c_n, bond_masks["C-N"])
+        n_ca_c_mean = masked_mean(n_ca_c, angle_masks["N-CA-C"])
+        ca_c_n_mean = masked_mean(ca_c_n, angle_masks["CA-C-N"])
+
         metrics = {
-            "n_ca_length_mean": jnp.mean(bond_metrics["distances"]["N-CA"]),
-            "ca_c_length_mean": jnp.mean(bond_metrics["distances"]["CA-C"]),
-            "c_n_length_mean": jnp.mean(bond_metrics["distances"]["C-N"]),
-            "n_ca_length_std": jnp.std(bond_metrics["distances"]["N-CA"]),
-            "ca_c_length_std": jnp.std(bond_metrics["distances"]["CA-C"]),
-            "c_n_length_std": jnp.std(bond_metrics["distances"]["C-N"]),
-            "n_ca_c_angle_mean": jnp.mean(angle_metrics["bond_angles"]["N-CA-C"]),
-            "ca_c_n_angle_mean": jnp.mean(angle_metrics["bond_angles"]["CA-C-N"]),
-            "n_ca_c_angle_std": jnp.std(angle_metrics["bond_angles"]["N-CA-C"]),
-            "ca_c_n_angle_std": jnp.std(angle_metrics["bond_angles"]["CA-C-N"]),
+            "n_ca_length_mean": n_ca_mean,
+            "ca_c_length_mean": ca_c_mean,
+            "c_n_length_mean": c_n_mean,
+            "n_ca_length_std": safe_sqrt(masked_mean((n_ca - n_ca_mean) ** 2, bond_masks["N-CA"])),
+            "ca_c_length_std": safe_sqrt(masked_mean((ca_c - ca_c_mean) ** 2, bond_masks["CA-C"])),
+            "c_n_length_std": safe_sqrt(masked_mean((c_n - c_n_mean) ** 2, bond_masks["C-N"])),
+            "n_ca_c_angle_mean": n_ca_c_mean,
+            "ca_c_n_angle_mean": ca_c_n_mean,
+            "n_ca_c_angle_std": safe_sqrt(
+                masked_mean((n_ca_c - n_ca_c_mean) ** 2, angle_masks["N-CA-C"])
+            ),
+            "ca_c_n_angle_std": safe_sqrt(
+                masked_mean((ca_c_n - ca_c_n_mean) ** 2, angle_masks["CA-C-N"])
+            ),
         }
 
         return metrics
+
+
+def _validate_atom_mask(coords: jax.Array, atom_mask: jax.Array | None) -> jax.Array | None:
+    """Validate and broadcast ``atom_mask`` to ``coords.shape[:-1]``.
+
+    Args:
+        coords: Atomic coordinates with shape ``[..., num_residues, num_atoms, 3]``.
+        atom_mask: Optional mask with shape ``[..., num_residues, num_atoms]`` (or
+            ``[..., num_residues, 1]`` to broadcast a residue mask over atoms).
+
+    Returns:
+        Mask broadcast to ``[..., num_residues, num_atoms]``, or ``None``.
+
+    Raises:
+        ValueError: If ``atom_mask`` does not match ``[..., num_residues, num_atoms]``.
+    """
+    if atom_mask is None:
+        return None
+    expected = coords.shape[:-1]
+    if (
+        atom_mask.ndim != len(expected)
+        or atom_mask.shape[:-1] != expected[:-1]
+        or atom_mask.shape[-1] not in (1, expected[-1])
+    ):
+        raise ValueError(
+            f"atom_mask must have shape [..., num_residues, num_atoms] matching {expected} "
+            f"(pass mask[..., None] for a residue mask), got {atom_mask.shape}"
+        )
+    return jnp.broadcast_to(atom_mask, expected)
+
+
+def _bond_masks(atom_mask: jax.Array) -> dict[str, jax.Array]:
+    """Build per-bond validity masks matching :func:`calculate_bond_lengths` shapes."""
+    n_mask = atom_mask[..., 0]
+    ca_mask = atom_mask[..., 1]
+    c_mask = atom_mask[..., 2]
+    return {
+        "N-CA": n_mask * ca_mask,
+        "CA-C": ca_mask * c_mask,
+        "C-N": c_mask[..., :-1] * n_mask[..., 1:],
+    }
+
+
+def _optional_bond_masks(atom_mask: jax.Array | None) -> dict[str, jax.Array | None]:
+    """Return per-bond masks or ``None`` entries when no atom mask is provided."""
+    if atom_mask is None:
+        return {"N-CA": None, "CA-C": None, "C-N": None}
+    return dict(_bond_masks(atom_mask))
+
+
+def _angle_masks(atom_mask: jax.Array) -> dict[str, jax.Array]:
+    """Build per-angle validity masks matching :func:`calculate_bond_angles` shapes."""
+    n_mask = atom_mask[..., 0]
+    ca_mask = atom_mask[..., 1]
+    c_mask = atom_mask[..., 2]
+    return {
+        "N-CA-C": n_mask * ca_mask * c_mask,
+        "CA-C-N": ca_mask[..., :-1] * c_mask[..., :-1] * n_mask[..., 1:],
+    }
+
+
+def _optional_angle_masks(atom_mask: jax.Array | None) -> dict[str, jax.Array | None]:
+    """Return per-angle masks or ``None`` entries when no atom mask is provided."""
+    if atom_mask is None:
+        return {"N-CA-C": None, "CA-C-N": None}
+    return dict(_angle_masks(atom_mask))
 
 
 def calculate_bond_lengths(
@@ -550,78 +570,31 @@ def calculate_bond_lengths(
 ) -> dict[str, jax.Array]:
     """Calculate bond lengths in a protein structure.
 
+    ``N-CA`` and ``CA-C`` have shape ``[..., num_residues]``; inter-residue ``C-N``
+    peptide bonds have shape ``[..., max(num_residues - 1, 0)]`` with no trailing
+    placeholder entry.
+
     Args:
-        coords: Atomic coordinates with shape [..., num_residues, num_atoms, 3]
-        atom_mask: Optional mask for atoms with shape [..., num_residues, num_atoms]
+        coords: Atomic coordinates with shape ``[..., num_residues, num_atoms, 3]``.
+        atom_mask: Optional mask for atoms with shape ``[..., num_residues, num_atoms]``.
 
     Returns:
-        dictionary of bond lengths for different bond types
+        Dictionary of bond lengths for ``"N-CA"``, ``"CA-C"``, and ``"C-N"``.
     """
-    # Extract backbone atom positions
-    n_pos = coords[..., 0, :]  # N atoms
-    ca_pos = coords[..., 1, :]  # CA atoms
-    c_pos = coords[..., 2, :]  # C atoms
+    n_pos = coords[..., 0, :]
+    ca_pos = coords[..., 1, :]
+    c_pos = coords[..., 2, :]
 
-    # Calculate N-CA bond lengths within each residue
-    n_ca_lengths = jnp.sqrt(jnp.sum((n_pos - ca_pos) ** 2, axis=-1))
+    n_ca_lengths = safe_norm(n_pos - ca_pos, axis=-1)
+    ca_c_lengths = safe_norm(ca_pos - c_pos, axis=-1)
+    c_n_lengths = safe_norm(c_pos[..., :-1, :] - n_pos[..., 1:, :], axis=-1)
 
-    # Calculate CA-C bond lengths within each residue
-    ca_c_lengths = jnp.sqrt(jnp.sum((ca_pos - c_pos) ** 2, axis=-1))
-
-    # Calculate C-N bond lengths between residues
-    # Initialize with zeros
-    c_n_lengths = jnp.zeros_like(n_ca_lengths)
-
-    # Calculate sequential bonds if we have more than one residue
-    if coords.shape[-2] > 1:
-        c_i = c_pos[..., :-1, :]  # C of residue i
-        n_i_plus_1 = n_pos[..., 1:, :]  # N of residue i+1
-        c_n_bond_lengths = jnp.sqrt(jnp.sum((c_i - n_i_plus_1) ** 2, axis=-1))
-
-        # Update all but the last element, only if we have elements to update
-        # This handles empty arrays safely
-        num_residues = coords.shape[-2] - 1
-        if num_residues > 0:
-            # Update only the indices we computed
-            c_n_lengths = c_n_lengths.at[..., : c_n_bond_lengths.shape[-1]].set(c_n_bond_lengths)
-
-    # Masking logic - simplified approach
-    if atom_mask is not None:
-        n_mask = atom_mask[..., 0]
-        ca_mask = atom_mask[..., 1]
-        c_mask = atom_mask[..., 2]
-
-        # Create binary mask for N-CA bonds (both atoms must be valid)
-        # Simply multiply lengths by the product of masks
-        n_ca_lengths = n_ca_lengths * n_mask * ca_mask
-
-        # Same for CA-C bonds
-        ca_c_lengths = ca_c_lengths * ca_mask * c_mask
-
-        # For C-N bonds, create a special mask for the bonds between residues
-        if coords.shape[-2] > 1:
-            # For C-N bonds, we need C from residue i and N from residue i+1
-            # Create an appropriately sized mask
-            c_n_mask = jnp.zeros_like(c_n_lengths)
-
-            # Only set mask for the valid residue pairs
-            # (all except last residue to all except first residue)
-            c_i_mask = c_mask[..., :-1]  # mask for C atoms in all but last residue
-            n_i_plus_1_mask = n_mask[..., 1:]  # mask for N atoms in all but first residue
-
-            # Combine masks and update only the relevant indices
-            combined_mask = c_i_mask * n_i_plus_1_mask
-
-            # Check if we have residues to mask
-            num_residues = coords.shape[-2] - 1
-            if num_residues > 0:
-                # Create a mask for valid C-N bonds between residues
-                # Ensure the indices match the shape of combined_mask
-                # Update only the indices we computed
-                c_n_mask = c_n_mask.at[..., : combined_mask.shape[-1]].set(combined_mask)
-
-            # Apply mask to bond lengths
-            c_n_lengths = c_n_lengths * c_n_mask
+    valid_mask = _validate_atom_mask(coords, atom_mask)
+    if valid_mask is not None:
+        masks = _bond_masks(valid_mask)
+        n_ca_lengths = n_ca_lengths * masks["N-CA"]
+        ca_c_lengths = ca_c_lengths * masks["CA-C"]
+        c_n_lengths = c_n_lengths * masks["C-N"]
 
     return {
         "N-CA": n_ca_lengths,
@@ -635,92 +608,35 @@ def calculate_bond_angles(
 ) -> dict[str, jax.Array]:
     """Calculate bond angles in a protein structure.
 
+    ``N-CA-C`` has shape ``[..., num_residues]``; inter-residue ``CA-C-N`` angles
+    have shape ``[..., max(num_residues - 1, 0)]`` with no trailing placeholder entry.
+
     Args:
-        coords: Atomic coordinates with shape [..., num_residues, num_atoms, 3]
-        atom_mask: Optional mask for atoms with shape [..., num_residues, num_atoms]
+        coords: Atomic coordinates with shape ``[..., num_residues, num_atoms, 3]``.
+        atom_mask: Optional mask for atoms with shape ``[..., num_residues, num_atoms]``.
 
     Returns:
-        dictionary of bond angles for different angle types
+        Dictionary of bond angles for ``"N-CA-C"`` and ``"CA-C-N"``.
     """
-    # Extract backbone atom positions
-    n_pos = coords[..., 0, :]  # N atoms
-    ca_pos = coords[..., 1, :]  # CA atoms
-    c_pos = coords[..., 2, :]  # C atoms
+    n_pos = coords[..., 0, :]
+    ca_pos = coords[..., 1, :]
+    c_pos = coords[..., 2, :]
 
-    # Calculate N-CA-C angles within each residue
-    n_ca = n_pos - ca_pos
-    ca_c = c_pos - ca_pos
-    n_ca_c_angles = _calculate_angle(n_ca, ca_c)
+    n_ca_c_angles = _calculate_angle(n_pos - ca_pos, c_pos - ca_pos)
+    ca_c_n_angles = _calculate_angle(
+        ca_pos[..., :-1, :] - c_pos[..., :-1, :],
+        n_pos[..., 1:, :] - c_pos[..., :-1, :],
+    )
 
-    # Calculate CA-C-N+1 angles (CA-C of residue i with N of residue i+1)
-    ca_c_angles = jnp.zeros_like(n_ca_c_angles)
-
-    # Calculate sequential angles if we have more than one residue
-    if coords.shape[-2] > 1:
-        ca_i = ca_pos[..., :-1, :]  # CA of residue i
-        c_i = c_pos[..., :-1, :]  # C of residue i
-        n_i_plus_1 = n_pos[..., 1:, :]  # N of residue i+1
-
-        ca_c_i = ca_i - c_i
-        c_n_i_plus_1 = n_i_plus_1 - c_i
-        ca_c_n_angles = _calculate_angle(ca_c_i, c_n_i_plus_1)
-
-        # Insert sequential angles into result
-        # Only if we have residues to update
-        num_residues = coords.shape[-2] - 1
-        if num_residues > 0:
-            # Update only the indices we computed to avoid shape mismatch
-            ca_c_angles = ca_c_angles.at[..., : ca_c_n_angles.shape[-1]].set(ca_c_n_angles)
-
-    # Check if masking is appropriate before applying
-    use_mask = True
-    if atom_mask is not None:
-        # Check if mask and coords have compatible dimensions for calculations
-        coord_shape = coords.shape[:-1]  # Ignore the coordinate dimension
-        mask_shape = atom_mask.shape
-
-        if len(coord_shape) != len(mask_shape) or coord_shape[:-1] != mask_shape[:-1]:
-            # Shapes don't match as expected, so skip masking
-            use_mask = False
-
-    # Apply atom mask if provided and shapes are compatible
-    if atom_mask is not None and use_mask:
-        n_mask = atom_mask[..., 0]
-        ca_mask = atom_mask[..., 1]
-        c_mask = atom_mask[..., 2]
-
-        # Apply masks for N-CA-C angles - simple multiplication
-        n_ca_c_mask = n_mask * ca_mask * c_mask
-        n_ca_c_angles = n_ca_c_angles * n_ca_c_mask
-
-        # For CA-C-N+1 angles, handle with care
-        if coords.shape[-2] > 1:
-            # Create a mask for CA-C-N angles
-            # For CA_i, C_i, and N_{i+1}
-            ca_mask_i = ca_mask[..., :-1]  # CA of residue i
-            c_mask_i = c_mask[..., :-1]  # C of residue i
-            n_mask_i_plus_1 = n_mask[..., 1:]  # N of residue i+1
-
-            # Calculate the combined mask
-            ca_c_n_combined_mask = ca_mask_i * c_mask_i * n_mask_i_plus_1
-
-            # Create a mask the same shape as angles
-            ca_c_n_mask = jnp.zeros_like(ca_c_angles)
-
-            # Only update if we have residues
-            num_residues = coords.shape[-2] - 1
-            if num_residues > 0:
-                # Update only the indices we computed to avoid shape mismatch
-                ca_c_n_mask = ca_c_n_mask.at[..., : ca_c_n_combined_mask.shape[-1]].set(
-                    ca_c_n_combined_mask
-                )
-
-            # Apply mask
-            ca_c_angles = ca_c_angles * ca_c_n_mask
+    valid_mask = _validate_atom_mask(coords, atom_mask)
+    if valid_mask is not None:
+        masks = _angle_masks(valid_mask)
+        n_ca_c_angles = n_ca_c_angles * masks["N-CA-C"]
+        ca_c_n_angles = ca_c_n_angles * masks["CA-C-N"]
 
     return {
         "N-CA-C": n_ca_c_angles,
-        "CA-C-N": ca_c_angles,
+        "CA-C-N": ca_c_n_angles,
     }
 
 

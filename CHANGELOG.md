@@ -106,6 +106,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `numpy.integer` and concrete scalar integer JAX arrays) normalized to plain `int`, reject
   `bool`, `float`, non-scalar arrays, and traced JAX values with `TypeError`, and raise the shared
   `ValueError` messages (`must be a positive integer >= 1` / `must be a non-negative integer >= 0`).
+- `artifex.generative_models.extensions.protein.constraints` and
+  `artifex.generative_models.modalities.protein.losses`: computed peptide bond lengths
+  (`distances["C-N"]`) and peptide bond angles (`bond_angles["CA-C-N"]`) over residues `[:-1]`
+  with shape `[..., n - 1]` (removing the placeholder zero at the final residue), validated
+  `atom_mask` rank/shape in one shared `_validate_atom_mask` helper raising `ValueError` for
+  incompatible masks (pass residue masks as `mask[..., None]`), and switched all masked protein
+  geometry metrics and losses onto `substrax.math.masked_mean` (#109).
 
 ### Added
 
