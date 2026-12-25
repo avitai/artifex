@@ -43,6 +43,7 @@ from artifex.generative_models.core.configuration.projection_config import (
     load_clean_estimate_projection,
 )
 from artifex.generative_models.core.configuration.validation import (
+    normalize_fields,
     validate_non_negative_float,
     validate_positive_float,
     validate_positive_tuple,
@@ -107,9 +108,7 @@ class NoiseScheduleConfig(BaseConfig):
             )
 
         # Validate num_timesteps
-        object.__setattr__(
-            self, "num_timesteps", validate_positive_int(self.num_timesteps, "num_timesteps")
-        )
+        normalize_fields(self, validate_positive_int, "num_timesteps")
 
         # Validate beta values
         validate_positive_float(self.beta_start, "beta_start")
@@ -331,11 +330,7 @@ class DDIMConfig(DDPMConfig):
             raise ValueError(f"eta must be in range [0, 1], got {self.eta}")
 
         # Validate num_inference_steps
-        object.__setattr__(
-            self,
-            "num_inference_steps",
-            validate_positive_int(self.num_inference_steps, "num_inference_steps"),
-        )
+        normalize_fields(self, validate_positive_int, "num_inference_steps")
 
         # Validate skip_type
         valid_skip_types = {"uniform", "quadratic"}
@@ -536,19 +531,13 @@ class DiTConfig(BaseConfig):
             )
 
         # Validate DiT architecture parameters
-        object.__setattr__(self, "patch_size", validate_positive_int(self.patch_size, "patch_size"))
-        object.__setattr__(
-            self, "hidden_size", validate_positive_int(self.hidden_size, "hidden_size")
+        normalize_fields(
+            self, validate_positive_int, "patch_size", "hidden_size", "depth", "num_heads"
         )
-        object.__setattr__(self, "depth", validate_positive_int(self.depth, "depth"))
-        object.__setattr__(self, "num_heads", validate_positive_int(self.num_heads, "num_heads"))
         validate_positive_float(self.mlp_ratio, "mlp_ratio")
 
         # Validate num_classes (must be positive if specified)
-        if self.num_classes is not None:
-            object.__setattr__(
-                self, "num_classes", validate_positive_int(self.num_classes, "num_classes")
-            )
+        normalize_fields(self, validate_positive_int, "num_classes", allow_none=True)
 
         # Validate cfg_scale
         validate_non_negative_float(self.cfg_scale, "cfg_scale")
@@ -624,15 +613,9 @@ class StableDiffusionConfig(LatentDiffusionConfig):
             )
 
         # Validate text parameters
-        object.__setattr__(
-            self,
-            "text_embedding_dim",
-            validate_positive_int(self.text_embedding_dim, "text_embedding_dim"),
+        normalize_fields(
+            self, validate_positive_int, "text_embedding_dim", "text_max_length", "vocab_size"
         )
-        object.__setattr__(
-            self, "text_max_length", validate_positive_int(self.text_max_length, "text_max_length")
-        )
-        object.__setattr__(self, "vocab_size", validate_positive_int(self.vocab_size, "vocab_size"))
 
         # Validate guidance scale
         validate_non_negative_float(self.guidance_scale, "guidance_scale")

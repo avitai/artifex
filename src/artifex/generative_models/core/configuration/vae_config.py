@@ -14,7 +14,10 @@ from artifex.generative_models.core.configuration.network_configs import (
     DecoderConfig,
     EncoderConfig,
 )
-from artifex.generative_models.core.configuration.validation import validate_non_negative_float
+from artifex.generative_models.core.configuration.validation import (
+    normalize_fields,
+    validate_non_negative_float,
+)
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -145,11 +148,7 @@ class BetaVAEConfig(VAEConfig):
         if self.beta_default <= 0:
             raise ValueError(f"beta_default must be positive, got {self.beta_default}")
 
-        object.__setattr__(
-            self,
-            "beta_warmup_steps",
-            validate_non_negative_int(self.beta_warmup_steps, "beta_warmup_steps"),
-        )
+        normalize_fields(self, validate_non_negative_int, "beta_warmup_steps")
 
         # Validate reconstruction_loss_type
         valid_loss_types = {"mse", "bce"}
@@ -207,11 +206,7 @@ class BetaVAEWithCapacityConfig(BetaVAEConfig):
 
         # Validate capacity control parameters
         validate_non_negative_float(self.capacity_max, "capacity_max")
-        object.__setattr__(
-            self,
-            "capacity_num_iter",
-            validate_non_negative_int(self.capacity_num_iter, "capacity_num_iter"),
-        )
+        normalize_fields(self, validate_non_negative_int, "capacity_num_iter")
         validate_non_negative_float(self.gamma, "gamma")
 
 
@@ -315,12 +310,7 @@ class VQVAEConfig(VAEConfig):
         super(VQVAEConfig, self).__post_init__()
 
         # Validate VQ-VAE-specific parameters
-        object.__setattr__(
-            self, "num_embeddings", validate_positive_int(self.num_embeddings, "num_embeddings")
-        )
-        object.__setattr__(
-            self, "embedding_dim", validate_positive_int(self.embedding_dim, "embedding_dim")
-        )
+        normalize_fields(self, validate_positive_int, "num_embeddings", "embedding_dim")
         if self.encoder.latent_dim % self.embedding_dim != 0:
             raise ValueError(
                 f"embedding_dim ({self.embedding_dim}) must divide the latent_dim of the encoder "

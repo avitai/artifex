@@ -4,17 +4,20 @@ Following TDD: These tests are written BEFORE implementation.
 They define the expected behavior of validation utilities.
 """
 
+from dataclasses import dataclass
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 from flax import nnx
+from substrax.validation import validate_positive_int
 
-import artifex.generative_models.core.configuration.validation as validation_mod
 from artifex.generative_models.core.configuration.data_config import DataConfig
 from artifex.generative_models.core.configuration.optimizer_config import OptimizerConfig
 from artifex.generative_models.core.configuration.training_config import TrainingConfig
 from artifex.generative_models.core.configuration.validation import (
+    normalize_fields,
     validate_activation,
     validate_dropout_rate,
     validate_learning_rate,
@@ -28,12 +31,26 @@ from artifex.generative_models.models.energy.mcmc import SampleBuffer
 
 
 class TestSubstraxIntegerValidationAdoption:
-    """Integer validators are owned by substrax.validation with no artifex re-export."""
+    """Integer validators are owned by substrax.validation and applied via normalize_fields."""
 
-    def test_integer_validators_removed_from_artifex_validation_module(self) -> None:
-        """Local validate_positive_int and validate_non_negative_int are deleted."""
-        assert not hasattr(validation_mod, "validate_positive_int")
-        assert not hasattr(validation_mod, "validate_non_negative_int")
+    def test_normalize_fields_validates_and_stores_optional_and_required_fields(self) -> None:
+        """normalize_fields normalizes required fields and skips None when allow_none=True."""
+
+        @dataclass(frozen=True)
+        class _Dummy:
+            a: int
+            b: int | None = None
+
+            def __post_init__(self) -> None:
+                normalize_fields(self, validate_positive_int, "a")
+                normalize_fields(self, validate_positive_int, "b", allow_none=True)
+
+        d_none = _Dummy(a=np.int64(3))  # type: ignore[arg-type]
+        assert d_none.a == 3 and type(d_none.a) is int
+        assert d_none.b is None
+
+        d_both = _Dummy(a=np.int64(3), b=jnp.int32(5))  # type: ignore[arg-type]
+        assert d_both.b == 5 and type(d_both.b) is int
 
     def test_configs_and_modules_normalize_pep357_integers_to_python_int(self) -> None:
         """PEP 357 integer scalars are accepted and stored as plain Python int."""

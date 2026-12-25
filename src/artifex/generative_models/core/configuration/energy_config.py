@@ -12,6 +12,8 @@ from typing import Literal
 
 from substrax.validation import validate_positive_int
 
+from artifex.generative_models.core.configuration.validation import normalize_fields
+
 from .base_dataclass import BaseConfig
 from .base_network import BaseNetworkConfig
 from .validation import (
@@ -80,7 +82,7 @@ class MCMCConfig(BaseConfig):
         super(MCMCConfig, self).__post_init__()
 
         # Validate n_steps
-        object.__setattr__(self, "n_steps", validate_positive_int(self.n_steps, "n_steps"))
+        normalize_fields(self, validate_positive_int, "n_steps")
 
         # Validate step_size
         validate_positive_float(self.step_size, "step_size")
@@ -117,7 +119,7 @@ class SampleBufferConfig(BaseConfig):
         super(SampleBufferConfig, self).__post_init__()
 
         # Validate capacity
-        object.__setattr__(self, "capacity", validate_positive_int(self.capacity, "capacity"))
+        normalize_fields(self, validate_positive_int, "capacity")
 
         # Validate reinit_prob
         validate_probability(self.reinit_prob, "reinit_prob")
@@ -154,7 +156,7 @@ class EBMConfig(BaseConfig):
         super(EBMConfig, self).__post_init__()
 
         # Validate input_dim
-        object.__setattr__(self, "input_dim", validate_positive_int(self.input_dim, "input_dim"))
+        normalize_fields(self, validate_positive_int, "input_dim")
 
         # Validate nested config types
         if not isinstance(self.energy_network, EnergyNetworkConfig):

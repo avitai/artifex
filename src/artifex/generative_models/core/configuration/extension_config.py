@@ -16,6 +16,8 @@ from typing import Any, Literal
 
 from substrax.validation import validate_positive_int
 
+from artifex.generative_models.core.configuration.validation import normalize_fields
+
 from .base_dataclass import BaseConfig
 from .validation import (
     validate_dropout_rate,
@@ -470,10 +472,7 @@ class AudioTemporalConfig(ExtensionConfig):
     def __post_init__(self) -> None:
         """Validate temporal analysis configuration."""
         super(AudioTemporalConfig, self).__post_init__()
-        object.__setattr__(
-            self, "sample_rate", validate_positive_int(self.sample_rate, "sample_rate")
-        )
-        object.__setattr__(self, "hop_length", validate_positive_int(self.hop_length, "hop_length"))
+        normalize_fields(self, validate_positive_int, "sample_rate", "hop_length")
         if self.frame_length < 2:
             raise ValueError(f"frame_length must be at least 2, got {self.frame_length}")
 

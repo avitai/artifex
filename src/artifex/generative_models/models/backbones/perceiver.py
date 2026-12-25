@@ -38,6 +38,7 @@ from substrax.validation import validate_non_negative_int, validate_positive_int
 
 from artifex.generative_models.core.configuration.base_dataclass import ConfigDocument
 from artifex.generative_models.core.configuration.validation import (
+    normalize_fields,
     validate_dropout_rate,
     validate_positive_float,
 )
@@ -246,10 +247,7 @@ class PerceiverResamplerConfig(ConfigDocument):
 
     def __post_init__(self) -> None:
         """Validate resampler hyperparameters."""
-        object.__setattr__(self, "depth", validate_positive_int(self.depth, "depth"))
-        object.__setattr__(
-            self, "context_dim", validate_positive_int(self.context_dim, "context_dim")
-        )
+        normalize_fields(self, validate_positive_int, "depth", "context_dim")
         validate_positive_float(self.mlp_ratio, "mlp_ratio")
         validate_dropout_rate(self.dropout_rate)
         latent_dim, heads_int = _require_divisible(self.latent_dim, self.num_heads, "latent_dim")
@@ -379,31 +377,14 @@ class PerceiverConfig(ConfigDocument):
 
     def __post_init__(self) -> None:
         """Validate Perceiver IO hyperparameters."""
-        object.__setattr__(self, "input_dim", validate_positive_int(self.input_dim, "input_dim"))
-        object.__setattr__(
-            self, "num_latents", validate_positive_int(self.num_latents, "num_latents")
-        )
-        object.__setattr__(
-            self, "encoder_depth", validate_positive_int(self.encoder_depth, "encoder_depth")
-        )
-        object.__setattr__(
-            self,
-            "processor_depth",
-            validate_non_negative_int(self.processor_depth, "processor_depth"),
-        )
+        normalize_fields(self, validate_positive_int, "input_dim", "num_latents", "encoder_depth")
+        normalize_fields(self, validate_non_negative_int, "processor_depth")
         validate_positive_float(self.mlp_ratio, "mlp_ratio")
         validate_dropout_rate(self.dropout_rate)
         latent_dim, heads_int = _require_divisible(self.latent_dim, self.num_heads, "latent_dim")
         object.__setattr__(self, "latent_dim", latent_dim)
         object.__setattr__(self, "num_heads", heads_int)
-        if self.query_dim is not None:
-            object.__setattr__(
-                self, "query_dim", validate_positive_int(self.query_dim, "query_dim")
-            )
-        if self.output_dim is not None:
-            object.__setattr__(
-                self, "output_dim", validate_positive_int(self.output_dim, "output_dim")
-            )
+        normalize_fields(self, validate_positive_int, "query_dim", "output_dim", allow_none=True)
 
 
 class Perceiver(nnx.Module):

@@ -13,6 +13,8 @@ from typing import Literal
 
 from substrax.validation import validate_positive_int
 
+from artifex.generative_models.core.configuration.validation import normalize_fields
+
 from .base_dataclass import BaseConfig
 from .base_network import BaseNetworkConfig
 from .validation import validate_dropout_rate
@@ -53,10 +55,10 @@ class TransformerNetworkConfig(BaseNetworkConfig):
         super(TransformerNetworkConfig, self).__post_init__()
 
         # Validate embed_dim
-        object.__setattr__(self, "embed_dim", validate_positive_int(self.embed_dim, "embed_dim"))
+        normalize_fields(self, validate_positive_int, "embed_dim")
 
         # Validate num_heads
-        object.__setattr__(self, "num_heads", validate_positive_int(self.num_heads, "num_heads"))
+        normalize_fields(self, validate_positive_int, "num_heads")
 
         # Validate embed_dim is divisible by num_heads
         if self.embed_dim % self.num_heads != 0:
@@ -153,7 +155,7 @@ class TransformerConfig(AutoregressiveConfig):
             )
 
         # Validate num_layers
-        object.__setattr__(self, "num_layers", validate_positive_int(self.num_layers, "num_layers"))
+        normalize_fields(self, validate_positive_int, "num_layers")
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -204,19 +206,14 @@ class PixelCNNConfig(BaseConfig):
             raise ValueError(f"All image_shape dimensions must be positive, got {self.image_shape}")
 
         # Validate other fields
-        object.__setattr__(
-            self, "hidden_channels", validate_positive_int(self.hidden_channels, "hidden_channels")
-        )
-        object.__setattr__(self, "num_layers", validate_positive_int(self.num_layers, "num_layers"))
+        normalize_fields(self, validate_positive_int, "hidden_channels", "num_layers")
 
         if self.num_residual_blocks < 0:
             raise ValueError(
                 f"num_residual_blocks must be non-negative, got {self.num_residual_blocks}"
             )
 
-        object.__setattr__(
-            self, "kernel_size", validate_positive_int(self.kernel_size, "kernel_size")
-        )
+        normalize_fields(self, validate_positive_int, "kernel_size")
 
         # Validate dropout_rate
         validate_dropout_rate(self.dropout_rate)
@@ -268,27 +265,13 @@ class WaveNetConfig(AutoregressiveConfig):
         super(WaveNetConfig, self).__post_init__()
 
         # Validate channel counts
-        object.__setattr__(
-            self,
-            "residual_channels",
-            validate_positive_int(self.residual_channels, "residual_channels"),
-        )
-        object.__setattr__(
-            self, "skip_channels", validate_positive_int(self.skip_channels, "skip_channels")
-        )
+        normalize_fields(self, validate_positive_int, "residual_channels", "skip_channels")
 
         # Validate block/layer counts
-        object.__setattr__(self, "num_blocks", validate_positive_int(self.num_blocks, "num_blocks"))
-        object.__setattr__(
-            self,
-            "layers_per_block",
-            validate_positive_int(self.layers_per_block, "layers_per_block"),
-        )
+        normalize_fields(self, validate_positive_int, "num_blocks", "layers_per_block")
 
         # Validate kernel_size
-        object.__setattr__(
-            self, "kernel_size", validate_positive_int(self.kernel_size, "kernel_size")
-        )
+        normalize_fields(self, validate_positive_int, "kernel_size")
 
         # Validate dilation_base
         if self.dilation_base < 2:
