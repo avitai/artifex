@@ -55,6 +55,29 @@ def _validate_num_classes(
         raise ValueError(f"{param_name}.shape[-1] must match num_classes.")
 
 
+def _resolve_categorical_mask(
+    mask: ArrayLike | None,
+    logits_shape: tuple[int, ...],
+) -> jax.Array | None:
+    """Validate and normalize an optional boolean category mask."""
+    if mask is None:
+        return None
+    mask_arr = jnp.asarray(mask, dtype=jnp.bool_)
+    try:
+        broadcast_shape = jnp.broadcast_shapes(logits_shape, mask_arr.shape)
+    except ValueError as err:
+        raise ValueError(
+            f"Categorical mask shape {mask_arr.shape} is not broadcastable to "
+            f"logits shape {logits_shape}."
+        ) from err
+    if broadcast_shape[-1] != logits_shape[-1]:
+        raise ValueError(
+            f"Categorical mask trailing dimension {mask_arr.shape[-1]} must match "
+            f"logits trailing dimension {logits_shape[-1]} or be 1."
+        )
+    return mask_arr
+
+
 def _resolve_categorical_logits(
     probs: jax.Array | None,
     logits: jax.Array | None,
@@ -145,6 +168,7 @@ class Categorical(Distribution):
         logits: jax.Array | None = None,
         num_classes: int | None = None,
         *,
+        mask: jax.Array | None = None,
         rng_collection: str = SAMPLE_STREAM,
     ):
         """Initialize a Categorical distribution.
@@ -156,20 +180,34 @@ class Categorical(Distribution):
                 If None, will be initialized as a parameter.
             num_classes: Number of categories.
                 Only used when both probs and logits are None.
+            mask: Optional non-trainable boolean mask broadcastable to ``logits``.
+                False entries are floored to ``jnp.finfo(logits.dtype).min`` at use time
+                so trainable ``logits`` stay finite while masked classes receive zero
+                probability and zero gradient.
             rng_collection: The ``nnx.Rngs`` stream ``sample`` draws its key from.
         """
         super().__init__(rng_collection=rng_collection)
         self.num_classes = num_classes
-        self.logits = nnx.Param(_resolve_categorical_logits(probs, logits, num_classes))
+        resolved_logits = _resolve_categorical_logits(probs, logits, num_classes)
+        self.logits = nnx.Param(resolved_logits)
+        self.mask = _resolve_categorical_mask(mask, resolved_logits.shape)
+
+    def _masked_logits(self) -> jax.Array:
+        """Return effective logits with optional mask floored to ``finfo.min``."""
+        logits = self._materialize_array(self.logits)
+        if self.mask is None:
+            return logits
+        mask = self._materialize_array(self.mask)
+        return jnp.where(mask, logits, jnp.finfo(logits.dtype).min)
 
     @property
     def probs(self) -> jax.Array:
-        """Category probabilities derived from unconstrained ``logits`` via ``softmax``."""
-        return jax.nn.softmax(self._materialize_array(self.logits), axis=-1)
+        """Category probabilities derived from effective ``logits`` via ``softmax``."""
+        return jax.nn.softmax(self._masked_logits(), axis=-1)
 
     def _distribution(self) -> distrax.Categorical:
         """Construct the current Distrax Categorical from NNX parameters."""
-        return distrax.Categorical(logits=self._materialize_array(self.logits))
+        return distrax.Categorical(logits=self._masked_logits())
 
     def kl_divergence(self, other: "Categorical") -> jax.Array:
         """Compute KL divergence between this Categorical and another.
@@ -188,7 +226,7 @@ class Categorical(Distribution):
         Returns:
             Mode of the distribution
         """
-        return jnp.argmax(self._materialize_array(self.logits), axis=-1)
+        return jnp.argmax(self._masked_logits(), axis=-1)
 
 
 class OneHotCategorical(Distribution):
@@ -205,6 +243,7 @@ class OneHotCategorical(Distribution):
         logits: jax.Array | None = None,
         num_classes: int | None = None,
         *,
+        mask: jax.Array | None = None,
         rng_collection: str = SAMPLE_STREAM,
     ):
         """Initialize a OneHotCategorical distribution.
@@ -216,6 +255,7 @@ class OneHotCategorical(Distribution):
                 If None, will be initialized as a parameter.
             num_classes: Number of categories.
                 Only used when both probs and logits are None.
+            mask: Optional non-trainable boolean category mask forwarded to ``Categorical``.
             rng_collection: The ``nnx.Rngs`` stream ``sample`` draws its key from.
         """
         super().__init__(rng_collection=rng_collection)
@@ -223,7 +263,11 @@ class OneHotCategorical(Distribution):
 
         # Create underlying categorical distribution
         self.categorical = Categorical(
-            probs=probs, logits=logits, num_classes=num_classes, rng_collection=rng_collection
+            probs=probs,
+            logits=logits,
+            num_classes=num_classes,
+            mask=mask,
+            rng_collection=rng_collection,
         )
 
         # Get the number of classes from the categorical distribution
@@ -306,9 +350,7 @@ class OneHotCategorical(Distribution):
             Mode of the distribution as a one-hot vector
         """
         # Get the categorical mode (index of highest probability)
-        mode_index = jnp.argmax(
-            self.categorical._materialize_array(self.categorical.logits), axis=-1
-        )
+        mode_index = self.categorical.mode()
 
         if self.num_classes is None:
             raise ValueError("num_classes must be known for one-hot modes")
