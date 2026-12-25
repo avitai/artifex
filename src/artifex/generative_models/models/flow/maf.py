@@ -49,14 +49,13 @@ class MAFLayer(FlowLayer):
         )
         self._inv_order: tuple[int, ...] = self.made.inverse_order
 
-    def forward(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def forward(self, x: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Forward transformation (x -> z).
 
         Based on benchmark_VAE reference implementation.
 
         Args:
             x: Input tensor of shape (batch_size, input_dim)
-            rngs: Optional random number generators
 
         Returns:
             Tuple of (z, log_det_jacobian)
@@ -76,7 +75,7 @@ class MAFLayer(FlowLayer):
 
         return z, log_det_jac
 
-    def inverse(self, z: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def inverse(self, z: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Inverse transformation (z -> x).
 
         For MAF, this requires sequential computation following the autoregressive property.
@@ -84,7 +83,6 @@ class MAFLayer(FlowLayer):
 
         Args:
             z: Input tensor of shape (batch_size, input_dim)
-            rngs: Optional random number generators
 
         Returns:
             Tuple of (x, log_det_jacobian)
@@ -175,20 +173,18 @@ class MAF(NormalizingFlow):
             )
             self.flow_layers.append(layer)
 
-    def __call__(
-        self, x: jax.Array, *args, rngs: nnx.Rngs | None = None, **kwargs
-    ) -> dict[str, Any]:
+    def __call__(self, x: jax.Array, *args, **kwargs) -> dict[str, Any]:
         """Forward pass through MAF.
 
         Args:
             x: Input tensor
             *args: Additional positional arguments for interface compatibility
-            rngs: Optional random number generators
             **kwargs: Additional keyword arguments
 
         Returns:
             Dictionary with model outputs including z, logdet, log_prob
         """
+        del args, kwargs
         # Flatten input if needed
         batch_size = x.shape[0]
         if len(x.shape) > 2:
@@ -214,12 +210,11 @@ class MAF(NormalizingFlow):
             "log_prob": total_logdet,  # For compatibility
         }
 
-    def inverse(self, z: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def inverse(self, z: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Inverse transformation from latent to data space.
 
         Args:
             z: Latent tensor
-            rngs: Optional random number generators
 
         Returns:
             Tuple of (reconstructed_data, log_det_jacobian)
@@ -245,46 +240,38 @@ class MAF(NormalizingFlow):
 
         return z, total_logdet
 
-    def sample(self, n_samples: int = 1, *, rngs: nnx.Rngs | None = None, **kwargs) -> jax.Array:
+    def sample(self, n_samples: int = 1, *, rngs: nnx.Rngs, **kwargs) -> jax.Array:
         """Sample from the flow model.
 
         Args:
             n_samples: Number of samples to generate
-            rngs: Optional random number generators
+            rngs: Call-time random number generators
             **kwargs: Additional sampling options for interface compatibility
 
         Returns:
             Generated samples
         """
-        if rngs is None:
-            rngs = nnx.Rngs(params=jax.random.PRNGKey(42))
-
-        # Sample from base distribution (standard Gaussian)
-        if hasattr(rngs, "params") and callable(rngs.params):
-            key = rngs.params()
-        else:
-            # Fallback to a default key if rngs is not properly set up
-            key = jax.random.PRNGKey(42)
-
+        del kwargs
+        key = self._get_sampling_key(rngs)
         z = jax.random.normal(key, (n_samples, self.maf_input_dim))
 
         # Transform through inverse flow
-        x, _ = self.inverse(z, rngs=rngs)
+        x, _ = self.inverse(z)
         return x
 
-    def log_prob(self, x: jax.Array, *, rngs: nnx.Rngs | None = None, **kwargs) -> jax.Array:
+    def log_prob(self, x: jax.Array, **kwargs) -> jax.Array:
         """Compute log probability of data.
 
         Args:
             x: Input data
-            rngs: Optional random number generators
             **kwargs: Additional log-probability options for interface compatibility
 
         Returns:
             Log probabilities
         """
+        del kwargs
         # Forward transformation
-        result = self(x, rngs=rngs)
+        result = self(x)
         z = result["z"]
         logdet = result["logdet"]
 

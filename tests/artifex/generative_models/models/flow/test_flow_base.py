@@ -30,12 +30,11 @@ class SimpleFlowLayer(FlowLayer):
         self.scale = scale
         self.bias = bias
 
-    def forward(self, x, *, rngs=None):
+    def forward(self, x):
         """Forward transformation: y = ax + b.
 
         Args:
             x: Input tensor of shape [batch_size, dim]
-            rngs: Random number generators
 
         Returns:
             Tuple of (transformed_x, log_det_jacobian)
@@ -45,12 +44,11 @@ class SimpleFlowLayer(FlowLayer):
         log_det = jnp.full(x.shape[0], jnp.sum(jnp.log(jnp.abs(self.scale))))
         return y, log_det
 
-    def inverse(self, y, *, rngs=None):
+    def inverse(self, y):
         """Inverse transformation: x = (y - b) / a.
 
         Args:
             y: Input tensor of shape [batch_size, dim]
-            rngs: Random number generators
 
         Returns:
             Tuple of (transformed_y, log_det_jacobian)
@@ -126,7 +124,7 @@ class TestFlowLayer:
     def test_forward(self, rngs, input_data):
         """Test forward transformation of FlowLayer."""
         layer = SimpleFlowLayer(scale=2.0, bias=1.0, rngs=rngs)
-        y, log_det = layer.forward(input_data, rngs=rngs)
+        y, log_det = layer.forward(input_data)
 
         # Check output shape
         assert y.shape == input_data.shape
@@ -143,10 +141,10 @@ class TestFlowLayer:
         layer = SimpleFlowLayer(scale=2.0, bias=1.0, rngs=rngs)
 
         # First apply forward transformation
-        y, _ = layer.forward(input_data, rngs=rngs)
+        y, _ = layer.forward(input_data)
 
         # Then apply inverse transformation
-        x, log_det = layer.inverse(y, rngs=rngs)
+        x, log_det = layer.inverse(y)
 
         # Check that we recover the original input
         assert jnp.allclose(x, input_data)
@@ -235,7 +233,7 @@ class TestNormalizingFlow:
         model = NormalizingFlow(config, rngs=rngs)
 
         # Forward transformation
-        z, log_det = model.forward(input_data, rngs=rngs)
+        z, log_det = model.forward(input_data)
 
         # With no layers, should return input unchanged
         assert jnp.allclose(z, input_data)
@@ -244,7 +242,7 @@ class TestNormalizingFlow:
     def test_forward(self, flow_model, input_data, rngs):
         """Test forward transformation."""
         # Forward transformation
-        z, log_det = flow_model.forward(input_data, rngs=rngs)
+        z, log_det = flow_model.forward(input_data)
 
         # Check output shape
         assert z.shape == input_data.shape
@@ -261,7 +259,7 @@ class TestNormalizingFlow:
         model = NormalizingFlow(config, rngs=rngs)
 
         # Inverse transformation
-        x, log_det = model.inverse(input_data, rngs=rngs)
+        x, log_det = model.inverse(input_data)
 
         # With no layers, should return input unchanged
         assert jnp.allclose(x, input_data)
@@ -270,10 +268,10 @@ class TestNormalizingFlow:
     def test_inverse(self, flow_model, input_data, rngs):
         """Test inverse transformation."""
         # First apply forward transformation
-        z, _ = flow_model.forward(input_data, rngs=rngs)
+        z, _ = flow_model.forward(input_data)
 
         # Then apply inverse transformation
-        x, log_det = flow_model.inverse(z, rngs=rngs)
+        x, log_det = flow_model.inverse(z)
 
         # Check that we recover the original input
         assert jnp.allclose(x, input_data)
@@ -285,13 +283,13 @@ class TestNormalizingFlow:
     def test_log_prob(self, flow_model, input_data, rngs):
         """Test log probability calculation."""
         # Calculate log probability
-        log_prob = flow_model.log_prob(input_data, rngs=rngs)
+        log_prob = flow_model.log_prob(input_data)
 
         # Check shape
         assert log_prob.shape == (input_data.shape[0],)
 
         # Transform input to latent space
-        z, log_det = flow_model.forward(input_data, rngs=rngs)
+        z, log_det = flow_model.forward(input_data)
 
         # Calculate log probability of z under base distribution
         log_prob_z = flow_model.log_prob_fn(z)
@@ -315,7 +313,7 @@ class TestNormalizingFlow:
         assert outputs["log_prob"].shape == (input_data.shape[0],)
 
         # Transform input to latent space
-        z, log_det = flow_model.forward(input_data, rngs=rngs)
+        z, log_det = flow_model.forward(input_data)
 
         # Check that outputs are consistent
         assert jnp.allclose(outputs["z"], z)
@@ -333,7 +331,7 @@ class TestNormalizingFlow:
     def test_loss_fn(self, flow_model, input_data, rngs):
         """Test loss function calculation."""
         # Calculate loss - pass input_data as batch and empty dict as model_outputs
-        metrics = flow_model.loss_fn(input_data, {}, rngs=rngs)
+        metrics = flow_model.loss_fn(input_data, {})
 
         # Extract loss
         loss = metrics["total_loss"]
@@ -352,7 +350,7 @@ class TestNormalizingFlow:
         model.flow_layers.append(SimpleFlowLayer(scale=0.5, bias=-0.5, rngs=rngs))
 
         # Forward transformation
-        z, log_det = model.forward(input_data, rngs=rngs)
+        z, log_det = model.forward(input_data)
 
         # Check output shape
         assert z.shape == input_data.shape
@@ -368,14 +366,14 @@ class TestNormalizingFlow:
         assert jnp.allclose(log_det, expected_log_det)
 
         # Inverse transformation
-        x, inv_log_det = model.inverse(z, rngs=rngs)
+        x, inv_log_det = model.inverse(z)
 
         # Check inverse
         assert jnp.allclose(x, input_data)
         assert jnp.allclose(inv_log_det, expected_log_det)
 
         # Log probability
-        log_prob = model.log_prob(input_data, rngs=rngs)
+        log_prob = model.log_prob(input_data)
 
         # Since the transformation is identity, log_prob should equal log_prob_fn(x)
         expected_log_prob = model.log_prob_fn(input_data)

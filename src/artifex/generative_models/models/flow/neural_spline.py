@@ -120,11 +120,11 @@ class SplineCouplingLayer(FlowLayer):
         output = flat.at[:, unmasked].set(transformed).reshape(x.shape)
         return output, jnp.sum(log_det, axis=-1)
 
-    def forward(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def forward(self, x: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Forward transformation."""
         return self._couple(x, inverse=False)
 
-    def inverse(self, y: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def inverse(self, y: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Inverse transformation."""
         return self._couple(y, inverse=True)
 

@@ -171,7 +171,8 @@ def create_made(
     input_dim: int,
     hidden_dims: Sequence[int],
     output_multiplier: int = 2,
-    rngs: nnx.Rngs | None = None,
+    *,
+    rngs: nnx.Rngs,
     **kwargs,
 ) -> MADE:
     """Factory function to create MADE models.
@@ -186,9 +187,6 @@ def create_made(
     Returns:
         MADE instance
     """
-    if rngs is None:
-        rngs = nnx.Rngs(42)
-
     return MADE(
         input_dim=input_dim,
         hidden_dims=hidden_dims,

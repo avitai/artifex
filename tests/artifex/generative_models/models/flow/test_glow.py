@@ -129,7 +129,7 @@ class TestActNormLayer:
         layer = ActNormLayer(num_channels, rngs=rngs)
         graphdef_before, _ = nnx.split(layer)
 
-        y, log_det = layer.forward(input_data, rngs=rngs)
+        y, log_det = layer.forward(input_data)
         graphdef_after, _ = nnx.split(layer)
 
         assert y.shape == input_data.shape
@@ -146,10 +146,10 @@ class TestActNormLayer:
         layer = ActNormLayer(num_channels, rngs=rngs)
 
         # Forward pass
-        y, _ = layer.forward(input_data, rngs=rngs)
+        y, _ = layer.forward(input_data)
 
         # Inverse pass
-        x, log_det = layer.inverse(y, rngs=rngs)
+        x, log_det = layer.inverse(y)
 
         # Check output shape
         assert x.shape == input_data.shape
@@ -189,7 +189,7 @@ class TestInvertibleConv1x1:
         layer = InvertibleConv1x1(num_channels, rngs=rngs)
 
         # Forward pass
-        y, log_det = layer.forward(input_data, rngs=rngs)
+        y, log_det = layer.forward(input_data)
 
         # Check output shape
         assert y.shape == input_data.shape
@@ -206,7 +206,7 @@ class TestInvertibleConv1x1:
         layer = InvertibleConv1x1(num_channels=16, rngs=rngs)
 
         with pytest.raises(ValueError, match="expected 16"):
-            layer.forward(input_data, rngs=rngs)
+            layer.forward(input_data)
 
     def test_inverse(self, rngs, input_data):
         """Test inverse transformation."""
@@ -214,10 +214,10 @@ class TestInvertibleConv1x1:
         layer = InvertibleConv1x1(num_channels, rngs=rngs)
 
         # Forward pass
-        y, _ = layer.forward(input_data, rngs=rngs)
+        y, _ = layer.forward(input_data)
 
         # Inverse pass
-        x, log_det = layer.inverse(y, rngs=rngs)
+        x, log_det = layer.inverse(y)
 
         # Check output shape
         assert x.shape == input_data.shape
@@ -285,7 +285,7 @@ class TestAffineCouplingLayer:
         layer = AffineCouplingLayer(num_channels=num_channels, rngs=rngs)
 
         # Forward pass
-        y, log_det = layer.forward(input_data, rngs=rngs)
+        y, log_det = layer.forward(input_data)
 
         # Check output shape
         assert y.shape == input_data.shape
@@ -306,10 +306,10 @@ class TestAffineCouplingLayer:
         layer = AffineCouplingLayer(num_channels=num_channels, rngs=rngs)
 
         # Forward pass
-        y, _ = layer.forward(input_data, rngs=rngs)
+        y, _ = layer.forward(input_data)
 
         # Inverse pass
-        x, log_det = layer.inverse(y, rngs=rngs)
+        x, log_det = layer.inverse(y)
 
         # Check output shape
         assert x.shape == input_data.shape
@@ -350,7 +350,7 @@ class TestGlowBlock:
         block = GlowBlock(num_channels=num_channels, rngs=rngs)
         graphdef_before, _ = nnx.split(block)
 
-        y, log_det = block.forward(input_data, rngs=rngs)
+        y, log_det = block.forward(input_data)
         graphdef_after, _ = nnx.split(block)
 
         assert y.shape == input_data.shape
@@ -366,7 +366,7 @@ class TestGlowBlock:
         block = GlowBlock(num_channels=16, rngs=rngs)
 
         with pytest.raises(ValueError, match="expected 16"):
-            block.forward(input_data, rngs=rngs)
+            block.forward(input_data)
 
     def test_inverse(self, rngs, input_data):
         """Test inverse transformation."""
@@ -374,10 +374,10 @@ class TestGlowBlock:
         block = GlowBlock(num_channels=num_channels, rngs=rngs)
 
         # Forward pass
-        y, _ = block.forward(input_data, rngs=rngs)
+        y, _ = block.forward(input_data)
 
         # Inverse pass
-        x, log_det = block.inverse(y, rngs=rngs)
+        x, log_det = block.inverse(y)
 
         # Check output shape
         assert x.shape == input_data.shape
@@ -391,7 +391,7 @@ class TestGlowBlock:
         block = GlowBlock(num_channels=16, rngs=rngs)
 
         with pytest.raises(ValueError, match="expected 16"):
-            block.inverse(input_data, rngs=rngs)
+            block.inverse(input_data)
 
 
 class TestGlow:
@@ -431,7 +431,7 @@ class TestGlow:
         model = Glow(config, rngs=rngs)
 
         # Forward transformation
-        z, log_det = model.forward(input_data, rngs=rngs)
+        z, log_det = model.forward(input_data)
 
         # Check shapes
         assert z.shape == input_data.shape
@@ -445,10 +445,10 @@ class TestGlow:
         model = Glow(config, rngs=rngs)
 
         # Forward transformation
-        z, _ = model.forward(input_data, rngs=rngs)
+        z, _ = model.forward(input_data)
 
         # Inverse transformation
-        x, log_det = model.inverse(z, rngs=rngs)
+        x, log_det = model.inverse(z)
 
         # Check shapes
         assert x.shape == input_data.shape
@@ -462,7 +462,7 @@ class TestGlow:
         model = Glow(config, rngs=rngs)
 
         # Calculate log probability
-        log_prob = model.log_prob(input_data, rngs=rngs)
+        log_prob = model.log_prob(input_data)
 
         # Check shape
         assert log_prob.shape == (input_data.shape[0],)
@@ -521,8 +521,8 @@ class TestGlow:
         model = Glow(config, rngs=rngs)
 
         # Forward and inverse should work
-        z, _ = model.forward(input_data, rngs=rngs)
-        x, _ = model.inverse(z, rngs=rngs)
+        z, _ = model.forward(input_data)
+        x, _ = model.inverse(z)
 
         # Check reconstruction
         assert jnp.allclose(x, input_data, rtol=1e-4, atol=1e-4)

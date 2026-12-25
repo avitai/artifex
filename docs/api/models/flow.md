@@ -67,15 +67,12 @@ Transform data to latent space.
 ```python
 z, log_det = model.forward(
     x: jax.Array,
-    *,
-    rngs: nnx.Rngs | None = None
 ) -> tuple[jax.Array, jax.Array]
 ```
 
 **Parameters:**
 
 - `x`: Input data of shape `(batch_size, ...)`
-- `rngs`: Optional random number generators
 
 **Returns:**
 
@@ -90,7 +87,7 @@ from flax import nnx
 
 # Forward transformation
 x = jnp.ones((16, 64))
-z, log_det = model.forward(x, rngs=rngs)
+z, log_det = model.forward(x)
 
 print(f"Latent shape: {z.shape}")  # (16, 64)
 print(f"Log-det shape: {log_det.shape}")  # (16,)
@@ -103,15 +100,12 @@ Transform latent to data space.
 ```python
 x, log_det = model.inverse(
     z: jax.Array,
-    *,
-    rngs: nnx.Rngs | None = None
 ) -> tuple[jax.Array, jax.Array]
 ```
 
 **Parameters:**
 
 - `z`: Latent code of shape `(batch_size, ...)`
-- `rngs`: Optional random number generators
 
 **Returns:**
 
@@ -125,7 +119,7 @@ x, log_det = model.inverse(
 z = jax.random.normal(rngs.sample(), (16, 64))
 
 # Transform to data space
-x, log_det = model.inverse(z, rngs=rngs)
+x, log_det = model.inverse(z)
 print(f"Generated data shape: {x.shape}")  # (16, 64)
 ```
 
@@ -136,15 +130,12 @@ Compute exact log probability of data.
 ```python
 log_prob = model.log_prob(
     x: jax.Array,
-    *,
-    rngs: nnx.Rngs | None = None
 ) -> jax.Array
 ```
 
 **Parameters:**
 
 - `x`: Input data of shape `(batch_size, ...)`
-- `rngs`: Optional random number generators
 
 **Returns:**
 
@@ -155,7 +146,7 @@ log_prob = model.log_prob(
 ```python
 # Compute log probability
 x = jnp.ones((16, 64))
-log_prob = model.log_prob(x, rngs=rngs)
+log_prob = model.log_prob(x)
 
 print(f"Mean log-likelihood: {jnp.mean(log_prob):.3f}")
 ```
@@ -168,7 +159,7 @@ Generate samples from the model.
 samples = model.generate(
     n_samples: int = 1,
     *,
-    rngs: nnx.Rngs | None = None,
+    rngs: nnx.Rngs,
     **kwargs
 ) -> jax.Array
 ```
@@ -176,7 +167,7 @@ samples = model.generate(
 **Parameters:**
 
 - `n_samples`: Number of samples to generate
-- `rngs`: Optional random number generators
+- `rngs`: Random number generators
 - `**kwargs`: Additional keyword arguments
 
 **Returns:**
@@ -199,7 +190,6 @@ Forward pass returning dictionary of outputs.
 outputs = model(
     x: jax.Array,
     *,
-    rngs: nnx.Rngs | None = None,
     training: bool = False,
     **kwargs
 ) -> dict[str, Any]
@@ -217,7 +207,7 @@ Dictionary containing:
 **Example:**
 
 ```python
-outputs = model(x, rngs=rngs)
+outputs = model(x)
 loss = -jnp.mean(outputs["log_prob"])
 ```
 
@@ -229,9 +219,6 @@ Compute negative log-likelihood loss.
 loss_dict = model.loss_fn(
     batch: Any,
     model_outputs: dict[str, Any],
-    *,
-    rngs: nnx.Rngs | None = None,
-    **kwargs
 ) -> dict[str, Any]
 ```
 
@@ -239,7 +226,6 @@ loss_dict = model.loss_fn(
 
 - `batch`: Input batch data
 - `model_outputs`: Outputs from forward pass
-- `rngs`: Optional random number generators
 
 **Returns:**
 
@@ -269,10 +255,10 @@ class CustomFlowLayer(FlowLayer):
     def __init__(self, *, rngs: nnx.Rngs):
         super().__init__(rngs=rngs)
 
-    def forward(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def forward(self, x: jax.Array) -> tuple[jax.Array, jax.Array]:
         return x, jnp.zeros(x.shape[:1], dtype=x.dtype)
 
-    def inverse(self, y: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def inverse(self, y: jax.Array) -> tuple[jax.Array, jax.Array]:
         return y, jnp.zeros(y.shape[:1], dtype=y.dtype)
 ```
 
@@ -285,8 +271,6 @@ Forward transformation.
 ```python
 y, log_det = layer.forward(
     x: jax.Array,
-    *,
-    rngs: nnx.Rngs | None = None
 ) -> tuple[jax.Array, jax.Array]
 ```
 
@@ -297,8 +281,6 @@ Inverse transformation.
 ```python
 x, log_det = layer.inverse(
     y: jax.Array,
-    *,
-    rngs: nnx.Rngs | None = None
 ) -> tuple[jax.Array, jax.Array]
 ```
 
@@ -367,7 +349,7 @@ import jax.numpy as jnp
 x = jax.random.normal(rngs.sample(), (32, 784))
 
 # Density estimation
-log_prob = model.log_prob(x, rngs=rngs)
+log_prob = model.log_prob(x)
 print(f"Log probability: {jnp.mean(log_prob):.3f}")
 
 # Generation
@@ -427,10 +409,10 @@ layer = CouplingLayer(
 
 # Forward transformation
 x = jax.random.normal(rngs.sample(), (16, 64))
-y, log_det = layer.forward(x, rngs=rngs)
+y, log_det = layer.forward(x)
 
 # Inverse transformation
-x_recon, log_det_inv = layer.inverse(y, rngs=rngs)
+x_recon, log_det_inv = layer.inverse(y)
 
 # Verify invertibility
 error = jnp.max(jnp.abs(x - x_recon))
@@ -501,7 +483,7 @@ images = jax.random.normal(rngs.sample(), (16, 32, 32, 3))
 model.initialize_from_data(images)
 
 # Training
-outputs = model(images, rngs=rngs)
+outputs = model(images)
 loss = -jnp.mean(outputs["log_prob"])
 
 # Generation
@@ -553,10 +535,10 @@ block = GlowBlock(
 
 # Forward pass
 x = jax.random.normal(rngs.sample(), (16, 8, 8, 32))
-y, log_det = block.forward(x, rngs=rngs)
+y, log_det = block.forward(x)
 
 # Inverse pass
-x_recon, log_det_inv = block.inverse(y, rngs=rngs)
+x_recon, log_det_inv = block.inverse(y)
 ```
 
 ---
@@ -595,7 +577,7 @@ layer = ActNormLayer(num_channels=32, rngs=rngs)
 # Explicit pre-training data-dependent initialization (preserves GraphDef)
 x = jax.random.normal(rngs.sample(), (16, 8, 8, 32))
 layer.initialize_from_data(x)
-y, log_det = layer.forward(x, rngs=rngs)
+y, log_det = layer.forward(x)
 
 # Parameters have full (1, 1, 1, C) shape from construction
 print(f"Scale: {layer.logs[...].shape}")  # (1, 1, 1, 32)
@@ -643,10 +625,10 @@ layer = InvertibleConv1x1(num_channels=32, rngs=rngs)
 
 # Forward
 x = jax.random.normal(rngs.sample(), (16, 8, 8, 32))
-y, log_det = layer.forward(x, rngs=rngs)
+y, log_det = layer.forward(x)
 
 # Inverse
-x_recon, log_det_inv = layer.inverse(y, rngs=rngs)
+x_recon, log_det_inv = layer.inverse(y)
 
 # Verify invertibility
 error = jnp.max(jnp.abs(x - x_recon))
@@ -700,7 +682,7 @@ layer = AffineCouplingLayer(
 
 # Forward
 x = jax.random.normal(rngs.sample(), (16, 8, 8, 32))
-y, log_det = layer.forward(x, rngs=rngs)
+y, log_det = layer.forward(x)
 ```
 
 ---
@@ -762,7 +744,7 @@ model = MAF(config, rngs=rngs)
 
 # Fast density estimation (parallel)
 x = jax.random.normal(rngs.sample(), (100, 64))
-log_prob = model.log_prob(x, rngs=rngs)  # Fast!
+log_prob = model.log_prob(x)  # Fast!
 
 # Slow sampling (sequential)
 samples = model.sample(n_samples=10, rngs=rngs)  # Slower
@@ -916,7 +898,7 @@ model = IAF(config, rngs=rngs)
 samples = model.sample(n_samples=100, rngs=rngs)  # Fast!
 
 # Slow density estimation (sequential)
-log_prob = model.log_prob(samples, rngs=rngs)  # Slower
+log_prob = model.log_prob(samples)  # Slower
 ```
 
 **Trade-offs:**
@@ -1015,7 +997,7 @@ model = NeuralSplineFlow(config, rngs=rngs)
 
 # More expressive transformations
 x = jax.random.normal(rngs.sample(), (32, 64))
-log_prob = model.log_prob(x, rngs=rngs)
+log_prob = model.log_prob(x)
 
 # Generate samples
 samples = model.generate(n_samples=16, rngs=rngs)
@@ -1090,10 +1072,10 @@ layer = SplineCouplingLayer(
 
 # Forward
 x = jax.random.normal(rngs.sample(), (16, 64))
-y, log_det = layer.forward(x, rngs=rngs)
+y, log_det = layer.forward(x)
 
 # Inverse
-x_recon, log_det_inv = layer.inverse(y, rngs=rngs)
+x_recon, log_det_inv = layer.inverse(y)
 ```
 
 ---
@@ -1122,13 +1104,13 @@ model = ConditionalNormalizingFlow(
 
 ```python
 # Conditional forward pass
-z, log_det = model.forward(x, condition=c, rngs=rngs)
+z, log_det = model.forward(x, condition=c)
 
 # Conditional generation
 samples = model.generate(n_samples=16, condition=c, rngs=rngs)
 
 # Conditional log probability
-log_prob = model.log_prob(x, condition=c, rngs=rngs)
+log_prob = model.log_prob(x, condition=c)
 ```
 
 ---
@@ -1184,7 +1166,7 @@ condition = jax.nn.one_hot(class_labels, 10)
 
 # Conditional density estimation
 x = jax.random.normal(rngs.sample(), (batch_size, 784))
-log_prob = model.log_prob(x, condition=condition, rngs=rngs)
+log_prob = model.log_prob(x, condition=condition)
 
 # Conditional generation
 samples = model.generate(
@@ -1343,7 +1325,7 @@ optimizer = nnx.Optimizer(model, optax.adam(1e-4), wrt=nnx.Param)
 @nnx.jit
 def train_step(model, optimizer, batch, rngs):
     def loss_fn(model):
-        outputs = model(batch, rngs=rngs)
+        outputs = model(batch)
         return -jnp.mean(outputs["log_prob"])
 
     loss, grads = nnx.value_and_grad(loss_fn)(model)
@@ -1361,7 +1343,7 @@ for epoch in range(num_epochs):
 
 ```python
 # Compute log-likelihood
-log_probs = model.log_prob(data, rngs=rngs)
+log_probs = model.log_prob(data)
 
 # Average log-likelihood
 avg_ll = jnp.mean(log_probs)
@@ -1383,20 +1365,20 @@ samples = model.generate(n_samples=16, rngs=rngs)
 # With temperature
 z = jax.random.normal(rngs.sample(), (16, latent_dim))
 z = z * temperature  # temperature > 1: more diverse
-samples, _ = model.inverse(z, rngs=rngs)
+samples, _ = model.inverse(z)
 ```
 
 ### Anomaly Detection Pattern
 
 ```python
 # Compute log-likelihood for training data
-train_log_probs = model.log_prob(train_data, rngs=rngs)
+train_log_probs = model.log_prob(train_data)
 
 # Set threshold (e.g., 5th percentile)
 threshold = jnp.percentile(train_log_probs, 5)
 
 # Detect anomalies in test data
-test_log_probs = model.log_prob(test_data, rngs=rngs)
+test_log_probs = model.log_prob(test_data)
 is_anomaly = test_log_probs < threshold
 
 print(f"Detected {jnp.sum(is_anomaly)} anomalies")
@@ -1422,7 +1404,7 @@ print(f"Detected {jnp.sum(is_anomaly)} anomalies")
 
 ```python
 model = MAF(config, rngs=rngs)
-log_prob = model.log_prob(data, rngs=rngs)
+log_prob = model.log_prob(data)
 ```
 
 **Fast Sampling:**
@@ -1443,7 +1425,7 @@ samples = model.generate(n_samples=16, rngs=rngs)
 
 ```python
 model = NeuralSplineFlow(config, rngs=rngs)
-log_prob = model.log_prob(data, rngs=rngs)
+log_prob = model.log_prob(data)
 ```
 
 ---

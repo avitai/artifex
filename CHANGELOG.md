@@ -27,6 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- `artifex.generative_models.models.flow`: removed unused `rngs` parameters from deterministic
+  normalizing-flow methods (`forward`, `inverse`, `log_prob`, `loss_fn`, `__call__`, and
+  `_scale_and_translate`) across `FlowLayer`, `NormalizingFlow`, `RealNVP`, `CouplingLayer`,
+  `ConditionalCouplingLayer`, `ConditionalNormalizingFlow`, `Glow`, `GlowBlock`, `ActNormLayer`,
+  `InvertibleConv1x1`, `AffineCouplingLayer`, `MAF`, `MAFLayer`, `IAF`, `IAFLayer`,
+  `NeuralSplineFlow`, and `SplineCouplingLayer`; removed fixed-seed runtime fallbacks from
+  `ActNormLayer`, `InvertibleConv1x1`, `AffineCouplingLayer`, `GlowBlock`, `Glow`, `MAF`, `IAF`,
+  and `create_made` so initialization and stochastic sampling require explicit `nnx.Rngs` (#168).
 - `artifex.generative_models.core.configuration.geometric_config.MeshConfig` and
   `artifex.generative_models.models.geometric.mesh.MeshModel`: replaced the zero-padded
   latitude-longitude sphere placeholder and `num_vertices` config field with a closed,
