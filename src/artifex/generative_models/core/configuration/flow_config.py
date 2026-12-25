@@ -12,6 +12,8 @@ from typing import Any, Literal
 
 from substrax.validation import validate_positive_int
 
+from artifex.generative_models.core.configuration.validation import normalize_fields
+
 from .base_dataclass import BaseConfig
 from .base_network import BaseNetworkConfig
 from .validation import (
@@ -363,7 +365,7 @@ class FlowMatchingConfig(BaseConfig):
                 f"got '{self.prediction_type}'"
             )
 
-        object.__setattr__(self, "num_steps", validate_positive_int(self.num_steps, "num_steps"))
+        normalize_fields(self, validate_positive_int, "num_steps")
         validate_positive_float(self.sample_temperature, "sample_temperature")
         validate_positive_float(self.time_eps, "time_eps")
         if self.time_eps >= 0.5:

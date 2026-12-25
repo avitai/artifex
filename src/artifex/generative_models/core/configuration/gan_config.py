@@ -22,6 +22,7 @@ from artifex.generative_models.core.configuration.network_configs import (
     PatchGANDiscriminatorConfig,
 )
 from artifex.generative_models.core.configuration.validation import (
+    normalize_fields,
     validate_non_negative_float,
     validate_positive_float,
 )
@@ -236,11 +237,7 @@ class WGANConfig(GANConfig):
         _validate_network(self.discriminator, ConvDiscriminatorConfig, "discriminator")
 
         # Validate WGAN-specific parameters
-        object.__setattr__(
-            self,
-            "critic_iterations",
-            validate_positive_int(self.critic_iterations, "critic_iterations"),
-        )
+        normalize_fields(self, validate_positive_int, "critic_iterations")
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)

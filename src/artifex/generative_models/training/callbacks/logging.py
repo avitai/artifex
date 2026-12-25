@@ -17,6 +17,7 @@ from substrax.callbacks import BaseCallback, TrainerLike
 from substrax.tracking import WandbLogger
 from substrax.validation import validate_positive_int
 
+from artifex.generative_models.core.configuration.validation import normalize_fields
 from artifex.generative_models.training.callbacks.trainer import global_step
 
 
@@ -56,11 +57,7 @@ class LoggerCallbackConfig:
 
         ``validate_positive_int`` raises ``ValueError`` for an interval below one.
         """
-        object.__setattr__(
-            self,
-            "log_every_n_steps",
-            validate_positive_int(self.log_every_n_steps, "log_every_n_steps"),
-        )
+        normalize_fields(self, validate_positive_int, "log_every_n_steps")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

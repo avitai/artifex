@@ -25,6 +25,7 @@ from substrax.validation import validate_positive_int
 
 from artifex.generative_models.core.configuration.base_dataclass import ConfigDocument
 from artifex.generative_models.core.configuration.validation import (
+    normalize_fields,
     validate_dropout_rate,
     validate_positive_float,
     validate_positive_tuple,
@@ -224,12 +225,9 @@ class ViTConfig(ConfigDocument):
         if len(self.patch_size) != len(self.train_grid_shape):
             msg = "patch_size and train_grid_shape must have the same spatial rank"
             raise ValueError(msg)
-        object.__setattr__(
-            self, "in_channels", validate_positive_int(self.in_channels, "in_channels")
+        normalize_fields(
+            self, validate_positive_int, "in_channels", "depth", "num_heads", "embed_dim"
         )
-        object.__setattr__(self, "depth", validate_positive_int(self.depth, "depth"))
-        object.__setattr__(self, "num_heads", validate_positive_int(self.num_heads, "num_heads"))
-        object.__setattr__(self, "embed_dim", validate_positive_int(self.embed_dim, "embed_dim"))
         validate_positive_float(self.mlp_ratio, "mlp_ratio")
         validate_dropout_rate(self.dropout_rate)
         validate_dropout_rate(self.attention_dropout_rate)

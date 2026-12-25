@@ -12,6 +12,30 @@ Usage in config __post_init__:
         validate_activation(self.activation)
 """
 
+from collections.abc import Callable
+from typing import Any
+
+
+def normalize_fields(
+    obj: object,
+    validator: Callable[[Any, str], Any],
+    *field_names: str,
+    allow_none: bool = False,
+) -> None:
+    """Validate and store normalized attribute values on a frozen dataclass.
+
+    Args:
+        obj: Frozen dataclass instance whose fields are validated in ``__post_init__``.
+        validator: Callable accepting ``(value, field_name)`` and returning the normalized value.
+        *field_names: Attribute names on ``obj`` to validate and store in order.
+        allow_none: When ``True``, leave fields whose value is ``None`` unchanged.
+    """
+    for field_name in field_names:
+        value = getattr(obj, field_name)
+        if allow_none and value is None:
+            continue
+        object.__setattr__(obj, field_name, validator(value, field_name))
+
 
 def validate_positive_float(value: float, field_name: str) -> None:
     """Validate that a float is positive (> 0.0).

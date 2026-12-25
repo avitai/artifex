@@ -15,6 +15,7 @@ from substrax.validation import validate_positive_int
 
 from artifex.generative_models.core.configuration.base_dataclass import BaseConfig
 from artifex.generative_models.core.configuration.validation import (
+    normalize_fields,
     validate_positive_float,
     validate_probability,
 )
@@ -119,30 +120,22 @@ class SchedulerConfig(BaseConfig):
         validate_probability(self.min_lr_ratio, "min_lr_ratio")
 
         # Validate cycle_length (must be positive if set)
-        if self.cycle_length is not None:
-            object.__setattr__(
-                self, "cycle_length", validate_positive_int(self.cycle_length, "cycle_length")
-            )
+        normalize_fields(self, validate_positive_int, "cycle_length", allow_none=True)
 
         # Validate decay_rate (must be in (0, 1])
         if not (0 < self.decay_rate <= 1):
             raise ValueError(f"decay_rate must be in (0, 1], got {self.decay_rate}")
 
         # Validate decay_steps (must be positive)
-        object.__setattr__(
-            self, "decay_steps", validate_positive_int(self.decay_steps, "decay_steps")
-        )
+        normalize_fields(self, validate_positive_int, "decay_steps")
 
         # Validate total_steps (must be positive if set)
-        if self.total_steps is not None:
-            object.__setattr__(
-                self, "total_steps", validate_positive_int(self.total_steps, "total_steps")
-            )
+        normalize_fields(self, validate_positive_int, "total_steps", allow_none=True)
 
         validate_positive_float(self.power, "power")
 
         # Validate step_size (must be positive)
-        object.__setattr__(self, "step_size", validate_positive_int(self.step_size, "step_size"))
+        normalize_fields(self, validate_positive_int, "step_size")
 
         # Validate gamma (must be in (0, 1])
         if not (0 < self.gamma <= 1):

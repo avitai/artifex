@@ -15,6 +15,7 @@ from substrax.validation import validate_positive_int
 
 from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.configuration.base_dataclass import ConfigDocument
+from artifex.generative_models.core.configuration.validation import normalize_fields
 
 
 RESIZE_METHODS = ("bilinear", "nearest")
@@ -57,11 +58,8 @@ class ImageModalityConfig(ConfigDocument):
             ValueError: If a size is not positive or the resize method is unknown.
         """
         super(ImageModalityConfig, self).__post_init__()
-        object.__setattr__(self, "height", validate_positive_int(self.height, "height"))
-        if self.width is not None:
-            object.__setattr__(self, "width", validate_positive_int(self.width, "width"))
-        if self.channels is not None:
-            object.__setattr__(self, "channels", validate_positive_int(self.channels, "channels"))
+        normalize_fields(self, validate_positive_int, "height")
+        normalize_fields(self, validate_positive_int, "width", "channels", allow_none=True)
 
         if self.resize_method not in RESIZE_METHODS:
             raise ValueError(
