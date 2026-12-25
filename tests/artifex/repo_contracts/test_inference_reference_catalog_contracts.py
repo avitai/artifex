@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ast
+import re
 from pathlib import Path
 
 from tests.utils.fresh_interpreter import run_repo_json
@@ -170,27 +172,50 @@ def test_inference_index_nav_and_mkdocs_split_supported_from_coming_soon() -> No
 
 
 def test_ancestral_sampling_surface_and_docs_are_truthful() -> None:
-    """No public doc advertises a standalone ancestral module; autoregressive models share tokens."""
-    assert not (DOCS_ROOT / "ancestral.md").exists()
-    assert not (REPO_ROOT / "docs" / "core" / "ancestral.md").exists()
-    assert not (
-        REPO_ROOT / "src" / "artifex" / "generative_models" / "core" / "sampling" / "ancestral.py"
-    ).exists()
+    """Sampling docs match live core.sampling exports and autoregressive models call tokens API."""
+    sampling_doc = (REPO_ROOT / "docs" / "api" / "sampling.md").read_text(encoding="utf-8")
+    import_match = re.search(
+        r"from artifex\.generative_models\.core\.sampling import \((.*?)\)",
+        sampling_doc,
+        re.DOTALL,
+    )
+    assert import_match is not None
+    documented_names = sorted(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", import_match.group(1)))
+    assert documented_names
 
+    payload = run_repo_json(
+        "from substrax.testing import report; "
+        "import artifex.generative_models.core.sampling as sampling; "
+        "report({'sampling_all': sorted(sampling.__all__)})"
+    )
+    assert documented_names == payload["sampling_all"]
+
+    # README and architecture docs describe the live core.sampling capabilities.
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-    assert "(ancestral, MCMC, ODE/SDE)" not in readme
-
     architecture = (REPO_ROOT / "docs" / "core" / "architecture.md").read_text(encoding="utf-8")
-    assert "MCMC, ancestral" not in architecture
+    assert "`core.sampling`" in readme
+    assert "token decoding" in readme
+    assert "token decoding" in architecture
+    assert (
+        "## Where ancestral sampling lives" in sampling_doc
+        or "### Where ancestral sampling lives" in sampling_doc
+    )
 
-    mkdocs = (REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
-    assert "inference/ancestral.md" not in mkdocs
-
-    # Every autoregressive model/trainer shares core.sampling.tokens instead of local top-k/top-p.
-    for rel_path in (
-        "src/artifex/generative_models/models/autoregressive/base.py",
-        "src/artifex/generative_models/models/autoregressive/pixel_cnn.py",
-        "src/artifex/generative_models/training/trainers/autoregressive_trainer.py",
+    # Every autoregressive model and trainer named calls decode_tokens or sample_token.
+    for rel_path, expected_callees in (
+        ("src/artifex/generative_models/models/autoregressive/base.py", {"decode_tokens"}),
+        ("src/artifex/generative_models/models/autoregressive/pixel_cnn.py", {"sample_token"}),
+        (
+            "src/artifex/generative_models/training/trainers/autoregressive_trainer.py",
+            {"decode_tokens", "sample_token"},
+        ),
     ):
-        text = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
-        assert "artifex.generative_models.core.sampling.tokens" in text
+        tree = ast.parse((REPO_ROOT / rel_path).read_text(encoding="utf-8"), filename=rel_path)
+        called_names = {
+            node.func.id
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+        }
+        assert expected_callees <= called_names, (
+            f"{rel_path} must call {sorted(expected_callees)}, found {sorted(called_names)}"
+        )
