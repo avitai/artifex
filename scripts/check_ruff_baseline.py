@@ -122,7 +122,7 @@ def _compare_to_baseline(root: Path, current: Entries, baseline: Entries) -> int
             found = current.get(path, {}).get(rule, 0)
             if found > allowed:
                 grown.append(f"- {path} {rule} {allowed} -> {found}")
-            elif found < allowed or found == 0:
+            elif found != allowed:
                 stale.append(f"- {path} {rule} {allowed} -> {found}")
 
     expected_table = {path: sorted(rules) for path, rules in baseline.items()}
