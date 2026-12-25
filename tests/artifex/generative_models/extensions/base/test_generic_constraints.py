@@ -242,6 +242,10 @@ class TestIntervalConstraints:
         assert float(zero_loss) == 0.0
         assert jnp.array_equal(zero_grad, jnp.zeros_like(finite_x))
 
+        # Fractional mask entries follow boolean (mask > 0) semantics (unweighted mean).
+        frac_mask = jnp.array([1.0, 0.5, 0.0], dtype=jnp.float32)
+        assert float(extension.loss_fn({"valid": frac_mask}, {"x": finite_x})) == 2.0
+
     def test_only_the_flat_bottom_projection_keeps_the_tolerance(self) -> None:
         """A box projects onto its bounds, a flat bottom onto the interval it does not penalise."""
         bounds = {"lower": 0.0, "upper": 1.0, "tolerance": 0.25}
