@@ -282,7 +282,7 @@ class TestProteinDiffusionIntegration:
 
         # Sample from model
         n_samples = 2
-        samples = model.sample(n_samples, rngs=nnx.Rngs(params=rng))
+        samples = model.sample(n_samples, rngs=nnx.Rngs(sample=rng))
 
         # Verify sample shape
         assert samples.shape == (
@@ -298,7 +298,7 @@ class TestProteinDiffusionIntegration:
         model = ProteinPointCloudModel(protein_config, rngs=nnx.Rngs(params=rng))
 
         # Generate sample
-        samples = model.sample(1, rngs=nnx.Rngs(params=rng))
+        samples = model.sample(1, rngs=nnx.Rngs(sample=rng))
 
         # Create mask and dummy amino acid types
         mask = jnp.ones((1, protein_config.num_residues, protein_config.num_atoms_per_residue))
@@ -359,7 +359,7 @@ class TestProteinDiffusionIntegration:
         assert "mse_loss" in loss_dict
 
         # Try generating samples with trained model
-        samples = model.sample(n_samples=2, rngs=nnx.Rngs(params=jax.random.PRNGKey(123)))
+        samples = model.sample(n_samples=2, rngs=nnx.Rngs(sample=jax.random.PRNGKey(123)))
 
         # Verify sample shapes
         assert samples.shape[0] == 2  # Batch dimension
