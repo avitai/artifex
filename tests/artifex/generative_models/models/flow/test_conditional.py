@@ -132,7 +132,7 @@ class TestConditionalCouplingLayer:
             rngs=base_rngs,
         )
 
-        s, t = layer._scale_and_translate(input_data, condition_data, rngs=base_rngs)
+        s, t = layer._scale_and_translate(input_data, condition_data)
 
         # Scale should be bounded by tanh
         assert jnp.all((s >= -1.0) & (s <= 1.0))
@@ -147,7 +147,7 @@ class TestConditionalCouplingLayer:
             rngs=base_rngs,
         )
 
-        s, t = layer._scale_and_translate(input_data, condition_data, rngs=base_rngs)
+        s, t = layer._scale_and_translate(input_data, condition_data)
 
         # Scale should be bounded by sigmoid
         assert jnp.all((s >= 0.0) & (s <= 1.0))
@@ -161,7 +161,7 @@ class TestConditionalCouplingLayer:
             rngs=base_rngs,
         )
 
-        s, t = layer._scale_and_translate(input_data, condition_data, rngs=base_rngs)
+        s, t = layer._scale_and_translate(input_data, condition_data)
 
         # s and t should have shape (batch_size, unmasked_dim)
         expected_shape = (input_data.shape[0], layer.unmasked_dim)
@@ -178,7 +178,7 @@ class TestConditionalCouplingLayer:
         )
 
         with pytest.raises(ValueError, match="condition must be provided"):
-            layer.forward(input_data, rngs=base_rngs, condition=None)
+            layer.forward(input_data, condition=None)
 
     def test_forward_output_shapes(self, simple_mask, base_rngs, input_data, condition_data):
         """Test forward transformation output shapes."""
@@ -189,7 +189,7 @@ class TestConditionalCouplingLayer:
             rngs=base_rngs,
         )
 
-        y, log_det = layer.forward(input_data, rngs=base_rngs, condition=condition_data)
+        y, log_det = layer.forward(input_data, condition=condition_data)
 
         # Check shapes
         assert y.shape == input_data.shape
@@ -204,7 +204,7 @@ class TestConditionalCouplingLayer:
             rngs=base_rngs,
         )
 
-        y, _ = layer.forward(input_data, rngs=base_rngs, condition=condition_data)
+        y, _ = layer.forward(input_data, condition=condition_data)
 
         # First half (masked=1) should be unchanged
         assert jnp.allclose(y[:, :4], input_data[:, :4])
@@ -222,7 +222,7 @@ class TestConditionalCouplingLayer:
         )
 
         with pytest.raises(ValueError, match="condition must be provided"):
-            layer.inverse(input_data, rngs=base_rngs, condition=None)
+            layer.inverse(input_data, condition=None)
 
     def test_bijection_property(self, simple_mask, base_rngs, input_data, condition_data):
         """Test bijection property: inverse(forward(x, c), c) == x."""
@@ -234,10 +234,10 @@ class TestConditionalCouplingLayer:
         )
 
         # Forward transformation
-        y, log_det_fwd = layer.forward(input_data, rngs=base_rngs, condition=condition_data)
+        y, log_det_fwd = layer.forward(input_data, condition=condition_data)
 
         # Inverse transformation
-        x_recon, log_det_inv = layer.inverse(y, rngs=base_rngs, condition=condition_data)
+        x_recon, log_det_inv = layer.inverse(y, condition=condition_data)
 
         # Should recover original input
         assert jnp.allclose(x_recon, input_data, rtol=1e-4, atol=1e-4)
@@ -259,8 +259,8 @@ class TestConditionalCouplingLayer:
         condition1 = jax.random.normal(jax.random.key(100), (4, 4))
         condition2 = jax.random.normal(jax.random.key(200), (4, 4))
 
-        y1, _ = layer.forward(input_data, rngs=base_rngs, condition=condition1)
-        y2, _ = layer.forward(input_data, rngs=base_rngs, condition=condition2)
+        y1, _ = layer.forward(input_data, condition=condition1)
+        y2, _ = layer.forward(input_data, condition=condition2)
 
         # Different conditions should produce different outputs
         assert not jnp.allclose(y1, y2)
@@ -274,8 +274,8 @@ class TestConditionalCouplingLayer:
             rngs=base_rngs,
         )
 
-        y, log_det = layer.forward(input_data, rngs=base_rngs, condition=condition_data)
-        x_recon, _ = layer.inverse(y, rngs=base_rngs, condition=condition_data)
+        y, log_det = layer.forward(input_data, condition=condition_data)
+        x_recon, _ = layer.inverse(y, condition=condition_data)
 
         # Should still satisfy bijection
         assert jnp.allclose(x_recon, input_data, rtol=1e-4, atol=1e-4)
@@ -319,7 +319,7 @@ class TestConditionalNormalizingFlow:
         """Test forward transformation output shapes."""
         model = ConditionalNormalizingFlow(conditional_config, rngs=base_rngs)
 
-        z, log_det = model.forward(input_data, rngs=base_rngs, condition=condition_data)
+        z, log_det = model.forward(input_data, condition=condition_data)
 
         assert z.shape == input_data.shape
         assert log_det.shape == (input_data.shape[0],)
@@ -329,7 +329,7 @@ class TestConditionalNormalizingFlow:
         model = ConditionalNormalizingFlow(conditional_config, rngs=base_rngs)
 
         # Should not raise - uses default zero conditioning
-        z, log_det = model.forward(input_data, rngs=base_rngs, condition=None)
+        z, log_det = model.forward(input_data, condition=None)
 
         assert z.shape == input_data.shape
         assert log_det.shape == (input_data.shape[0],)
@@ -338,8 +338,8 @@ class TestConditionalNormalizingFlow:
         """Test inverse transformation output shapes."""
         model = ConditionalNormalizingFlow(conditional_config, rngs=base_rngs)
 
-        z, _ = model.forward(input_data, rngs=base_rngs, condition=condition_data)
-        x, log_det = model.inverse(z, rngs=base_rngs, condition=condition_data)
+        z, _ = model.forward(input_data, condition=condition_data)
+        x, log_det = model.inverse(z, condition=condition_data)
 
         assert x.shape == input_data.shape
         assert log_det.shape == (input_data.shape[0],)
@@ -349,10 +349,10 @@ class TestConditionalNormalizingFlow:
         model = ConditionalNormalizingFlow(conditional_config, rngs=base_rngs)
 
         # Forward transformation
-        z, log_det_fwd = model.forward(input_data, rngs=base_rngs, condition=condition_data)
+        z, log_det_fwd = model.forward(input_data, condition=condition_data)
 
         # Inverse transformation
-        x_recon, log_det_inv = model.inverse(z, rngs=base_rngs, condition=condition_data)
+        x_recon, log_det_inv = model.inverse(z, condition=condition_data)
 
         # Should recover original input
         assert jnp.allclose(x_recon, input_data, rtol=1e-3, atol=1e-3)
@@ -364,7 +364,7 @@ class TestConditionalNormalizingFlow:
         """Test log probability computation."""
         model = ConditionalNormalizingFlow(conditional_config, rngs=base_rngs)
 
-        log_prob = model.log_prob(input_data, rngs=base_rngs, condition=condition_data)
+        log_prob = model.log_prob(input_data, condition=condition_data)
 
         # Check shape
         assert log_prob.shape == (input_data.shape[0],)
@@ -377,10 +377,10 @@ class TestConditionalNormalizingFlow:
         model = ConditionalNormalizingFlow(conditional_config, rngs=base_rngs)
 
         # Compute log_prob directly
-        log_prob = model.log_prob(input_data, rngs=base_rngs, condition=condition_data)
+        log_prob = model.log_prob(input_data, condition=condition_data)
 
         # Compute manually
-        z, log_det = model.forward(input_data, rngs=base_rngs, condition=condition_data)
+        z, log_det = model.forward(input_data, condition=condition_data)
         log_prob_z = model.log_prob_fn(z)
         expected_log_prob = log_prob_z + log_det
 
@@ -427,7 +427,7 @@ class TestConditionalNormalizingFlow:
         """Test __call__ returns dictionary with expected keys."""
         model = ConditionalNormalizingFlow(conditional_config, rngs=base_rngs)
 
-        outputs = model(input_data, condition=condition_data, rngs=base_rngs)
+        outputs = model(input_data, condition=condition_data)
 
         # Check expected keys
         assert "z" in outputs
@@ -447,8 +447,8 @@ class TestConditionalNormalizingFlow:
         model = ConditionalNormalizingFlow(conditional_config, rngs=base_rngs)
 
         batch = {"x": input_data, "condition": condition_data}
-        model_outputs = model(input_data, condition=condition_data, rngs=base_rngs)
-        loss_dict = model.loss_fn(batch, model_outputs, rngs=base_rngs)
+        model_outputs = model(input_data, condition=condition_data)
+        loss_dict = model.loss_fn(batch, model_outputs)
 
         # Check expected keys
         assert "total_loss" in loss_dict
@@ -462,8 +462,8 @@ class TestConditionalNormalizingFlow:
         """Test loss function with array batch (no conditioning)."""
         model = ConditionalNormalizingFlow(conditional_config, rngs=base_rngs)
 
-        model_outputs = model(input_data, rngs=base_rngs)
-        loss_dict = model.loss_fn(input_data, model_outputs, rngs=base_rngs)
+        model_outputs = model(input_data)
+        loss_dict = model.loss_fn(input_data, model_outputs)
 
         # Should work with default conditioning
         assert jnp.isfinite(loss_dict["total_loss"])
@@ -475,10 +475,10 @@ class TestConditionalNormalizingFlow:
         model = ConditionalNormalizingFlow(conditional_config, rngs=base_rngs)
 
         batch = {"x": input_data, "condition": condition_data}
-        model_outputs = model(input_data, condition=condition_data, rngs=base_rngs)
-        loss_dict = model.loss_fn(batch, model_outputs, rngs=base_rngs)
+        model_outputs = model(input_data, condition=condition_data)
+        loss_dict = model.loss_fn(batch, model_outputs)
 
-        log_prob = model.log_prob(input_data, rngs=base_rngs, condition=condition_data)
+        log_prob = model.log_prob(input_data, condition=condition_data)
         expected_loss = -jnp.mean(log_prob)
 
         assert jnp.allclose(loss_dict["total_loss"], expected_loss)
@@ -505,7 +505,7 @@ class TestConditionalNormalizingFlow:
         model = ConditionalNormalizingFlow(conditional_config, rngs=base_rngs)
 
         def loss_fn(model, x, c):
-            outputs = model(x, condition=c, rngs=base_rngs)
+            outputs = model(x, condition=c)
             return -jnp.mean(outputs["log_prob"])
 
         grads = nnx.grad(loss_fn)(model, input_data, condition_data)
@@ -676,8 +676,8 @@ class TestEdgeCases:
         x = jax.random.normal(jax.random.key(42), (1, 8))
         c = jax.random.normal(jax.random.key(43), (1, 4))
 
-        z, log_det = model.forward(x, rngs=base_rngs, condition=c)
-        x_recon, _ = model.inverse(z, rngs=base_rngs, condition=c)
+        z, log_det = model.forward(x, condition=c)
+        x_recon, _ = model.inverse(z, condition=c)
 
         assert jnp.allclose(x_recon, x, rtol=1e-3, atol=1e-3)
 
@@ -689,7 +689,7 @@ class TestEdgeCases:
         x = jax.random.normal(jax.random.key(42), (batch_size, 8))
         c = jax.random.normal(jax.random.key(43), (batch_size, 4))
 
-        z, log_det = model.forward(x, rngs=base_rngs, condition=c)
+        z, log_det = model.forward(x, condition=c)
 
         assert z.shape == (batch_size, 8)
         assert log_det.shape == (batch_size,)
@@ -702,8 +702,8 @@ class TestEdgeCases:
 
         zero_condition = jnp.zeros((4, 4))
 
-        z, log_det = model.forward(input_data, rngs=base_rngs, condition=zero_condition)
-        x_recon, _ = model.inverse(z, rngs=base_rngs, condition=zero_condition)
+        z, log_det = model.forward(input_data, condition=zero_condition)
+        x_recon, _ = model.inverse(z, condition=zero_condition)
 
         assert jnp.allclose(x_recon, input_data, rtol=1e-3, atol=1e-3)
 
@@ -712,8 +712,8 @@ class TestEdgeCases:
         config = create_conditional_flow_config(hidden_dims=(64, 32, 16))
         model = ConditionalNormalizingFlow(config, rngs=base_rngs)
 
-        z, log_det = model.forward(input_data, rngs=base_rngs, condition=condition_data)
-        x_recon, _ = model.inverse(z, rngs=base_rngs, condition=condition_data)
+        z, log_det = model.forward(input_data, condition=condition_data)
+        x_recon, _ = model.inverse(z, condition=condition_data)
 
         assert jnp.allclose(x_recon, input_data, rtol=1e-3, atol=1e-3)
 
@@ -722,8 +722,8 @@ class TestEdgeCases:
         config = create_conditional_flow_config(num_coupling_layers=8)
         model = ConditionalNormalizingFlow(config, rngs=base_rngs)
 
-        z, log_det = model.forward(input_data, rngs=base_rngs, condition=condition_data)
-        x_recon, _ = model.inverse(z, rngs=base_rngs, condition=condition_data)
+        z, log_det = model.forward(input_data, condition=condition_data)
+        x_recon, _ = model.inverse(z, condition=condition_data)
 
         # More layers may accumulate more numerical error
         assert jnp.allclose(x_recon, input_data, rtol=1e-2, atol=1e-2)
@@ -736,8 +736,8 @@ class TestEdgeCases:
         x = jax.random.normal(jax.random.key(42), (16, 8))
         c = jax.random.normal(jax.random.key(43), (16, 4))
 
-        z, log_det = model.forward(x, rngs=base_rngs, condition=c)
-        log_prob = model.log_prob(x, rngs=base_rngs, condition=c)
+        z, log_det = model.forward(x, condition=c)
+        log_prob = model.log_prob(x, condition=c)
 
         assert jnp.all(jnp.isfinite(z))
         assert jnp.all(jnp.isfinite(log_det))

@@ -271,7 +271,7 @@ class TestMAF:
         num_samples = 5
         input_dim = config.input_dim
         rng = jax.random.PRNGKey(456)
-        rngs = nnx.Rngs(params=rng)
+        rngs = nnx.Rngs(sample=rng)
 
         samples = maf.sample(num_samples, rngs=rngs)
 

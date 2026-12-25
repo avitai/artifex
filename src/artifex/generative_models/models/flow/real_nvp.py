@@ -80,14 +80,11 @@ class CouplingLayer(FlowLayer):
             in_features=input_dim, out_features=self.unmasked_dim, rngs=rngs
         )
 
-    def _scale_and_translate(
-        self, x: jax.Array, *, rngs: nnx.Rngs | None = None
-    ) -> tuple[jax.Array, jax.Array]:
+    def _scale_and_translate(self, x: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Compute scale and translation factors.
 
         Args:
             x: Input tensor
-            rngs: Random number generators (unused but kept for API consistency)
 
         Returns:
             Tuple of (scale, translation) factors
@@ -118,18 +115,17 @@ class CouplingLayer(FlowLayer):
 
         return s, t
 
-    def forward(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def forward(self, x: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Forward transformation (from data to latent).
 
         Args:
             x: Input tensor from data space
-            rngs: Random number generators
 
         Returns:
             Tuple of (transformed_x, log_det_jacobian)
         """
         # Get scale and translation factors
-        s, t = self._scale_and_translate(x, rngs=rngs)
+        s, t = self._scale_and_translate(x)
 
         # Initialize output with copy of input
         y = x.copy()
@@ -159,18 +155,17 @@ class CouplingLayer(FlowLayer):
 
         return y, log_det
 
-    def inverse(self, y: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def inverse(self, y: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Inverse transformation (from latent to data).
 
         Args:
             y: Input tensor from latent space
-            rngs: Random number generators
 
         Returns:
             Tuple of (transformed_y, log_det_jacobian)
         """
         # Get scale and translation based on masked part
-        s, t = self._scale_and_translate(y, rngs=rngs)
+        s, t = self._scale_and_translate(y)
 
         # Initialize output with copy of input
         x = y.copy()
@@ -291,7 +286,7 @@ class RealNVP(NormalizingFlow):
         z = self.sample_fn(sample_key, n_samples)
 
         # Transform to data space
-        x, _ = self.inverse(z, rngs=rngs)
+        x, _ = self.inverse(z)
 
         # Reshape if needed
         if shape is not None:
@@ -301,19 +296,19 @@ class RealNVP(NormalizingFlow):
 
         return x
 
-    def __call__(self, x: jax.Array, *, rngs: nnx.Rngs | None = None, **kwargs) -> dict[str, Any]:
+    def __call__(self, x: jax.Array, **kwargs) -> dict[str, Any]:
         """Forward pass through the RealNVP model.
 
         Args:
             x: Input data
-            rngs: Optional random number generators
             **kwargs: Additional keyword arguments
 
         Returns:
             dictionary with model outputs
         """
+        del kwargs
         # Forward transformation
-        z, logdet = self.forward(x, rngs=rngs)
+        z, logdet = self.forward(x)
 
         # Compute log probability
         log_prob = self.log_prob_fn(z) + logdet

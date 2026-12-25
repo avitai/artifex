@@ -52,7 +52,7 @@ class TestSplineCouplingLayer:
         batch_size = 3
         x = jnp.ones((batch_size, 4))
 
-        y, log_det = layer.forward(x, rngs=rngs)
+        y, log_det = layer.forward(x)
 
         assert y.shape == (batch_size, 4)
         assert log_det.shape == (batch_size,)
@@ -70,7 +70,7 @@ class TestSplineCouplingLayer:
         batch_size = 3
         x = jax.random.normal(rngs.params(), (batch_size, 4))
 
-        y, _ = layer.forward(x, rngs=rngs)
+        y, _ = layer.forward(x)
 
         # Conditioning dimensions (mask == 1) should be unchanged
         conditioning_mask = mask == 1
@@ -313,7 +313,7 @@ class TestNeuralSplineFlow:
 
         @nnx.jit
         def total_loss(model, loss_batch):
-            return model.loss_fn(loss_batch, {}, rngs=rngs)["total_loss"]
+            return model.loss_fn(loss_batch, {})["total_loss"]
 
         loss = total_loss(nsf, batch)
         assert jnp.isfinite(loss)
@@ -369,7 +369,7 @@ class TestNeuralSplineFlow:
         batch = {"x": x}
 
         def loss_fn(model):
-            return model.loss_fn(batch, {}, rngs=rngs)["total_loss"]
+            return model.loss_fn(batch, {})["total_loss"]
 
         # Compute gradients
         loss, grads = nnx.value_and_grad(loss_fn)(nsf)
@@ -433,12 +433,12 @@ class TestNeuralSplineFlowIntegration:
             x = jax.random.normal(rngs.params(), (batch_size, input_dim))
 
             # Test forward pass
-            z, log_det_fwd = nsf.forward(x, rngs=rngs)
+            z, log_det_fwd = nsf.forward(x)
             assert z.shape == x.shape
             assert log_det_fwd.shape == (batch_size,)
 
             # Test inverse pass
-            x_reconstructed, log_det_inv = nsf.inverse(z, rngs=rngs)
+            x_reconstructed, log_det_inv = nsf.inverse(z)
             assert x_reconstructed.shape == x.shape
             assert log_det_inv.shape == (batch_size,)
 

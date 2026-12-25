@@ -217,7 +217,7 @@ class TestIAF:
             reverse_ordering=True,
         )
         rng = jax.random.PRNGKey(42)
-        rngs = nnx.Rngs(params=rng)
+        rngs = nnx.Rngs(params=rng, sample=jax.random.PRNGKey(43))
 
         iaf = IAF(config=config, rngs=rngs)
         return iaf, config
@@ -299,7 +299,7 @@ class TestIAF:
         num_samples = 5
         input_dim = config.input_dim
         rng = jax.random.PRNGKey(456)
-        rngs = nnx.Rngs(params=rng)
+        rngs = nnx.Rngs(sample=rng)
 
         samples = iaf.sample(n_samples=num_samples, rngs=rngs)
 
@@ -352,7 +352,7 @@ class TestIAF:
             reverse_ordering=True,
         )
         rng = jax.random.PRNGKey(42)
-        rngs = nnx.Rngs(params=rng)
+        rngs = nnx.Rngs(params=rng, sample=jax.random.PRNGKey(43))
 
         iaf = IAF(config=config, rngs=rngs)
 
@@ -383,7 +383,7 @@ class TestIAF:
             reverse_ordering=False,  # No ordering reversal
         )
         rng = jax.random.PRNGKey(42)
-        rngs = nnx.Rngs(params=rng)
+        rngs = nnx.Rngs(params=rng, sample=jax.random.PRNGKey(43))
 
         iaf = IAF(config=config, rngs=rngs)
 

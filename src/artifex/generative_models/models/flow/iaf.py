@@ -48,7 +48,7 @@ class IAFLayer(FlowLayer):
         )
         self._inv_order: tuple[int, ...] = self.made.inverse_order
 
-    def forward(self, z: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def forward(self, z: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Forward transformation (z -> x).
 
         For IAF, this is the efficient direction since we can compute
@@ -56,7 +56,6 @@ class IAFLayer(FlowLayer):
 
         Args:
             z: Input latent tensor of shape (batch_size, input_dim)
-            rngs: Optional random number generators
 
         Returns:
             Tuple of (transformed_output, log_det_jacobian)
@@ -76,7 +75,7 @@ class IAFLayer(FlowLayer):
 
         return x, log_det
 
-    def inverse(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def inverse(self, x: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Inverse transformation (x -> z).
 
         For IAF, this is the slow direction requiring sequential computation.
@@ -84,7 +83,6 @@ class IAFLayer(FlowLayer):
 
         Args:
             x: Input data tensor of shape (batch_size, input_dim)
-            rngs: Optional random number generators
 
         Returns:
             Tuple of (latent_output, log_det_jacobian)
@@ -176,12 +174,11 @@ class IAF(NormalizingFlow):
             )
             self.flow_layers.append(layer)
 
-    def forward(self, z: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def forward(self, z: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Forward transformation (z -> x).
 
         Args:
             z: Input latent tensor
-            rngs: Optional random number generators
 
         Returns:
             Tuple of (transformed_output, log_det_jacobian)
@@ -203,12 +200,11 @@ class IAF(NormalizingFlow):
 
         return x, total_logdet
 
-    def inverse(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def inverse(self, x: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Inverse transformation (x -> z).
 
         Args:
             x: Input data tensor
-            rngs: Optional random number generators
 
         Returns:
             Tuple of (latent_output, log_det_jacobian)
@@ -234,7 +230,6 @@ class IAF(NormalizingFlow):
         self,
         x: jax.Array,
         *args,
-        rngs: nnx.Rngs | None = None,
         **kwargs,
     ) -> dict[str, jax.Array]:
         """Forward pass through IAF.
@@ -242,14 +237,14 @@ class IAF(NormalizingFlow):
         Args:
             x: Input latent tensor (using x for compatibility with base class)
             *args: Additional positional arguments for interface compatibility
-            rngs: Optional random number generators
             **kwargs: Additional keyword arguments
 
         Returns:
             Dictionary with model outputs including x, logdet
         """
+        del args, kwargs
         # Forward through the flow
-        output_x, total_logdet = self.forward(x, rngs=rngs)
+        output_x, total_logdet = self.forward(x)
 
         # Reshape output back to original shape if needed
         batch_size = output_x.shape[0]
@@ -261,53 +256,43 @@ class IAF(NormalizingFlow):
             "logdet": total_logdet,
         }
 
-    def sample(self, n_samples: int = 1, *, rngs: nnx.Rngs | None = None, **kwargs) -> jax.Array:
+    def sample(self, n_samples: int = 1, *, rngs: nnx.Rngs, **kwargs) -> jax.Array:
         """Sample from the IAF model.
 
         Args:
             n_samples: Number of samples to generate
-            rngs: Optional random number generators
+            rngs: Call-time random number generators
             **kwargs: Additional sampling options for interface compatibility
 
         Returns:
             Generated samples
         """
-        if rngs is None:
-            rngs = nnx.Rngs(params=jax.random.PRNGKey(42))
-
-        # Sample from base distribution (standard Gaussian)
-        if hasattr(rngs, "params") and callable(rngs.params):
-            key = rngs.params()
-        else:
-            # Fallback to a default key if rngs is not properly set up
-            key = jax.random.PRNGKey(42)
-
+        del kwargs
+        key = self._get_sampling_key(rngs)
         z = jax.random.normal(key, (n_samples, self.iaf_input_dim))
 
         # Transform through flow
-        result = self(z, rngs=rngs)
+        result = self(z)
         return result["x"]
 
     def log_prob(
         self,
         x: jax.Array,
-        *,
-        rngs: nnx.Rngs | None = None,
         **kwargs,
     ) -> jax.Array:
         """Compute log probability of data.
 
         Args:
             x: Input data
-            rngs: Optional random number generators
             **kwargs: Additional log-probability options for interface compatibility
 
         Returns:
             Log probabilities
         """
+        del kwargs
         # For IAF, we need to do inverse transformation first
         # This is computationally expensive for IAF
-        z, total_logdet = self.inverse(x, rngs=rngs)
+        z, total_logdet = self.inverse(x)
 
         # Log probability of base distribution (standard Gaussian)
         log_base = -0.5 * jnp.sum(z**2, axis=-1) - 0.5 * self.iaf_input_dim * jnp.log(2 * jnp.pi)

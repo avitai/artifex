@@ -177,7 +177,7 @@ assert jnp.allclose(jnp.mean(first_actnorm_out, axis=(0, 1, 2)), 0.0, atol=1e-5)
 assert jnp.allclose(jnp.std(first_actnorm_out, axis=(0, 1, 2)), 1.0, atol=1e-5)
 
 # Training
-outputs = model(images, rngs=rngs)
+outputs = model(images)
 loss = -jnp.mean(outputs["log_prob"])
 
 # Generate image samples
@@ -226,7 +226,7 @@ model = MAF(config, rngs=rngs)
 
 # Fast forward pass (density estimation)
 x = jax.random.normal(rngs.sample(), (100, 64))
-log_prob = model.log_prob(x, rngs=rngs)
+log_prob = model.log_prob(x)
 print(f"Mean log-likelihood: {jnp.mean(log_prob):.3f}")
 
 # Slow inverse pass (sampling)
@@ -278,7 +278,7 @@ model = IAF(config, rngs=rngs)
 samples = model.sample(n_samples=100, rngs=rngs)  # Fast!
 
 # Slow density estimation (sequential)
-log_prob = model.log_prob(samples, rngs=rngs)  # Slower
+log_prob = model.log_prob(samples)  # Slower
 ```
 
 **When to Use IAF:**
@@ -325,7 +325,7 @@ model = NeuralSplineFlow(config, rngs=rngs)
 
 # More expressive transformations
 x = jax.random.normal(rngs.sample(), (32, 64))
-log_prob = model.log_prob(x, rngs=rngs)
+log_prob = model.log_prob(x)
 
 # Generate samples
 samples = model.generate(n_samples=16, rngs=rngs)
@@ -360,7 +360,7 @@ def train_step(model, optimizer, batch, rngs):
     """Single training step."""
     def loss_fn(model):
         # Forward pass through flow
-        outputs = model(batch, rngs=rngs)
+        outputs = model(batch)
 
         # Negative log-likelihood loss
         log_prob = outputs["log_prob"]
@@ -416,7 +416,7 @@ optimizer = nnx.Optimizer(model, optimizer_chain, wrt=nnx.Param)
 @nnx.jit
 def train_step_clipped(model, optimizer, batch, rngs):
     def loss_fn(model):
-        outputs = model(batch, rngs=rngs)
+        outputs = model(batch)
         loss = -jnp.mean(outputs["log_prob"])
         return loss
 
@@ -476,7 +476,7 @@ Track important metrics during training:
 def train_step_with_metrics(model, optimizer, batch, rngs):
     def loss_fn(model):
         # Forward pass
-        z, log_det = model.forward(batch, rngs=rngs)
+        z, log_det = model.forward(batch)
 
         # Base distribution log prob
         log_p_z = -0.5 * jnp.sum(z**2, axis=-1) - 0.5 * z.shape[-1] * jnp.log(2 * jnp.pi)
@@ -626,7 +626,7 @@ def sample_with_temperature(model, n_samples, temperature, rngs):
     z = z * temperature
 
     # Transform to data space
-    samples, _ = model.inverse(z, rngs=rngs)
+    samples, _ = model.inverse(z)
 
     return samples
 
@@ -685,11 +685,11 @@ conditional_samples = model.generate(
 Interpolate between two data points:
 
 ```python
-def interpolate(model, x1, x2, num_steps, rngs):
+def interpolate(model, x1, x2, num_steps):
     """Interpolate between two data points in latent space."""
     # Encode to latent space
-    z1, _ = model.forward(x1[None, ...], rngs=rngs)
-    z2, _ = model.forward(x2[None, ...], rngs=rngs)
+    z1, _ = model.forward(x1[None, ...])
+    z2, _ = model.forward(x2[None, ...])
 
     # Linear interpolation in latent space
     alphas = jnp.linspace(0, 1, num_steps)
@@ -699,14 +699,14 @@ def interpolate(model, x1, x2, num_steps, rngs):
     ]).squeeze(1)
 
     # Decode to data space
-    x_interp, _ = model.inverse(z_interp, rngs=rngs)
+    x_interp, _ = model.inverse(z_interp)
 
     return x_interp
 
 # Interpolate between two images
 x1 = train_data[0]  # First image
 x2 = train_data[1]  # Second image
-interpolations = interpolate(model, x1, x2, num_steps=10, rngs=rngs)
+interpolations = interpolate(model, x1, x2, num_steps=10)
 ```
 
 ## Density Estimation and Evaluation
@@ -726,7 +726,7 @@ for batch in test_dataloader:
     batch = (batch - 0.5) / 0.5
 
     # Compute log probability
-    log_prob = model.log_prob(batch, rngs=rngs)
+    log_prob = model.log_prob(batch)
     log_likelihoods.append(log_prob)
 
 # Average log-likelihood
@@ -748,7 +748,7 @@ Use log-likelihood for anomaly detection:
 def detect_anomalies(model, data, threshold, rngs):
     """Detect anomalies using log-likelihood threshold."""
     # Compute log probabilities
-    log_probs = model.log_prob(data, rngs=rngs)
+    log_probs = model.log_prob(data)
 
     # Flag samples below threshold as anomalies
     is_anomaly = log_probs < threshold
@@ -756,7 +756,7 @@ def detect_anomalies(model, data, threshold, rngs):
     return is_anomaly, log_probs
 
 # Set threshold (e.g., 5th percentile of training data)
-train_log_probs = model.log_prob(train_data, rngs=rngs)
+train_log_probs = model.log_prob(train_data)
 threshold = jnp.percentile(train_log_probs, 5)
 
 # Detect anomalies in test data
@@ -786,7 +786,7 @@ for name, model in models.items():
     log_probs = []
     for batch in test_dataloader:
         batch = preprocess(batch)
-        log_prob = model.log_prob(batch, rngs=rngs)
+        log_prob = model.log_prob(batch)
         log_probs.append(log_prob)
 
     avg_log_prob = jnp.mean(jnp.concatenate(log_probs))
@@ -890,7 +890,7 @@ def train_on_patches(model, image, patch_size=32):
             patches.append(patch)
 
     patches = jnp.array(patches)
-    return model(patches, rngs=rngs)
+    return model(patches)
 ```
 
 ### Tabular Data with Mixed Types
@@ -949,8 +949,8 @@ Verify model invertibility:
 def test_invertibility(model, x, rngs, tolerance=1e-4):
     """Test that forward and inverse are true inverses."""
     # Forward then inverse
-    z, _ = model.forward(x, rngs=rngs)
-    x_recon, _ = model.inverse(z, rngs=rngs)
+    z, _ = model.forward(x)
+    x_recon, _ = model.inverse(z)
 
     # Compute reconstruction error
     error = jnp.max(jnp.abs(x - x_recon))
@@ -1002,7 +1002,7 @@ optimizer = nnx.Optimizer(model, optax.adam(1e-5), wrt=nnx.Param)  # Lower LR
 
 ```python
 # Monitor log-determinant magnitude
-z, log_det = model.forward(batch, rngs=rngs)
+z, log_det = model.forward(batch)
 print(f"Log-det range: [{jnp.min(log_det):.2f}, {jnp.max(log_det):.2f}]")
 
 # If log_det has extreme values, reduce model capacity or layers
@@ -1106,7 +1106,7 @@ batch_size = 128  # Instead of 32
 ```python
 # Generate many samples and check latent codes
 samples = model.generate(n_samples=1000, rngs=rngs)
-z_samples, _ = model.forward(samples, rngs=rngs)
+z_samples, _ = model.forward(samples)
 
 # Check if latents cover the expected distribution
 z_mean = jnp.mean(z_samples, axis=0)
@@ -1224,12 +1224,12 @@ test_invertibility(model, validation_batch, rngs)
 
 ```python
 # BAD: Using raw discrete images
-model(raw_images, rngs=rngs)  # Will perform poorly!
+model(raw_images)  # Will perform poorly!
 
 # GOOD: Dequantize and normalize
 processed = dequantize(raw_images, rngs)
 processed = (processed - 0.5) / 0.5
-model(processed, rngs=rngs)
+model(processed)
 ```
 
 ❌ **Don't ignore numerical stability**:
@@ -1326,7 +1326,7 @@ model = MAF(config, rngs=rngs)
 ```python
 # Density estimation workflow
 model = MAF(config, rngs=rngs)
-log_probs = model.log_prob(data, rngs=rngs)
+log_probs = model.log_prob(data)
 
 # Generation workflow
 model = RealNVP(config, rngs=rngs)

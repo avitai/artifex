@@ -92,7 +92,7 @@ class TestCouplingLayer:
         layer = CouplingLayer(mask=mask, hidden_dims=hidden_dims, rngs=rngs)
 
         # Call _scale_and_translate
-        s, t = layer._scale_and_translate(input_data, rngs=rngs)
+        s, t = layer._scale_and_translate(input_data)
 
         # Check shapes (s and t should have shape batch_size x masked_dims)
         # mask has sum=2, so 1-mask has sum=2 (4 dimensions total)
@@ -107,7 +107,7 @@ class TestCouplingLayer:
         layer = CouplingLayer(mask=mask, hidden_dims=[32, 32], rngs=rngs)
 
         # Forward pass
-        y, log_det = layer.forward(input_data, rngs=rngs)
+        y, log_det = layer.forward(input_data)
 
         # Check output shape
         assert y.shape == input_data.shape
@@ -125,10 +125,10 @@ class TestCouplingLayer:
         layer = CouplingLayer(mask=mask, hidden_dims=[32, 32], rngs=rngs)
 
         # Forward transformation
-        y, _ = layer.forward(input_data, rngs=rngs)
+        y, _ = layer.forward(input_data)
 
         # Inverse transformation
-        x, log_det = layer.inverse(y, rngs=rngs)
+        x, log_det = layer.inverse(y)
 
         # Check shape
         assert x.shape == input_data.shape
@@ -138,7 +138,7 @@ class TestCouplingLayer:
         assert jnp.allclose(x, input_data, rtol=1e-4, atol=1e-4)
 
         # Log determinant should be additive inverse of forward log determinant
-        _, forward_log_det = layer.forward(input_data, rngs=rngs)
+        _, forward_log_det = layer.forward(input_data)
         assert jnp.allclose(log_det, -forward_log_det)
 
     def test_custom_scale_activation(self, mask, rngs, input_data):
@@ -149,14 +149,14 @@ class TestCouplingLayer:
         )
 
         # Forward pass
-        y, log_det = layer.forward(input_data, rngs=rngs)
+        y, log_det = layer.forward(input_data)
 
         # Check scale is bounded by sigmoid, not tanh
-        s, _ = layer._scale_and_translate(input_data, rngs=rngs)
+        s, _ = layer._scale_and_translate(input_data)
         assert jnp.all((s >= 0.0) & (s <= 1.0))
 
         # Inverse should still work
-        x, _ = layer.inverse(y, rngs=rngs)
+        x, _ = layer.inverse(y)
         assert jnp.allclose(x, input_data, rtol=1e-4, atol=1e-4)
 
 
@@ -198,7 +198,7 @@ class TestRealNVP:
         model = RealNVP(config, rngs=rngs)
 
         # Forward transformation
-        z, log_det = model.forward(input_data, rngs=rngs)
+        z, log_det = model.forward(input_data)
 
         # Check shapes
         assert z.shape == input_data.shape
@@ -212,10 +212,10 @@ class TestRealNVP:
         model = RealNVP(config, rngs=rngs)
 
         # Forward transformation
-        z, _ = model.forward(input_data, rngs=rngs)
+        z, _ = model.forward(input_data)
 
         # Inverse transformation
-        x, log_det = model.inverse(z, rngs=rngs)
+        x, log_det = model.inverse(z)
 
         # Check shapes
         assert x.shape == input_data.shape
@@ -229,7 +229,7 @@ class TestRealNVP:
         model = RealNVP(config, rngs=rngs)
 
         # Calculate log probability
-        log_prob = model.log_prob(input_data, rngs=rngs)
+        log_prob = model.log_prob(input_data)
 
         # Check shape
         assert log_prob.shape == (input_data.shape[0],)
@@ -273,7 +273,7 @@ class TestRealNVP:
         model = RealNVP(config, rngs=rngs)
 
         # Calculate loss - pass input_data as batch and an empty dict as model_outputs
-        metrics = model.loss_fn(input_data, {}, rngs=rngs)
+        metrics = model.loss_fn(input_data, {})
 
         # Check metrics contain expected keys
         assert "total_loss" in metrics
@@ -287,7 +287,7 @@ class TestRealNVP:
         assert jnp.isscalar(loss) or loss.shape == ()
 
         # Loss should be negative log likelihood
-        assert jnp.allclose(loss, -jnp.mean(model.log_prob(input_data, rngs=rngs)))
+        assert jnp.allclose(loss, -jnp.mean(model.log_prob(input_data)))
 
         # All values should be finite
         assert jnp.isfinite(loss)
@@ -310,10 +310,10 @@ class TestRealNVP:
         model = RealNVP(config, rngs=rngs)
 
         # Check model works with different hidden dimensions
-        z, log_det = model.forward(input_data, rngs=rngs)
+        z, log_det = model.forward(input_data)
 
         # Forward and inverse should still be consistent
-        x, _ = model.inverse(z, rngs=rngs)
+        x, _ = model.inverse(z)
         assert jnp.allclose(x, input_data, rtol=1e-4, atol=1e-4)
 
     def test_no_coupling_layers(self, rngs, input_data):

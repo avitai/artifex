@@ -3,6 +3,7 @@
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import stream_key
 
 from artifex.generative_models.core.configuration import GlowConfig
 from artifex.generative_models.core.layers import get_activation_function
@@ -18,15 +19,13 @@ class ActNormLayer(FlowLayer):
     forward calls never mutate module state or trigger ``nnx.jit`` retracing.
     """
 
-    def __init__(self, num_channels: int, *, rngs: nnx.Rngs | None = None):
+    def __init__(self, num_channels: int, *, rngs: nnx.Rngs):
         """Initialize ActNorm layer with full-rank ``(1, 1, 1, num_channels)`` parameters.
 
         Args:
             num_channels: Number of channels in the input.
-            rngs: Optional random number generators.
+            rngs: Random number generators.
         """
-        if rngs is None:
-            rngs = nnx.Rngs(params=jax.random.key(0))
         super().__init__(rngs=rngs)
         self.num_channels = num_channels
 
@@ -65,12 +64,11 @@ class ActNormLayer(FlowLayer):
         self.bias[...] = (-mean).astype(self.bias[...].dtype)
         self.logs[...] = (-jnp.log(safe_std)).astype(self.logs[...].dtype)
 
-    def forward(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def forward(self, x: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Forward transformation without mutating module state.
 
         Args:
             x: Input tensor of shape ``(B, H, W, C)`` or ``(B, C)``.
-            rngs: Optional random number generators.
 
         Returns:
             Tuple of ``(transformed_x, log_det_jacobian)``.
@@ -95,12 +93,11 @@ class ActNormLayer(FlowLayer):
 
         return y, log_det
 
-    def inverse(self, y: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def inverse(self, y: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Inverse transformation.
 
         Args:
             y: Input tensor of shape ``(B, H, W, C)`` or ``(B, C)``.
-            rngs: Optional random number generators.
 
         Returns:
             Tuple of ``(transformed_y, log_det_jacobian)``.
@@ -132,34 +129,28 @@ class InvertibleConv1x1(FlowLayer):
     Uses a learned weight matrix W to mix channels.
     """
 
-    def __init__(self, num_channels: int, *, rngs: nnx.Rngs | None = None):
+    def __init__(self, num_channels: int, *, rngs: nnx.Rngs):
         """Initialize InvertibleConv1x1 layer.
 
         Args:
             num_channels: Number of channels in the input
-            rngs: Optional random number generators
+            rngs: Random number generators
         """
-        if rngs is None:
-            rngs = nnx.Rngs(params=jax.random.key(0))
         super().__init__(rngs=rngs)
         self.num_channels = num_channels
 
-        # Initialize weight matrix as random orthogonal matrix using SVD (GPU safe)
-        if hasattr(rngs, "params"):
-            key = rngs.params()
-        else:
-            key = jax.random.key(0)
+        # Initialize weight matrix as random orthogonal matrix using QR
+        key = stream_key(rngs, "params")
 
         # Generate random orthogonal matrix
         q, _ = jnp.linalg.qr(jax.random.normal(key, (num_channels, num_channels)))
         self.weight = nnx.Param(q)
 
-    def forward(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def forward(self, x: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Forward transformation.
 
         Args:
             x: Input tensor
-            rngs: Optional random number generators
 
         Returns:
             Tuple of (transformed_x, log_det_jacobian)
@@ -203,12 +194,11 @@ class InvertibleConv1x1(FlowLayer):
 
         return y, log_det
 
-    def inverse(self, y: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def inverse(self, y: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Inverse transformation.
 
         Args:
             y: Input tensor
-            rngs: Optional random number generators
 
         Returns:
             Tuple of (transformed_y, log_det_jacobian)
@@ -273,7 +263,7 @@ class AffineCouplingLayer(FlowLayer):
         hidden_dims: list[int] | None = None,
         *,
         activation: str = "relu",
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
     ):
         """Initialize affine coupling layer and build its convolutional subnetwork eagerly.
 
@@ -281,15 +271,13 @@ class AffineCouplingLayer(FlowLayer):
             num_channels: Number of channels in the input (must be >= 2).
             hidden_dims: Hidden channel widths for convolutional layers.
             activation: Activation function name for hidden convolutional layers.
-            rngs: Optional random number generators.
+            rngs: Random number generators.
 
         Raises:
             ValueError: If ``num_channels < 2``.
         """
         if num_channels < 2:
             raise ValueError(f"num_channels must be at least 2, got {num_channels}")
-        if rngs is None:
-            rngs = nnx.Rngs(params=jax.random.key(0))
         super().__init__(rngs=rngs)
 
         if hidden_dims is None:
@@ -360,17 +348,15 @@ class AffineCouplingLayer(FlowLayer):
 
         return s, t
 
-    def forward(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def forward(self, x: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Forward transformation.
 
         Args:
             x: Input tensor
-            rngs: Optional random number generators
 
         Returns:
             Tuple of (transformed_x, log_det_jacobian)
         """
-        del rngs
         if len(x.shape) == 4:  # (batch, height, width, channels)
             # Split input
             x_a = x[:, :, :, : self.split_idx]
@@ -411,17 +397,15 @@ class AffineCouplingLayer(FlowLayer):
 
         return y, log_det
 
-    def inverse(self, y: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def inverse(self, y: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Inverse transformation.
 
         Args:
             y: Input tensor
-            rngs: Optional random number generators
 
         Returns:
             Tuple of (transformed_y, log_det_jacobian)
         """
-        del rngs
         if len(y.shape) == 4:  # (batch, height, width, channels)
             # Split input
             y_a = y[:, :, :, : self.split_idx]
@@ -472,7 +456,7 @@ class GlowBlock(FlowLayer):
         hidden_dims: list[int] | None = None,
         *,
         activation: str = "relu",
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
     ):
         """Initialize GlowBlock.
 
@@ -480,10 +464,8 @@ class GlowBlock(FlowLayer):
             num_channels: Number of channels in the input
             hidden_dims: Hidden dimensions for coupling layer
             activation: Activation function name for coupling subnetwork
-            rngs: Optional random number generators
+            rngs: Random number generators
         """
-        if rngs is None:
-            rngs = nnx.Rngs(params=jax.random.key(0))
         super().__init__(rngs=rngs)
 
         if hidden_dims is None:
@@ -512,12 +494,11 @@ class GlowBlock(FlowLayer):
         y, _ = self.forward(x)
         return y
 
-    def forward(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def forward(self, x: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Forward transformation.
 
         Args:
             x: Input tensor
-            rngs: Optional random number generators
 
         Returns:
             Tuple of (transformed_x, log_det_jacobian)
@@ -526,21 +507,20 @@ class GlowBlock(FlowLayer):
             raise ValueError(f"Input has {x.shape[-1]} channels, expected {self.num_channels}")
 
         # Apply transformations in sequence
-        y, log_det1 = self.actnorm.forward(x, rngs=rngs)
-        y, log_det2 = self.conv1x1.forward(y, rngs=rngs)
-        y, log_det3 = self.coupling.forward(y, rngs=rngs)
+        y, log_det1 = self.actnorm.forward(x)
+        y, log_det2 = self.conv1x1.forward(y)
+        y, log_det3 = self.coupling.forward(y)
 
         # Total log determinant
         log_det = log_det1 + log_det2 + log_det3
 
         return y, log_det
 
-    def inverse(self, y: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def inverse(self, y: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Inverse transformation.
 
         Args:
             y: Input tensor
-            rngs: Optional random number generators
 
         Returns:
             Tuple of (transformed_y, log_det_jacobian)
@@ -549,9 +529,9 @@ class GlowBlock(FlowLayer):
             raise ValueError(f"Input has {y.shape[-1]} channels, expected {self.num_channels}")
 
         # Apply inverse transformations in reverse order
-        x, log_det3 = self.coupling.inverse(y, rngs=rngs)
-        x, log_det2 = self.conv1x1.inverse(x, rngs=rngs)
-        x, log_det1 = self.actnorm.inverse(x, rngs=rngs)
+        x, log_det3 = self.coupling.inverse(y)
+        x, log_det2 = self.conv1x1.inverse(x)
+        x, log_det1 = self.actnorm.inverse(x)
 
         # Total log determinant
         log_det = log_det1 + log_det2 + log_det3
@@ -562,22 +542,18 @@ class GlowBlock(FlowLayer):
 class Glow(NormalizingFlow):
     """Single-scale Glow image flow baseline."""
 
-    def __init__(self, config: GlowConfig, *, rngs: nnx.Rngs | None = None):
+    def __init__(self, config: GlowConfig, *, rngs: nnx.Rngs):
         """Initialize Glow model.
 
         Args:
             config: Glow configuration.
-            rngs: Optional random number generators.
+            rngs: Random number generators.
 
         Raises:
             TypeError: If config is not a GlowConfig
         """
         if not isinstance(config, GlowConfig):
             raise TypeError(f"config must be GlowConfig, got {type(config).__name__}")
-
-        # Ensure we have valid rngs for the base class
-        if rngs is None:
-            rngs = nnx.Rngs(params=jax.random.key(0))
 
         super().__init__(config, rngs=rngs)
 
@@ -593,19 +569,18 @@ class Glow(NormalizingFlow):
         # Initialize flow layers
         self._init_flow_layers(rngs=rngs)
 
-    def _init_flow_layers(self, *, rngs: nnx.Rngs | None = None):
+    def _init_flow_layers(self, *, rngs: nnx.Rngs):
         """Initialize the retained single-scale Glow block stack.
 
         Args:
-            rngs: Optional random number generators
+            rngs: Random number generators
         """
         self.flow_layers = nnx.List([])
+        base_key = stream_key(rngs, "params")
 
         for block_idx in range(self.blocks_per_scale):
-            layer_rngs = None
-            if rngs is not None:
-                layer_key = jax.random.fold_in(rngs.params(), block_idx)
-                layer_rngs = nnx.Rngs(params=layer_key)
+            layer_key = jax.random.fold_in(base_key, block_idx)
+            layer_rngs = nnx.Rngs(params=layer_key)
 
             block = GlowBlock(
                 num_channels=self.channels,
@@ -650,7 +625,7 @@ class Glow(NormalizingFlow):
             z = self.sample_fn(sample_key, n_samples)
 
         # Transform through inverse flow
-        x, _ = self.inverse(z, rngs=rngs)
+        x, _ = self.inverse(z)
 
         return x
 

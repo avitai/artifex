@@ -64,7 +64,7 @@ Flows keep both generation and density evaluation on the model itself.
 ```python
 def sample_flow(flow: NormalizingFlow, batch: jax.Array) -> tuple[jax.Array, jax.Array]:
     samples = flow.sample(8, rngs=nnx.Rngs(3))
-    log_probs = flow.log_prob(batch, rngs=nnx.Rngs(4))
+    log_probs = flow.log_prob(batch)
     return samples, log_probs
 ```
 

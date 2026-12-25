@@ -84,15 +84,12 @@ class ConditionalCouplingLayer(FlowLayer):
         self,
         x: jax.Array,
         condition: jax.Array,
-        *,
-        rngs: nnx.Rngs | None = None,
     ) -> tuple[jax.Array, jax.Array]:
         """Compute scale and translation factors based on input and conditioning.
 
         Args:
             x: Input tensor
             condition: Conditioning information
-            rngs: Random number generators
 
         Returns:
             Tuple of (scale, translation) factors
@@ -130,7 +127,6 @@ class ConditionalCouplingLayer(FlowLayer):
         self,
         x: jax.Array,
         *,
-        rngs: nnx.Rngs | None = None,
         condition: jax.Array | None = None,
         **kwargs: Any,
     ) -> tuple[jax.Array, jax.Array]:
@@ -138,18 +134,18 @@ class ConditionalCouplingLayer(FlowLayer):
 
         Args:
             x: Input tensor
-            rngs: Random number generators
             condition: Conditioning information
             **kwargs: Additional keyword arguments
 
         Returns:
             Tuple of (transformed_x, log_det_jacobian)
         """
+        del kwargs
         if condition is None:
             raise ValueError("condition must be provided for conditional coupling layer")
 
         # Get scale and translation
-        s, t = self._scale_and_translate(x, condition, rngs=rngs)
+        s, t = self._scale_and_translate(x, condition)
 
         # Initialize output
         y = x.copy()
@@ -179,7 +175,6 @@ class ConditionalCouplingLayer(FlowLayer):
         self,
         y: jax.Array,
         *,
-        rngs: nnx.Rngs | None = None,
         condition: jax.Array | None = None,
         **kwargs: Any,
     ) -> tuple[jax.Array, jax.Array]:
@@ -187,18 +182,18 @@ class ConditionalCouplingLayer(FlowLayer):
 
         Args:
             y: Input tensor
-            rngs: Random number generators
             condition: Conditioning information
             **kwargs: Additional keyword arguments
 
         Returns:
             Tuple of (transformed_y, log_det_jacobian)
         """
+        del kwargs
         if condition is None:
             raise ValueError("condition must be provided for conditional coupling layer")
 
         # Get scale and translation
-        s, t = self._scale_and_translate(y, condition, rngs=rngs)
+        s, t = self._scale_and_translate(y, condition)
 
         # Initialize output
         x = y.copy()
@@ -293,7 +288,6 @@ class ConditionalNormalizingFlow(NormalizingFlow):
         self,
         x: jax.Array,
         *,
-        rngs: nnx.Rngs | None = None,
         condition: jax.Array | None = None,
         **kwargs: Any,
     ) -> tuple[jax.Array, jax.Array]:
@@ -301,13 +295,13 @@ class ConditionalNormalizingFlow(NormalizingFlow):
 
         Args:
             x: Input tensor from data space
-            rngs: Random number generators
             condition: Conditioning information
             **kwargs: Additional keyword arguments
 
         Returns:
             Tuple of (transformed_x, total_log_det_jacobian)
         """
+        del kwargs
         if condition is None:
             batch_size = x.shape[0]
             condition = jnp.zeros((batch_size, self.condition_dim))
@@ -317,7 +311,7 @@ class ConditionalNormalizingFlow(NormalizingFlow):
 
         # Pass through each conditional layer
         for layer in self.flow_layers:
-            y, log_det = layer.forward(y, rngs=rngs, condition=condition)
+            y, log_det = layer.forward(y, condition=condition)
             total_log_det += log_det
 
         return y, total_log_det
@@ -326,7 +320,6 @@ class ConditionalNormalizingFlow(NormalizingFlow):
         self,
         z: jax.Array,
         *,
-        rngs: nnx.Rngs | None = None,
         condition: jax.Array | None = None,
         **kwargs: Any,
     ) -> tuple[jax.Array, jax.Array]:
@@ -334,13 +327,13 @@ class ConditionalNormalizingFlow(NormalizingFlow):
 
         Args:
             z: Input tensor from latent space
-            rngs: Random number generators
             condition: Conditioning information
             **kwargs: Additional keyword arguments
 
         Returns:
             Tuple of (reconstructed_data, total_log_det_jacobian)
         """
+        del kwargs
         if condition is None:
             batch_size = z.shape[0]
             condition = jnp.zeros((batch_size, self.condition_dim))
@@ -350,7 +343,7 @@ class ConditionalNormalizingFlow(NormalizingFlow):
 
         # Pass through each layer in reverse order
         for layer in reversed(self.flow_layers):
-            x, log_det = layer.inverse(x, rngs=rngs, condition=condition)
+            x, log_det = layer.inverse(x, condition=condition)
             total_log_det += log_det
 
         return x, total_log_det
@@ -359,7 +352,6 @@ class ConditionalNormalizingFlow(NormalizingFlow):
         self,
         x: jax.Array,
         *,
-        rngs: nnx.Rngs | None = None,
         condition: jax.Array | None = None,
         **kwargs: Any,
     ) -> jax.Array:
@@ -367,19 +359,19 @@ class ConditionalNormalizingFlow(NormalizingFlow):
 
         Args:
             x: Input data points
-            rngs: Random number generators
             condition: Conditioning information
             **kwargs: Additional keyword arguments
 
         Returns:
             Log probability of each data point given the condition
         """
+        del kwargs
         if condition is None:
             batch_size = x.shape[0]
             condition = jnp.zeros((batch_size, self.condition_dim))
 
         # Transform x to z with conditioning
-        z, logdet = self.forward(x, rngs=rngs, condition=condition)
+        z, logdet = self.forward(x, condition=condition)
 
         # Compute log probability of z under base distribution
         log_prob_z = self.log_prob_fn(z)
@@ -418,7 +410,7 @@ class ConditionalNormalizingFlow(NormalizingFlow):
             condition = jnp.tile(condition[None, :], (n_samples, 1))
 
         # Transform through inverse flow with conditioning
-        x, _ = self.inverse(z, rngs=rngs, condition=condition)
+        x, _ = self.inverse(z, condition=condition)
 
         return x
 
@@ -426,8 +418,6 @@ class ConditionalNormalizingFlow(NormalizingFlow):
         self,
         x: jax.Array,
         condition: jax.Array | None = None,
-        *,
-        rngs: nnx.Rngs | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """Forward pass through the conditional flow model.
@@ -435,19 +425,19 @@ class ConditionalNormalizingFlow(NormalizingFlow):
         Args:
             x: Input data
             condition: Conditioning information
-            rngs: Random number generators
             **kwargs: Additional keyword arguments
 
         Returns:
             Dictionary with model outputs
         """
+        del kwargs
         # Handle case where no conditioning is provided
         if condition is None:
             batch_size = x.shape[0]
             condition = jnp.zeros((batch_size, self.condition_dim))
 
         # Forward transformation
-        z, logdet = self.forward(x, rngs=rngs, condition=condition)
+        z, logdet = self.forward(x, condition=condition)
 
         # Compute conditional log probability
         log_prob = self.log_prob_fn(z) + logdet
@@ -464,28 +454,24 @@ class ConditionalNormalizingFlow(NormalizingFlow):
         self,
         batch: Any,
         model_outputs: dict[str, Any],
-        *,
-        rngs: nnx.Rngs | None = None,
-        **kwargs: Any,
     ) -> dict[str, Any]:
         """Compute loss for conditional flow model.
 
         Args:
             batch: Input batch (should contain 'x' and 'condition')
             model_outputs: Model outputs from forward pass
-            rngs: Random number generators
-            **kwargs: Additional keyword arguments
 
         Returns:
             Dictionary containing canonical loss terms.
         """
+        del model_outputs
         x = self._extract_data_from_batch(batch, ("x", "data"))
         condition = batch.get("condition", batch.get("c")) if isinstance(batch, dict) else None
         if condition is None:
             condition = jnp.zeros((x.shape[0], self.condition_dim))
 
         # Compute conditional log probability
-        log_prob = self.log_prob(x, rngs=rngs, condition=condition)
+        log_prob = self.log_prob(x, condition=condition)
 
         # Loss is negative log likelihood
         loss = -jnp.mean(log_prob)

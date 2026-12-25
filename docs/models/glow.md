@@ -34,9 +34,9 @@ Single-scale image flow baseline.
 
 Retained behavior:
 
-- `forward(images, *, rngs)` and `inverse(latents, *, rngs)` transform tensors
+- `forward(images)` and `inverse(latents)` transform tensors
   with the configured `image_shape`
-- `__call__(images, *, rngs)` returns the shared flow output dictionary with
+- `__call__(images)` returns the shared flow output dictionary with
   `z`, `logdet`, and `log_prob`
 - `generate(n_samples, *, rngs)` samples Gaussian latents with `image_shape`
   and maps them through the inverse flow

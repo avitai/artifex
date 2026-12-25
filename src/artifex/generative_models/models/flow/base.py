@@ -133,12 +133,11 @@ class FlowLayer(nnx.Module):
         super().__init__()
 
     @abstractmethod
-    def forward(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def forward(self, x: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Forward transformation of the flow layer.
 
         Args:
             x: Input tensor
-            rngs: Optional random number generators
 
         Returns:
             Tuple of (transformed_x, log_det_jacobian)
@@ -146,12 +145,11 @@ class FlowLayer(nnx.Module):
         raise NotImplementedError("Forward transformation not implemented")
 
     @abstractmethod
-    def inverse(self, y: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def inverse(self, y: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Inverse transformation of the flow layer.
 
         Args:
             y: Input tensor
-            rngs: Optional random number generators
 
         Returns:
             Tuple of (transformed_y, log_det_jacobian)
@@ -297,12 +295,11 @@ class NormalizingFlow(GenerativeModel):
         """Resolve the call-time sampling key for flow generation."""
         return stream_key(rngs, self.rng_collection)
 
-    def forward(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def forward(self, x: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Forward transformation through all flow layers.
 
         Args:
             x: Input tensor from data space
-            rngs: Optional random number generators
 
         Returns:
             Tuple of (transformed_x, total_log_det_jacobian)
@@ -312,17 +309,16 @@ class NormalizingFlow(GenerativeModel):
 
         # Pass through each flow layer
         for layer in self.flow_layers:
-            y, log_det = layer.forward(y, rngs=rngs)
+            y, log_det = layer.forward(y)
             total_log_det += log_det
 
         return y, total_log_det
 
-    def inverse(self, z: jax.Array, *, rngs: nnx.Rngs | None = None) -> tuple[jax.Array, jax.Array]:
+    def inverse(self, z: jax.Array) -> tuple[jax.Array, jax.Array]:
         """Inverse transformation through all flow layers.
 
         Args:
             z: Input tensor from latent space
-            rngs: Optional random number generators
 
         Returns:
             Tuple of (reconstructed_data, total_log_det_jacobian)
@@ -332,23 +328,22 @@ class NormalizingFlow(GenerativeModel):
 
         # Pass through each flow layer in reverse order
         for layer in reversed(self.flow_layers):
-            x, log_det = layer.inverse(x, rngs=rngs)
+            x, log_det = layer.inverse(x)
             total_log_det += log_det
 
         return x, total_log_det
 
-    def log_prob(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> jax.Array:
+    def log_prob(self, x: jax.Array) -> jax.Array:
         """Compute log probability of data points.
 
         Args:
             x: Input data points
-            rngs: Optional random number generators
 
         Returns:
             Log probability of each data point
         """
         # Transform x to z (latent space)
-        z, logdet = self.forward(x, rngs=rngs)
+        z, logdet = self.forward(x)
 
         # Compute log probability of z under base distribution
         log_prob_z = self.log_prob_fn(z)
@@ -356,20 +351,20 @@ class NormalizingFlow(GenerativeModel):
         # Log probability of x is log probability of z plus log determinant of Jacobian
         return log_prob_z + logdet
 
-    def __call__(self, x: jax.Array, *, rngs: nnx.Rngs | None = None, **kwargs) -> dict[str, Any]:
+    def __call__(self, x: jax.Array, **kwargs) -> dict[str, Any]:
         """Forward pass through the flow model.
 
         Note: Use model.train() for training mode and model.eval() for evaluation mode.
 
         Args:
             x: Input data
-            rngs: Optional random number generators
             **kwargs: Additional keyword arguments
 
         Returns:
             dictionary with model outputs
         """
-        z, logdet = self.forward(x, rngs=rngs)
+        del kwargs
+        z, logdet = self.forward(x)
         log_prob = self.log_prob_fn(z) + logdet
 
         return {
@@ -395,7 +390,7 @@ class NormalizingFlow(GenerativeModel):
         z = self.sample_fn(sample_key, n_samples)
 
         # Transform through inverse flow
-        x, _ = self.inverse(z, rngs=rngs)
+        x, _ = self.inverse(z)
 
         return x
 
@@ -403,25 +398,21 @@ class NormalizingFlow(GenerativeModel):
         self,
         batch: Any,
         model_outputs: dict[str, Any],
-        *,
-        rngs: nnx.Rngs | None = None,
-        **kwargs,
     ) -> dict[str, Any]:
         """Compute loss for the flow model.
 
         Args:
             batch: Input batch data
             model_outputs: Model outputs from forward pass
-            rngs: Optional random number generators
-            **kwargs: Additional keyword arguments
 
         Returns:
             Dictionary containing canonical loss terms.
         """
+        del model_outputs
         x = self._extract_data_from_batch(batch, ("x", "data"))
 
         # Compute log probability of the data
-        log_prob = self.log_prob(x, rngs=rngs)
+        log_prob = self.log_prob(x)
 
         # Loss is negative log likelihood
         loss = -jnp.mean(log_prob)
