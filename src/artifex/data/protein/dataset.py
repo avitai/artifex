@@ -720,7 +720,8 @@ def create_synthetic_protein_dataset(
     min_seq_length: int = 20,
     max_seq_length: int = 128,
     num_atom_types: int = 4,
-    random_seed: int = 42,
+    *,
+    random_seed: int,
 ) -> ProteinDataset:
     """Create a synthetic protein dataset for testing.
 

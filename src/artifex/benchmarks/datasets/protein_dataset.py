@@ -15,12 +15,17 @@ from artifex.benchmarks.runtime_guards import demo_mode_from_mapping, require_de
 from artifex.generative_models.core.configuration import DataConfig
 
 
+_BATCH_STREAM = "batch"
+
+
 class SyntheticProteinDataset:
     """Synthetic protein structure dataset for benchmarking.
 
     This dataset generates synthetic protein structures with random
     coordinates for testing. Structurally conforms to DatasetProtocol.
     """
+
+    rng_collection: str = _BATCH_STREAM
 
     def __init__(
         self,
@@ -275,7 +280,7 @@ class SyntheticProteinDataset:
 
         # Simple random sampling
         indices = jax.random.choice(
-            stream_key(rngs, "batch"), self.num_samples, (batch_size,), replace=False
+            stream_key(rngs, self.rng_collection), self.num_samples, (batch_size,), replace=False
         )
 
         return {

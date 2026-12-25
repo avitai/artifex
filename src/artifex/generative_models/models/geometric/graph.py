@@ -197,7 +197,7 @@ class GraphModel(GeometricModel):
             # Generate random initial positions
             if rngs is None:
                 raise TypeError("GraphModel requires explicit rngs when x is None")
-            key = stream_key(rngs, "params")
+            key = stream_key(rngs, self.rng_collection)
 
             coordinates = jax.random.normal(key, shape=(batch_size, num_nodes, 3))
 

@@ -9,7 +9,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
-from substrax.rng import fold_in_name, stream_key
+from substrax.rng import fold_in_name, PARAMS_STREAM, stream_key
 
 from artifex.generative_models.core.configuration import AudioModalityConfig, ModalityConfig
 from artifex.generative_models.modalities.audio.evaluation import AudioEvaluationSuite
@@ -100,7 +100,7 @@ class MultiModalEvaluationSuite:
             )
 
         self.alignment_projectors = projectors
-        self.projection_key = stream_key(rngs, "params")
+        self.projection_key = stream_key(rngs, PARAMS_STREAM)
 
     def _init_modality_evaluators(self, rngs: nnx.Rngs):
         """Initialize evaluators for individual modalities.

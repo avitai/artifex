@@ -79,7 +79,7 @@ class TestPointCloudModel:
 
         # Call model's generation method
         generated = point_cloud_model.sample(
-            n_samples=batch_size, rngs=nnx.Rngs(params=jax.random.key(2))
+            n_samples=batch_size, rngs=nnx.Rngs(sample=jax.random.key(2))
         )
 
         # Check shape
@@ -125,7 +125,7 @@ class TestPointCloudModel:
         with pytest.raises(TypeError):
             point_cloud_model.generate(
                 n_samples=2,
-                rngs=nnx.Rngs(params=jax.random.key(3)),
+                rngs=nnx.Rngs(sample=jax.random.key(3)),
                 temperature=0.8,
             )
 

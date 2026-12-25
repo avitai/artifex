@@ -18,7 +18,7 @@ from calibrax.metrics.functional.generative import (
     inception_score_per_split,
 )
 from calibrax.metrics.functional.image import ssim as calibrax_ssim
-from substrax.rng import stream_key
+from substrax.rng import PARAMS_STREAM, stream_key
 
 from artifex.benchmarks.metrics.core import _init_metric_from_config, MetricBase
 from artifex.benchmarks.runtime_guards import demo_mode_from_mapping, require_demo_mode
@@ -252,7 +252,7 @@ class MockInceptionModel:
             raise TypeError(f"MockInceptionModel requires nnx.Rngs, got {type(rngs).__name__}")
         if "inception" in rngs:
             return rngs.inception()
-        return stream_key(rngs, "params")
+        return stream_key(rngs, PARAMS_STREAM)
 
     def extract_features(self, images: jax.Array) -> jax.Array:
         """Extract mock features from images.

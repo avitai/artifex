@@ -3,7 +3,7 @@
 import jax
 import jax.numpy as jnp
 from flax import nnx
-from substrax.rng import stream_key
+from substrax.rng import PARAMS_STREAM, stream_key
 
 from artifex.generative_models.core.configuration import GlowConfig
 from artifex.generative_models.core.layers import get_activation_function
@@ -140,7 +140,7 @@ class InvertibleConv1x1(FlowLayer):
         self.num_channels = num_channels
 
         # Initialize weight matrix as random orthogonal matrix using QR
-        key = stream_key(rngs, "params")
+        key = stream_key(rngs, PARAMS_STREAM)
 
         # Generate random orthogonal matrix
         q, _ = jnp.linalg.qr(jax.random.normal(key, (num_channels, num_channels)))
@@ -576,7 +576,7 @@ class Glow(NormalizingFlow):
             rngs: Random number generators
         """
         self.flow_layers = nnx.List([])
-        base_key = stream_key(rngs, "params")
+        base_key = stream_key(rngs, PARAMS_STREAM)
 
         for block_idx in range(self.blocks_per_scale):
             layer_key = jax.random.fold_in(base_key, block_idx)

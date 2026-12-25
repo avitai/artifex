@@ -16,6 +16,7 @@ from datarax.pipeline import Pipeline
 from datarax.sources import MemorySource, MemorySourceConfig
 from flax import nnx
 from substrax.checkpoint import OrbaxCheckpointStore, Producer, resolve_checkpoint_dir
+from substrax.rng import fold_in_name
 
 from artifex.generative_models.core.configuration import (
     SchedulerConfig,
@@ -657,17 +658,18 @@ class Trainer:
             Record-weighted average of the objective's metrics and its loss
         """
         source = MemorySource(MemorySourceConfig(), data)
-        self.rng, eval_pipeline_rng = jax.random.split(self.rng)
+        eval_base_rng = fold_in_name(self.rng, "evaluate")
+        eval_pipeline_rng = fold_in_name(eval_base_rng, "pipeline")
         pipeline = create_data_pipeline(
             source, batch_size=batch_size, rngs=nnx.Rngs(eval_pipeline_rng)
         )
         weighted: list[tuple[dict[str, Any], int]] = []
 
-        for batch in pipeline:
+        for batch_idx, batch in enumerate(pipeline):
             records = batch.batch_size
             if not records:
                 continue
-            self.rng, eval_rng = jax.random.split(self.rng)
+            eval_rng = jax.random.fold_in(eval_base_rng, batch_idx)
             loss, metrics = evaluate_objective(
                 self.model, self.loss_fn, batch.data, eval_rng, jnp.array(self.step)
             )

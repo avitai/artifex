@@ -176,8 +176,8 @@ echo(f"Smooth-surface weighted mesh loss: {float(smooth_mesh_loss):.4f}")
 # %%
 # Initialize RNG for voxel demo
 echo("\n===== Voxel Loss Functions Demo =====")
-rng_voxel = jax.random.PRNGKey(44)
-rngs = nnx.Rngs(params=rng_voxel)
+rng_voxel, sample_voxel = jax.random.split(jax.random.key(44))
+rngs = nnx.Rngs(params=rng_voxel, sample=sample_voxel)
 
 # %%
 # Create a small voxel grid for testing
@@ -210,7 +210,7 @@ bce_model = create_model(bce_config, rngs=rngs)
 bce_loss_fn = bce_model.get_loss_fn()
 
 # Generate a sample prediction
-pred_voxels = bce_model.generate(n_samples=1)
+pred_voxels = bce_model.generate(n_samples=1, rngs=rngs)
 
 # Compute the loss (voxel loss functions expect direct arrays)
 bce_loss = bce_loss_fn(pred_voxels, true_voxels)
@@ -241,7 +241,7 @@ focal_model = create_model(focal_config, rngs=rngs)
 focal_loss_fn = focal_model.get_loss_fn()
 
 # Compute the loss
-pred_voxels = focal_model.generate(n_samples=1)
+pred_voxels = focal_model.generate(n_samples=1, rngs=rngs)
 # Compute the loss (voxel loss functions expect direct arrays)
 focal_loss = focal_loss_fn(pred_voxels, true_voxels)
 echo(f"Focal loss (gamma=2.0): {focal_loss}")
@@ -270,7 +270,7 @@ dice_model = create_model(dice_config, rngs=rngs)
 dice_loss_fn = dice_model.get_loss_fn()
 
 # Compute the loss
-pred_voxels = dice_model.generate(n_samples=1)
+pred_voxels = dice_model.generate(n_samples=1, rngs=rngs)
 dice_loss = dice_loss_fn(pred_voxels, true_voxels)
 echo(f"Dice loss: {dice_loss}")
 
@@ -298,7 +298,7 @@ mse_model = create_model(mse_config, rngs=rngs)
 mse_loss_fn = mse_model.get_loss_fn()
 
 # Compute the loss
-pred_voxels = mse_model.generate(n_samples=1)
+pred_voxels = mse_model.generate(n_samples=1, rngs=rngs)
 mse_loss = mse_loss_fn(pred_voxels, true_voxels)
 echo(f"MSE loss: {mse_loss}")
 

@@ -24,7 +24,7 @@ def load_celeba(
     *,
     num_samples: int = 1000,
     image_size: int = 128,
-    seed: int = 0,
+    seed: int,
 ) -> CelebADataset:
     """Load a uniform random sample of a split.
 

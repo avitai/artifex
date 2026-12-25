@@ -216,7 +216,7 @@ class TestPrecisionRecallBenchmark:
         )
 
     def test_perfect_model(self) -> None:
-        benchmark = PrecisionRecallBenchmark(k=3)
+        benchmark = PrecisionRecallBenchmark(k=3, random_seed=0)
 
         result = benchmark.run(
             model=MockModel(self.perfect_samples, rngs=self.rngs), dataset=self.real_data
@@ -230,7 +230,7 @@ class TestPrecisionRecallBenchmark:
         assert metric_values(result)["f1_score"] == pytest.approx(1.0)
 
     def test_missing_mode_lowers_recall_only(self) -> None:
-        result = PrecisionRecallBenchmark(k=3).run(
+        result = PrecisionRecallBenchmark(k=3, random_seed=0).run(
             model=MockModel(self.low_recall_samples, rngs=self.rngs), dataset=self.real_data
         )
 
@@ -238,7 +238,7 @@ class TestPrecisionRecallBenchmark:
         assert metric_values(result)["recall"] == pytest.approx(0.5)
 
     def test_extra_mode_lowers_precision_only(self) -> None:
-        result = PrecisionRecallBenchmark(k=3).run(
+        result = PrecisionRecallBenchmark(k=3, random_seed=0).run(
             model=MockModel(self.low_precision_samples, rngs=self.rngs), dataset=self.real_data
         )
 
@@ -248,7 +248,7 @@ class TestPrecisionRecallBenchmark:
     def test_small_mock_runs_are_scored_not_assumed(self) -> None:
         """A mock model with few samples is scored like any other model."""
         far_samples = jnp.ones((20, 2)) * jnp.array([15.0, 15.0])
-        benchmark = PrecisionRecallBenchmark(k=3, num_samples=20)
+        benchmark = PrecisionRecallBenchmark(k=3, num_samples=20, random_seed=0)
 
         result = benchmark.run(
             model=MockModel(far_samples, rngs=self.rngs, model_name="mock_model"),
@@ -270,7 +270,7 @@ class TestPrecisionRecallBenchmark:
                 return jnp.ones((batch_size, 2)) * jnp.array([5.0, 5.0])
 
         model = CountingModel()
-        result = PrecisionRecallBenchmark(k=3, num_samples=20).run(
+        result = PrecisionRecallBenchmark(k=3, num_samples=20, random_seed=0).run(
             model=model, dataset=self.real_data
         )
 
@@ -298,7 +298,7 @@ class TestPrecisionRecallBenchmark:
         assert metric_values(first) == metric_values(second)
 
     def test_density_weighted_benchmark(self) -> None:
-        result = PrecisionRecallBenchmark(k=5, density_weighted=True).run(
+        result = PrecisionRecallBenchmark(k=5, random_seed=0, density_weighted=True).run(
             model=MockModel(self.perfect_samples, rngs=self.rngs), dataset=self.real_data
         )
 
@@ -310,24 +310,26 @@ class TestPrecisionRecallBenchmark:
 
     def test_dataset_is_required(self) -> None:
         with pytest.raises(ValueError, match="Dataset"):
-            PrecisionRecallBenchmark(k=3).run(model=MockModel(self.perfect_samples, rngs=self.rngs))
+            PrecisionRecallBenchmark(k=3, random_seed=0).run(
+                model=MockModel(self.perfect_samples, rngs=self.rngs)
+            )
 
     def test_empty_model_output_is_an_error(self) -> None:
         empty = jnp.zeros((0, 2))
         with pytest.raises(ValueError, match="k"):
-            PrecisionRecallBenchmark(k=3).run(
+            PrecisionRecallBenchmark(k=3, random_seed=0).run(
                 model=MockModel(empty, rngs=self.rngs), dataset=self.real_data
             )
 
     def test_mismatched_dimensions_are_an_error(self) -> None:
         high_dim = jax.random.normal(jax.random.key(1), (50, 100))
         with pytest.raises(ValueError, match="feature dimension"):
-            PrecisionRecallBenchmark(k=3).run(
+            PrecisionRecallBenchmark(k=3, random_seed=0).run(
                 model=MockModel(high_dim, rngs=self.rngs), dataset=self.real_data
             )
 
     def test_metric_names_match_the_config(self) -> None:
-        benchmark = PrecisionRecallBenchmark(k=3)
+        benchmark = PrecisionRecallBenchmark(k=3, random_seed=0)
         result = benchmark.run(
             model=MockModel(self.perfect_samples, rngs=self.rngs), dataset=self.real_data
         )

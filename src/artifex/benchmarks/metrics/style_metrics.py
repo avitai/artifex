@@ -14,7 +14,7 @@ import flax.nnx as nnx
 import jax
 import jax.numpy as jnp
 import numpy as np
-from substrax.rng import stream_key
+from substrax.rng import SAMPLE_STREAM, stream_key
 
 from artifex.benchmarks.metrics.core import _init_metric_from_config, MetricBase
 from artifex.benchmarks.metrics.image import FIDMetric
@@ -359,6 +359,8 @@ class FewShotAdaptationMetric(MetricBase):
 class EquivarianceMetric(MetricBase):
     """Metric to evaluate translation and rotation equivariance."""
 
+    rng_collection: str = SAMPLE_STREAM
+
     def __init__(self, *, rngs: nnx.Rngs, config: EvaluationConfig) -> None:
         """Initialize EquivarianceMetric.
 
@@ -469,7 +471,9 @@ class EquivarianceMetric(MetricBase):
     def _apply_rotation(self, images: jnp.ndarray, angle: float, *, rngs: nnx.Rngs) -> jnp.ndarray:
         """Apply rotation to images (mock implementation)."""
         noise_factor = 0.05 * abs(angle)
-        noise = noise_factor * jax.random.normal(stream_key(rngs, "sample"), images.shape)
+        noise = noise_factor * jax.random.normal(
+            stream_key(rngs, self.rng_collection), images.shape
+        )
 
         return jnp.clip(images + noise, -1.0, 1.0)
 
