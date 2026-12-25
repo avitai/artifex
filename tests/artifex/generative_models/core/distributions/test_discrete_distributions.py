@@ -403,3 +403,121 @@ def test_bernoulli_and_categorical_refuse_invalid_probs_and_nonfinite_logits() -
             jnp.isfinite(_build_categorical_logits(jnp.array([-1.0, 0.0, 0.5], dtype=jnp.float32)))
         )
     )
+
+
+@pytest.mark.parametrize("dtype", [jnp.float32, jnp.bfloat16, jnp.float16])
+def test_categorical_mask_gives_zero_prob_zero_grad_and_finite_all_false(
+    dtype: jnp.dtype,
+) -> None:
+    """Masked Categorical yields exact zero prob/grad and finite all-false across dtypes."""
+    logits = jnp.array([0.3, -1.0, 0.5], dtype=dtype)
+    mask = jnp.array([False, True, True], dtype=jnp.bool_)
+    all_false_mask = jnp.array([False, False, False], dtype=jnp.bool_)
+
+    with jax.debug_nans(True), jax.numpy_dtype_promotion("strict"):
+        cat = Categorical(logits=logits, mask=mask)
+        assert float(cat.probs[0]) == 0.0
+        assert bool(jnp.all(jnp.isfinite(cat.probs)))
+
+        def _log_prob_fn(x: jax.Array, m: jax.Array) -> jax.Array:
+            return Categorical(logits=x, mask=m).log_prob(jnp.array(1, dtype=jnp.int32))
+
+        grad_logits = jax.grad(_log_prob_fn)(logits, mask)
+        assert float(grad_logits[0]) == 0.0
+        assert bool(jnp.all(jnp.isfinite(grad_logits)))
+
+        # Transform coverage: jit, jvp, and vmap.
+        jit_probs = jax.jit(lambda x, m: Categorical(logits=x, mask=m).probs)(logits, mask)
+        assert float(jit_probs[0]) == 0.0
+        cond_probs = float(mixed_condition_number(lambda x: jax.nn.softmax(x, axis=-1), logits[1:]))
+        assert_forward_error(
+            jit_probs[1:],
+            cat.probs[1:],
+            condition=max(cond_probs, 1.0),
+            what=f"jit masked Categorical probs ({dtype})",
+        )
+
+        tangent = jnp.array([1.0, 0.0, 0.0], dtype=dtype)
+        prim_lp, jvp_lp = jax.jvp(lambda x: _log_prob_fn(x, mask), (logits,), (tangent,))
+        assert bool(jnp.isfinite(prim_lp))
+        assert float(jvp_lp) == 0.0
+
+        batch_logits = jnp.stack([logits, logits + jnp.asarray(0.2, dtype=dtype)])
+        batch_masks = jnp.stack([mask, all_false_mask])
+        vmapped_probs = jax.vmap(lambda x, m: Categorical(logits=x, mask=m).probs)(
+            batch_logits, batch_masks
+        )
+        assert float(vmapped_probs[0, 0]) == 0.0
+        assert bool(jnp.all(jnp.isfinite(vmapped_probs)))
+
+        all_false = Categorical(logits=logits, mask=all_false_mask)
+        assert bool(jnp.all(jnp.isfinite(all_false.probs)))
+        grad_all_false = jax.grad(_log_prob_fn)(logits, all_false_mask)
+        assert bool(jnp.all(grad_all_false == 0.0))
+
+
+def test_categorical_mask_accuracy_non_trainable_and_methods() -> None:
+    """Masked Categorical matches active subset accuracy, excludes mask from Param, and masks mode/sample."""
+    logits = jnp.array([2.5, -1.0, 0.5], dtype=jnp.float32)
+    mask = jnp.array([False, True, True], dtype=jnp.bool_)
+    active_logits = logits[1:]
+
+    masked_cat = Categorical(logits=logits, mask=mask)
+    active_cat = Categorical(logits=active_logits)
+
+    # Mask is non-trainable dynamic state (not in nnx.Param).
+    _, params, rest = nnx.split(masked_cat, nnx.Param, ...)
+    assert "logits" in params
+    assert "mask" not in params
+    assert "mask" in rest
+
+    # Active-subset log_prob and entropy match unmasked active categorical within derived error.
+    cond_lp = float(
+        mixed_condition_number(
+            lambda x: Categorical(logits=x).log_prob(jnp.array(0, dtype=jnp.int32)),
+            active_logits,
+        )
+    )
+    assert_forward_error(
+        masked_cat.log_prob(jnp.array(1, dtype=jnp.int32)),
+        active_cat.log_prob(jnp.array(0, dtype=jnp.int32)),
+        condition=max(cond_lp, 1.0),
+        what="masked Categorical log_prob vs active subset",
+    )
+    cond_ent = float(
+        mixed_condition_number(lambda x: Categorical(logits=x).entropy(), active_logits)
+    )
+    assert_forward_error(
+        masked_cat.entropy(),
+        active_cat.entropy(),
+        condition=max(cond_ent, 1.0),
+        what="masked Categorical entropy vs active subset",
+    )
+
+    # Mode and sampling respect the mask even when masked class 0 has the largest raw logit.
+    assert int(masked_cat.mode()) == 2
+    samples = masked_cat.sample(sample_shape=(500,), rngs=nnx.Rngs(0))
+    assert int(jnp.sum(samples == 0)) == 0
+
+    # OneHotCategorical forwards mask to underlying Categorical including mode().
+    oh_cat = OneHotCategorical(logits=logits, mask=mask)
+    assert bool(jnp.array_equal(oh_cat.mode(), jnp.array([0.0, 0.0, 1.0], dtype=jnp.float32)))
+
+    # nnx.jit + AdamW updates only logits; mask stays untouched and masked logit grad is 0.
+    opt = nnx.Optimizer(masked_cat, optax.adam(0.1), wrt=nnx.Param)
+
+    @nnx.jit
+    def _step(mod: Categorical, optimizer: nnx.Optimizer) -> jax.Array:
+        loss, grads = nnx.value_and_grad(lambda m: -m.log_prob(jnp.array(1, dtype=jnp.int32)))(mod)
+        optimizer.update(mod, grads)
+        return loss
+
+    orig_masked_logit = float(masked_cat.logits[...][0])
+    loss = _step(masked_cat, opt)
+    assert bool(jnp.isfinite(loss))
+    assert float(masked_cat.logits[...][0]) == orig_masked_logit
+    assert bool(jnp.array_equal(masked_cat.mask, mask))
+
+    # Incompatible mask shape raises ValueError at construction.
+    with pytest.raises(ValueError, match="not broadcastable"):
+        Categorical(logits=logits, mask=jnp.array([True, False]))

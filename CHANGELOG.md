@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `artifex.generative_models.core.distributions.discrete`: added an optional non-trainable
+  boolean `mask: jax.Array | None = None` parameter to `Categorical` and `OneHotCategorical`,
+  applied at use time via `jnp.where(mask, logits, jnp.finfo(logits.dtype).min)` so trainable
+  `logits` stay finite while masked classes receive exact zero probability and zero gradient and
+  all-false masks remain finite across `float32`, `bfloat16`, and `float16` (#161).
+
 ### Breaking
 
 - `artifex.generative_models.core.configuration.geometric_config.MeshConfig` and
