@@ -12,12 +12,13 @@ builder and runtime support:
 import dataclasses
 from typing import Literal
 
+from substrax.validation import validate_positive_int
+
 from artifex.generative_models.core.configuration.base_dataclass import BaseConfig
 from artifex.generative_models.core.configuration.base_network import BaseNetworkConfig
 from artifex.generative_models.core.configuration.validation import (
     validate_dropout_rate,
     validate_positive_float,
-    validate_positive_int,
     validate_positive_tuple,
 )
 
@@ -45,10 +46,20 @@ class UNetBackboneConfig(BaseNetworkConfig):
         """Validate UNet backbone configuration."""
         super(UNetBackboneConfig, self).__post_init__()
 
-        validate_positive_int(self.in_channels, "in_channels")
-        validate_positive_int(self.out_channels, "out_channels")
-        validate_positive_int(self.time_embedding_dim, "time_embedding_dim")
-        validate_positive_int(self.num_res_blocks, "num_res_blocks")
+        object.__setattr__(
+            self, "in_channels", validate_positive_int(self.in_channels, "in_channels")
+        )
+        object.__setattr__(
+            self, "out_channels", validate_positive_int(self.out_channels, "out_channels")
+        )
+        object.__setattr__(
+            self,
+            "time_embedding_dim",
+            validate_positive_int(self.time_embedding_dim, "time_embedding_dim"),
+        )
+        object.__setattr__(
+            self, "num_res_blocks", validate_positive_int(self.num_res_blocks, "num_res_blocks")
+        )
 
         if not self.channel_mult:
             raise ValueError("channel_mult cannot be empty")
@@ -84,17 +95,23 @@ class DiTBackboneConfig(BaseConfig):
         """Validate DiT backbone configuration."""
         super(DiTBackboneConfig, self).__post_init__()
 
-        validate_positive_int(self.img_size, "img_size")
-        validate_positive_int(self.patch_size, "patch_size")
-        validate_positive_int(self.in_channels, "in_channels")
-        validate_positive_int(self.hidden_size, "hidden_size")
-        validate_positive_int(self.depth, "depth")
-        validate_positive_int(self.num_heads, "num_heads")
+        object.__setattr__(self, "img_size", validate_positive_int(self.img_size, "img_size"))
+        object.__setattr__(self, "patch_size", validate_positive_int(self.patch_size, "patch_size"))
+        object.__setattr__(
+            self, "in_channels", validate_positive_int(self.in_channels, "in_channels")
+        )
+        object.__setattr__(
+            self, "hidden_size", validate_positive_int(self.hidden_size, "hidden_size")
+        )
+        object.__setattr__(self, "depth", validate_positive_int(self.depth, "depth"))
+        object.__setattr__(self, "num_heads", validate_positive_int(self.num_heads, "num_heads"))
         validate_positive_float(self.mlp_ratio, "mlp_ratio")
         validate_dropout_rate(self.dropout_rate)
 
         if self.num_classes is not None:
-            validate_positive_int(self.num_classes, "num_classes")
+            object.__setattr__(
+                self, "num_classes", validate_positive_int(self.num_classes, "num_classes")
+            )
 
         if self.hidden_size % self.num_heads != 0:
             raise ValueError(
@@ -134,12 +151,26 @@ class UNet2DConditionBackboneConfig(BaseConfig):
             raise ValueError("hidden_dims is required and cannot be empty")
 
         validate_positive_tuple(self.hidden_dims, "hidden_dims")
-        validate_positive_int(self.in_channels, "in_channels")
-        validate_positive_int(self.out_channels, "out_channels")
-        validate_positive_int(self.cross_attention_dim, "cross_attention_dim")
-        validate_positive_int(self.num_heads, "num_heads")
-        validate_positive_int(self.num_res_blocks, "num_res_blocks")
-        validate_positive_int(self.time_embedding_dim, "time_embedding_dim")
+        object.__setattr__(
+            self, "in_channels", validate_positive_int(self.in_channels, "in_channels")
+        )
+        object.__setattr__(
+            self, "out_channels", validate_positive_int(self.out_channels, "out_channels")
+        )
+        object.__setattr__(
+            self,
+            "cross_attention_dim",
+            validate_positive_int(self.cross_attention_dim, "cross_attention_dim"),
+        )
+        object.__setattr__(self, "num_heads", validate_positive_int(self.num_heads, "num_heads"))
+        object.__setattr__(
+            self, "num_res_blocks", validate_positive_int(self.num_res_blocks, "num_res_blocks")
+        )
+        object.__setattr__(
+            self,
+            "time_embedding_dim",
+            validate_positive_int(self.time_embedding_dim, "time_embedding_dim"),
+        )
 
         if not self.attention_levels:
             object.__setattr__(self, "attention_levels", tuple(range(len(self.hidden_dims))))
@@ -163,8 +194,14 @@ class UNet1DBackboneConfig(BaseNetworkConfig):
         """Validate UNet1D backbone configuration."""
         super(UNet1DBackboneConfig, self).__post_init__()
 
-        validate_positive_int(self.in_channels, "in_channels")
-        validate_positive_int(self.time_embedding_dim, "time_embedding_dim")
+        object.__setattr__(
+            self, "in_channels", validate_positive_int(self.in_channels, "in_channels")
+        )
+        object.__setattr__(
+            self,
+            "time_embedding_dim",
+            validate_positive_int(self.time_embedding_dim, "time_embedding_dim"),
+        )
 
 
 BackboneConfig = (

@@ -109,7 +109,7 @@ class TestUNetBackboneConfigValidation:
 
     def test_invalid_in_channels_zero(self):
         """Test that zero in_channels raises ValueError."""
-        with pytest.raises(ValueError, match="in_channels must be positive"):
+        with pytest.raises(ValueError, match="in_channels must be a positive integer >= 1"):
             UNetBackboneConfig(
                 name="unet",
                 hidden_dims=(64, 128),
@@ -120,7 +120,7 @@ class TestUNetBackboneConfigValidation:
 
     def test_invalid_out_channels_zero(self):
         """Test that zero out_channels raises ValueError."""
-        with pytest.raises(ValueError, match="out_channels must be positive"):
+        with pytest.raises(ValueError, match="out_channels must be a positive integer >= 1"):
             UNetBackboneConfig(
                 name="unet",
                 hidden_dims=(64, 128),
@@ -131,7 +131,7 @@ class TestUNetBackboneConfigValidation:
 
     def test_invalid_time_embedding_dim_zero(self):
         """Test that zero time_embedding_dim raises ValueError."""
-        with pytest.raises(ValueError, match="time_embedding_dim must be positive"):
+        with pytest.raises(ValueError, match="time_embedding_dim must be a positive integer >= 1"):
             UNetBackboneConfig(
                 name="unet",
                 hidden_dims=(64, 128),
@@ -258,32 +258,32 @@ class TestDiTBackboneConfigValidation:
 
     def test_invalid_in_channels_zero(self):
         """Test that zero in_channels raises ValueError."""
-        with pytest.raises(ValueError, match="in_channels must be positive"):
+        with pytest.raises(ValueError, match="in_channels must be a positive integer >= 1"):
             DiTBackboneConfig(name="dit", in_channels=0)
 
     def test_invalid_img_size_zero(self):
         """Test that zero img_size raises ValueError."""
-        with pytest.raises(ValueError, match="img_size must be positive"):
+        with pytest.raises(ValueError, match="img_size must be a positive integer >= 1"):
             DiTBackboneConfig(name="dit", img_size=0)
 
     def test_invalid_patch_size_zero(self):
         """Test that zero patch_size raises ValueError."""
-        with pytest.raises(ValueError, match="patch_size must be positive"):
+        with pytest.raises(ValueError, match="patch_size must be a positive integer >= 1"):
             DiTBackboneConfig(name="dit", patch_size=0)
 
     def test_invalid_hidden_size_zero(self):
         """Test that zero hidden_size raises ValueError."""
-        with pytest.raises(ValueError, match="hidden_size must be positive"):
+        with pytest.raises(ValueError, match="hidden_size must be a positive integer >= 1"):
             DiTBackboneConfig(name="dit", hidden_size=0)
 
     def test_invalid_depth_zero(self):
         """Test that zero depth raises ValueError."""
-        with pytest.raises(ValueError, match="depth must be positive"):
+        with pytest.raises(ValueError, match="depth must be a positive integer >= 1"):
             DiTBackboneConfig(name="dit", depth=0)
 
     def test_invalid_num_heads_zero(self):
         """Test that zero num_heads raises ValueError."""
-        with pytest.raises(ValueError, match="num_heads must be positive"):
+        with pytest.raises(ValueError, match="num_heads must be a positive integer >= 1"):
             DiTBackboneConfig(name="dit", num_heads=0)
 
     def test_hidden_size_divisible_by_num_heads(self):
@@ -298,7 +298,7 @@ class TestDiTBackboneConfigValidation:
 
     def test_invalid_num_classes_zero(self):
         """Test that zero num_classes raises ValueError."""
-        with pytest.raises(ValueError, match="num_classes must be positive"):
+        with pytest.raises(ValueError, match="num_classes must be a positive integer >= 1"):
             DiTBackboneConfig(name="dit", num_classes=0)
 
     def test_num_classes_none_allowed(self):

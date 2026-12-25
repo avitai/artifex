@@ -98,12 +98,12 @@ class TestEvaluationConfigValidation:
 
     def test_eval_batch_size_zero(self):
         """Test that zero eval_batch_size is invalid."""
-        with pytest.raises(ValueError, match="eval_batch_size must be positive"):
+        with pytest.raises(ValueError, match="eval_batch_size must be a positive integer >= 1"):
             EvaluationConfig(name="test", metrics=("fid",), eval_batch_size=0)
 
     def test_eval_batch_size_negative(self):
         """Test that negative eval_batch_size is invalid."""
-        with pytest.raises(ValueError, match="eval_batch_size must be positive"):
+        with pytest.raises(ValueError, match="eval_batch_size must be a positive integer >= 1"):
             EvaluationConfig(name="test", metrics=("fid",), eval_batch_size=-1)
 
     def test_eval_batch_size_positive_valid(self):
@@ -113,12 +113,12 @@ class TestEvaluationConfigValidation:
 
     def test_num_eval_samples_zero(self):
         """Test that zero num_eval_samples is invalid."""
-        with pytest.raises(ValueError, match="num_eval_samples must be positive"):
+        with pytest.raises(ValueError, match="num_eval_samples must be a positive integer >= 1"):
             EvaluationConfig(name="test", metrics=("fid",), num_eval_samples=0)
 
     def test_num_eval_samples_negative(self):
         """Test that negative num_eval_samples is invalid."""
-        with pytest.raises(ValueError, match="num_eval_samples must be positive"):
+        with pytest.raises(ValueError, match="num_eval_samples must be a positive integer >= 1"):
             EvaluationConfig(name="test", metrics=("fid",), num_eval_samples=-1)
 
     def test_num_eval_samples_none_valid(self):

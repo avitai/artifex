@@ -10,11 +10,12 @@ which are configured through the CouplingNetworkConfig class.
 import dataclasses
 from typing import Any, Literal
 
+from substrax.validation import validate_positive_int
+
 from .base_dataclass import BaseConfig
 from .base_network import BaseNetworkConfig
 from .validation import (
     validate_positive_float,
-    validate_positive_int,
     validate_positive_tuple,
 )
 
@@ -362,7 +363,7 @@ class FlowMatchingConfig(BaseConfig):
                 f"got '{self.prediction_type}'"
             )
 
-        validate_positive_int(self.num_steps, "num_steps")
+        object.__setattr__(self, "num_steps", validate_positive_int(self.num_steps, "num_steps"))
         validate_positive_float(self.sample_temperature, "sample_temperature")
         validate_positive_float(self.time_eps, "time_eps")
         if self.time_eps >= 0.5:

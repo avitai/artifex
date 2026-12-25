@@ -110,7 +110,7 @@ class TestImageModalityConfig:
     @pytest.mark.parametrize("value", [0, -1])
     def test_sizes_must_be_positive(self, field, value):
         """A size of zero or less would produce empty images."""
-        with pytest.raises(ValueError, match=f"{field} must be positive"):
+        with pytest.raises(ValueError, match=f"{field} must be a positive integer >= 1"):
             ImageModalityConfig(**{field: value})
 
     def test_resize_method_must_be_known(self):

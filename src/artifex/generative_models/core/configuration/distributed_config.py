@@ -12,12 +12,10 @@ import dataclasses
 import enum
 from typing import Literal
 
+from substrax.validation import validate_non_negative_int, validate_positive_int
+
 from artifex.generative_models.core.configuration.base_dataclass import BaseConfig
-from artifex.generative_models.core.configuration.validation import (
-    validate_non_negative_int,
-    validate_positive_int,
-    validate_range,
-)
+from artifex.generative_models.core.configuration.validation import validate_range
 
 
 class DistributedBackend(enum.StrEnum):
@@ -106,15 +104,29 @@ class DistributedConfig(BaseConfig):
         # --- Field-level validation ---
 
         # Positive integer fields
-        validate_positive_int(self.world_size, "world_size")
-        validate_positive_int(self.num_nodes, "num_nodes")
-        validate_positive_int(self.num_processes_per_node, "num_processes_per_node")
-        validate_positive_int(self.tensor_parallel_size, "tensor_parallel_size")
-        validate_positive_int(self.pipeline_parallel_size, "pipeline_parallel_size")
+        object.__setattr__(self, "world_size", validate_positive_int(self.world_size, "world_size"))
+        object.__setattr__(self, "num_nodes", validate_positive_int(self.num_nodes, "num_nodes"))
+        object.__setattr__(
+            self,
+            "num_processes_per_node",
+            validate_positive_int(self.num_processes_per_node, "num_processes_per_node"),
+        )
+        object.__setattr__(
+            self,
+            "tensor_parallel_size",
+            validate_positive_int(self.tensor_parallel_size, "tensor_parallel_size"),
+        )
+        object.__setattr__(
+            self,
+            "pipeline_parallel_size",
+            validate_positive_int(self.pipeline_parallel_size, "pipeline_parallel_size"),
+        )
 
         # Non-negative integer fields
-        validate_non_negative_int(self.rank, "rank")
-        validate_non_negative_int(self.local_rank, "local_rank")
+        object.__setattr__(self, "rank", validate_non_negative_int(self.rank, "rank"))
+        object.__setattr__(
+            self, "local_rank", validate_non_negative_int(self.local_rank, "local_rank")
+        )
 
         # Port range
         validate_range(self.master_port, "master_port", min_val=1024, max_val=65535)

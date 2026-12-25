@@ -590,6 +590,7 @@ def test_core_config_tooling_docs_match_live_owner_modules() -> None:
 
     for required in [
         "artifex.generative_models.core.configuration.validation",
+        "substrax.validation",
         "validate_positive_int",
         "validate_non_negative_float",
         "validate_activation",

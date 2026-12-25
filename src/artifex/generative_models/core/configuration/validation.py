@@ -2,48 +2,15 @@
 
 These utilities eliminate code duplication across config classes.
 All validation functions follow fail-fast principle (raise immediately on invalid input).
+Integer validators (``validate_positive_int``, ``validate_non_negative_int``) live in
+``substrax.validation``.
 
 Usage in config __post_init__:
     def __post_init__(self) -> None:
-        validate_positive_int(self.latent_dim, "latent_dim")
         validate_positive_tuple(self.hidden_dims, "hidden_dims")
         validate_dropout_rate(self.dropout_rate)
         validate_activation(self.activation)
 """
-
-
-def validate_positive_int(value: int, field_name: str) -> None:
-    """Validate that an integer is positive (> 0).
-
-    Args:
-        value: Integer to validate
-        field_name: Name of the field (for error messages)
-
-    Raises:
-        TypeError: If value is a bool or not an int
-        ValueError: If value is not positive
-    """
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise TypeError(f"{field_name} must be an integer, got {type(value).__name__}")
-    if value <= 0:
-        raise ValueError(f"{field_name} must be positive, got {value}")
-
-
-def validate_non_negative_int(value: int, field_name: str) -> None:
-    """Validate that an integer is non-negative (>= 0).
-
-    Args:
-        value: Integer to validate
-        field_name: Name of the field (for error messages)
-
-    Raises:
-        TypeError: If value is a bool or not an int
-        ValueError: If value is negative
-    """
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise TypeError(f"{field_name} must be an integer, got {type(value).__name__}")
-    if value < 0:
-        raise ValueError(f"{field_name} must be non-negative, got {value}")
 
 
 def validate_positive_float(value: float, field_name: str) -> None:

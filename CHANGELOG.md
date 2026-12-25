@@ -81,6 +81,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `extensions.base.constraints._masked_mean`, switching all callers onto
   `substrax.math.masked_mean` so inactive masked positions holding non-finite values are excluded
   via `jnp.where` and empty masks return `0.0` with exact `0.0` gradient under `jax.debug_nans`.
+- `artifex.generative_models.core.configuration.validation`: deleted local
+  `validate_positive_int` and `validate_non_negative_int` and migrated all 24 configuration,
+  modality, backbone, energy, and callback call sites onto
+  `substrax.validation.{validate_positive_int,validate_non_negative_int}`, storing the returned
+  Python `int` at every site. Callers now accept PEP 357 `__index__` integers (such as
+  `numpy.integer` and concrete scalar integer JAX arrays) normalized to plain `int`, reject
+  `bool`, `float`, non-scalar arrays, and traced JAX values with `TypeError`, and raise the shared
+  `ValueError` messages (`must be a positive integer >= 1` / `must be a non-negative integer >= 0`).
 
 ### Added
 

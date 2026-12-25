@@ -7,16 +7,14 @@ nested network configurations for true plug-and-play architecture.
 import dataclasses
 from typing import Literal
 
+from substrax.validation import validate_non_negative_int, validate_positive_int
+
 from artifex.generative_models.core.configuration.base_dataclass import BaseConfig
 from artifex.generative_models.core.configuration.network_configs import (
     DecoderConfig,
     EncoderConfig,
 )
-from artifex.generative_models.core.configuration.validation import (
-    validate_non_negative_float,
-    validate_non_negative_int,
-    validate_positive_int,
-)
+from artifex.generative_models.core.configuration.validation import validate_non_negative_float
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -147,7 +145,11 @@ class BetaVAEConfig(VAEConfig):
         if self.beta_default <= 0:
             raise ValueError(f"beta_default must be positive, got {self.beta_default}")
 
-        validate_non_negative_int(self.beta_warmup_steps, "beta_warmup_steps")
+        object.__setattr__(
+            self,
+            "beta_warmup_steps",
+            validate_non_negative_int(self.beta_warmup_steps, "beta_warmup_steps"),
+        )
 
         # Validate reconstruction_loss_type
         valid_loss_types = {"mse", "bce"}
@@ -205,7 +207,11 @@ class BetaVAEWithCapacityConfig(BetaVAEConfig):
 
         # Validate capacity control parameters
         validate_non_negative_float(self.capacity_max, "capacity_max")
-        validate_non_negative_int(self.capacity_num_iter, "capacity_num_iter")
+        object.__setattr__(
+            self,
+            "capacity_num_iter",
+            validate_non_negative_int(self.capacity_num_iter, "capacity_num_iter"),
+        )
         validate_non_negative_float(self.gamma, "gamma")
 
 
@@ -309,8 +315,12 @@ class VQVAEConfig(VAEConfig):
         super(VQVAEConfig, self).__post_init__()
 
         # Validate VQ-VAE-specific parameters
-        validate_positive_int(self.num_embeddings, "num_embeddings")
-        validate_positive_int(self.embedding_dim, "embedding_dim")
+        object.__setattr__(
+            self, "num_embeddings", validate_positive_int(self.num_embeddings, "num_embeddings")
+        )
+        object.__setattr__(
+            self, "embedding_dim", validate_positive_int(self.embedding_dim, "embedding_dim")
+        )
         if self.encoder.latent_dim % self.embedding_dim != 0:
             raise ValueError(
                 f"embedding_dim ({self.embedding_dim}) must divide the latent_dim of the encoder "

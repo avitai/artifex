@@ -214,7 +214,7 @@ class TestEncoderConfigValidation:
 
     def test_validate_latent_dim_positive(self) -> None:
         """Test that latent_dim must be positive."""
-        with pytest.raises(ValueError, match="latent_dim must be positive"):
+        with pytest.raises(ValueError, match="latent_dim must be a positive integer >= 1"):
             EncoderConfig(
                 name="test",
                 hidden_dims=(128,),
@@ -223,7 +223,7 @@ class TestEncoderConfigValidation:
                 latent_dim=0,
             )
 
-        with pytest.raises(ValueError, match="latent_dim must be positive"):
+        with pytest.raises(ValueError, match="latent_dim must be a positive integer >= 1"):
             EncoderConfig(
                 name="test",
                 hidden_dims=(128,),

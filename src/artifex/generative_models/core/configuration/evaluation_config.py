@@ -9,8 +9,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from substrax.validation import validate_positive_int
+
 from artifex.generative_models.core.configuration.base_dataclass import BaseConfig
-from artifex.generative_models.core.configuration.validation import validate_positive_int
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -64,11 +65,17 @@ class EvaluationConfig(BaseConfig):
                 )
 
         # Validate eval_batch_size
-        validate_positive_int(self.eval_batch_size, "eval_batch_size")
+        object.__setattr__(
+            self, "eval_batch_size", validate_positive_int(self.eval_batch_size, "eval_batch_size")
+        )
 
         # Validate num_eval_samples if provided
         if self.num_eval_samples is not None:
-            validate_positive_int(self.num_eval_samples, "num_eval_samples")
+            object.__setattr__(
+                self,
+                "num_eval_samples",
+                validate_positive_int(self.num_eval_samples, "num_eval_samples"),
+            )
 
         # Convert output_dir to Path if it's a string (for direct instantiation)
         if isinstance(self.output_dir, str):

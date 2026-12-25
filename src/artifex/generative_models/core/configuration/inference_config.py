@@ -10,11 +10,10 @@ Design:
 
 import dataclasses
 
+from substrax.validation import validate_positive_int
+
 from artifex.generative_models.core.configuration.base_dataclass import BaseConfig
-from artifex.generative_models.core.configuration.validation import (
-    validate_non_negative_float,
-    validate_positive_int,
-)
+from artifex.generative_models.core.configuration.validation import validate_non_negative_float
 
 
 _VALID_DEVICES = frozenset({"cpu", "cuda", "tpu"})
@@ -47,8 +46,10 @@ class InferenceConfig(BaseConfig):
         if not self.checkpoint_path:
             raise ValueError("checkpoint_path cannot be empty")
 
-        validate_positive_int(self.batch_size, "batch_size")
-        validate_positive_int(self.num_samples, "num_samples")
+        object.__setattr__(self, "batch_size", validate_positive_int(self.batch_size, "batch_size"))
+        object.__setattr__(
+            self, "num_samples", validate_positive_int(self.num_samples, "num_samples")
+        )
 
         if self.device not in _VALID_DEVICES:
             raise ValueError(f"device must be one of {sorted(_VALID_DEVICES)}, got {self.device!r}")
@@ -83,10 +84,14 @@ class DiffusionInferenceConfig(InferenceConfig):
         """Validate all fields."""
         super(DiffusionInferenceConfig, self).__post_init__()
 
-        validate_positive_int(self.timesteps, "timesteps")
+        object.__setattr__(self, "timesteps", validate_positive_int(self.timesteps, "timesteps"))
         validate_non_negative_float(self.temperature, "temperature")
         validate_non_negative_float(self.guidance_scale, "guidance_scale")
-        validate_positive_int(self.intermediate_step_interval, "intermediate_step_interval")
+        object.__setattr__(
+            self,
+            "intermediate_step_interval",
+            validate_positive_int(self.intermediate_step_interval, "intermediate_step_interval"),
+        )
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -114,4 +119,8 @@ class ProteinDiffusionInferenceConfig(DiffusionInferenceConfig):
         """Validate all fields."""
         super(ProteinDiffusionInferenceConfig, self).__post_init__()
 
-        validate_positive_int(self.target_seq_length, "target_seq_length")
+        object.__setattr__(
+            self,
+            "target_seq_length",
+            validate_positive_int(self.target_seq_length, "target_seq_length"),
+        )

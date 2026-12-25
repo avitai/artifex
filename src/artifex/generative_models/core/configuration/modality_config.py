@@ -8,11 +8,10 @@ import dataclasses
 from enum import Enum
 from typing import Any
 
+from substrax.validation import validate_positive_int
+
 from artifex.generative_models.core.configuration.base_dataclass import BaseConfig, ConfigDocument
-from artifex.generative_models.core.configuration.validation import (
-    validate_positive_float,
-    validate_positive_int,
-)
+from artifex.generative_models.core.configuration.validation import validate_positive_float
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -109,10 +108,14 @@ class AudioModalityConfig(ConfigDocument):
     def __post_init__(self) -> None:
         """Check that the sizes and the duration are positive."""
         super(AudioModalityConfig, self).__post_init__()
-        validate_positive_int(self.sample_rate, "sample_rate")
-        validate_positive_int(self.n_mel_channels, "n_mel_channels")
-        validate_positive_int(self.hop_length, "hop_length")
-        validate_positive_int(self.n_fft, "n_fft")
+        object.__setattr__(
+            self, "sample_rate", validate_positive_int(self.sample_rate, "sample_rate")
+        )
+        object.__setattr__(
+            self, "n_mel_channels", validate_positive_int(self.n_mel_channels, "n_mel_channels")
+        )
+        object.__setattr__(self, "hop_length", validate_positive_int(self.hop_length, "hop_length"))
+        object.__setattr__(self, "n_fft", validate_positive_int(self.n_fft, "n_fft"))
         validate_positive_float(self.duration, "duration")
 
     def time_steps(self, duration: float | None = None) -> int:

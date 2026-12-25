@@ -97,7 +97,7 @@ class TestDataConfigValidation:
 
     def test_num_workers_negative(self):
         """Test that negative num_workers is invalid."""
-        with pytest.raises(ValueError, match="num_workers must be non-negative"):
+        with pytest.raises(ValueError, match="num_workers must be a non-negative integer >= 0"):
             DataConfig(name="test-data", dataset_name="mnist", num_workers=-1)
 
     def test_num_workers_zero_valid(self):
@@ -107,12 +107,12 @@ class TestDataConfigValidation:
 
     def test_prefetch_factor_zero(self):
         """Test that zero prefetch_factor is invalid."""
-        with pytest.raises(ValueError, match="prefetch_factor must be positive"):
+        with pytest.raises(ValueError, match="prefetch_factor must be a positive integer >= 1"):
             DataConfig(name="test-data", dataset_name="mnist", prefetch_factor=0)
 
     def test_prefetch_factor_negative(self):
         """Test that negative prefetch_factor is invalid."""
-        with pytest.raises(ValueError, match="prefetch_factor must be positive"):
+        with pytest.raises(ValueError, match="prefetch_factor must be a positive integer >= 1"):
             DataConfig(name="test-data", dataset_name="mnist", prefetch_factor=-1)
 
     def test_validation_split_negative(self):

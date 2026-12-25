@@ -180,7 +180,7 @@ class TestDecoderConfigValidation:
 
     def test_validate_latent_dim_positive(self) -> None:
         """Test that latent_dim must be positive."""
-        with pytest.raises(ValueError, match="latent_dim must be positive"):
+        with pytest.raises(ValueError, match="latent_dim must be a positive integer >= 1"):
             DecoderConfig(
                 name="test",
                 hidden_dims=(128,),
@@ -189,7 +189,7 @@ class TestDecoderConfigValidation:
                 output_shape=(28, 28, 1),
             )
 
-        with pytest.raises(ValueError, match="latent_dim must be positive"):
+        with pytest.raises(ValueError, match="latent_dim must be a positive integer >= 1"):
             DecoderConfig(
                 name="test",
                 hidden_dims=(128,),
