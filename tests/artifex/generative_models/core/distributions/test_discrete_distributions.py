@@ -2,6 +2,7 @@
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import optax
 import pytest
 from flax import nnx
@@ -454,6 +455,32 @@ def test_categorical_mask_gives_zero_prob_zero_grad_and_finite_all_false(
         assert bool(jnp.all(jnp.isfinite(all_false.probs)))
         grad_all_false = jax.grad(_log_prob_fn)(logits, all_false_mask)
         assert bool(jnp.all(grad_all_false == 0.0))
+
+        # exp(log_prob(k)) matches probs[k] for every k on both partial and all-false masks.
+        ks = jnp.arange(3, dtype=jnp.int32)
+        all_false_lps = all_false.log_prob(ks)
+        assert bool(jnp.all(jnp.isfinite(all_false_lps)))
+        assert_forward_error(
+            all_false_lps,
+            np.full((3,), -np.log(3.0), dtype=np.float64),
+            condition=1.0,
+            what=f"all-false Categorical log_prob ({dtype})",
+        )
+        assert_forward_error(
+            jnp.exp(all_false_lps),
+            all_false.probs,
+            condition=1.0,
+            what=f"all-false exp(log_prob) vs probs ({dtype})",
+        )
+        partial_lps = cat.log_prob(ks)
+        assert float(partial_lps[0]) == -jnp.inf
+        assert float(jnp.exp(partial_lps[0])) == 0.0
+        assert_forward_error(
+            jnp.exp(partial_lps[1:]),
+            cat.probs[1:],
+            condition=max(cond_probs, 1.0),
+            what=f"partial mask exp(log_prob) vs probs ({dtype})",
+        )
 
 
 def test_categorical_mask_accuracy_non_trainable_and_methods() -> None:
