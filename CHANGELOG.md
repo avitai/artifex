@@ -111,8 +111,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`distances["C-N"]`) and peptide bond angles (`bond_angles["CA-C-N"]`) over residues `[:-1]`
   with shape `[..., n - 1]` (removing the placeholder zero at the final residue), validated
   `atom_mask` rank/shape in one shared `_validate_atom_mask` helper raising `ValueError` for
-  incompatible masks (pass residue masks as `mask[..., None]`), and switched all masked protein
-  geometry metrics and losses onto `substrax.math.masked_mean` (#109).
+  incompatible masks (pass residue masks as `mask[..., None]`), switched all masked protein
+  geometry metrics and losses (`create_rmsd_loss`, `create_backbone_loss`, `create_dihedral_loss`)
+  onto `substrax.math.masked_mean` (so fractional `atom_mask` entries now follow boolean
+  `mask > 0` unweighted semantics instead of scalar-weighted `_mean_over_valid`), and replaced
+  `jnp.sqrt` with `substrax.math.safe_sqrt` in `create_rmsd_loss` so gradients at
+  `pred == target` are exact zero instead of `NaN` (#109).
 
 ### Added
 

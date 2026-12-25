@@ -5,7 +5,7 @@ from typing import Any
 
 import jax
 import jax.numpy as jnp
-from substrax.math import masked_mean
+from substrax.math import masked_mean, safe_sqrt
 
 from artifex.generative_models.extensions.protein.constraints import (
     BOND_ANGLES,
@@ -49,7 +49,7 @@ def create_rmsd_loss() -> ProteinLossFunction:
         target_pos, pred_pos, atom_mask = _extract_atom_positions(batch, outputs)
 
         squared_diff = jnp.sum(jnp.square(pred_pos - target_pos), axis=-1)
-        rmsd = jnp.sqrt(masked_mean(squared_diff, atom_mask))
+        rmsd = safe_sqrt(masked_mean(squared_diff, atom_mask))
         return rmsd
 
     return rmsd_loss
