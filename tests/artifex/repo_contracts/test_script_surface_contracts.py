@@ -158,6 +158,6 @@ def test_ruff_baseline_check_fails_when_ceiling_exceeds_measured_count(tmp_path:
     )
 
     assert result.returncode != 0
-    assert target_path in result.stdout
-    assert target_rule in result.stdout
+    expected_stale_line = f"- {target_path} {target_rule} {recorded_count + 1} -> {recorded_count}"
+    assert expected_stale_line in result.stdout
     assert "--write-baseline" in result.stdout
