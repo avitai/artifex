@@ -881,12 +881,13 @@ class SineKANLayer(nnx.Module):
 
         return (s - mu) / (std + 1e-8)
 
-    def update_grid(self, x: jax.Array, d_new: int) -> None:
+    def update_grid(self, x: jax.Array, d_new: int, *, rngs: nnx.Rngs) -> None:
         """Increase number of basis functions and refit.
 
         Args:
             x: Input data, shape (batch, n_in).
             d_new: New number of basis functions.
+            rngs: Random number generators for initializing new frequencies.
         """
         bi = self.basis(x).transpose(1, 0, 2)
         ci = self.c_basis[...].transpose(1, 2, 0)
@@ -894,7 +895,7 @@ class SineKANLayer(nnx.Module):
 
         self.D = d_new
         self.omega = nnx.Param(
-            nnx.initializers.normal(stddev=1.0)(nnx.Rngs(0).params(), (d_new, 1), jnp.float32)
+            nnx.initializers.normal(stddev=1.0)(rngs.params(), (d_new, 1), jnp.float32)
         )
         self.phase = nnx.Param(jnp.zeros((d_new, 1)))
 

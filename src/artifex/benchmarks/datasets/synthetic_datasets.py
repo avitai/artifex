@@ -18,7 +18,8 @@ def create_gaussian_mixture(
     num_components: int = 5,
     dimension: int = 2,
     component_std: float = 0.1,
-    random_seed: int | None = None,
+    *,
+    random_seed: int,
 ) -> BenchmarkDataset:
     """Create a synthetic dataset from a Gaussian mixture model.
 
@@ -32,11 +33,7 @@ def create_gaussian_mixture(
     Returns:
         A BenchmarkDataset containing the generated data.
     """
-    # Set random seed
-    if random_seed is not None:
-        key = jax.random.PRNGKey(random_seed)
-    else:
-        key = jax.random.PRNGKey(0)
+    key = jax.random.key(random_seed)
 
     # Generate component means
     key, subkey = jax.random.split(key)
@@ -125,7 +122,8 @@ def create_image_dataset(
     image_size: int = 32,
     num_shapes_per_image: int = 3,
     shape_size_range: tuple[int, int] = (4, 8),
-    random_seed: int | None = None,
+    *,
+    random_seed: int,
 ) -> BenchmarkDataset:
     """Create a synthetic image dataset with simple shapes.
 
@@ -139,11 +137,7 @@ def create_image_dataset(
     Returns:
         A BenchmarkDataset containing the generated images.
     """
-    # Set random seed
-    if random_seed is not None:
-        key = jax.random.PRNGKey(random_seed)
-    else:
-        key = jax.random.PRNGKey(0)
+    key = jax.random.key(random_seed)
 
     # Initialize empty array for images
     images = jnp.zeros((num_samples, image_size, image_size))

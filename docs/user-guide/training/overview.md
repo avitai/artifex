@@ -86,7 +86,7 @@ training_config = TrainingConfig(
 
 model = create_model(config=model_config, rngs=nnx.Rngs(0))
 loss_fn = VAETrainer(VAETrainingConfig()).create_loss_fn(loss_type="mse")
-trainer = Trainer(model=model, training_config=training_config, loss_fn=loss_fn)
+trainer = Trainer(model=model, training_config=training_config, rng=jax.random.key(0), loss_fn=loss_fn)
 
 metrics = trainer.train(
     train_data=train_data,
@@ -141,6 +141,7 @@ trainer = Trainer(
     training_config=dataclasses.replace(
         training_config, checkpoint_dir=run_dir / "logged_checkpoints"
     ),
+    rng=jax.random.key(0),
     loss_fn=loss_fn,
     logger=logger,
     metrics_logger=metrics_logger,
@@ -197,6 +198,7 @@ scheduler = dataclasses.replace(
 resumed = Trainer(
     model=create_model(config=model_config, rngs=nnx.Rngs(0)),
     training_config=dataclasses.replace(training_config, scheduler=scheduler),
+    rng=jax.random.key(0),
     loss_fn=loss_fn,
 )
 resumed.load_checkpoint()

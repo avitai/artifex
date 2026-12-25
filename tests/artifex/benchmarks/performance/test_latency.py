@@ -71,6 +71,7 @@ class TestLatencyMeasurement:
             method="predict",
             num_runs=10,
             warmup_runs=2,
+            rngs=rngs,
             inputs=inputs,
         )
 
@@ -109,7 +110,7 @@ class TestLatencyBenchmark:
 
     def test_init(self):
         """Test initialization of LatencyBenchmark."""
-        benchmark = LatencyBenchmark()
+        benchmark = LatencyBenchmark(random_seed=42)
 
         assert benchmark.config.name == "latency"
         assert "inference_latency_ms" in benchmark.config.metric_names
@@ -120,6 +121,7 @@ class TestLatencyBenchmark:
             batch_size=4,
             num_runs=20,
             warmup_runs=5,
+            random_seed=42,
         )
 
         assert benchmark.method == "predict"
@@ -130,7 +132,7 @@ class TestLatencyBenchmark:
     def test_run_sample_method(self):
         """Test running benchmark with sample method."""
         model = MockModel(sleep_time=0.001)
-        benchmark = LatencyBenchmark(method="sample", num_runs=5)
+        benchmark = LatencyBenchmark(method="sample", num_runs=5, random_seed=42)
 
         result = benchmark.run(model=model)
 
@@ -148,7 +150,7 @@ class TestLatencyBenchmark:
     def test_run_predict_method(self):
         """Test running benchmark with predict method."""
         model = MockModel(sleep_time=0.001)
-        benchmark = LatencyBenchmark(method="predict", num_runs=5)
+        benchmark = LatencyBenchmark(method="predict", num_runs=5, random_seed=42)
 
         # Need to provide dataset for predict method
         dataset = jnp.ones((10, 10))
@@ -163,11 +165,11 @@ class TestLatencyBenchmark:
         model = MockModel(sleep_time=0.001)
 
         # Small batch
-        benchmark_small = LatencyBenchmark(batch_size=1, num_runs=5)
+        benchmark_small = LatencyBenchmark(batch_size=1, num_runs=5, random_seed=42)
         result_small = benchmark_small.run(model=model)
 
         # Larger batch
-        benchmark_large = LatencyBenchmark(batch_size=10, num_runs=5)
+        benchmark_large = LatencyBenchmark(batch_size=10, num_runs=5, random_seed=42)
         result_large = benchmark_large.run(model=model)
 
         # Latency per sample should be lower for larger batch

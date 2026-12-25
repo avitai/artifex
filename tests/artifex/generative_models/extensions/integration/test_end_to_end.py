@@ -73,6 +73,7 @@ def _trainer(vae_config: VAEConfig, weight: float) -> tuple[Trainer, OffsetPenal
     trainer = Trainer(
         model,
         TrainingConfig(name="training", num_epochs=1, batch_size=4, optimizer=optimizer),
+        rng=jax.random.key(0),
         loss_fn=objective.create_loss_fn(),
     )
     penalty = extensions["offset"]

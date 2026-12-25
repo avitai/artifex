@@ -217,7 +217,7 @@ class PixelCNN(AutoregressiveModel):
         self,
         config: PixelCNNConfig,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
     ):
         """Initialize PixelCNN model.
 
@@ -226,13 +226,12 @@ class PixelCNN(AutoregressiveModel):
             rngs: Random number generators
 
         Raises:
-            TypeError: If config is not a PixelCNNConfig
+            TypeError: If config is not a PixelCNNConfig or rngs is not an nnx.Rngs
         """
         if not isinstance(config, PixelCNNConfig):
             raise TypeError(f"config must be PixelCNNConfig, got {type(config).__name__}")
-
-        if rngs is None:
-            rngs = nnx.Rngs(params=jax.random.key(0))
+        if not isinstance(rngs, nnx.Rngs):
+            raise TypeError(f"rngs must be nnx.Rngs, got {type(rngs).__name__}")
 
         # Extract config values
         image_shape = config.image_shape

@@ -7,6 +7,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from flax import nnx
+from substrax.rng import stream_key
 
 from artifex.generative_models.core.configuration.geometric_config import (
     MeshConfig,
@@ -183,12 +184,10 @@ class MeshModel(GeometricModel):
 
         Returns:
             dictionary containing 'vertices' and 'faces' for the generated mesh
-        """
-        # Generate random latent if not provided
-        if rngs is None:
-            rngs = nnx.Rngs(params=jax.random.PRNGKey(0))
-        assert rngs is not None
 
+        Raises:
+            TypeError: If ``x`` has no vertices and ``rngs`` is ``None``.
+        """
         # Handle dictionary input format
         batch_size = 1
         faces = self.faces
@@ -213,8 +212,9 @@ class MeshModel(GeometricModel):
 
         # If input is None, we need to generate latent vectors
         if vertices_input is None:
-            # Use the provided rngs for random number generation
-            key = rngs.params()
+            if rngs is None:
+                raise TypeError("MeshModel requires explicit rngs when vertices are None")
+            key = stream_key(rngs, "params")
             latent = jax.random.normal(key, shape=(batch_size, self.latent_dim))
         else:
             # Use input vertices as latent directly
@@ -244,23 +244,17 @@ class MeshModel(GeometricModel):
             return jnp.broadcast_to(faces[None], (batch_size, *faces.shape))
         return faces
 
-    def sample(self, n_samples: int, *, rngs: nnx.Rngs | None = None) -> jax.Array:
+    def sample(self, n_samples: int, *, rngs: nnx.Rngs) -> jax.Array:
         """Generate mesh samples.
 
         Args:
             n_samples: Number of samples to generate.
-            rngs: Optional random number generator keys.
+            rngs: Random number generator keys.
 
         Returns:
             Generated vertex positions with shape [n_samples, num_vertices, 3]
         """
-        # Use the provided rngs or create a default one
-        if rngs is None:
-            rngs = nnx.Rngs(params=jax.random.PRNGKey(0))
-        assert rngs is not None
-
-        # Get the params key for random number generation
-        key = rngs.params()
+        key = stream_key(rngs, "params")
 
         # Generate latent vectors
         latents = jax.random.normal(key, shape=(n_samples, self.latent_dim))
@@ -269,7 +263,7 @@ class MeshModel(GeometricModel):
         outputs = self(latents)
         return outputs["vertices"]
 
-    def generate(self, n_samples: int = 1, *, rngs: nnx.Rngs | None = None, **kwargs) -> jax.Array:
+    def generate(self, n_samples: int = 1, *, rngs: nnx.Rngs, **kwargs) -> jax.Array:
         """Generate a batch of meshes. Alias for sample.
 
         Args:

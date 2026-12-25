@@ -116,17 +116,13 @@ class BaseEvaluationSuite(ABC):
     def __init__(
         self,
         config: BaseModalityConfig,
-        *,
-        rngs: nnx.Rngs,
     ):
         """Initialize evaluation suite.
 
         Args:
             config: Modality configuration
-            rngs: Random number generators
         """
         super().__init__()
-        del rngs
         self.config = config
 
     @abstractmethod

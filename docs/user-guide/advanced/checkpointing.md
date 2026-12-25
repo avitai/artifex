@@ -291,7 +291,7 @@ training_config = TrainingConfig(
     name="training",
     optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-3),
 )
-trainer = Trainer(model=model, training_config=training_config, loss_fn=loss_fn, workdir="./run")
+trainer = Trainer(model=model, training_config=training_config, rng=jax.random.key(0), loss_fn=loss_fn, workdir="./run")
 try:
     trainer.load_checkpoint()
     print(f"Resumed from step {trainer.step}")

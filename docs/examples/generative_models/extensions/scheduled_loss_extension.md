@@ -1,6 +1,6 @@
 # Phasing in a Loss Term
 
-> Ran in 3.9 s on 1 cpu (python 3.12.14, jax 0.11.1, substrax 0.1.45, avitai-artifex 0.1.22), from [`examples/generative_models/extensions/scheduled_loss_extension.py`](https://github.com/avitai/artifex/blob/main/examples/generative_models/extensions/scheduled_loss_extension.py) ([notebook](https://github.com/avitai/artifex/blob/main/examples/generative_models/extensions/scheduled_loss_extension.ipynb)). Run it from the repository root:
+> Ran in 5.6 s on 1 cpu (python 3.12.14, jax 0.12.1, substrax 0.1.54, avitai-artifex 0.1.27), from [`examples/generative_models/extensions/scheduled_loss_extension.py`](https://github.com/avitai/artifex/blob/main/examples/generative_models/extensions/scheduled_loss_extension.py) ([notebook](https://github.com/avitai/artifex/blob/main/examples/generative_models/extensions/scheduled_loss_extension.ipynb)). Run it from the repository root:
 
 ```bash
 source ./activate.sh
@@ -50,6 +50,9 @@ from artifex.generative_models.factory import create_model_with_extensions
 from artifex.generative_models.training import Trainer
 from artifex.generative_models.training.trainers import VAETrainer, VAETrainingConfig
 ```
+
+    An NVIDIA GPU may be present on this machine, but a CUDA-enabled jaxlib is not installed. Falling back to cpu.
+
 
 ## Core Concepts
 
@@ -125,7 +128,7 @@ def build_trainer(checkpoint_dir: Path) -> Trainer:
     training_config = TrainingConfig(
         name="phase_in", optimizer=optimizer_config, checkpoint_dir=checkpoint_dir
     )
-    return Trainer(model, training_config, loss_fn=vae.create_loss_fn())
+    return Trainer(model, training_config, rng=jax.random.key(0), loss_fn=vae.create_loss_fn())
 ```
 
 ## Results
@@ -177,10 +180,10 @@ if __name__ == "__main__":
 ```
 
     step   0: weight 0.00, term 0.00000
-    step  50: weight 0.25, term 0.00480
-    step 100: weight 0.50, term 0.00842
-    step 150: weight 0.50, term 0.00374
-    step 199: weight 0.50, term 0.00348
+    step  50: weight 0.25, term 0.00373
+    step 100: weight 0.50, term 0.00673
+    step 150: weight 0.50, term 0.00317
+    step 199: weight 0.50, term 0.00287
 
 
 ## Troubleshooting
@@ -201,4 +204,4 @@ called without a step. Solution: pass `step=step`, the argument every objective 
 - Use `optax.join_schedules` to hold the weight at zero for a number of steps first.
 - Let the weight decay to zero, so that the term only shapes the start of training.
 
-<!-- substrax-notebooks: {"page": {"body": "250fbc2029ffcc6958b001f97eeb78c33517c36fba986689f5753fa76430f122", "figures": {}, "record": "518e5c7e3086db5644c1b232fbc1728ecdd9c7daadaf7c950d3b9b99545c8203"}, "provenance": {"device": "1 cpu", "outputs": [[], [], [], [], ["text"]], "seconds": 3.9, "sha256": "5a035c202494530767137c992d449783e68fa13fcf8e9a8000fbe5f2eb0de4cb", "source": "examples/generative_models/extensions/scheduled_loss_extension.py", "versions": {"avitai-artifex": "0.1.22", "jax": "0.11.1", "python": "3.12.14", "substrax": "0.1.45"}}} -->
+<!-- substrax-notebooks: {"page": {"body": "4f328213d4f53489edba220cd7202fd462b24b39bf3e4877a6defc10388dee69", "figures": {}, "record": "ab54d24c95d8898b6bf71b0257af8c55222985a2c029861892a55652726e8522"}, "provenance": {"device": "1 cpu", "outputs": [[], [], [], [], ["text"]], "seconds": 5.6, "sha256": "e5df8bb153d84e84babb03839851edb60759a75377e9f62b0a65f375d6aaaa3f", "source": "examples/generative_models/extensions/scheduled_loss_extension.py", "versions": {"avitai-artifex": "0.1.27", "jax": "0.12.1", "python": "3.12.14", "substrax": "0.1.54"}}} -->

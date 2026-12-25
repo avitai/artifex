@@ -442,12 +442,12 @@ class TestTextEvaluationSuite:
 
     def test_initialization(self, config, rngs):
         """Test evaluation suite initialization."""
-        evaluator = TextEvaluationSuite(config=config, rngs=rngs)
+        evaluator = TextEvaluationSuite(config=config)
         assert evaluator.config == config
 
     def test_bleu_score(self, simple_config, rngs):
         """Test BLEU score computation."""
-        evaluator = TextEvaluationSuite(config=simple_config, rngs=rngs)
+        evaluator = TextEvaluationSuite(config=simple_config)
 
         # Create sample sequences
         generated = jnp.array(
@@ -470,7 +470,7 @@ class TestTextEvaluationSuite:
 
     def test_rouge_l(self, simple_config, rngs):
         """Test ROUGE-L score computation."""
-        evaluator = TextEvaluationSuite(config=simple_config, rngs=rngs)
+        evaluator = TextEvaluationSuite(config=simple_config)
 
         generated = jnp.array(
             [[2, 10, 20, 30, 3] + [0] * (get_text_params(simple_config)["max_length"] - 5)]
@@ -485,7 +485,7 @@ class TestTextEvaluationSuite:
 
     def test_distinct_ngrams(self, simple_config, rngs):
         """Test distinct n-gram computation."""
-        evaluator = TextEvaluationSuite(config=simple_config, rngs=rngs)
+        evaluator = TextEvaluationSuite(config=simple_config)
 
         # Repetitive sequence
         repetitive = jnp.array(
@@ -505,7 +505,7 @@ class TestTextEvaluationSuite:
 
     def test_repetition_rate(self, simple_config, rngs):
         """Test repetition rate computation."""
-        evaluator = TextEvaluationSuite(config=simple_config, rngs=rngs)
+        evaluator = TextEvaluationSuite(config=simple_config)
 
         # Repetitive sequence
         repetitive = jnp.array(
@@ -518,7 +518,7 @@ class TestTextEvaluationSuite:
 
     def test_vocabulary_coverage(self, simple_config, rngs):
         """Test vocabulary coverage computation."""
-        evaluator = TextEvaluationSuite(config=simple_config, rngs=rngs)
+        evaluator = TextEvaluationSuite(config=simple_config)
 
         # Create sequences with diverse tokens
         diverse_tokens = jnp.array(
@@ -533,7 +533,7 @@ class TestTextEvaluationSuite:
 
     def test_evaluate_batch(self, simple_config, rngs):
         """Test batch evaluation."""
-        evaluator = TextEvaluationSuite(config=simple_config, rngs=rngs)
+        evaluator = TextEvaluationSuite(config=simple_config)
 
         generated = jnp.array(
             [
@@ -552,7 +552,7 @@ class TestTextEvaluationSuite:
 
     def test_evaluate_batch_with_reference(self, simple_config, rngs):
         """Test batch evaluation with reference sequences."""
-        evaluator = TextEvaluationSuite(config=simple_config, rngs=rngs)
+        evaluator = TextEvaluationSuite(config=simple_config)
 
         generated = jnp.array(
             [[2, 10, 20, 30, 3] + [0] * (get_text_params(simple_config)["max_length"] - 5)]
@@ -694,7 +694,6 @@ class TestTextMetricsFactory:
         metrics = compute_text_metrics(
             generated_tokens=generated,
             config=simple_config,
-            rngs=rngs,
         )
         assert isinstance(metrics, TextMetrics)
         assert metrics.avg_length > 0
@@ -726,7 +725,6 @@ class TestTextModalityIntegration:
         metrics = compute_text_metrics(
             generated_tokens=generated_tokens,
             config=simple_config,
-            rngs=rngs,
         )
 
         # Verify everything works

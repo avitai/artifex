@@ -89,6 +89,7 @@ training_config = TrainingConfig(
 trainer = Trainer(
     model,
     training_config,
+    rng=jax.random.key(0),
     loss_fn=diffusion.create_loss_fn(),
     callbacks=CallbackList([AverageWeights()]),
 )

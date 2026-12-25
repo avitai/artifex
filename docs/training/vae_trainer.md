@@ -208,6 +208,7 @@ callbacks = CallbackList([
 trainer = Trainer(
     model=model,
     training_config=training_config,
+    rng=jax.random.key(0),
     loss_fn=loss_fn,
     callbacks=callbacks,
 )

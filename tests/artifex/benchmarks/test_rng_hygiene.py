@@ -16,6 +16,10 @@ from artifex.benchmarks.core.nnx import BenchmarkBase
 from artifex.benchmarks.datasets.ffhq import FFHQDataset
 from artifex.benchmarks.datasets.geometric import ShapeNetDataset
 from artifex.benchmarks.datasets.protein_dataset import SyntheticProteinDataset
+from artifex.benchmarks.datasets.synthetic_datasets import (
+    create_gaussian_mixture,
+    create_image_dataset,
+)
 from artifex.benchmarks.metrics.image import FIDMetric, ISMetric
 from artifex.benchmarks.metrics.style_metrics import StyleMixingMetric
 from artifex.benchmarks.suites.geometric_suite import GeometricBenchmarkSuite
@@ -23,11 +27,25 @@ from artifex.generative_models.core.configuration import (
     CouplingNetworkConfig,
     DataConfig,
     EvaluationConfig,
+    OptimizerConfig,
+    PixelCNNConfig,
+    ProteinMixinConfig,
     RealNVPConfig,
+    TrainingConfig,
 )
 from artifex.generative_models.core.protocols.metrics import MetricBase
+from artifex.generative_models.extensions.protein.mixin import ProteinMixinExtension
+from artifex.generative_models.modalities.tabular.base import TabularModalityConfig
+from artifex.generative_models.modalities.tabular.datasets import (
+    generate_synthetic_tabular_data,
+)
+from artifex.generative_models.modalities.timeseries.datasets import (
+    generate_synthetic_timeseries,
+)
+from artifex.generative_models.models.autoregressive.pixel_cnn import PixelCNN
 from artifex.generative_models.models.flow.made import create_made
 from artifex.generative_models.models.flow.real_nvp import RealNVP
+from artifex.generative_models.training.trainer import Trainer
 
 
 _SRC_ROOT = Path(__file__).resolve().parents[3] / "src" / "artifex"
@@ -46,6 +64,24 @@ def _make_real_nvp() -> RealNVP:
         num_coupling_layers=2,
     )
     return RealNVP(config, rngs=nnx.Rngs(0))
+
+
+def test_no_stored_rngs_or_unused_flow_rngs() -> None:
+    """Normalizing flows reject unused rngs and MetricBase holds no stored rngs attribute."""
+    flow = _make_real_nvp()
+    x = jax.random.normal(jax.random.key(7), (4, 4), dtype=jnp.float32)
+    with pytest.raises(TypeError):
+        flow.forward(x, rngs=nnx.Rngs(1))  # type: ignore[call-arg]
+
+    class _ConcreteMetric(MetricBase):
+        def compute(self, real_data: jax.Array, generated_data: jax.Array) -> dict[str, float]:
+            return {"diff": float(jnp.mean(jnp.abs(real_data - generated_data)))}
+
+        def validate_inputs(self, real_data: jax.Array, generated_data: jax.Array) -> None:
+            del real_data, generated_data
+
+    metric = _ConcreteMetric(name="metric_no_rngs")
+    assert not hasattr(metric, "rngs")
 
 
 def test_flow_methods_reject_unused_rngs_and_transform_cleanly() -> None:
@@ -175,6 +211,13 @@ def test_metric_and_benchmark_classes_reject_stored_rngs_and_require_call_time_r
         return mod.layer(arr)
 
     assert jnp.array_equal(bench.layer(x), jit_layer(bench, x))
+    viewed = nnx.view(bench, deterministic=True, raise_if_not_found=False)
+    assert jnp.array_equal(bench.layer(x), viewed.layer(x))
+    bench_grad = nnx.grad(lambda mod, arr: jnp.sum(mod.layer(arr) ** 2), argnums=1)(bench, x)
+    assert bench_grad.shape == x.shape
+    assert bool(jnp.all(jnp.isfinite(bench_grad)))
+    vmapped = nnx.vmap(lambda mod, arr: mod.layer(arr), in_axes=(None, 0))(bench, x)
+    assert jnp.array_equal(bench.layer(x), vmapped)
 
     # Datasets require explicit call-time rngs for stochastic batches and hold no .rngs.
     ffhq = FFHQDataset(image_size=16, num_samples=16, demo_mode=True, rngs=nnx.Rngs(1))
@@ -241,3 +284,113 @@ def test_metric_and_benchmark_classes_reject_stored_rngs_and_require_call_time_r
         GeometricBenchmarkSuite(config={}, rngs=nnx.Rngs(7))  # type: ignore[call-arg]
     suite = GeometricBenchmarkSuite(config={})
     assert not hasattr(suite, "rngs")
+
+
+def test_no_fixed_seed_runtime_fallbacks_in_src_tree() -> None:
+    """No production module in src/artifex/ falls back to a hardcoded RNG seed or empty Rngs()."""
+    offenders: list[str] = []
+    for path in sorted(_SRC_ROOT.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            fn = node.func
+            name = (
+                fn.attr
+                if isinstance(fn, ast.Attribute) and fn.attr in ("key", "PRNGKey", "Rngs")
+                else (
+                    fn.id
+                    if isinstance(fn, ast.Name) and fn.id in ("key", "PRNGKey", "Rngs")
+                    else None
+                )
+            )
+            if name is None:
+                continue
+            is_const = (
+                (len(node.args) == 0 and len(node.keywords) == 0)
+                or (
+                    bool(node.args)
+                    and isinstance(node.args[0], ast.Constant)
+                    and isinstance(node.args[0].value, int)
+                )
+                or any(
+                    isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, int)
+                    for kw in node.keywords
+                )
+            )
+            if is_const:
+                rel = path.relative_to(_SRC_ROOT)
+                offenders.append(f"{rel}:{node.lineno} ({name})")
+    assert offenders == [], f"Found fixed-seed RNG or empty Rngs() calls: {offenders}"
+
+
+def test_runtime_apis_require_explicit_rng_and_respect_keys() -> None:
+    """Runtime benchmark, modality, and training APIs require explicit RNGs and respect keys."""
+    # Synthetic benchmark datasets require an explicit seed.
+    with pytest.raises(TypeError):
+        create_gaussian_mixture(num_samples=8)  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        create_image_dataset(num_samples=2, image_size=8)  # type: ignore[call-arg]
+    gm_a = create_gaussian_mixture(num_samples=8, random_seed=10)
+    gm_b = create_gaussian_mixture(num_samples=8, random_seed=10)
+    gm_c = create_gaussian_mixture(num_samples=8, random_seed=11)
+    assert jnp.array_equal(gm_a.data, gm_b.data)
+    assert not jnp.array_equal(gm_a.data, gm_c.data)
+
+    # ProteinMixinExtension uses caller rngs rather than hardcoded PRNGKey(0).
+    mixin_cfg = ProteinMixinConfig(
+        name="mixin",
+        embedding_dim=8,
+        use_one_hot=False,
+        num_aa_types=20,
+    )
+    m_a = ProteinMixinExtension(mixin_cfg, rngs=nnx.Rngs(1))
+    m_b = ProteinMixinExtension(mixin_cfg, rngs=nnx.Rngs(1))
+    m_c = ProteinMixinExtension(mixin_cfg, rngs=nnx.Rngs(2))
+    assert jnp.array_equal(m_a.aa_embedding[...], m_b.aa_embedding[...])
+    assert not jnp.array_equal(m_a.aa_embedding[...], m_c.aa_embedding[...])
+
+    # Modality synthetic generators require explicit keys.
+    tab_cfg = TabularModalityConfig(
+        num_features=2,
+        numerical_features=("a", "b"),
+        categorical_features=(),
+        ordinal_features=(),
+        binary_features=(),
+    )
+    with pytest.raises(TypeError):
+        generate_synthetic_tabular_data(tab_cfg, 8)  # type: ignore[call-arg]
+    tab_a = generate_synthetic_tabular_data(tab_cfg, 8, key=jax.random.key(5))
+    tab_b = generate_synthetic_tabular_data(tab_cfg, 8, key=jax.random.key(5))
+    tab_c = generate_synthetic_tabular_data(tab_cfg, 8, key=jax.random.key(6))
+    assert jnp.array_equal(tab_a["a"], tab_b["a"])
+    assert not jnp.array_equal(tab_a["a"], tab_c["a"])
+
+    with pytest.raises(TypeError):
+        generate_synthetic_timeseries(4, sequence_length=8)  # type: ignore[call-arg]
+    ts_a = generate_synthetic_timeseries(4, sequence_length=8, key=jax.random.key(5))
+    ts_b = generate_synthetic_timeseries(4, sequence_length=8, key=jax.random.key(5))
+    ts_c = generate_synthetic_timeseries(4, sequence_length=8, key=jax.random.key(6))
+    assert jnp.array_equal(ts_a["timeseries"], ts_b["timeseries"])
+    assert not jnp.array_equal(ts_a["timeseries"], ts_c["timeseries"])
+
+    # PixelCNN and Trainer require explicit rngs/rng.
+    pcnn_cfg = PixelCNNConfig(
+        name="pcnn",
+        image_shape=(4, 4, 1),
+        hidden_channels=8,
+        num_layers=2,
+        num_residual_blocks=1,
+    )
+    with pytest.raises(TypeError):
+        PixelCNN(pcnn_cfg)  # type: ignore[call-arg]
+
+    model = nnx.Linear(2, 2, rngs=nnx.Rngs(0))
+    train_cfg = TrainingConfig(
+        name="t",
+        batch_size=2,
+        num_epochs=1,
+        optimizer=OptimizerConfig(name="opt", optimizer_type="adam", learning_rate=1e-3),
+    )
+    with pytest.raises(TypeError):
+        Trainer(model, train_cfg, loss_fn=lambda m, b, r, s: (jnp.array(0.0), {}))  # type: ignore[call-arg]

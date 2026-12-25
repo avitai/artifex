@@ -58,9 +58,11 @@ def build_trainer(
     checkpoint_dir: Path | None = None, *, workdir: Path | None = None, **kwargs
 ) -> Trainer:
     """A linear model under adam, checkpointing where the configuration says."""
+    rng = kwargs.pop("rng", jax.random.key(0))
     return Trainer(
         nnx.Linear(2, 1, rngs=nnx.Rngs(3)),
         kwargs.pop("training_config", None) or config(checkpoint_dir),
+        rng=rng,
         loss_fn=objective,
         workdir=None if workdir is None else str(workdir),
         **kwargs,
@@ -167,6 +169,7 @@ def test_stateful_and_leafless_objectives_round_trip_checkpoints(tmp_path):
     stateful_trainer = Trainer(
         nnx.Linear(2, 1, rngs=nnx.Rngs(3)),
         config(tmp_path / "stateful_obj"),
+        rng=jax.random.key(0),
         loss_fn=stateful_obj,
     )
     stateful_trainer.train_step(BATCH)
@@ -183,6 +186,7 @@ def test_stateful_and_leafless_objectives_round_trip_checkpoints(tmp_path):
     leafless_trainer = Trainer(
         nnx.Linear(2, 1, rngs=nnx.Rngs(3)),
         config(tmp_path / "leafless_obj"),
+        rng=jax.random.key(0),
         loss_fn=leafless_obj,
     )
     leafless_trainer.train_step(BATCH)

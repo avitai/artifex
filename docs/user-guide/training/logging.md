@@ -35,6 +35,7 @@ def train_with(callbacks):
     trainer = Trainer(
         model=nnx.Linear(8, 8, rngs=nnx.Rngs(0)),
         training_config=training_config,
+        rng=jax.random.key(0),
         loss_fn=loss_fn,
         callbacks=callbacks,
     )

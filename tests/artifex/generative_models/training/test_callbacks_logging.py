@@ -100,6 +100,7 @@ def train_with(*callbacks: Any) -> None:
             batch_size=BATCH_SIZE,
             num_epochs=NUM_EPOCHS,
         ),
+        rng=jax.random.key(0),
         loss_fn=reconstruction_loss,
         callbacks=CallbackList(callbacks),
     )

@@ -66,7 +66,7 @@ training_config = TrainingConfig(
     num_epochs=10,
     optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=3e-3),
 )
-trainer = Trainer(model, training_config, loss_fn=AutoregressiveTrainer().create_loss_fn())
+trainer = Trainer(model, training_config, rng=jax.random.key(0), loss_fn=AutoregressiveTrainer().create_loss_fn())
 metrics = trainer.train(train_data, num_epochs=10, batch_size=64, val_data=val_data)
 
 entropy = -np.sum(FOLLOWER_PROBABILITIES * np.log(FOLLOWER_PROBABILITIES))
@@ -131,7 +131,7 @@ objective = AutoregressiveTrainer(
         min_teacher_forcing_prob=0.8,
     )
 ).create_loss_fn()
-trainer = Trainer(nnx.clone(model), training_config, loss_fn=objective)
+trainer = Trainer(nnx.clone(model), training_config, rng=jax.random.key(0), loss_fn=objective)
 metrics = trainer.train(train_data, num_epochs=1, batch_size=64)
 ```
 
@@ -226,7 +226,7 @@ def pixel_loss(model, batch, rng, step):
     return losses["total_loss"], {"bits_per_dim": losses["bits_per_dim"]}
 
 
-pixel_trainer = Trainer(pixel_model, training_config, loss_fn=pixel_loss)
+pixel_trainer = Trainer(pixel_model, training_config, rng=jax.random.key(0), loss_fn=pixel_loss)
 metrics = pixel_trainer.train({"images": square_images(1024, seed=0)}, num_epochs=10, batch_size=64)
 print(f"{float(metrics['bits_per_dim']):.2f} bits per dimension")
 
@@ -291,7 +291,7 @@ wave_model = WaveNet(
 print("receptive field:", wave_model.compute_receptive_field())
 
 wave_trainer = Trainer(
-    wave_model, training_config, loss_fn=AutoregressiveTrainer().create_loss_fn()
+    wave_model, training_config, rng=jax.random.key(0), loss_fn=AutoregressiveTrainer().create_loss_fn()
 )
 wave_trainer.train({"input_ids": signals}, num_epochs=10, batch_size=64)
 

@@ -1,5 +1,6 @@
 """Tests for timeseries datasets backed by datarax MemorySource."""
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -29,40 +30,46 @@ class TestGenerateSyntheticTimeseries:
     """Test pure timeseries generation function."""
 
     def test_basic_generation(self) -> None:
-        data = generate_synthetic_timeseries(10, sequence_length=20, num_features=2)
+        data = generate_synthetic_timeseries(
+            10, sequence_length=20, num_features=2, key=jax.random.key(0)
+        )
         assert "timeseries" in data
         assert data["timeseries"].shape == (10, 20, 2)
 
     def test_pattern_types(self) -> None:
         for pattern in ["sinusoidal", "random_walk", "ar", "seasonal", "mixed"]:
             data = generate_synthetic_timeseries(
-                3, sequence_length=20, num_features=1, pattern_type=pattern
+                3, sequence_length=20, num_features=1, pattern_type=pattern, key=jax.random.key(0)
             )
             assert data["timeseries"].shape == (3, 20, 1)
             assert jnp.all(jnp.isfinite(data["timeseries"]))
 
     def test_invalid_pattern_type(self) -> None:
         with pytest.raises(ValueError, match="Unknown pattern type"):
-            generate_synthetic_timeseries(5, sequence_length=20, pattern_type="invalid")
+            generate_synthetic_timeseries(
+                5, sequence_length=20, pattern_type="invalid", key=jax.random.key(0)
+            )
 
     def test_validation_sequence_length(self) -> None:
         with pytest.raises(ValueError, match="sequence_length must be positive"):
-            generate_synthetic_timeseries(5, sequence_length=0)
+            generate_synthetic_timeseries(5, sequence_length=0, key=jax.random.key(0))
 
     def test_validation_num_features(self) -> None:
         with pytest.raises(ValueError, match="num_features must be positive"):
-            generate_synthetic_timeseries(5, num_features=0)
+            generate_synthetic_timeseries(5, num_features=0, key=jax.random.key(0))
 
     def test_validation_num_samples(self) -> None:
         with pytest.raises(ValueError, match="num_samples must be positive"):
-            generate_synthetic_timeseries(0)
+            generate_synthetic_timeseries(0, key=jax.random.key(0))
 
     def test_validation_noise_level(self) -> None:
         with pytest.raises(ValueError, match="noise_level must be non-negative"):
-            generate_synthetic_timeseries(5, noise_level=-0.1)
+            generate_synthetic_timeseries(5, noise_level=-0.1, key=jax.random.key(0))
 
     def test_with_trend(self) -> None:
-        data = generate_synthetic_timeseries(5, sequence_length=20, trend_strength=1.0)
+        data = generate_synthetic_timeseries(
+            5, sequence_length=20, trend_strength=1.0, key=jax.random.key(0)
+        )
         assert data["timeseries"].shape == (5, 20, 1)
 
     def test_with_seasonal_period(self) -> None:
@@ -71,6 +78,7 @@ class TestGenerateSyntheticTimeseries:
             sequence_length=40,
             pattern_type="seasonal",
             seasonal_period=10,
+            key=jax.random.key(0),
         )
         assert data["timeseries"].shape == (5, 40, 1)
 

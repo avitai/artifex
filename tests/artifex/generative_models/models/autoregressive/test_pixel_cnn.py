@@ -343,11 +343,11 @@ class TestPixelCNNInitialization:
         assert len(model.output_convs) == channels
 
     def test_initialization_without_rngs(self, pixel_cnn_config):
-        """Test initialization without explicit rngs uses defaults and stores no rngs."""
-        model = PixelCNN(pixel_cnn_config, rngs=None)
-
-        assert model is not None
-        assert not hasattr(model, "rngs")
+        """Test initialization without explicit rngs raises TypeError."""
+        with pytest.raises(TypeError):
+            PixelCNN(pixel_cnn_config)  # type: ignore[call-arg]
+        with pytest.raises(TypeError, match="rngs must be nnx.Rngs"):
+            PixelCNN(pixel_cnn_config, rngs=None)  # type: ignore[arg-type]
 
     def test_initialization_with_invalid_config_type(self, rngs: nnx.Rngs):
         """Test that invalid config type raises TypeError."""

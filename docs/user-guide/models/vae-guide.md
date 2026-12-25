@@ -76,7 +76,7 @@ def train_vae(objective_config):
         rngs=nnx.Rngs(0),
     )
     loss_fn = VAETrainer(objective_config).create_loss_fn()
-    trainer = Trainer(model, training_config, loss_fn=loss_fn)
+    trainer = Trainer(model, training_config, rng=jax.random.key(0), loss_fn=loss_fn)
     trainer.train(train_data, num_epochs=14, batch_size=64)
     model.eval()
     return model
@@ -212,7 +212,7 @@ def conditional_loss(model, batch, rng, step):
 
 
 labelled = {**train_data, "label": quadrant(centres)}
-trainer = Trainer(conditional, training_config, loss_fn=conditional_loss)
+trainer = Trainer(conditional, training_config, rng=jax.random.key(0), loss_fn=conditional_loss)
 trainer.train(labelled, num_epochs=14, batch_size=64)
 
 wanted = jnp.repeat(jnp.arange(4), 64)
@@ -250,7 +250,7 @@ def vq_loss(model, batch, rng, step):
     return losses["total_loss"], losses
 
 
-trainer = Trainer(vq_model, training_config, loss_fn=vq_loss)
+trainer = Trainer(vq_model, training_config, rng=jax.random.key(0), loss_fn=vq_loss)
 trainer.train(train_data, num_epochs=14, batch_size=64)
 vq_model.eval()
 

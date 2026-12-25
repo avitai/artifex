@@ -74,7 +74,7 @@ def train_vae(objective_config):
         rngs=nnx.Rngs(0),
     )
     loss_fn = VAETrainer(objective_config).create_loss_fn()
-    trainer = Trainer(model, training_config, loss_fn=loss_fn)
+    trainer = Trainer(model, training_config, rng=jax.random.key(0), loss_fn=loss_fn)
     trainer.train(train_data, num_epochs=14, batch_size=64)
     model.eval()
     return model

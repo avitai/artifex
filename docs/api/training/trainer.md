@@ -26,8 +26,8 @@ Trainer(
     optimizer: optax.GradientTransformation | None = None,
     train_data_loader: Callable | None = None,
     workdir: str | None = None,
-    rng: jax.Array | None = None,
     *,
+    rng: jax.Array,
     loss_fn: Callable,
     metrics_logger: MetricsLogger | None = None,
     logger: Logger | None = None,
@@ -46,7 +46,7 @@ Trainer(
 | `optimizer` | `optax.GradientTransformation \| None` | Optional explicit optimizer. If omitted, one is built from `training_config`. |
 | `train_data_loader` | `Callable \| None` | Optional batch loader for `train_epoch()`. |
 | `workdir` | `str \| None` | Output/work directory; when `training_config.checkpoint_dir` is unset, checkpoints go to its `checkpoints` subdirectory. |
-| `rng` | `jax.Array \| None` | Initial RNG key. Defaults to `jax.random.PRNGKey(0)`. |
+| `rng` | `jax.Array` | Required initial RNG key. |
 | `loss_fn` | `Callable` | Required explicit objective: `loss_fn(model, batch, rng, step) -> (loss, metrics)`. |
 | `metrics_logger` | `MetricsLogger \| None` | Optional structured metrics logger. |
 | `logger` | `Logger \| None` | Optional general logger. |
@@ -57,11 +57,14 @@ Trainer(
 ### Example
 
 ```python
+import jax
+
 from artifex.generative_models.training import Trainer
 
 trainer = Trainer(
     model=model,
     training_config=training_config,
+    rng=jax.random.key(0),
     loss_fn=loss_fn,
     workdir="./experiments/run-01",
 )

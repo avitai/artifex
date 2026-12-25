@@ -46,9 +46,7 @@ class ProteinModality(Modality):
         # but accepts them for compatibility with the registry
         pass
 
-    def get_extensions(
-        self, config: ProteinExtensionsConfig, *, rngs: nnx.Rngs | None = None
-    ) -> nnx.Dict:
+    def get_extensions(self, config: ProteinExtensionsConfig, *, rngs: nnx.Rngs) -> nnx.Dict:
         """Get protein-specific extensions.
 
         Args:
@@ -60,10 +58,6 @@ class ProteinModality(Modality):
         """
         if not isinstance(config, ProteinExtensionsConfig):
             raise TypeError(f"config must be ProteinExtensionsConfig, got {type(config).__name__}")
-
-        # Create default RNGs if not provided
-        if rngs is None:
-            rngs = nnx.Rngs(0)
 
         return create_protein_extensions(config, rngs=rngs)
 

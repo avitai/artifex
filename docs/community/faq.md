@@ -87,7 +87,7 @@ x = jax.random.normal(jax.random.key(0), (512, 4))
 train_data = {"x": x, "y": 2.0 * x}
 
 model = nnx.Linear(4, 4, rngs=nnx.Rngs(0))
-trainer = Trainer(model, training_config, loss_fn=squared_error)
+trainer = Trainer(model, training_config, rng=jax.random.key(0), loss_fn=squared_error)
 metrics = trainer.train(train_data, num_epochs=10, batch_size=64)
 print(f"loss after {trainer.step} steps: {metrics['loss']:.3f}")
 ```
@@ -124,7 +124,7 @@ See [Distributed Training](../user-guide/advanced/distributed.md).
 **A**: Build the model and the trainer as before, then load the newest checkpoint into them:
 
 ```python
-restored = Trainer(nnx.Linear(4, 4, rngs=nnx.Rngs(1)), training_config, loss_fn=squared_error)
+restored = Trainer(nnx.Linear(4, 4, rngs=nnx.Rngs(1)), training_config, rng=jax.random.key(0), loss_fn=squared_error)
 restored.load_checkpoint()
 print(f"restored step {restored.step}")
 ```

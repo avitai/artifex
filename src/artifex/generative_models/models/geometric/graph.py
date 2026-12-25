@@ -195,10 +195,9 @@ class GraphModel(GeometricModel):
             num_nodes = self.max_nodes
 
             # Generate random initial positions
-            if rngs is not None and hasattr(rngs, "params"):
-                key = rngs.params()
-            else:
-                key = jax.random.PRNGKey(0)
+            if rngs is None:
+                raise TypeError("GraphModel requires explicit rngs when x is None")
+            key = stream_key(rngs, "params")
 
             coordinates = jax.random.normal(key, shape=(batch_size, num_nodes, 3))
 

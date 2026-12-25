@@ -40,17 +40,17 @@ def test_gaussian_mixture_dataset_is_reproducible_and_described() -> None:
     np.testing.assert_allclose(first.data, second.data)
 
 
-def test_gaussian_mixture_handles_default_seed_and_empty_components() -> None:
+def test_gaussian_mixture_handles_explicit_seed_and_empty_components() -> None:
     """Small sample counts should still produce a complete dataset if components are empty."""
     dataset = create_gaussian_mixture(
         num_samples=2,
         num_components=8,
         dimension=2,
         component_std=0.1,
-        random_seed=None,
+        random_seed=0,
     )
 
-    assert dataset.config.metadata["random_seed"] is None
+    assert dataset.config.metadata["random_seed"] == 0
     assert dataset.data.shape == (2, 2)
     assert jnp.isfinite(dataset.data).all()
 

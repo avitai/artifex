@@ -180,6 +180,7 @@ class TestOptimizerFactoryIntegrationWithTrainer:
             model=model,
             training_config=training_config,
             optimizer=create_optimizer(model, optimizer_config),
+            rng=jax.random.key(0),
             loss_fn=loss_fn,
         )
 

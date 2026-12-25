@@ -456,7 +456,7 @@ from artifex.generative_models.modalities.tabular.datasets import (
     compute_feature_statistics,
 )
 
-data = generate_synthetic_tabular_data(config, num_samples=1000)
+data = generate_synthetic_tabular_data(config, num_samples=1000, key=jax.random.key(0))
 stats = compute_feature_statistics(data, config, num_samples=1000)
 # stats["age"]["mean"], stats["category"]["frequencies"], etc.
 ```
@@ -484,6 +484,7 @@ data = generate_synthetic_timeseries(
     pattern_type="sinusoidal",
     noise_level=0.1,
     trend_strength=0.5,
+    key=jax.random.key(0),
 )
 print(data["timeseries"].shape)  # (200, 100, 3)
 

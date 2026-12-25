@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import jax
 import jax.numpy as jnp
 import pytest
 from flax import nnx
@@ -54,11 +55,13 @@ def test_generic_trainer_requires_explicit_loss_fn() -> None:
         Trainer(
             model=model,
             training_config=_training_config(),
+            rng=jax.random.key(0),
         )
 
     trainer = Trainer(
         model=model,
         training_config=_training_config(),
+        rng=jax.random.key(0),
         loss_fn=_explicit_loss_fn,
     )
     assert trainer.loss_fn is _explicit_loss_fn
@@ -81,6 +84,7 @@ def test_generic_trainer_passes_dynamic_step_to_loss_fn() -> None:
     trainer = Trainer(
         model=model,
         training_config=_training_config(),
+        rng=jax.random.key(0),
         loss_fn=loss_fn,
     )
 

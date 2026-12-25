@@ -27,7 +27,8 @@ def measure_inference_latency(
     num_runs: int = 100,
     warmup_runs: int = 10,
     batch_size: int = 1,
-    rngs: nnx.Rngs | None = None,
+    *,
+    rngs: nnx.Rngs,
     inputs: jax.Array | None = None,
 ) -> tuple[float, float]:
     """Measure the inference latency of a model.
@@ -50,12 +51,10 @@ def measure_inference_latency(
     if method not in ["sample", "predict"]:
         raise ValueError(f"Unknown method: {method}")
 
-    resolved_rngs = rngs if rngs is not None else nnx.Rngs(sample=jax.random.PRNGKey(0))
-
     if method == "sample":
 
         def infer() -> Any:
-            return model.sample(batch_size=batch_size, rngs=resolved_rngs)
+            return model.sample(batch_size=batch_size, rngs=rngs)
 
     else:
         if inputs is None:
@@ -63,7 +62,7 @@ def measure_inference_latency(
         prediction_inputs = jnp.asarray(inputs)
 
         def infer() -> Any:
-            return model.predict(prediction_inputs, rngs=resolved_rngs)
+            return model.predict(prediction_inputs, rngs=rngs)
 
     timing = time_calls(infer, warmup=warmup_runs, iterations=num_runs)
     return float(np.mean(timing.samples_sec)), float(np.std(timing.samples_sec))
@@ -93,7 +92,8 @@ class LatencyBenchmark(Benchmark):
         batch_size: int = 1,
         num_runs: int = 100,
         warmup_runs: int = 10,
-        random_seed: int | None = None,
+        *,
+        random_seed: int,
     ) -> None:
         """Initialize the latency benchmark.
 
@@ -148,10 +148,7 @@ class LatencyBenchmark(Benchmark):
             inputs = jnp.stack(input_items)
 
         # Prepare random key for sampling
-        if self.random_seed is not None:
-            key = jax.random.PRNGKey(self.random_seed)
-        else:
-            key = jax.random.PRNGKey(0)
+        key = jax.random.key(self.random_seed)
 
         # Create rngs object for NNX models
         rngs = nnx.Rngs(sample=key)

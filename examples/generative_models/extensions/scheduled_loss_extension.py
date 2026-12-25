@@ -128,7 +128,7 @@ def build_trainer(checkpoint_dir: Path) -> Trainer:
     training_config = TrainingConfig(
         name="phase_in", optimizer=optimizer_config, checkpoint_dir=checkpoint_dir
     )
-    return Trainer(model, training_config, loss_fn=vae.create_loss_fn())
+    return Trainer(model, training_config, rng=jax.random.key(0), loss_fn=vae.create_loss_fn())
 
 
 # %% [markdown]

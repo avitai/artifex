@@ -280,6 +280,7 @@ shared_trainer = Trainer(
         name="circle",
         optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-3),
     ),
+    rng=jax.random.key(0),
     loss_fn=trainer.create_loss_fn(),
     callbacks=CallbackList([EarlyStoppingCallback(EarlyStoppingConfig(monitor="loss", patience=5))]),
 )

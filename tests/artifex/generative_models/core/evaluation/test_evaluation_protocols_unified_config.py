@@ -152,10 +152,10 @@ class MockEvaluationSuite(BaseEvaluationSuite):
             class TempConfig(BaseModalityConfig):
                 name: str = config.name
 
-            super().__init__(TempConfig(), rngs=rngs)
+            super().__init__(TempConfig())
             self.eval_config = config
         else:
-            super().__init__(config, rngs=rngs)
+            super().__init__(config)
             self.eval_config = None
 
     def evaluate_batch(

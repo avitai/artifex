@@ -95,6 +95,7 @@ def _trainer(
             checkpoint_dir=tmp_path,
             optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-3),
         ),
+        rng=jax.random.key(0),
         loss_fn=loss_fn,
         callbacks=CallbackList([callback]),
     )
@@ -144,6 +145,7 @@ def test_a_callback_extension_is_refused_outside_the_callback_list() -> None:
                 name="callbacks",
                 optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-3),
             ),
+            rng=jax.random.key(0),
             loss_fn=lambda *_: (jnp.zeros(()), {}),
             extensions={"report": callback},
         )

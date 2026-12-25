@@ -34,7 +34,7 @@ class MultiModalEvaluationSuite:
         alignment_method: str = "cosine",
         alignment_dim: int = 256,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
     ):
         """Initialize multi-modal evaluation suite.
 
@@ -55,10 +55,7 @@ class MultiModalEvaluationSuite:
         self.metrics = metrics
 
         # Initialize alignment projectors for each modality
-        if rngs is not None:
-            self._init_alignment_projectors(rngs)
-        else:
-            self.alignment_projectors: dict[str, nnx.Module] = {}
+        self._init_alignment_projectors(rngs)
 
         # Initialize modality-specific evaluators
         self._init_modality_evaluators(rngs)
@@ -105,7 +102,7 @@ class MultiModalEvaluationSuite:
         self.alignment_projectors = projectors
         self.projection_key = stream_key(rngs, "params")
 
-    def _init_modality_evaluators(self, rngs: nnx.Rngs | None):
+    def _init_modality_evaluators(self, rngs: nnx.Rngs):
         """Initialize evaluators for individual modalities.
 
         Args:
@@ -117,16 +114,14 @@ class MultiModalEvaluationSuite:
         # Create evaluators with appropriate configs
         for modality in self.modalities:
             if modality == "image":
-                evaluators[modality] = ImageEvaluationSuite(
-                    ImageModalityConfig(), rngs=rngs or nnx.Rngs()
-                )
+                evaluators[modality] = ImageEvaluationSuite(ImageModalityConfig(), rngs=rngs)
             elif modality == "text":
                 config = ModalityConfig(
                     name="text_modality",
                     modality_name="text",
                     metadata={"text_params": create_default_text_params(max_length=128)},
                 )
-                evaluators[modality] = TextEvaluationSuite(config=config, rngs=rngs or nnx.Rngs())
+                evaluators[modality] = TextEvaluationSuite(config=config)
             elif modality == "audio":
                 evaluators[modality] = AudioEvaluationSuite(AudioModalityConfig())
 

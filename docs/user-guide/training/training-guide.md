@@ -61,7 +61,7 @@ training_config = TrainingConfig(
 
 model = create_model(config=model_config, rngs=nnx.Rngs(0))
 loss_fn = VAETrainer(VAETrainingConfig(kl_annealing="none")).create_loss_fn(loss_type="mse")
-trainer = Trainer(model=model, training_config=training_config, loss_fn=loss_fn)
+trainer = Trainer(model=model, training_config=training_config, rng=jax.random.key(0), loss_fn=loss_fn)
 
 before = trainer.evaluate(val_data, batch_size=64)
 after = trainer.train(train_data=train_data, num_epochs=5, batch_size=64, val_data=val_data)
@@ -97,6 +97,7 @@ def train_loader(batch_size):
 trainer = Trainer(
     model=create_model(config=model_config, rngs=nnx.Rngs(0)),
     training_config=training_config,
+    rng=jax.random.key(0),
     loss_fn=loss_fn,
     train_data_loader=train_loader,
 )
@@ -119,7 +120,7 @@ def dequantized_loss(model, batch, rng, step):
     return loss_fn(model, {**batch, "image": batch["image"] + noise}, loss_key, step)
 
 
-trainer = Trainer(model=model, training_config=training_config, loss_fn=dequantized_loss)
+trainer = Trainer(model=model, training_config=training_config, rng=jax.random.key(0), loss_fn=dequantized_loss)
 metrics = trainer.train(train_data=train_data, num_epochs=1, batch_size=64)
 ```
 
@@ -141,7 +142,7 @@ def weighted_loss(model, batch, rng, step):
     return reconstruction + weight * kl, {"reconstruction": reconstruction, "kl": kl}
 
 
-trainer = Trainer(model=model, training_config=training_config, loss_fn=weighted_loss)
+trainer = Trainer(model=model, training_config=training_config, rng=jax.random.key(0), loss_fn=weighted_loss)
 metrics = trainer.train(train_data=train_data, num_epochs=1, batch_size=64)
 print({name: round(float(metrics[name]), 2) for name in ("reconstruction", "kl")})
 ```
@@ -172,7 +173,7 @@ def multi_task_loss(model, batch, rng, step):
     return total, losses
 
 
-trainer = Trainer(model=model, training_config=training_config, loss_fn=multi_task_loss)
+trainer = Trainer(model=model, training_config=training_config, rng=jax.random.key(0), loss_fn=multi_task_loss)
 metrics = trainer.train(train_data=train_data, num_epochs=1, batch_size=64)
 ```
 
@@ -192,7 +193,7 @@ scheduled_config = TrainingConfig(
         name="warmup_cosine", scheduler_type="cosine", warmup_steps=20, min_lr_ratio=0.1
     ),
 )
-trainer = Trainer(model=model, training_config=scheduled_config, loss_fn=loss_fn)
+trainer = Trainer(model=model, training_config=scheduled_config, rng=jax.random.key(0), loss_fn=loss_fn)
 trainer.train(train_data=train_data, num_epochs=5, batch_size=64)
 
 print("steps in the schedule:", trainer.schedule_horizon)
@@ -218,6 +219,7 @@ trainer = Trainer(
     model=model,
     training_config=training_config,
     optimizer=optax.adam(warmup_hold_decay),
+    rng=jax.random.key(0),
     loss_fn=loss_fn,
 )
 metrics = trainer.train(train_data=train_data, num_epochs=5, batch_size=64)
@@ -236,7 +238,7 @@ clipped_config = TrainingConfig(
         name="clipped_adam", optimizer_type="adam", learning_rate=1e-3, gradient_clip_norm=1.0
     ),
 )
-trainer = Trainer(model=model, training_config=clipped_config, loss_fn=loss_fn)
+trainer = Trainer(model=model, training_config=clipped_config, rng=jax.random.key(0), loss_fn=loss_fn)
 metrics = trainer.train(train_data=train_data, num_epochs=1, batch_size=64)
 ```
 
@@ -247,6 +249,7 @@ trainer = Trainer(
     model=model,
     training_config=training_config,
     optimizer=optax.MultiSteps(optax.adam(1e-3), every_k_schedule=4).gradient_transformation(),
+    rng=jax.random.key(0),
     loss_fn=loss_fn,
 )
 # Batches of 16 and one update for every four of them: an effective batch size of 64
@@ -286,6 +289,7 @@ best_model = ModelCheckpoint(
 trainer = Trainer(
     model=model,
     training_config=training_config,
+    rng=jax.random.key(0),
     loss_fn=loss_fn,
     callbacks=CallbackList([early_stopping, best_model]),
 )
@@ -311,6 +315,7 @@ from artifex.generative_models.utils.logging import ConsoleLogger
 trainer = Trainer(
     model=model,
     training_config=training_config,
+    rng=jax.random.key(0),
     loss_fn=loss_fn,
     callbacks=CallbackList(
         [LoggerCallback(ConsoleLogger(name="training"), LoggerCallbackConfig(log_every_n_steps=8))]
@@ -347,6 +352,7 @@ def build_trainer():
     return Trainer(
         model=create_model(config=model_config, rngs=nnx.Rngs(0)),
         training_config=checkpointed_config,
+        rng=jax.random.key(0),
         loss_fn=loss_fn,
         workdir=str(run_dir),
     )
@@ -395,6 +401,7 @@ stages = [
 trainer = Trainer(
     model=create_model(config=model_config, rngs=nnx.Rngs(0)),
     training_config=training_config,
+    rng=jax.random.key(0),
     loss_fn=loss_fn,
 )
 for stage_data, num_epochs in stages:

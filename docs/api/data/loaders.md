@@ -455,7 +455,7 @@ def create_audio_dataset(
     dataset_type: str = "synthetic",
     config: AudioModalityConfig | None = None,
     *,
-    rngs: nnx.Rngs | None = None,
+    rngs: nnx.Rngs,
     **kwargs: Any,
 ) -> MemorySource:
     """Create an audio dataset as a MemorySource.
@@ -875,7 +875,7 @@ def create_synthetic_timeseries_dataset(
     pattern_type: str = "sinusoidal",
     noise_level: float = 0.1,
     *,
-    rngs: nnx.Rngs | None = None,
+    rngs: nnx.Rngs,
     **kwargs: Any,
 ) -> MemorySource:
     """Create a synthetic timeseries dataset as a MemorySource.
@@ -903,7 +903,7 @@ def create_simple_timeseries_dataset(
     sequence_length: int = 50,
     num_samples: int = 100,
     *,
-    rngs: nnx.Rngs | None = None,
+    rngs: nnx.Rngs,
     **kwargs: Any,
 ) -> MemorySource:
     """Create a simple timeseries dataset for testing.

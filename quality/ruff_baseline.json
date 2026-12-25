@@ -102,7 +102,7 @@
       "PLR0913": 1
     },
     "src/artifex/benchmarks/performance/optimization.py": {
-      "C901": 2,
+      "C901": 1,
       "PLR0402": 1,
       "PLR0912": 1,
       "PLR0913": 2,

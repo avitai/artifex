@@ -423,7 +423,9 @@ class TestSyntheticTabularDataset:
 
     def test_pure_generation(self, simple_config):
         """Test pure data generation function."""
-        data = generate_synthetic_tabular_data(simple_config, num_samples=100)
+        data = generate_synthetic_tabular_data(
+            simple_config, num_samples=100, key=jax.random.key(0)
+        )
         assert set(data.keys()) == {"age", "income", "category", "education", "is_member"}
         for arr in data.values():
             assert arr.shape[0] == 100
@@ -453,7 +455,9 @@ class TestSyntheticTabularDataset:
 
     def test_dataset_feature_statistics(self, simple_config):
         """Test feature statistics computation."""
-        data = generate_synthetic_tabular_data(simple_config, num_samples=1000)
+        data = generate_synthetic_tabular_data(
+            simple_config, num_samples=1000, key=jax.random.key(0)
+        )
         stats = compute_feature_statistics(data, simple_config, num_samples=1000)
 
         # Check numerical feature stats
