@@ -352,7 +352,7 @@
       "ARG002": 3,
       "C901": 1,
       "PLR0915": 1,
-      "RET504": 8,
+      "RET504": 6,
       "RET505": 2
     },
     "src/artifex/generative_models/extensions/protein/mixin.py": {
@@ -710,7 +710,7 @@
       "ARG002": 9
     },
     "src/artifex/generative_models/models/flow/glow.py": {
-      "ANN202": 3,
+      "ANN202": 1,
       "ANN204": 5,
       "ARG002": 4
     },

@@ -3,9 +3,10 @@
 The baseline records, per file and rule, how many findings ruff reported when the
 rule set was adopted. Ruff itself ignores those pairs through the per-file-ignores
 table this script renders into ``pyproject.toml``; this script measures the tree
-with that table cleared and fails when a pair grew, when a pair has no findings
-left and still sits in the baseline, or when the rendered table drifted from the
-baseline. Files without an entry are ruff's own responsibility.
+with that table cleared and fails when any recorded pair's measured count differs
+from its baseline (either grew or shrank below the recorded ceiling), or when the
+rendered table drifted from the baseline. Files without an entry are ruff's own
+responsibility.
 """
 
 from __future__ import annotations
@@ -121,8 +122,8 @@ def _compare_to_baseline(root: Path, current: Entries, baseline: Entries) -> int
             found = current.get(path, {}).get(rule, 0)
             if found > allowed:
                 grown.append(f"- {path} {rule} {allowed} -> {found}")
-            elif found == 0:
-                stale.append(f"- {path} {rule}")
+            elif found < allowed or found == 0:
+                stale.append(f"- {path} {rule} {allowed} -> {found}")
 
     expected_table = {path: sorted(rules) for path, rules in baseline.items()}
     table_drifted = _pyproject_table(root / "pyproject.toml") != expected_table
@@ -133,12 +134,15 @@ def _compare_to_baseline(root: Path, current: Entries, baseline: Entries) -> int
             _write_stdout("\nBaselined pairs that gained findings:")
             _write_stdout("\n".join(grown))
         if stale:
-            _write_stdout("\nBaseline pairs now stale, no findings left (run --write-baseline):")
+            _write_stdout(
+                "\nBaseline pairs with stale ceilings above measured counts "
+                "(run python scripts/check_ruff_baseline.py --write-baseline):"
+            )
             _write_stdout("\n".join(stale))
         if table_drifted:
             _write_stdout(
                 "\nThe per-file-ignores table in pyproject.toml does not match the baseline"
-                " (run --write-baseline)."
+                " (run python scripts/check_ruff_baseline.py --write-baseline)."
             )
         return 1
 
