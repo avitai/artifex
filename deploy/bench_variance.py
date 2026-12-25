@@ -16,8 +16,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import functools
-import statistics
-import time
+import gc
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -27,6 +26,7 @@ import jax.lax as lax
 import jax.numpy as jnp
 import numpy as np
 import optax
+from calibrax.profiling import compare_calls
 from flax import nnx
 from substrax.testing.accuracy import mixed_condition_number, unit_roundoff
 
@@ -355,23 +355,37 @@ def _build_workload(
     raise ValueError(f"Unknown workload: {name}")
 
 
+def _make_step_closure(compiled: Any, state_box: list[Any], batch: Any) -> Callable[[], jax.Array]:
+    """Wrap a state-donating compiled step into a zero-argument callable returning scalar loss."""
+
+    def run() -> jax.Array:
+        state_box[0], loss = compiled(state_box[0], batch)
+        return loss
+
+    return run
+
+
 def benchmark_workload(
     name: str,
     batch_size: int,
     modes: tuple[str, ...],
     *,
     warmup_steps: int = 2,
-    n_rounds: int = 10,
+    n_rounds: int = 8,
     steps_per_round: int = 5,
 ) -> None:
-    """Measure step time, compiled temp memory, and HLO divergence across variance arms."""
+    """Compare variance arms with counterbalanced ABBA pairing via ``compare_calls``."""
     print(f"\n=== WORKLOAD: {name} (batch={batch_size}, float32, {jax.devices()[0]}) ===")
     build_fn, loss_fn, batch = _build_workload(name, batch_size)
     sample_model = build_fn()
     print(f"Norm layers: {_count_norms(sample_model)}")
     del sample_model
+    gc.collect()
 
+    compiled_arms: dict[str, Any] = {}
+    temp_gibs: dict[str, float] = {}
     hlo_texts: dict[str, str] = {}
+
     for mode in modes:
         with _patch_flax_stats(mode):
             model = build_fn()
@@ -385,37 +399,50 @@ def benchmark_workload(
                 return nnx.state((m, opt)), loss
 
             compiled = jax.jit(pure_step, donate_argnums=(0,)).lower(state, batch).compile()
-            temp_gib = compiled.memory_analysis().temp_size_in_bytes / (1024**3)
+            compiled_arms[mode] = compiled
+            temp_gibs[mode] = compiled.memory_analysis().temp_size_in_bytes / (1024**3)
             hlo_texts[mode] = compiled.as_text()
+            del state, graphdef, optimizer, model
+    gc.collect()
 
-            for _ in range(warmup_steps):
-                state, loss = compiled(state, batch)
-                loss.block_until_ready()
+    base_mode = "two_pass"
+    base_hlo = hlo_texts[base_mode]
+    print(f"  {base_mode:22s}: compiled_temp={temp_gibs[base_mode]:.2f} GiB (paired baseline)")
 
-            round_means: list[float] = []
-            for _ in range(n_rounds):
-                t0 = time.perf_counter()
-                for _ in range(steps_per_round):
-                    state, loss = compiled(state, batch)
-                loss.block_until_ready()
-                round_means.append((time.perf_counter() - t0) * 1000.0 / steps_per_round)
-
-            round_means.sort()
-            med = statistics.median(round_means)
-            q1 = round_means[n_rounds // 4]
-            q3 = round_means[(3 * n_rounds) // 4]
-            sps = batch_size / (med / 1000.0)
-            print(
-                f"  {mode:22s}: median={med:7.2f} ms/step [{q1:7.2f}, {q3:7.2f}] | "
-                f"{sps:7.1f} samples/s | compiled_temp={temp_gib:.2f} GiB | "
-                f"last_loss={float(loss):.6f}"
-            )
-            del compiled, state, graphdef, optimizer, model
-
-    base_hlo = hlo_texts["two_pass"]
     for mode in modes:
-        if mode != "two_pass":
-            print(f"  HLO differs from two_pass ({mode}): {hlo_texts[mode] != base_hlo}")
+        if mode == base_mode:
+            continue
+        pair_model = build_fn()
+        pair_opt = nnx.Optimizer(pair_model, optax.adamw(1e-4), wrt=nnx.Param)
+        _, pair_state = nnx.split((pair_model, pair_opt))
+        del pair_opt, pair_model
+        gc.collect()
+
+        state_box = [pair_state]
+        del pair_state
+        base_fn = _make_step_closure(compiled_arms[base_mode], state_box, batch)
+        cand_fn = _make_step_closure(compiled_arms[mode], state_box, batch)
+        comparison = compare_calls(
+            base_fn,
+            cand_fn,
+            rounds=n_rounds,
+            calls_per_arm=steps_per_round,
+            warmup=warmup_steps,
+        )
+        base_ms = comparison.baseline_median_sec * 1000.0
+        cand_ms = comparison.candidate_median_sec * 1000.0
+        diff_ms = comparison.median_difference_sec * 1000.0
+        print(
+            f"  {mode:22s} vs {base_mode}: "
+            f"base={base_ms:7.2f} ms | cand={cand_ms:7.2f} ms | "
+            f"diff={diff_ms:+7.2f} ms | speedup={comparison.speedup_ratio:.4f}x | "
+            f"p={comparison.p_value:.4f} | compiled_temp={temp_gibs[mode]:.2f} GiB | "
+            f"hlo_differs={hlo_texts[mode] != base_hlo}"
+        )
+        del base_fn, cand_fn, state_box
+        gc.collect()
+    del compiled_arms, batch
+    gc.collect()
 
 
 def main() -> None:
@@ -427,7 +454,7 @@ def main() -> None:
         default=["DiT-B/2", "UNet", "ResNet-50"],
         choices=["DiT-B/2", "UNet", "ResNet-50"],
     )
-    parser.add_argument("--rounds", type=int, default=10)
+    parser.add_argument("--rounds", type=int, default=8)
     parser.add_argument("--steps-per-round", type=int, default=5)
     parser.add_argument("--accuracy-only", action="store_true")
     args = parser.parse_args()
