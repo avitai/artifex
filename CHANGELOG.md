@@ -7,16 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- `artifex.generative_models.core.distributions.discrete`: added an optional non-trainable
-  boolean `mask: jax.Array | None = None` parameter (normalized via `substrax.math.as_bool_mask`
-  and checked to broadcast to `logits.shape` without expanding batch dimensions) to `Categorical`
-  and `OneHotCategorical`. Applies `jnp.where(mask, logits, jnp.finfo(logits.dtype).min)` at use
-  time so trainable `logits` stay finite while masked classes receive exact zero probability and
-  zero gradient, all-false masks remain finite across `float32`, `bfloat16`, and `float16`,
-  `Categorical.log_prob` returns `-inf` for masked classes, and `Categorical.kl_divergence`
-  returns `+inf` when `other` masks a class active in `self` (#161).
+## [0.1.28] - 2026-12-25
 
 ### Breaking
 
@@ -30,10 +21,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `2048` (dataclass default) and `512` (`mesh.yaml`) to `642`, changing the deformation
   head output size `num_vertices * 3` and invalidating existing `MeshModel` checkpoints
   (#145).
-- `artifex.generative_models.core.configuration.validation`: `validate_positive_int` and
-  `validate_non_negative_int` now reject `bool` and non-`int` values (such as `float` or
-  `numpy.integer`, e.g. `2.5` or `np.int64(3)`) with `TypeError` across all configuration
-  and model call sites (#145).
 - `artifex.generative_models`: removed stored `self.rngs` attributes from `GenerativeModel`,
   all model families (`VAE`, `ConditionalVAE`, `VQVAE`, `DiffusionModel`, `DDPMModel`, `DDIMModel`,
   `DiTModel`, `LDMModel`, `ScoreDiffusionModel`, `StableDiffusionModel`,
@@ -76,7 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   property (`jax.nn.sigmoid` / `jax.nn.softmax`), refused boundary or non-finite probabilities
   (outside `(0, 1)` for `Bernoulli`, not strictly positive and finite for `Categorical` and
   `MixtureOfGaussians` weights) and non-finite `logits` both eagerly and under `nnx.jit` via
-  `substrax.control_flow.errors.error_if` (since `+-inf` logits produce `NaN` under weight
+  `substrax.control_flow.error_if` (since `+-inf` logits produce `NaN` under weight
   decay such as `optax.adamw` and on Bernoulli entropy/KL gradients), and fixed batched
   `Categorical.mode` to take `argmax` along `axis=-1` (#144).
 - `artifex.generative_models.models.flow.glow`: initialized `ActNormLayer` parameters eagerly at
@@ -99,8 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `_IntervalConstraint.loss_fn` (`BoxConstraintExtension` / `FlatBottomConstraintExtension` with
   `mask_key`).
 - `artifex.generative_models.core.configuration.validation`: deleted local
-  `validate_positive_int` and `validate_non_negative_int` and migrated all 24 configuration,
-  modality, backbone, energy, and callback call sites onto
+  `validate_positive_int` and `validate_non_negative_int`, added `normalize_fields`, and migrated
+  all 24 configuration, modality, backbone, energy, and callback call sites onto
   `substrax.validation.{validate_positive_int,validate_non_negative_int}`, storing the returned
   Python `int` at every site. Callers now accept PEP 357 `__index__` integers (such as
   `numpy.integer` and concrete scalar integer JAX arrays) normalized to plain `int`, reject
@@ -120,11 +107,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `artifex.generative_models.core.distributions.discrete`: added an optional non-trainable
+  boolean `mask: jax.Array | None = None` parameter (normalized via `substrax.math.as_bool_mask`
+  and checked to broadcast to `logits.shape` without expanding batch dimensions) to `Categorical`
+  and `OneHotCategorical`. Applies `jnp.where(mask, logits, jnp.finfo(logits.dtype).min)` at use
+  time so trainable `logits` stay finite while masked classes receive exact zero probability and
+  zero gradient, all-false masks remain finite across `float32`, `bfloat16`, and `float16`,
+  `Categorical.log_prob` returns `-inf` for masked classes (matching `probs` via effective support
+  on all-false rows), and `Categorical.kl_divergence` returns `+inf` when `other` masks a class
+  active in `self` (#161).
 - `tests/artifex/generative_models/models/flow/test_coupling_gradients.py`: added `float64`
   first- and second-order `jax.test_util.check_grads` (`modes=("fwd", "rev")`) and transform
   (`jit`, `vmap`, `jacfwd`, `jacrev`, `nnx.jit`, `slogdet`) verification across `CouplingLayer`,
   `ConditionalCouplingLayer`, and `SplineCouplingLayer` for both checkerboard and channel-wise
-  masks.
+  masks (#158).
 
 ### Changed
 
@@ -137,7 +133,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `docs/user-guide/models`: moved the six-model KL weight and posterior collapse study from
   `vae-guide.md` to a standalone runnable companion page `vae-kl-regularization.md`, keeping all
   14-epoch training runs and outputs intact while bringing each page's fresh-interpreter runtime
-  comfortably inside the 60 s CI child-process budget.
+  comfortably inside the 60 s CI child-process budget (#146).
 - `artifex.generative_models.training.trainers.vae_trainer`: store `VAETrainer` scalar schedule
   hyperparameters (`beta`, `kl_warmup_steps`, `cyclical_period`) as plain `jax.Array` attributes
   so multi-run sweeps across `beta` or annealing durations lower to identical XLA HLO and hit
@@ -148,12 +144,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `artifex.generative_models`: replaced hardcoded `-1e9` and `-1e30` mask floors with
-  `jnp.finfo(dtype).min` in `core.layers.causal` (`create_attention_mask`, `apply_causal_mask`),
-  `extensions.nlp.embeddings.TextEmbeddings` (max pooling via `jnp.where`), and
-  `training.trainers.flow_trainer.FlowTrainer` (Sinkhorn OT categorical logits), preventing
-  `-inf` overflow and `NaN` gradients in `float16`; fixed `CLIPTextEncoder` to pass a boolean
-  keep-mask to `TransformerEncoder` (`nnx.MultiHeadAttention` applies `jnp.finfo(dtype).min`
-  internally) instead of an inverted additive `-1e9` bias.
+  `jnp.finfo(dtype).min` in `extensions.nlp.embeddings.TextEmbeddings` (max pooling via
+  `jnp.where`) and `training.trainers.flow_trainer.FlowTrainer` (Sinkhorn OT categorical logits),
+  preventing `-inf` overflow and `NaN` gradients in `float16`; fixed `CLIPTextEncoder` to pass a
+  boolean keep-mask to `TransformerEncoder` (`nnx.MultiHeadAttention` applies
+  `jnp.finfo(dtype).min` internally) instead of an inverted additive `-1e9` bias (#162).
 - `artifex.generative_models.core.layers.flash_attention`: zero masked bias entries before invoking the cuDNN FlashAttention kernel so `NaN` or `inf` values at masked key positions cannot poison outputs or gradients (#151).
 - `artifex.generative_models.core.sampling.effective_sample_size`: cast input chains via `substrax.math.working_float_dtype(..., min_dtype=jnp.float64)` before BlackJAX RFFT evaluation so `bfloat16`/`float16` chains and strict `x64` runs succeed cleanly, and mark any parameter containing non-finite draws (`NaN` or `±inf`) as `NaN` rather than `0.0` (#152).
 - `artifex.generative_models.extensions.base.constraints.PotentialGuidanceExtension.clip`: switched from `safe_norm` to `substrax.math.scaled_norm` so gradients with norms above `1.8e19` in `float32` scale cleanly instead of overflowing to `inf` and zeroing out (#153).
