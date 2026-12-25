@@ -9,7 +9,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from flax import nnx
-from substrax.control_flow.errors import error_if
+from substrax.control_flow import error_if
 
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.training.rl.flow_rollout import (

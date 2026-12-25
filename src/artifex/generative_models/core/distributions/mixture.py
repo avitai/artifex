@@ -8,7 +8,7 @@ import distrax
 import jax
 import jax.numpy as jnp
 from flax import nnx
-from substrax.control_flow.errors import error_if
+from substrax.control_flow import error_if
 from substrax.rng import SAMPLE_STREAM, stream_key
 
 from .base import Distribution

@@ -31,7 +31,7 @@ import jax.numpy as jnp
 import numpy as np
 from calibrax.metrics.functional import sinkhorn_plan
 from flax import nnx
-from substrax.control_flow.errors import error_if
+from substrax.control_flow import error_if
 from substrax.math import safe_divide
 
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
@@ -153,7 +153,7 @@ class FlowTrainingConfig:
             - ``"fallback"`` (default): pure-JAX fallback to unbiased independent
               pairing with ``ot_converged=False`` in metrics (compatible with
               ``shard_map``, multi-device SPMD, ``jax.export``, and TPU).
-            - ``"error"``: raise at runtime via :func:`substrax.control_flow.errors.error_if`.
+            - ``"error"``: raise at runtime via :func:`substrax.control_flow.error_if`.
     """
 
     time_sampling: Literal["uniform", "logit_normal", "u_shaped"] = "uniform"
@@ -344,7 +344,7 @@ class FlowTrainer:
         rows on identity indices (Tong et al., 2024; Pooladian et al., 2023). If Sinkhorn
         does not converge, ``sinkhorn_on_nonconvergence='fallback'`` (the default) falls
         back purely on-device to unbiased independent pairing (``x0``), while
-        ``'error'`` raises via :func:`substrax.control_flow.errors.error_if`.
+        ``'error'`` raises via :func:`substrax.control_flow.error_if`.
 
         Args:
             x0: Source Gaussian draws of shape ``(batch, ...)``.

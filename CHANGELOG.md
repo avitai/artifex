@@ -89,6 +89,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated sibling dependency pins to `substrax>=0.1.54,<0.1.55` (including
   `substrax[notebooks,testing]`), `calibrax>=0.1.40,<0.1.41`, and `datarax>=0.1.28,<0.1.29`.
+- `artifex.generative_models`: switched all five `error_if` imports (`core.distributions.discrete`,
+  `core.distributions.mixture`, `training.rl.adapters`, `training.rl.flow_rollout`,
+  `training.trainers.flow_trainer`) and docs from private `substrax.control_flow.errors.error_if`
+  to public `substrax.control_flow.error_if`.
 - `docs/user-guide/models`: moved the six-model KL weight and posterior collapse study from
   `vae-guide.md` to a standalone runnable companion page `vae-kl-regularization.md`, keeping all
   14-epoch training runs and outputs intact while bringing each page's fresh-interpreter runtime
