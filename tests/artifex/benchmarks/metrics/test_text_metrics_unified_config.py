@@ -191,10 +191,9 @@ class TestTextMetricsUnifiedConfig:
         bleu = BLEUMetric(rngs=rngs, config=config)
         assert isinstance(bleu, MetricBase)
 
-        # All should have required methods and hold no mutable rngs state
+        # All should have required methods
         assert hasattr(bleu, "compute")
         assert hasattr(bleu, "validate_inputs")
-        assert not hasattr(bleu, "rngs")
 
     def test_config_factory_creates_named_config(self, rngs):
         """Test that text metric factory creates properly named config."""

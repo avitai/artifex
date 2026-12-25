@@ -11,11 +11,9 @@ import jax.numpy as jnp
 from flax import nnx
 from substrax.rng import stream_key
 
+from artifex.benchmarks.datasets.base import BATCH_STREAM
 from artifex.benchmarks.runtime_guards import demo_mode_from_mapping, require_demo_mode
 from artifex.generative_models.core.configuration import DataConfig
-
-
-_BATCH_STREAM = "batch"
 
 
 class SyntheticProteinDataset:
@@ -25,7 +23,7 @@ class SyntheticProteinDataset:
     coordinates for testing. Structurally conforms to DatasetProtocol.
     """
 
-    rng_collection: str = _BATCH_STREAM
+    rng_collection: str = BATCH_STREAM
 
     def __init__(
         self,
