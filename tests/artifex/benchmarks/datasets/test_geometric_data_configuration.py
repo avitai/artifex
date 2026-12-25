@@ -80,7 +80,7 @@ class TestShapeNetDatasetWithDataConfig:
         )
 
         # The dataset should create synthetic data
-        batch = dataset.get_batch()
+        batch = dataset.get_batch(rngs=rngs)
 
         # Check batch structure
         assert "point_clouds" in batch
@@ -115,7 +115,7 @@ class TestShapeNetDatasetWithDataConfig:
         )
 
         # Get batch should use train split by default
-        batch = dataset.get_batch()
+        batch = dataset.get_batch(rngs=rngs)
         assert batch is not None
         assert "point_clouds" in batch
 

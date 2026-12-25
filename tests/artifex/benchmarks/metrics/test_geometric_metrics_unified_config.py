@@ -138,10 +138,10 @@ class TestGeometricMetricsUnifiedConfig:
         pc_metric = PointCloudMetrics(rngs=rngs, config=config)
         assert isinstance(pc_metric, MetricBase)
 
-        # All should have required methods
+        # All should have required methods and hold no mutable rngs state
         assert hasattr(pc_metric, "compute")
         assert hasattr(pc_metric, "validate_inputs")
-        assert hasattr(pc_metric, "rngs")
+        assert not hasattr(pc_metric, "rngs")
 
     def test_validation_inputs_for_geometric_metrics(self, rngs, test_point_clouds):
         """Test input validation for geometric metrics."""

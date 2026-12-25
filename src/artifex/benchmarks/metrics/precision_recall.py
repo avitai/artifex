@@ -159,11 +159,11 @@ class PrecisionRecallMetric(MetricBase):
         params = _init_metric_from_config(
             self,
             config=config,
-            rngs=rngs,
             metric_key="precision_recall",
             modality="general",
             higher_is_better=True,
         )
+        del rngs
         extractor = params.get("feature_extractor")
         if extractor is not None and not callable(extractor):
             raise TypeError("feature_extractor must be callable")

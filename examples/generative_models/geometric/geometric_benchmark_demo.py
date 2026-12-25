@@ -324,7 +324,7 @@ class GeometricDemoTrainer:
         def dataloader():
             while True:
                 batch = self.dataset.get_batch(
-                    batch_size=self.training_config.batch_size, split=split
+                    batch_size=self.training_config.batch_size, split=split, rngs=self.rngs
                 )
                 yield batch
 
@@ -692,7 +692,7 @@ class GeometricDemoTrainer:
             ax.set_zlabel("Z")
 
         # Show real samples for comparison
-        real_batch = self.dataset.get_batch(batch_size=4, split="train")
+        real_batch = self.dataset.get_batch(batch_size=4, split="train", rngs=self.rngs)
         real_samples = np.array(real_batch["point_clouds"])
 
         for i in range(4):
@@ -739,7 +739,7 @@ class GeometricDemoTrainer:
 
         # Get real test samples
         print("   📊 Evaluating against test set...")
-        test_batch = self.dataset.get_batch(batch_size=n_eval_samples, split="test")
+        test_batch = self.dataset.get_batch(batch_size=n_eval_samples, split="test", rngs=self.rngs)
         real_samples = test_batch["point_clouds"]
 
         # Compute complete metrics
@@ -1114,7 +1114,7 @@ def main():
     )
 
     # Compare with our trained model
-    benchmark_results = benchmark.run_evaluation()
+    benchmark_results = benchmark.run_evaluation(rngs=rngs)
 
     print("📊 Benchmark Comparison:")
     print("   Our Model:")

@@ -311,7 +311,7 @@ def test_multi_beta_vae_benchmark(mock_dataset, mock_model, rngs):
     )
 
     # Run benchmark
-    result = benchmark.run(mock_model)
+    result = benchmark.run(mock_model, rngs=rngs)
 
     # Check result structure
     assert result.name == "multi_beta_vae_controllable_generation"
@@ -346,7 +346,7 @@ def test_multi_beta_vae_benchmark_suite(mock_dataset, mock_model, rngs, caplog):
 
     # Run all benchmarks
     with caplog.at_level("INFO"):
-        results = benchmark_suite.run_all(mock_model)
+        results = benchmark_suite.run_all(mock_model, rngs=rngs)
 
     # Check results
     assert len(results) == 1
@@ -373,7 +373,7 @@ def test_multi_beta_vae_benchmark_suite(mock_dataset, mock_model, rngs, caplog):
 def test_the_benchmark_evaluates_the_whole_dataset_by_default(mock_dataset, mock_model, rngs):
     """Without ``num_samples`` every sample is evaluated."""
     benchmark = MultiBetaVAEBenchmark(mock_dataset, batch_size=8, demo_mode=True, rngs=rngs)
-    result = benchmark.run(mock_model)
+    result = benchmark.run(mock_model, rngs=rngs)
     assert result.metadata["num_samples"] == result.metadata["dataset_size"] == len(mock_dataset)
 
 

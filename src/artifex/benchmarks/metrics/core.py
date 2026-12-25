@@ -8,8 +8,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import flax.nnx as nnx
-
 from artifex.generative_models.core.configuration import EvaluationConfig
 from artifex.generative_models.core.protocols.metrics import MetricBase
 
@@ -24,7 +22,6 @@ def _init_metric_from_config(
     metric: MetricBase,
     *,
     config: EvaluationConfig,
-    rngs: nnx.Rngs,
     metric_key: str | None,
     modality: str,
     higher_is_better: bool,
@@ -37,7 +34,6 @@ def _init_metric_from_config(
         metric,
         name=config.name if name is None else name,
         batch_size=config.eval_batch_size,
-        rngs=rngs,
         modality=scoped_params.get("modality", modality),
         higher_is_better=scoped_params.get("higher_is_better", higher_is_better),
     )

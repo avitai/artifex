@@ -27,11 +27,11 @@ class SpectralMetric(MetricBase):
         spectral_params = _init_metric_from_config(
             self,
             config=config,
-            rngs=rngs,
             metric_key="spectral",
             modality="audio",
             higher_is_better=False,
         )
+        del rngs
 
         # Spectral parameters from config
         self.n_fft = spectral_params.get("n_fft", 1024)
@@ -83,7 +83,6 @@ class MelCepstralMetric(MetricBase):
         mcd_params = _init_metric_from_config(
             self,
             config=config,
-            rngs=rngs,
             metric_key="mcd",
             modality="audio",
             higher_is_better=False,

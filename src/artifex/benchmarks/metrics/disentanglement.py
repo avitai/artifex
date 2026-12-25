@@ -65,11 +65,11 @@ class MutualInformationGapMetric(MetricBase):
         _init_metric_from_config(
             self,
             config=config,
-            rngs=rngs,
             metric_key="mig",
             modality="disentanglement",
             higher_is_better=True,
         )
+        del rngs
         self.metric_name = "mig_score"
 
     def compute(self, real_data: jax.Array, generated_data: jax.Array) -> dict[str, float]:
@@ -198,11 +198,11 @@ class SeparationMetric(MetricBase):
         _init_metric_from_config(
             self,
             config=config,
-            rngs=rngs,
             metric_key="sap",
             modality="disentanglement",
             higher_is_better=True,
         )
+        del rngs
         self.metric_name = "sap_score"
 
     def compute(self, real_data: jax.Array, generated_data: jax.Array) -> dict[str, float]:
@@ -297,11 +297,11 @@ class DisentanglementMetric(MetricBase):
         dci_params = _init_metric_from_config(
             self,
             config=config,
-            rngs=rngs,
             metric_key="dci",
             modality="disentanglement",
             higher_is_better=True,
         )
+        del rngs
         self.weights = dci_params.get(
             "weights", {"disentanglement": 0.4, "completeness": 0.4, "informativeness": 0.2}
         )

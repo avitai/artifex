@@ -42,11 +42,11 @@ class BLEUMetric(MetricBase):
         bleu_params = _init_metric_from_config(
             self,
             config=config,
-            rngs=rngs,
             metric_key="bleu",
             modality="text",
             higher_is_better=True,
         )
+        del rngs
 
         # BLEU parameters from config
         self.max_n = bleu_params.get("max_n", 4)
@@ -134,11 +134,11 @@ class ROUGEMetric(MetricBase):
         rouge_params = _init_metric_from_config(
             self,
             config=config,
-            rngs=rngs,
             metric_key="rouge",
             modality="text",
             higher_is_better=True,
         )
+        del rngs
 
         # ROUGE parameters from config
         self.rouge_types = rouge_params.get("rouge_types", ["rouge1", "rouge2", "rougeL"])
@@ -269,11 +269,11 @@ class PerplexityMetric(MetricBase):
         params = _init_metric_from_config(
             self,
             config=config,
-            rngs=rngs,
             metric_key="perplexity",
             modality="text",
             higher_is_better=False,
         )
+        del rngs
         self.use_mock = bool(params.get("use_mock", False))
         self.demo_mode = demo_mode_from_mapping(params)
         self.model: LogProbabilityModel | None = None
@@ -358,11 +358,11 @@ class DiversityMetric(MetricBase):
         diversity_params = _init_metric_from_config(
             self,
             config=config,
-            rngs=rngs,
             metric_key="diversity",
             modality="text",
             higher_is_better=True,
         )
+        del rngs
 
         # Diversity parameters from config
         self.n_gram_sizes = diversity_params.get("n_gram_sizes", [1, 2, 3])

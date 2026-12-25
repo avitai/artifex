@@ -18,6 +18,7 @@ from calibrax.metrics.functional.generative import (
     inception_score_per_split,
 )
 from calibrax.metrics.functional.image import ssim as calibrax_ssim
+from substrax.rng import stream_key
 
 from artifex.benchmarks.metrics.core import _init_metric_from_config, MetricBase
 from artifex.benchmarks.runtime_guards import demo_mode_from_mapping, require_demo_mode
@@ -131,13 +132,6 @@ def inception_score_from_backbone(
     return float(jnp.mean(_inception_scores(generated, classifier=classifier, splits=splits)))
 
 
-def _resolved_metric_rngs(rngs: nnx.Rngs | None) -> nnx.Rngs:
-    """Provide a deterministic fallback RNG container for retained mock paths."""
-    if rngs is not None:
-        return rngs
-    return nnx.Rngs(params=jax.random.PRNGKey(0))
-
-
 class FIDMetric(MetricBase):
     """Fréchet Inception Distance (FID) metric for image quality evaluation.
 
@@ -163,7 +157,6 @@ class FIDMetric(MetricBase):
         self.fid_params = _init_metric_from_config(
             self,
             config=config,
-            rngs=rngs,
             metric_key="fid",
             modality="image",
             higher_is_better=False,
@@ -181,12 +174,12 @@ class FIDMetric(MetricBase):
                 ),
             )
 
-        self._initialize_feature_extractor()
+        self._initialize_feature_extractor(rngs=rngs)
 
-    def _initialize_feature_extractor(self) -> None:
+    def _initialize_feature_extractor(self, *, rngs: nnx.Rngs) -> None:
         """Initialize the configured feature extractor."""
         if self.mock_inception:
-            mock_model = MockInceptionModel(rngs=_resolved_metric_rngs(self.rngs))
+            mock_model = MockInceptionModel(rngs=rngs)
             self.feature_extractor = mock_model.extract_features
             logger.info("Using retained mock Inception model in explicit demo mode")
             return
@@ -249,18 +242,17 @@ class MockInceptionModel:
             rngs: NNX Rngs for stochastic operations
         """
         self.feature_dim = feature_dim
-        self.rngs = rngs
         # One key for the life of the model: the same images map to the same features.
         self.key = self._draw_key(rngs)
 
     @staticmethod
     def _draw_key(rngs: nnx.Rngs) -> jax.Array:
-        """Take one key from the inception stream, else params, else a fixed seed."""
-        if hasattr(rngs, "inception"):
+        """Take one key from the inception stream, else params or default."""
+        if not isinstance(rngs, nnx.Rngs):
+            raise TypeError(f"MockInceptionModel requires nnx.Rngs, got {type(rngs).__name__}")
+        if "inception" in rngs:
             return rngs.inception()
-        if hasattr(rngs, "params"):
-            return rngs.params()
-        return jax.random.key(42)
+        return stream_key(rngs, "params")
 
     def extract_features(self, images: jax.Array) -> jax.Array:
         """Extract mock features from images.
@@ -314,11 +306,11 @@ class LPIPSMetric(MetricBase):
         self.lpips_params = _init_metric_from_config(
             self,
             config=config,
-            rngs=rngs,
             metric_key="lpips",
             modality="image",
             higher_is_better=False,
         )
+        del rngs
         self.mock_implementation = self.lpips_params.get("mock_implementation", False)
         self.demo_mode = demo_mode_from_mapping(self.lpips_params)
 
@@ -434,11 +426,11 @@ class SSIMMetric(MetricBase):
         ssim_params = _init_metric_from_config(
             self,
             config=config,
-            rngs=rngs,
             metric_key="ssim",
             modality="image",
             higher_is_better=True,
         )
+        del rngs
         self.K1 = ssim_params.get("K1", 0.01)
         self.K2 = ssim_params.get("K2", 0.03)
         self.window_size = ssim_params.get("window_size", 11)
@@ -518,7 +510,6 @@ class ISMetric(MetricBase):
         is_params = _init_metric_from_config(
             self,
             config=config,
-            rngs=rngs,
             metric_key="inception_score",
             modality="image",
             higher_is_better=True,
@@ -538,12 +529,12 @@ class ISMetric(MetricBase):
                 ),
             )
 
-        self._initialize_classifier(is_params)
+        self._initialize_classifier(is_params, rngs=rngs)
 
-    def _initialize_classifier(self, is_params: dict[str, object]) -> None:
+    def _initialize_classifier(self, is_params: dict[str, object], *, rngs: nnx.Rngs) -> None:
         """Initialize the configured classifier."""
         if self.mock_inception:
-            mock_model = MockInceptionModel(rngs=_resolved_metric_rngs(self.rngs))
+            mock_model = MockInceptionModel(rngs=rngs)
             self.classifier = mock_model.predict
             logger.info("Using retained mock Inception classifier in explicit demo mode")
             return

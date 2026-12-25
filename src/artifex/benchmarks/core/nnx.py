@@ -24,8 +24,7 @@ class BenchmarkBase(nnx.Module, ABC):
         if not isinstance(config, EvaluationConfig):
             raise TypeError(f"config must be EvaluationConfig, got {type(config).__name__}")
         self.config = config
-        self.rngs = rngs
-        self._setup_benchmark_components()
+        self._setup_benchmark_components(rngs=rngs)
 
     def setup(self) -> None:
         """Set up benchmark resources before execution."""
@@ -34,7 +33,7 @@ class BenchmarkBase(nnx.Module, ABC):
         """Release benchmark resources after execution."""
 
     @abstractmethod
-    def _setup_benchmark_components(self) -> None:
+    def _setup_benchmark_components(self, *, rngs: nnx.Rngs) -> None:
         """Set up benchmark-specific components."""
 
     @abstractmethod

@@ -90,9 +90,6 @@ src/artifex/benchmarks/suites/geometric_suite.py
     DOC105: Method `PointCloudGenerationBenchmark.__init__`: Argument names match, but type hints in these args do not match: rngs
     DOC501: Method `PointCloudGenerationBenchmark.run_evaluation` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `PointCloudGenerationBenchmark.run_evaluation` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC107: Method `GeometricBenchmarkSuite.__init__`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC104: Method `GeometricBenchmarkSuite.__init__`: Arguments are the same in the docstring and the function signature, but are in a different order.
-    DOC105: Method `GeometricBenchmarkSuite.__init__`: Argument names match, but type hints in these args do not match: rngs
 --------------------
 src/artifex/benchmarks/suites/multi_beta_vae_suite.py
     DOC501: Method `MultiBetaVAEBenchmark.run` has raise statements, but the docstring does not have a "Raises" section

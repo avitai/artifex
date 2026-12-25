@@ -123,7 +123,6 @@ class ShapeNetDataset:
 
         self.config = config
         self.data_path = Path(data_path)
-        self.rngs = rngs
         self.demo_mode = demo_mode_from_mapping(config.metadata)
         self.num_points = config.metadata.get("num_points", 2048)
         self.synsets = config.metadata.get("synsets", ["02691156", "02958343", "03001627"])
@@ -238,13 +237,18 @@ class ShapeNetDataset:
         raise IndexError(f"Index {idx} out of range for dataset of size {offset}")
 
     def get_batch(
-        self, batch_size: int | None = None, split: str | None = None
+        self,
+        batch_size: int | None = None,
+        split: str | None = None,
+        *,
+        rngs: nnx.Rngs,
     ) -> dict[str, jax.Array]:
         """Draw a batch from a split, with replacement.
 
         Args:
             batch_size: Number of samples (default: the configured batch size).
             split: The split (default: the configured split).
+            rngs: Call-time random streams; ``batch`` draws the indices.
 
         Returns:
             The point clouds and their labels.
@@ -262,7 +266,7 @@ class ShapeNetDataset:
         if size == 0:
             raise ValueError(f"No data available for split '{split}'")
 
-        indices = jax.random.randint(stream_key(self.rngs, "batch"), (batch_size,), 0, size)
+        indices = jax.random.randint(stream_key(rngs, "batch"), (batch_size,), 0, size)
         return {name: self.data[split][name][indices] for name in ("point_clouds", "labels")}
 
     def get_dataset_info(self) -> dict[str, Any]:

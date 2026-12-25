@@ -14,6 +14,7 @@ import flax.nnx as nnx
 import jax
 import jax.numpy as jnp
 import numpy as np
+from substrax.rng import stream_key
 
 from artifex.benchmarks.metrics.core import _init_metric_from_config, MetricBase
 from artifex.benchmarks.metrics.image import FIDMetric
@@ -106,7 +107,6 @@ class StyleMixingMetric(MetricBase):
         _init_metric_from_config(
             self,
             config=config,
-            rngs=rngs,
             metric_key="style_mixing",
             modality="image",
             higher_is_better=True,
@@ -124,13 +124,19 @@ class StyleMixingMetric(MetricBase):
 
         Returns:
             Dictionary with style_mixing_quality
+
+        Raises:
+            TypeError: If ``generator`` is provided without an ``nnx.Rngs`` ``rngs`` kwarg.
         """
         generator = kwargs.get("generator")
-        rngs = kwargs.get("rngs", self.rngs)
         num_samples = kwargs.get("num_samples", 100)
 
         if generator is None:
             return {"style_mixing_quality": 0.0}
+
+        rngs = kwargs.get("rngs")
+        if not isinstance(rngs, nnx.Rngs):
+            raise TypeError("StyleMixingMetric.compute requires an explicit nnx.Rngs 'rngs' kwarg")
 
         return self.compute_style_mixing_quality(generator, num_samples=num_samples, rngs=rngs)
 
@@ -211,7 +217,6 @@ class FewShotAdaptationMetric(MetricBase):
         _init_metric_from_config(
             self,
             config=config,
-            rngs=rngs,
             metric_key="few_shot",
             modality="image",
             higher_is_better=True,
@@ -364,7 +369,6 @@ class EquivarianceMetric(MetricBase):
         _init_metric_from_config(
             self,
             config=config,
-            rngs=rngs,
             metric_key="equivariance",
             modality="image",
             higher_is_better=True,
@@ -382,12 +386,18 @@ class EquivarianceMetric(MetricBase):
 
         Returns:
             Dictionary with equivariance metrics
+
+        Raises:
+            TypeError: If ``generator`` is provided without an ``nnx.Rngs`` ``rngs`` kwarg.
         """
         generator = kwargs.get("generator")
-        rngs = kwargs.get("rngs", self.rngs)
 
         if generator is None:
             return {"overall_equivariance": 0.0}
+
+        rngs = kwargs.get("rngs")
+        if not isinstance(rngs, nnx.Rngs):
+            raise TypeError("EquivarianceMetric.compute requires an explicit nnx.Rngs 'rngs' kwarg")
 
         return self.evaluate_equivariance(generator, rngs=rngs)
 
@@ -426,7 +436,7 @@ class EquivarianceMetric(MetricBase):
         )
 
         rotation_angle = jnp.pi / 12
-        rotated_images = self._apply_rotation(base_images, rotation_angle)
+        rotated_images = self._apply_rotation(base_images, rotation_angle, rngs=rngs)
 
         rotation_consistency = jnp.clip(
             1.0 - jnp.mean(self._lpips.compute_distance(base_images, rotated_images)),
@@ -456,10 +466,10 @@ class EquivarianceMetric(MetricBase):
 
         return translated
 
-    def _apply_rotation(self, images: jnp.ndarray, angle: float) -> jnp.ndarray:
+    def _apply_rotation(self, images: jnp.ndarray, angle: float, *, rngs: nnx.Rngs) -> jnp.ndarray:
         """Apply rotation to images (mock implementation)."""
         noise_factor = 0.05 * abs(angle)
-        noise = noise_factor * jax.random.normal(jax.random.key(42), images.shape)
+        noise = noise_factor * jax.random.normal(stream_key(rngs, "sample"), images.shape)
 
         return jnp.clip(images + noise, -1.0, 1.0)
 
@@ -480,7 +490,6 @@ class StyleGANMetrics(MetricBase):
         _init_metric_from_config(
             self,
             config=config,
-            rngs=rngs,
             metric_key=None,
             modality="image",
             higher_is_better=True,
@@ -507,9 +516,12 @@ class StyleGANMetrics(MetricBase):
 
         Returns:
             Dictionary of all computed metrics
+
+        Raises:
+            TypeError: If ``generator`` is provided without an ``nnx.Rngs`` ``rngs`` kwarg.
         """
         generator = kwargs.get("generator")
-        rngs = kwargs.get("rngs", self.rngs)
+        rngs = kwargs.get("rngs")
         metrics: dict[str, float] = {}
 
         # FID via InceptionV3Feature
@@ -520,6 +532,11 @@ class StyleGANMetrics(MetricBase):
         metrics["fid"] = float(jnp.sum((real_mean - fake_mean) ** 2))
 
         if generator is not None:
+            if not isinstance(rngs, nnx.Rngs):
+                raise TypeError(
+                    "StyleGANMetrics.compute requires an explicit nnx.Rngs 'rngs' kwarg "
+                    "when generator is provided"
+                )
             style_metrics = self.style_mixing_metric.compute_style_mixing_quality(
                 generator, rngs=rngs
             )

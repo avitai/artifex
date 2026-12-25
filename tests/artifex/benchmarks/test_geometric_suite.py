@@ -136,7 +136,7 @@ class TestShapeNetDataset:
         )
 
         batch_size = 8
-        batch = dataset.get_batch(batch_size, split="train")
+        batch = dataset.get_batch(batch_size, split="train", rngs=rngs)
 
         assert "point_clouds" in batch
         assert "labels" in batch
@@ -204,7 +204,7 @@ class TestPointCloudMetrics:
         metrics = PointCloudMetrics(rngs=rngs, config=eval_config)
 
         assert metrics.metric_name == "point_cloud_metrics"
-        assert hasattr(metrics, "rngs")
+        assert not hasattr(metrics, "rngs")
 
     def test_1nn_accuracy_computation(self, rngs, sample_point_clouds):
         """Test 1-NN accuracy computation."""
@@ -436,7 +436,7 @@ class TestPointCloudGenerationBenchmark:
             rngs=rngs,
         )
 
-        training_results = benchmark.run_training()
+        training_results = benchmark.run_training(rngs=rngs)
 
         assert "final_loss" in training_results
         assert "avg_epoch_time_hours" in training_results
@@ -453,7 +453,7 @@ class TestPointCloudGenerationBenchmark:
             rngs=rngs,
         )
 
-        evaluation_results = benchmark.run_evaluation()
+        evaluation_results = benchmark.run_evaluation(rngs=rngs)
 
         # Should contain all the metrics computed
         expected_metrics = [
@@ -561,7 +561,7 @@ class TestGeometricBenchmarkSuite:
             }
         }
 
-        suite = GeometricBenchmarkSuite(config=config, rngs=rngs)
+        suite = GeometricBenchmarkSuite(config=config)
 
         assert hasattr(suite, "benchmarks")
         assert "point_cloud_generation" in suite.benchmarks
@@ -633,9 +633,9 @@ class TestGeometricBenchmarkSuite:
             }
         }
 
-        suite = GeometricBenchmarkSuite(config=config, rngs=rngs)
+        suite = GeometricBenchmarkSuite(config=config)
 
-        results = suite.run_all_benchmarks()
+        results = suite.run_all_benchmarks(rngs=rngs)
 
         assert "point_cloud_generation" in results
         benchmark_result = results["point_cloud_generation"]
@@ -687,7 +687,7 @@ class TestGeometricBenchmarkSuite:
         )
 
         config = {"point_cloud_generation": {"eval_config": eval_config}}
-        suite = GeometricBenchmarkSuite(config=config, rngs=rngs)
+        suite = GeometricBenchmarkSuite(config=config)
 
         summary = suite.get_suite_summary(mock_results)
 

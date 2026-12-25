@@ -88,8 +88,9 @@ class _MinimalBenchmark(Benchmark):
 class _MinimalBenchmarkBase(BenchmarkBase):
     """Minimal concrete BenchmarkBase for testing."""
 
-    def _setup_benchmark_components(self) -> None:
+    def _setup_benchmark_components(self, *, rngs: nnx.Rngs) -> None:
         """No-op setup."""
+        del rngs
 
     def run_training(self) -> dict[str, float]:
         """No-op training."""

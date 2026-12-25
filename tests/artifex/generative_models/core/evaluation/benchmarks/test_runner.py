@@ -54,9 +54,9 @@ class MockBenchmark(BenchmarkBase):
         """Override __new__ to bypass registry lookup."""
         return object.__new__(cls)
 
-    def _setup_benchmark_components(self):
+    def _setup_benchmark_components(self, *, rngs: nnx.Rngs) -> None:
         """Setup benchmark-specific components."""
-        self.model = MockGenerativeModel(rngs=self.rngs)
+        self.model = MockGenerativeModel(rngs=rngs)
         self.performance_tracker = PerformanceTracker(config=self.config)
 
     def run_training(self) -> dict[str, float]:
@@ -69,7 +69,7 @@ class MockBenchmark(BenchmarkBase):
         # Mock evaluation
         x = jnp.ones((10, 5))
         _ = self.model(x)  # Run model but don't use output
-        samples = self.model.generate(n_samples=5, rngs=self.rngs)
+        samples = self.model.generate(n_samples=5, rngs=nnx.Rngs(42))
 
         return {"accuracy": 0.96, "latency_ms": 95.0, "samples_shape": samples.shape[0]}
 
@@ -86,7 +86,7 @@ class TestBenchmarkBase:
         benchmark = MockBenchmark(config=sample_config, rngs=rngs)
 
         assert benchmark.config == sample_config
-        assert benchmark.rngs is not None
+        assert not hasattr(benchmark, "rngs")
         assert hasattr(benchmark, "model")
         assert hasattr(benchmark, "performance_tracker")
 

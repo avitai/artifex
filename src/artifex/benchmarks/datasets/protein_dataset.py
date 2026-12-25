@@ -9,6 +9,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.rng import stream_key
 
 from artifex.benchmarks.runtime_guards import demo_mode_from_mapping, require_demo_mode
 from artifex.generative_models.core.configuration import DataConfig
@@ -46,7 +47,7 @@ class SyntheticProteinDataset:
 
         self.config = config
         self.data_path = data_path
-        self.rngs = rngs
+        del rngs
 
         # Extract protein-specific parameters from config metadata
         self.num_samples = int(config.metadata.get("num_samples", 100))
@@ -255,11 +256,17 @@ class SyntheticProteinDataset:
             "aatype": self.aatype[idx],
         }
 
-    def get_batch(self, batch_size: int | None = None) -> dict[str, jax.Array]:
+    def get_batch(
+        self,
+        batch_size: int | None = None,
+        *,
+        rngs: nnx.Rngs,
+    ) -> dict[str, jax.Array]:
         """Get a batch of protein structures.
 
         Args:
             batch_size: Batch size (uses config default if None)
+            rngs: Call-time random number generators
 
         Returns:
             Batch dictionary containing coordinates, flat_coordinates, and aatype
@@ -268,7 +275,7 @@ class SyntheticProteinDataset:
 
         # Simple random sampling
         indices = jax.random.choice(
-            self.rngs.default(), self.num_samples, (batch_size,), replace=False
+            stream_key(rngs, "batch"), self.num_samples, (batch_size,), replace=False
         )
 
         return {
