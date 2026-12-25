@@ -7,6 +7,9 @@ import jax.numpy as jnp
 from calibrax.core import SingletonRegistry
 
 
+BATCH_STREAM = "batch"
+
+
 class DatasetRegistry(SingletonRegistry[Any]):
     """Calibrax-backed singleton registry for benchmark datasets.
 

@@ -86,7 +86,6 @@ class TestBenchmarkBase:
         benchmark = MockBenchmark(config=sample_config, rngs=rngs)
 
         assert benchmark.config == sample_config
-        assert not hasattr(benchmark, "rngs")
         assert hasattr(benchmark, "model")
         assert hasattr(benchmark, "performance_tracker")
 

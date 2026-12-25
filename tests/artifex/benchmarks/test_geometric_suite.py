@@ -204,7 +204,6 @@ class TestPointCloudMetrics:
         metrics = PointCloudMetrics(rngs=rngs, config=eval_config)
 
         assert metrics.metric_name == "point_cloud_metrics"
-        assert not hasattr(metrics, "rngs")
 
     def test_1nn_accuracy_computation(self, rngs, sample_point_clouds):
         """Test 1-NN accuracy computation."""

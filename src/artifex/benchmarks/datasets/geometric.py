@@ -10,6 +10,7 @@ import numpy as np
 from flax import nnx
 from substrax.rng import stream_key
 
+from artifex.benchmarks.datasets.base import BATCH_STREAM
 from artifex.benchmarks.datasets.modelnet import download_modelnet40
 from artifex.benchmarks.datasets.shapes import read_shapes, sample_points, Shape, synthetic_shapes
 from artifex.benchmarks.runtime_guards import demo_mode_from_mapping, require_demo_mode
@@ -79,7 +80,6 @@ SHAPENET_SYNSETS = {
 # Fraction of the shapes in each split.
 SHAPENET_SPLITS = {"train": 0.8, "val": 0.1, "test": 0.1}
 _DATA_STREAM = "data"
-_BATCH_STREAM = "batch"
 
 
 class ShapeNetDataset:
@@ -94,7 +94,7 @@ class ShapeNetDataset:
     """
 
     data_rng_collection: str = _DATA_STREAM
-    rng_collection: str = _BATCH_STREAM
+    rng_collection: str = BATCH_STREAM
 
     def __init__(self, data_path: str | Path, config: DataConfig, *, rngs: nnx.Rngs) -> None:
         """Load the shapes and sample their points.
