@@ -14,11 +14,12 @@ Hierarchy:
 
 import dataclasses
 
+from substrax.validation import validate_positive_int
+
 from .base_network import BaseNetworkConfig
 from .validation import (
     validate_activation,
     validate_positive_float,
-    validate_positive_int,
     validate_positive_tuple,
 )
 
@@ -57,7 +58,7 @@ class GeneratorConfig(BaseNetworkConfig):
         super(GeneratorConfig, self).__post_init__()
 
         # Validate latent_dim
-        validate_positive_int(self.latent_dim, "latent_dim")
+        object.__setattr__(self, "latent_dim", validate_positive_int(self.latent_dim, "latent_dim"))
 
         # Validate output_shape
         if not self.output_shape:
@@ -145,7 +146,7 @@ class EncoderConfig(BaseNetworkConfig):
         validate_positive_tuple(self.input_shape, "input_shape")
 
         # Validate latent_dim
-        validate_positive_int(self.latent_dim, "latent_dim")
+        object.__setattr__(self, "latent_dim", validate_positive_int(self.latent_dim, "latent_dim"))
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -180,7 +181,7 @@ class DecoderConfig(BaseNetworkConfig):
         super(DecoderConfig, self).__post_init__()
 
         # Validate decoder-specific fields
-        validate_positive_int(self.latent_dim, "latent_dim")
+        object.__setattr__(self, "latent_dim", validate_positive_int(self.latent_dim, "latent_dim"))
 
         if len(self.output_shape) == 0:
             raise ValueError("output_shape is required and cannot be empty")
@@ -326,7 +327,7 @@ class ConvDiscriminatorConfig(DiscriminatorConfig):
             )
 
         # Validate output_dim
-        validate_positive_int(self.output_dim, "output_dim")
+        object.__setattr__(self, "output_dim", validate_positive_int(self.output_dim, "output_dim"))
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -347,8 +348,12 @@ class ConditionalParams:
 
     def __post_init__(self) -> None:
         """Validate conditional parameters."""
-        validate_positive_int(self.num_classes, "num_classes")
-        validate_positive_int(self.embedding_dim, "embedding_dim")
+        object.__setattr__(
+            self, "num_classes", validate_positive_int(self.num_classes, "num_classes")
+        )
+        object.__setattr__(
+            self, "embedding_dim", validate_positive_int(self.embedding_dim, "embedding_dim")
+        )
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -546,7 +551,11 @@ class CycleGANGeneratorConfig(GeneratorConfig):
         validate_positive_tuple(self.input_shape, "input_shape")
 
         # Validate n_residual_blocks
-        validate_positive_int(self.n_residual_blocks, "n_residual_blocks")
+        object.__setattr__(
+            self,
+            "n_residual_blocks",
+            validate_positive_int(self.n_residual_blocks, "n_residual_blocks"),
+        )
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -595,10 +604,12 @@ class PatchGANDiscriminatorConfig(DiscriminatorConfig):
         super(PatchGANDiscriminatorConfig, self).__post_init__()
 
         # Validate num_filters
-        validate_positive_int(self.num_filters, "num_filters")
+        object.__setattr__(
+            self, "num_filters", validate_positive_int(self.num_filters, "num_filters")
+        )
 
         # Validate num_layers
-        validate_positive_int(self.num_layers, "num_layers")
+        object.__setattr__(self, "num_layers", validate_positive_int(self.num_layers, "num_layers"))
 
         # Validate kernel_size
         if not isinstance(self.kernel_size, tuple) or len(self.kernel_size) != 2:
@@ -659,7 +670,11 @@ class MultiScalePatchGANConfig:
             )
 
         # Validate num_discriminators
-        validate_positive_int(self.num_discriminators, "num_discriminators")
+        object.__setattr__(
+            self,
+            "num_discriminators",
+            validate_positive_int(self.num_discriminators, "num_discriminators"),
+        )
 
         # Validate num_layers_per_disc if provided
         if self.num_layers_per_disc is not None:
@@ -680,7 +695,9 @@ class MultiScalePatchGANConfig:
             )
 
         # Validate minimum_size
-        validate_positive_int(self.minimum_size, "minimum_size")
+        object.__setattr__(
+            self, "minimum_size", validate_positive_int(self.minimum_size, "minimum_size")
+        )
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -721,20 +738,26 @@ class StyleGAN3GeneratorConfig(GeneratorConfig):
         super(StyleGAN3GeneratorConfig, self).__post_init__()
 
         # Validate style_dim
-        validate_positive_int(self.style_dim, "style_dim")
+        object.__setattr__(self, "style_dim", validate_positive_int(self.style_dim, "style_dim"))
 
         # Validate mapping_layers
-        validate_positive_int(self.mapping_layers, "mapping_layers")
+        object.__setattr__(
+            self, "mapping_layers", validate_positive_int(self.mapping_layers, "mapping_layers")
+        )
 
         # Validate img_resolution (must be power of 2 and >= 4)
-        validate_positive_int(self.img_resolution, "img_resolution")
+        object.__setattr__(
+            self, "img_resolution", validate_positive_int(self.img_resolution, "img_resolution")
+        )
         if self.img_resolution < 4:
             raise ValueError("img_resolution must be at least 4")
         if (self.img_resolution & (self.img_resolution - 1)) != 0:
             raise ValueError("img_resolution must be a power of 2")
 
         # Validate img_channels
-        validate_positive_int(self.img_channels, "img_channels")
+        object.__setattr__(
+            self, "img_channels", validate_positive_int(self.img_channels, "img_channels")
+        )
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -774,17 +797,25 @@ class StyleGAN3DiscriminatorConfig(DiscriminatorConfig):
         super(StyleGAN3DiscriminatorConfig, self).__post_init__()
 
         # Validate img_resolution (must be power of 2 and >= 4)
-        validate_positive_int(self.img_resolution, "img_resolution")
+        object.__setattr__(
+            self, "img_resolution", validate_positive_int(self.img_resolution, "img_resolution")
+        )
         if self.img_resolution < 4:
             raise ValueError("img_resolution must be at least 4")
         if (self.img_resolution & (self.img_resolution - 1)) != 0:
             raise ValueError("img_resolution must be a power of 2")
 
         # Validate img_channels
-        validate_positive_int(self.img_channels, "img_channels")
+        object.__setattr__(
+            self, "img_channels", validate_positive_int(self.img_channels, "img_channels")
+        )
 
         # Validate base_channels
-        validate_positive_int(self.base_channels, "base_channels")
+        object.__setattr__(
+            self, "base_channels", validate_positive_int(self.base_channels, "base_channels")
+        )
 
         # Validate max_channels
-        validate_positive_int(self.max_channels, "max_channels")
+        object.__setattr__(
+            self, "max_channels", validate_positive_int(self.max_channels, "max_channels")
+        )

@@ -10,11 +10,12 @@ Energy-based models define an energy function E(x) and use MCMC sampling
 import dataclasses
 from typing import Literal
 
+from substrax.validation import validate_positive_int
+
 from .base_dataclass import BaseConfig
 from .base_network import BaseNetworkConfig
 from .validation import (
     validate_positive_float,
-    validate_positive_int,
     validate_probability,
 )
 
@@ -79,7 +80,7 @@ class MCMCConfig(BaseConfig):
         super(MCMCConfig, self).__post_init__()
 
         # Validate n_steps
-        validate_positive_int(self.n_steps, "n_steps")
+        object.__setattr__(self, "n_steps", validate_positive_int(self.n_steps, "n_steps"))
 
         # Validate step_size
         validate_positive_float(self.step_size, "step_size")
@@ -116,7 +117,7 @@ class SampleBufferConfig(BaseConfig):
         super(SampleBufferConfig, self).__post_init__()
 
         # Validate capacity
-        validate_positive_int(self.capacity, "capacity")
+        object.__setattr__(self, "capacity", validate_positive_int(self.capacity, "capacity"))
 
         # Validate reinit_prob
         validate_probability(self.reinit_prob, "reinit_prob")
@@ -153,7 +154,7 @@ class EBMConfig(BaseConfig):
         super(EBMConfig, self).__post_init__()
 
         # Validate input_dim
-        validate_positive_int(self.input_dim, "input_dim")
+        object.__setattr__(self, "input_dim", validate_positive_int(self.input_dim, "input_dim"))
 
         # Validate nested config types
         if not isinstance(self.energy_network, EnergyNetworkConfig):

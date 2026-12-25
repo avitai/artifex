@@ -4,46 +4,94 @@ Following TDD: These tests are written BEFORE implementation.
 They define the expected behavior of validation utilities.
 """
 
+import jax
+import jax.numpy as jnp
+import numpy as np
 import pytest
+from flax import nnx
 
+import artifex.generative_models.core.configuration.validation as validation_mod
+from artifex.generative_models.core.configuration.data_config import DataConfig
+from artifex.generative_models.core.configuration.optimizer_config import OptimizerConfig
+from artifex.generative_models.core.configuration.training_config import TrainingConfig
 from artifex.generative_models.core.configuration.validation import (
     validate_activation,
     validate_dropout_rate,
     validate_learning_rate,
     validate_positive_float,
-    validate_positive_int,
     validate_positive_tuple,
     validate_probability,
 )
+from artifex.generative_models.models.backbones.perceiver import PerceiverCrossAttentionConfig
+from artifex.generative_models.models.backbones.vit import PatchEmbedding
+from artifex.generative_models.models.energy.mcmc import SampleBuffer
 
 
-class TestValidatePositiveInt:
-    """Test validate_positive_int utility."""
+class TestSubstraxIntegerValidationAdoption:
+    """Integer validators are owned by substrax.validation with no artifex re-export."""
 
-    def test_valid_positive_int(self):
-        """Test that valid positive integers pass."""
-        # Should not raise
-        validate_positive_int(1, "test_field")
-        validate_positive_int(100, "test_field")
-        validate_positive_int(999999, "test_field")
+    def test_integer_validators_removed_from_artifex_validation_module(self) -> None:
+        """Local validate_positive_int and validate_non_negative_int are deleted."""
+        assert not hasattr(validation_mod, "validate_positive_int")
+        assert not hasattr(validation_mod, "validate_non_negative_int")
 
-    def test_zero_raises(self):
-        """Test that zero raises ValueError."""
-        with pytest.raises(ValueError, match="test_field must be positive"):
-            validate_positive_int(0, "test_field")
+    def test_configs_and_modules_normalize_pep357_integers_to_python_int(self) -> None:
+        """PEP 357 integer scalars are accepted and stored as plain Python int."""
+        opt_cfg = OptimizerConfig(name="opt", optimizer_type="adam", learning_rate=1e-3)
+        train_cfg = TrainingConfig(
+            name="t",
+            optimizer=opt_cfg,
+            batch_size=np.int64(16),  # type: ignore[arg-type]
+            num_epochs=jnp.int32(4),  # type: ignore[arg-type]
+        )
+        assert train_cfg.batch_size == 16
+        assert type(train_cfg.batch_size) is int
+        assert train_cfg.num_epochs == 4
+        assert type(train_cfg.num_epochs) is int
 
-    def test_negative_raises(self):
-        """Test that negative integers raise ValueError."""
-        with pytest.raises(ValueError, match="test_field must be positive"):
-            validate_positive_int(-1, "test_field")
+        data_cfg = DataConfig(
+            name="d",
+            dataset_name="mnist",
+            num_workers=np.int64(0),  # type: ignore[arg-type]
+            prefetch_factor=jnp.int32(2),  # type: ignore[arg-type]
+        )
+        assert data_cfg.num_workers == 0
+        assert type(data_cfg.num_workers) is int
+        assert data_cfg.prefetch_factor == 2
+        assert type(data_cfg.prefetch_factor) is int
 
-        with pytest.raises(ValueError, match="test_field must be positive"):
-            validate_positive_int(-100, "test_field")
+        perceiver_cfg = PerceiverCrossAttentionConfig(
+            query_dim=np.int64(8),  # type: ignore[arg-type]
+            context_dim=jnp.int32(16),  # type: ignore[arg-type]
+            num_heads=np.int64(2),  # type: ignore[arg-type]
+        )
+        assert type(perceiver_cfg.query_dim) is int
+        assert type(perceiver_cfg.context_dim) is int
+        assert type(perceiver_cfg.num_heads) is int
 
-    def test_custom_field_name_in_error(self):
-        """Test that field name appears in error message."""
-        with pytest.raises(ValueError, match="latent_dim must be positive"):
-            validate_positive_int(-10, "latent_dim")
+        buf = SampleBuffer(sample_shape=(4,), capacity=np.int64(8))  # type: ignore[arg-type]
+        assert buf.capacity == 8
+        assert type(buf.capacity) is int
+
+        patch = PatchEmbedding(
+            patch_size=(2, 2),
+            in_channels=np.int64(3),  # type: ignore[arg-type]
+            embed_dim=jnp.int32(8),  # type: ignore[arg-type]
+            rngs=nnx.Rngs(0),
+        )
+        assert type(patch.in_channels) is int
+        assert type(patch.embed_dim) is int
+
+        with pytest.raises(TypeError):
+            TrainingConfig(name="t", optimizer=opt_cfg, batch_size=True)
+        with pytest.raises(TypeError):
+            jax.jit(lambda b: TrainingConfig(name="t", optimizer=opt_cfg, batch_size=b))(
+                jnp.int32(8)
+            )
+        with pytest.raises(ValueError, match="positive integer >= 1"):
+            TrainingConfig(name="t", optimizer=opt_cfg, batch_size=0)
+        with pytest.raises(ValueError, match="non-negative integer >= 0"):
+            DataConfig(name="d", dataset_name="mnist", num_workers=-1)
 
 
 class TestValidatePositiveFloat:
@@ -213,7 +261,6 @@ class TestValidationUtilitiesIntegration:
     def test_all_validators_fail_fast(self):
         """Test that all validators raise immediately on invalid input."""
         validators_and_invalid_inputs = [
-            (validate_positive_int, (-1, "field")),
             (validate_positive_float, (-0.1, "field")),
             (validate_positive_tuple, ((), "field")),
             (validate_dropout_rate, (1.5,)),
@@ -229,7 +276,6 @@ class TestValidationUtilitiesIntegration:
     def test_validators_accept_valid_inputs(self):
         """Test that all validators accept valid inputs without raising."""
         # These should all pass without raising
-        validate_positive_int(10, "field")
         validate_positive_float(0.1, "field")
         validate_positive_tuple((1, 2, 3), "field")
         validate_dropout_rate(0.5)

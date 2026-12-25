@@ -10,10 +10,11 @@ Design:
 import dataclasses
 from pathlib import Path
 
+from substrax.validation import validate_positive_int
+
 from artifex.generative_models.core.configuration.base_dataclass import BaseConfig
 from artifex.generative_models.core.configuration.optimizer_config import OptimizerConfig
 from artifex.generative_models.core.configuration.scheduler_config import SchedulerConfig
-from artifex.generative_models.core.configuration.validation import validate_positive_int
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -63,13 +64,17 @@ class TrainingConfig(BaseConfig):
             )
 
         # Validate batch_size (must be positive)
-        validate_positive_int(self.batch_size, "batch_size")
+        object.__setattr__(self, "batch_size", validate_positive_int(self.batch_size, "batch_size"))
 
         # Validate num_epochs (must be positive)
-        validate_positive_int(self.num_epochs, "num_epochs")
+        object.__setattr__(self, "num_epochs", validate_positive_int(self.num_epochs, "num_epochs"))
 
         # Validate save_frequency (must be positive)
-        validate_positive_int(self.save_frequency, "save_frequency")
+        object.__setattr__(
+            self, "save_frequency", validate_positive_int(self.save_frequency, "save_frequency")
+        )
 
         # Validate max_checkpoints (must be positive)
-        validate_positive_int(self.max_checkpoints, "max_checkpoints")
+        object.__setattr__(
+            self, "max_checkpoints", validate_positive_int(self.max_checkpoints, "max_checkpoints")
+        )

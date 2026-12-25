@@ -11,14 +11,14 @@ and graphs.
 import dataclasses
 from typing import Literal
 
+from substrax.validation import validate_non_negative_int, validate_positive_int
+
 from .base_dataclass import BaseConfig
 from .base_network import BaseNetworkConfig
 from .extension_config import ProteinExtensionsConfig
 from .validation import (
     validate_dropout_rate,
     validate_non_negative_float,
-    validate_non_negative_int,
-    validate_positive_int,
 )
 
 
@@ -45,9 +45,9 @@ class PointCloudNetworkConfig(BaseNetworkConfig):
         """Validate point cloud network configuration."""
         super(PointCloudNetworkConfig, self).__post_init__()
 
-        validate_positive_int(self.embed_dim, "embed_dim")
-        validate_positive_int(self.num_heads, "num_heads")
-        validate_positive_int(self.num_layers, "num_layers")
+        object.__setattr__(self, "embed_dim", validate_positive_int(self.embed_dim, "embed_dim"))
+        object.__setattr__(self, "num_heads", validate_positive_int(self.num_heads, "num_heads"))
+        object.__setattr__(self, "num_layers", validate_positive_int(self.num_layers, "num_layers"))
 
         # Validate embed_dim is divisible by num_heads
         if self.embed_dim % self.num_heads != 0:
@@ -113,9 +113,13 @@ class PointCloudConfig(GeometricConfig):
                 f"network must be PointCloudNetworkConfig, got {type(self.network).__name__}"
             )
 
-        validate_positive_int(self.num_points, "num_points")
-        validate_positive_int(self.point_dim, "point_dim")
-        validate_positive_int(self.global_features_dim, "global_features_dim")
+        object.__setattr__(self, "num_points", validate_positive_int(self.num_points, "num_points"))
+        object.__setattr__(self, "point_dim", validate_positive_int(self.point_dim, "point_dim"))
+        object.__setattr__(
+            self,
+            "global_features_dim",
+            validate_positive_int(self.global_features_dim, "global_features_dim"),
+        )
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -138,10 +142,14 @@ class MeshNetworkConfig(BaseNetworkConfig):
         """Validate mesh network configuration."""
         super(MeshNetworkConfig, self).__post_init__()
 
-        validate_positive_int(self.embed_dim, "embed_dim")
-        validate_positive_int(self.num_heads, "num_heads")
-        validate_positive_int(self.num_layers, "num_layers")
-        validate_positive_int(self.edge_features_dim, "edge_features_dim")
+        object.__setattr__(self, "embed_dim", validate_positive_int(self.embed_dim, "embed_dim"))
+        object.__setattr__(self, "num_heads", validate_positive_int(self.num_heads, "num_heads"))
+        object.__setattr__(self, "num_layers", validate_positive_int(self.num_layers, "num_layers"))
+        object.__setattr__(
+            self,
+            "edge_features_dim",
+            validate_positive_int(self.edge_features_dim, "edge_features_dim"),
+        )
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -179,8 +187,12 @@ class MeshConfig(GeometricConfig):
         if not isinstance(self.network, MeshNetworkConfig):
             raise TypeError(f"network must be MeshNetworkConfig, got {type(self.network).__name__}")
 
-        validate_non_negative_int(self.subdivision_level, "subdivision_level")
-        validate_positive_int(self.vertex_dim, "vertex_dim")
+        object.__setattr__(
+            self,
+            "subdivision_level",
+            validate_non_negative_int(self.subdivision_level, "subdivision_level"),
+        )
+        object.__setattr__(self, "vertex_dim", validate_positive_int(self.vertex_dim, "vertex_dim"))
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -203,9 +215,13 @@ class VoxelNetworkConfig(BaseNetworkConfig):
         """Validate voxel network configuration."""
         super(VoxelNetworkConfig, self).__post_init__()
 
-        validate_positive_int(self.base_channels, "base_channels")
-        validate_positive_int(self.num_layers, "num_layers")
-        validate_positive_int(self.kernel_size, "kernel_size")
+        object.__setattr__(
+            self, "base_channels", validate_positive_int(self.base_channels, "base_channels")
+        )
+        object.__setattr__(self, "num_layers", validate_positive_int(self.num_layers, "num_layers"))
+        object.__setattr__(
+            self, "kernel_size", validate_positive_int(self.kernel_size, "kernel_size")
+        )
 
 
 # Valid loss types for voxel models
@@ -246,8 +262,8 @@ class VoxelConfig(GeometricConfig):
                 f"network must be VoxelNetworkConfig, got {type(self.network).__name__}"
             )
 
-        validate_positive_int(self.voxel_size, "voxel_size")
-        validate_positive_int(self.voxel_dim, "voxel_dim")
+        object.__setattr__(self, "voxel_size", validate_positive_int(self.voxel_size, "voxel_size"))
+        object.__setattr__(self, "voxel_dim", validate_positive_int(self.voxel_dim, "voxel_dim"))
 
         if self.loss_type not in VALID_VOXEL_LOSS_TYPES:
             raise ValueError(
@@ -283,10 +299,20 @@ class GraphNetworkConfig(BaseNetworkConfig):
         """Validate graph network configuration."""
         super(GraphNetworkConfig, self).__post_init__()
 
-        validate_positive_int(self.node_features_dim, "node_features_dim")
-        validate_positive_int(self.edge_features_dim, "edge_features_dim")
-        validate_positive_int(self.num_layers, "num_layers")
-        validate_positive_int(self.num_mlp_layers, "num_mlp_layers")
+        object.__setattr__(
+            self,
+            "node_features_dim",
+            validate_positive_int(self.node_features_dim, "node_features_dim"),
+        )
+        object.__setattr__(
+            self,
+            "edge_features_dim",
+            validate_positive_int(self.edge_features_dim, "edge_features_dim"),
+        )
+        object.__setattr__(self, "num_layers", validate_positive_int(self.num_layers, "num_layers"))
+        object.__setattr__(
+            self, "num_mlp_layers", validate_positive_int(self.num_mlp_layers, "num_mlp_layers")
+        )
 
         valid_aggregations = {"mean", "sum", "max"}
         if self.aggregation not in valid_aggregations:
@@ -326,8 +352,8 @@ class GraphConfig(GeometricConfig):
                 f"network must be GraphNetworkConfig, got {type(self.network).__name__}"
             )
 
-        validate_positive_int(self.max_nodes, "max_nodes")
-        validate_positive_int(self.max_edges, "max_edges")
+        object.__setattr__(self, "max_nodes", validate_positive_int(self.max_nodes, "max_nodes"))
+        object.__setattr__(self, "max_edges", validate_positive_int(self.max_edges, "max_edges"))
 
 
 # ============================================================================
@@ -392,8 +418,14 @@ class ProteinPointCloudConfig(PointCloudConfig):
         """Validate protein point cloud configuration."""
         super(ProteinPointCloudConfig, self).__post_init__()
 
-        validate_positive_int(self.num_residues, "num_residues")
-        validate_positive_int(self.num_atoms_per_residue, "num_atoms_per_residue")
+        object.__setattr__(
+            self, "num_residues", validate_positive_int(self.num_residues, "num_residues")
+        )
+        object.__setattr__(
+            self,
+            "num_atoms_per_residue",
+            validate_positive_int(self.num_atoms_per_residue, "num_atoms_per_residue"),
+        )
 
         # Validate backbone_indices
         if not self.backbone_indices:
@@ -442,8 +474,14 @@ class ProteinGraphConfig(GraphConfig):
         """Validate protein graph configuration."""
         super(ProteinGraphConfig, self).__post_init__()
 
-        validate_positive_int(self.num_residues, "num_residues")
-        validate_positive_int(self.num_atoms_per_residue, "num_atoms_per_residue")
+        object.__setattr__(
+            self, "num_residues", validate_positive_int(self.num_residues, "num_residues")
+        )
+        object.__setattr__(
+            self,
+            "num_atoms_per_residue",
+            validate_positive_int(self.num_atoms_per_residue, "num_atoms_per_residue"),
+        )
 
         # Validate backbone_indices
         if not self.backbone_indices:

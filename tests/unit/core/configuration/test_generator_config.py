@@ -87,7 +87,7 @@ class TestGeneratorConfigValidation:
 
     def test_latent_dim_zero(self) -> None:
         """Test that latent_dim=0 raises ValueError."""
-        with pytest.raises(ValueError, match="latent_dim must be positive"):
+        with pytest.raises(ValueError, match="latent_dim must be a positive integer >= 1"):
             GeneratorConfig(
                 name="test",
                 latent_dim=0,
@@ -98,7 +98,7 @@ class TestGeneratorConfigValidation:
 
     def test_latent_dim_negative(self) -> None:
         """Test that negative latent_dim raises ValueError."""
-        with pytest.raises(ValueError, match="latent_dim must be positive"):
+        with pytest.raises(ValueError, match="latent_dim must be a positive integer >= 1"):
             GeneratorConfig(
                 name="test",
                 latent_dim=-100,

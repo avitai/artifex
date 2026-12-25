@@ -12,7 +12,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from artifex.generative_models.core.configuration.validation import validate_positive_int
+from substrax.validation import validate_positive_int
+
 from artifex.generative_models.training.callbacks.logging import (
     LoggerCallback,
     LoggerCallbackConfig,
@@ -47,8 +48,8 @@ class TensorBoardLoggerConfig(LoggerCallbackConfig):
         ``validate_positive_int`` raises ``ValueError`` for a setting below one.
         """
         super(TensorBoardLoggerConfig, self).__post_init__()
-        validate_positive_int(self.flush_secs, "flush_secs")
-        validate_positive_int(self.max_queue, "max_queue")
+        object.__setattr__(self, "flush_secs", validate_positive_int(self.flush_secs, "flush_secs"))
+        object.__setattr__(self, "max_queue", validate_positive_int(self.max_queue, "max_queue"))
 
 
 class TensorBoardScalars:

@@ -12,15 +12,14 @@ import dataclasses
 import enum
 from typing import Any, get_args, Literal, Self
 
+from substrax.validation import validate_positive_int
+
 from artifex.generative_models.core.configuration.base_dataclass import (
     BaseConfig,
     ConfigDocument,
     load_by_tag,
 )
-from artifex.generative_models.core.configuration.validation import (
-    validate_positive_float,
-    validate_positive_int,
-)
+from artifex.generative_models.core.configuration.validation import validate_positive_float
 
 
 class SearchType(enum.StrEnum):
@@ -196,10 +195,18 @@ class HyperparamSearchConfig(BaseConfig):
         """
         super(HyperparamSearchConfig, self).__post_init__()
 
-        validate_positive_int(self.num_trials, "num_trials")
-        validate_positive_int(self.max_parallel_trials, "max_parallel_trials")
-        validate_positive_int(self.patience, "patience")
-        validate_positive_int(self.pruning_interval, "pruning_interval")
+        object.__setattr__(self, "num_trials", validate_positive_int(self.num_trials, "num_trials"))
+        object.__setattr__(
+            self,
+            "max_parallel_trials",
+            validate_positive_int(self.max_parallel_trials, "max_parallel_trials"),
+        )
+        object.__setattr__(self, "patience", validate_positive_int(self.patience, "patience"))
+        object.__setattr__(
+            self,
+            "pruning_interval",
+            validate_positive_int(self.pruning_interval, "pruning_interval"),
+        )
 
         if self.max_parallel_trials > self.num_trials:
             raise ValueError(

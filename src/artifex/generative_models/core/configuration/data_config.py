@@ -8,12 +8,10 @@ import dataclasses
 from pathlib import Path
 from typing import Any
 
+from substrax.validation import validate_non_negative_int, validate_positive_int
+
 from artifex.generative_models.core.configuration.base_dataclass import BaseConfig
-from artifex.generative_models.core.configuration.validation import (
-    validate_non_negative_int,
-    validate_positive_int,
-    validate_range,
-)
+from artifex.generative_models.core.configuration.validation import validate_range
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -71,13 +69,19 @@ class DataConfig(BaseConfig):
             raise ValueError("dataset_name cannot be empty")
 
         # Validate num_workers
-        validate_non_negative_int(self.num_workers, "num_workers")
+        object.__setattr__(
+            self, "num_workers", validate_non_negative_int(self.num_workers, "num_workers")
+        )
 
         # Validate prefetch_factor
-        validate_positive_int(self.prefetch_factor, "prefetch_factor")
+        object.__setattr__(
+            self, "prefetch_factor", validate_positive_int(self.prefetch_factor, "prefetch_factor")
+        )
 
         # Validate prefetch_size
-        validate_positive_int(self.prefetch_size, "prefetch_size")
+        object.__setattr__(
+            self, "prefetch_size", validate_positive_int(self.prefetch_size, "prefetch_size")
+        )
 
         # Validate validation_split
         validate_range(self.validation_split, "validation_split", 0.0, 1.0)

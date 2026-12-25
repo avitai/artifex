@@ -12,8 +12,6 @@ compatibility or migration layer.
 
 The live module currently provides helpers such as:
 
-- `validate_positive_int`
-- `validate_non_negative_int`
 - `validate_positive_float`
 - `validate_non_negative_float`
 - `validate_positive_tuple`
@@ -23,13 +21,17 @@ The live module currently provides helpers such as:
 - `validate_learning_rate`
 - `validate_activation`
 
+Integer validation (`validate_positive_int`, `validate_non_negative_int`) is provided by
+`substrax.validation`.
+
 ## Typical Imports
 
 ```python
+from substrax.validation import validate_positive_int
+
 from artifex.generative_models.core.configuration.validation import (
     validate_activation,
     validate_non_negative_float,
-    validate_positive_int,
 )
 ```
 

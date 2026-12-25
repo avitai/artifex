@@ -11,10 +11,10 @@ from typing import Any, Protocol
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.validation import validate_positive_int
 
 from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.configuration.base_dataclass import ConfigDocument
-from artifex.generative_models.core.configuration.validation import validate_positive_int
 
 
 RESIZE_METHODS = ("bilinear", "nearest")
@@ -57,11 +57,11 @@ class ImageModalityConfig(ConfigDocument):
             ValueError: If a size is not positive or the resize method is unknown.
         """
         super(ImageModalityConfig, self).__post_init__()
-        validate_positive_int(self.height, "height")
+        object.__setattr__(self, "height", validate_positive_int(self.height, "height"))
         if self.width is not None:
-            validate_positive_int(self.width, "width")
+            object.__setattr__(self, "width", validate_positive_int(self.width, "width"))
         if self.channels is not None:
-            validate_positive_int(self.channels, "channels")
+            object.__setattr__(self, "channels", validate_positive_int(self.channels, "channels"))
 
         if self.resize_method not in RESIZE_METHODS:
             raise ValueError(

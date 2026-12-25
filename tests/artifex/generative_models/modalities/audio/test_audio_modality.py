@@ -82,14 +82,18 @@ class TestAudioModalityConfig:
         with pytest.raises(dataclasses.FrozenInstanceError):
             config.sample_rate = 44100
 
-    @pytest.mark.parametrize(
-        "field", ["sample_rate", "n_mel_channels", "hop_length", "n_fft", "duration"]
-    )
+    @pytest.mark.parametrize("field", ["sample_rate", "n_mel_channels", "hop_length", "n_fft"])
     @pytest.mark.parametrize("value", [0, -1])
     def test_sizes_must_be_positive(self, field, value):
         """A size of zero or less would produce empty audio or fail inside the transform."""
-        with pytest.raises(ValueError, match=f"{field} must be positive"):
+        with pytest.raises(ValueError, match=f"{field} must be a positive integer >= 1"):
             AudioModalityConfig(**{field: value})
+
+    @pytest.mark.parametrize("value", [0.0, -1.0])
+    def test_duration_must_be_positive(self, value):
+        """A non-positive duration would produce empty audio."""
+        with pytest.raises(ValueError, match="duration must be positive"):
+            AudioModalityConfig(duration=value)
 
 
 class TestAudioModality:

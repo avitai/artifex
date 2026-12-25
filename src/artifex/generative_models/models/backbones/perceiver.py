@@ -34,13 +34,12 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 from substrax.math import as_bool_mask
+from substrax.validation import validate_non_negative_int, validate_positive_int
 
 from artifex.generative_models.core.configuration.base_dataclass import ConfigDocument
 from artifex.generative_models.core.configuration.validation import (
     validate_dropout_rate,
-    validate_non_negative_int,
     validate_positive_float,
-    validate_positive_int,
 )
 from artifex.generative_models.core.layers.flash_attention import flash_dot_product_attention
 from artifex.generative_models.core.layers.transformers import (
@@ -50,13 +49,14 @@ from artifex.generative_models.core.layers.transformers import (
 )
 
 
-def _require_divisible(dim: int, num_heads: int, dim_name: str) -> None:
+def _require_divisible(dim: int, num_heads: int, dim_name: str) -> tuple[int, int]:
     """Validate that ``dim`` is positive and evenly divisible by ``num_heads``."""
-    validate_positive_int(dim, dim_name)
-    validate_positive_int(num_heads, "num_heads")
-    if dim % num_heads != 0:
-        msg = f"{dim_name} ({dim}) must be divisible by num_heads ({num_heads})"
+    dim_int = validate_positive_int(dim, dim_name)
+    heads_int = validate_positive_int(num_heads, "num_heads")
+    if dim_int % heads_int != 0:
+        msg = f"{dim_name} ({dim_int}) must be divisible by num_heads ({heads_int})"
         raise ValueError(msg)
+    return dim_int, heads_int
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -89,18 +89,24 @@ class PerceiverCrossAttentionConfig(ConfigDocument):
 
     def __post_init__(self) -> None:
         """Validate cross-attention hyperparameters."""
-        attn_dim = self.query_dim if self.qkv_features is None else self.qkv_features
-        out_dim = self.query_dim if self.out_features is None else self.out_features
-        validate_positive_int(self.query_dim, "query_dim")
-        validate_positive_int(self.context_dim, "context_dim")
-        validate_positive_int(out_dim, "out_features")
+        query_dim = validate_positive_int(self.query_dim, "query_dim")
+        context_dim = validate_positive_int(self.context_dim, "context_dim")
+        object.__setattr__(self, "query_dim", query_dim)
+        object.__setattr__(self, "context_dim", context_dim)
+        attn_dim = query_dim if self.qkv_features is None else self.qkv_features
+        out_dim = query_dim if self.out_features is None else self.out_features
+        out_dim = validate_positive_int(out_dim, "out_features")
+        if self.out_features is not None:
+            object.__setattr__(self, "out_features", out_dim)
         validate_positive_float(self.mlp_ratio, "mlp_ratio")
         validate_dropout_rate(self.dropout_rate)
-        _require_divisible(attn_dim, self.num_heads, "qkv_features")
-        if self.residual_query and out_dim != self.query_dim:
+        attn_dim, heads_int = _require_divisible(attn_dim, self.num_heads, "qkv_features")
+        if self.qkv_features is not None:
+            object.__setattr__(self, "qkv_features", attn_dim)
+        object.__setattr__(self, "num_heads", heads_int)
+        if self.residual_query and out_dim != query_dim:
             msg = (
-                f"residual_query=True requires out_features ({out_dim}) == "
-                f"query_dim ({self.query_dim})"
+                f"residual_query=True requires out_features ({out_dim}) == query_dim ({query_dim})"
             )
             raise ValueError(msg)
 
@@ -240,11 +246,15 @@ class PerceiverResamplerConfig(ConfigDocument):
 
     def __post_init__(self) -> None:
         """Validate resampler hyperparameters."""
-        validate_positive_int(self.depth, "depth")
-        validate_positive_int(self.context_dim, "context_dim")
+        object.__setattr__(self, "depth", validate_positive_int(self.depth, "depth"))
+        object.__setattr__(
+            self, "context_dim", validate_positive_int(self.context_dim, "context_dim")
+        )
         validate_positive_float(self.mlp_ratio, "mlp_ratio")
         validate_dropout_rate(self.dropout_rate)
-        _require_divisible(self.latent_dim, self.num_heads, "latent_dim")
+        latent_dim, heads_int = _require_divisible(self.latent_dim, self.num_heads, "latent_dim")
+        object.__setattr__(self, "latent_dim", latent_dim)
+        object.__setattr__(self, "num_heads", heads_int)
 
 
 class PerceiverResampler(nnx.Module):
@@ -369,17 +379,31 @@ class PerceiverConfig(ConfigDocument):
 
     def __post_init__(self) -> None:
         """Validate Perceiver IO hyperparameters."""
-        validate_positive_int(self.input_dim, "input_dim")
-        validate_positive_int(self.num_latents, "num_latents")
-        validate_positive_int(self.encoder_depth, "encoder_depth")
-        validate_non_negative_int(self.processor_depth, "processor_depth")
+        object.__setattr__(self, "input_dim", validate_positive_int(self.input_dim, "input_dim"))
+        object.__setattr__(
+            self, "num_latents", validate_positive_int(self.num_latents, "num_latents")
+        )
+        object.__setattr__(
+            self, "encoder_depth", validate_positive_int(self.encoder_depth, "encoder_depth")
+        )
+        object.__setattr__(
+            self,
+            "processor_depth",
+            validate_non_negative_int(self.processor_depth, "processor_depth"),
+        )
         validate_positive_float(self.mlp_ratio, "mlp_ratio")
         validate_dropout_rate(self.dropout_rate)
-        _require_divisible(self.latent_dim, self.num_heads, "latent_dim")
+        latent_dim, heads_int = _require_divisible(self.latent_dim, self.num_heads, "latent_dim")
+        object.__setattr__(self, "latent_dim", latent_dim)
+        object.__setattr__(self, "num_heads", heads_int)
         if self.query_dim is not None:
-            validate_positive_int(self.query_dim, "query_dim")
+            object.__setattr__(
+                self, "query_dim", validate_positive_int(self.query_dim, "query_dim")
+            )
         if self.output_dim is not None:
-            validate_positive_int(self.output_dim, "output_dim")
+            object.__setattr__(
+                self, "output_dim", validate_positive_int(self.output_dim, "output_dim")
+            )
 
 
 class Perceiver(nnx.Module):

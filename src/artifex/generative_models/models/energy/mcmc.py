@@ -10,11 +10,9 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 from substrax.rng import require_key
+from substrax.validation import validate_positive_int
 
-from artifex.generative_models.core.configuration.validation import (
-    validate_positive_int,
-    validate_probability,
-)
+from artifex.generative_models.core.configuration.validation import validate_probability
 
 
 def langevin_dynamics(
@@ -198,7 +196,7 @@ class SampleBuffer(nnx.Module):
             reinit_prob: Probability that a chain starts from noise and not from a stored sample;
                 anything outside [0, 1] is refused
         """
-        validate_positive_int(capacity, "capacity")
+        capacity = validate_positive_int(capacity, "capacity")
         validate_probability(reinit_prob, "reinit_prob")
         self.sample_shape = tuple(sample_shape)
         self.capacity = capacity

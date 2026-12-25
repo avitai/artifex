@@ -21,12 +21,12 @@ from typing import Literal
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from substrax.validation import validate_positive_int
 
 from artifex.generative_models.core.configuration.base_dataclass import ConfigDocument
 from artifex.generative_models.core.configuration.validation import (
     validate_dropout_rate,
     validate_positive_float,
-    validate_positive_int,
     validate_positive_tuple,
 )
 from artifex.generative_models.core.layers.transformers import TransformerEncoder
@@ -89,8 +89,8 @@ class PatchEmbedding(nnx.Module):
                     f"train_grid_shape rank {len(train_grid_shape)}"
                 )
                 raise ValueError(msg)
-        validate_positive_int(in_channels, "in_channels")
-        validate_positive_int(embed_dim, "embed_dim")
+        in_channels = validate_positive_int(in_channels, "in_channels")
+        embed_dim = validate_positive_int(embed_dim, "embed_dim")
 
         self.in_channels = in_channels
         self.embed_dim = embed_dim
@@ -224,10 +224,12 @@ class ViTConfig(ConfigDocument):
         if len(self.patch_size) != len(self.train_grid_shape):
             msg = "patch_size and train_grid_shape must have the same spatial rank"
             raise ValueError(msg)
-        validate_positive_int(self.in_channels, "in_channels")
-        validate_positive_int(self.depth, "depth")
-        validate_positive_int(self.num_heads, "num_heads")
-        validate_positive_int(self.embed_dim, "embed_dim")
+        object.__setattr__(
+            self, "in_channels", validate_positive_int(self.in_channels, "in_channels")
+        )
+        object.__setattr__(self, "depth", validate_positive_int(self.depth, "depth"))
+        object.__setattr__(self, "num_heads", validate_positive_int(self.num_heads, "num_heads"))
+        object.__setattr__(self, "embed_dim", validate_positive_int(self.embed_dim, "embed_dim"))
         validate_positive_float(self.mlp_ratio, "mlp_ratio")
         validate_dropout_rate(self.dropout_rate)
         validate_dropout_rate(self.attention_dropout_rate)

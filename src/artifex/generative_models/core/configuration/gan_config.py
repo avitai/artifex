@@ -8,6 +8,8 @@ import dataclasses
 from collections.abc import Mapping
 from typing import Literal
 
+from substrax.validation import validate_positive_int
+
 from artifex.generative_models.core.configuration.base_dataclass import BaseConfig
 from artifex.generative_models.core.configuration.network_configs import (
     ConditionalDiscriminatorConfig,
@@ -22,7 +24,6 @@ from artifex.generative_models.core.configuration.network_configs import (
 from artifex.generative_models.core.configuration.validation import (
     validate_non_negative_float,
     validate_positive_float,
-    validate_positive_int,
 )
 
 
@@ -235,7 +236,11 @@ class WGANConfig(GANConfig):
         _validate_network(self.discriminator, ConvDiscriminatorConfig, "discriminator")
 
         # Validate WGAN-specific parameters
-        validate_positive_int(self.critic_iterations, "critic_iterations")
+        object.__setattr__(
+            self,
+            "critic_iterations",
+            validate_positive_int(self.critic_iterations, "critic_iterations"),
+        )
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)

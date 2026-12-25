@@ -102,12 +102,12 @@ class TestNoiseScheduleConfigValidation:
 
     def test_invalid_num_timesteps_zero(self):
         """Test that zero num_timesteps raises ValueError."""
-        with pytest.raises(ValueError, match="num_timesteps must be positive"):
+        with pytest.raises(ValueError, match="num_timesteps must be a positive integer >= 1"):
             NoiseScheduleConfig(name="schedule", num_timesteps=0)
 
     def test_invalid_num_timesteps_negative(self):
         """Test that negative num_timesteps raises ValueError."""
-        with pytest.raises(ValueError, match="num_timesteps must be positive"):
+        with pytest.raises(ValueError, match="num_timesteps must be a positive integer >= 1"):
             NoiseScheduleConfig(name="schedule", num_timesteps=-1)
 
     def test_invalid_beta_start_negative(self):
@@ -657,7 +657,7 @@ class TestDDIMConfigValidation:
 
     def test_invalid_num_inference_steps_zero(self, backbone_config, schedule_config):
         """Test that zero num_inference_steps raises ValueError."""
-        with pytest.raises(ValueError, match="num_inference_steps must be positive"):
+        with pytest.raises(ValueError, match="num_inference_steps must be a positive integer >= 1"):
             DDIMConfig(
                 name="ddim",
                 backbone=backbone_config,
@@ -1231,22 +1231,22 @@ class TestDiTConfigValidation:
 
     def test_invalid_patch_size_zero(self, schedule_config):
         """Test that zero patch_size raises ValueError."""
-        with pytest.raises(ValueError, match="patch_size must be positive"):
+        with pytest.raises(ValueError, match="patch_size must be a positive integer >= 1"):
             DiTConfig(name="dit", noise_schedule=schedule_config, patch_size=0)
 
     def test_invalid_hidden_size_zero(self, schedule_config):
         """Test that zero hidden_size raises ValueError."""
-        with pytest.raises(ValueError, match="hidden_size must be positive"):
+        with pytest.raises(ValueError, match="hidden_size must be a positive integer >= 1"):
             DiTConfig(name="dit", noise_schedule=schedule_config, hidden_size=0)
 
     def test_invalid_depth_zero(self, schedule_config):
         """Test that zero depth raises ValueError."""
-        with pytest.raises(ValueError, match="depth must be positive"):
+        with pytest.raises(ValueError, match="depth must be a positive integer >= 1"):
             DiTConfig(name="dit", noise_schedule=schedule_config, depth=0)
 
     def test_invalid_num_heads_zero(self, schedule_config):
         """Test that zero num_heads raises ValueError."""
-        with pytest.raises(ValueError, match="num_heads must be positive"):
+        with pytest.raises(ValueError, match="num_heads must be a positive integer >= 1"):
             DiTConfig(name="dit", noise_schedule=schedule_config, num_heads=0)
 
     def test_invalid_mlp_ratio_zero(self, schedule_config):
@@ -1256,12 +1256,12 @@ class TestDiTConfigValidation:
 
     def test_invalid_num_classes_negative(self, schedule_config):
         """Test that negative num_classes raises ValueError."""
-        with pytest.raises(ValueError, match="num_classes must be positive"):
+        with pytest.raises(ValueError, match="num_classes must be a positive integer >= 1"):
             DiTConfig(name="dit", noise_schedule=schedule_config, num_classes=-1)
 
     def test_num_classes_zero_raises(self, schedule_config):
         """Test that zero num_classes raises ValueError."""
-        with pytest.raises(ValueError, match="num_classes must be positive"):
+        with pytest.raises(ValueError, match="num_classes must be a positive integer >= 1"):
             DiTConfig(name="dit", noise_schedule=schedule_config, num_classes=0)
 
     def test_num_classes_none_allowed(self, schedule_config):
