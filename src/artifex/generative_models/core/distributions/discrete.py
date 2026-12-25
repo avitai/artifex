@@ -216,26 +216,27 @@ class Categorical(Distribution):
     def log_prob(self, x: jax.Array) -> jax.Array:
         """Compute log probability of ``x``, returning ``-inf`` for masked classes.
 
+        Uses :meth:`_effective_support` so all-false rows (whose ``probs`` are
+        uniform) match ``log(probs)`` consistently with ``probs``, ``sample``,
+        and ``kl_divergence``.
+
         Args:
             x: Category indices.
 
         Returns:
-            Log probability of ``x`` (``-inf`` where ``mask`` is ``False``).
+            Log probability of ``x`` (``-inf`` where effective support is ``False``).
         """
+        lp = super().log_prob(x)
         if self.mask is None:
-            return super().log_prob(x)
-        dist = self._distribution()
-        self._check_finite(x, "input")
-        self._validate_parameters(dist)
-        lp = dist.log_prob(x)
+            return lp
         logits = self._materialize_array(self.logits)
         num_categories = logits.shape[-1]
-        full_mask = jnp.broadcast_to(self._materialize_array(self.mask), logits.shape)
+        support = self._effective_support(logits.shape)
         x_int = jnp.asarray(x, dtype=jnp.int32)
         in_domain = (x_int >= 0) & (x_int < num_categories)
         safe_x = jnp.clip(x_int, 0, num_categories - 1)
         one_hot = jax.nn.one_hot(safe_x, num_categories, dtype=jnp.bool_)
-        is_active = jnp.any(full_mask & one_hot, axis=-1)
+        is_active = jnp.any(support & one_hot, axis=-1)
         return jnp.where(in_domain & is_active, lp, jnp.asarray(-jnp.inf, dtype=lp.dtype))
 
     def _effective_support(self, target_shape: tuple[int, ...]) -> jax.Array:
