@@ -5,6 +5,7 @@ from typing import Any
 
 import jax
 import jax.numpy as jnp
+from substrax.math import masked_mean
 
 from artifex.generative_models.extensions.protein.constraints import (
     BOND_ANGLES,
@@ -34,16 +35,6 @@ def _extract_atom_positions(
     return target_pos, pred_pos, atom_mask
 
 
-def _mean_over_valid(values: jax.Array, mask: jax.Array | None = None) -> jax.Array:
-    """Average values over valid masked entries."""
-    if mask is None:
-        return jnp.mean(values)
-
-    masked_values = values * mask
-    normalizer = jnp.maximum(jnp.sum(mask), 1.0)
-    return jnp.sum(masked_values) / normalizer
-
-
 def _squared_periodic_difference(values: jax.Array, targets: jax.Array) -> jax.Array:
     """Square the shortest signed angular difference."""
     delta = jnp.arctan2(jnp.sin(values - targets), jnp.cos(values - targets))
@@ -58,7 +49,7 @@ def create_rmsd_loss() -> ProteinLossFunction:
         target_pos, pred_pos, atom_mask = _extract_atom_positions(batch, outputs)
 
         squared_diff = jnp.sum(jnp.square(pred_pos - target_pos), axis=-1)
-        rmsd = jnp.sqrt(_mean_over_valid(squared_diff, atom_mask))
+        rmsd = jnp.sqrt(masked_mean(squared_diff, atom_mask))
         return rmsd
 
     return rmsd_loss
@@ -90,12 +81,8 @@ def create_backbone_loss() -> ProteinLossFunction:
             n_mask = atom_mask[..., 0]
             ca_mask = atom_mask[..., 1]
             c_mask = atom_mask[..., 2]
-            peptide_mask = jnp.zeros_like(n_mask)
-            peptide_mask = peptide_mask.at[..., :-1].set(c_mask[..., :-1] * n_mask[..., 1:])
-            angle_mask = jnp.zeros_like(n_mask)
-            angle_mask = angle_mask.at[..., :-1].set(
-                ca_mask[..., :-1] * c_mask[..., :-1] * n_mask[..., 1:]
-            )
+            peptide_mask = c_mask[..., :-1] * n_mask[..., 1:]
+            angle_mask = ca_mask[..., :-1] * c_mask[..., :-1] * n_mask[..., 1:]
 
         n_ca_mask = None if n_mask is None or ca_mask is None else n_mask * ca_mask
         ca_c_mask = None if ca_mask is None or c_mask is None else ca_mask * c_mask
@@ -105,23 +92,23 @@ def create_backbone_loss() -> ProteinLossFunction:
             else n_mask * ca_mask * c_mask
         )
 
-        n_ca_loss = _mean_over_valid(
+        n_ca_loss = masked_mean(
             jnp.square(bond_lengths["N-CA"] - ideal_lengths["N-CA"]),
             n_ca_mask,
         )
-        ca_c_loss = _mean_over_valid(
+        ca_c_loss = masked_mean(
             jnp.square(bond_lengths["CA-C"] - ideal_lengths["CA-C"]),
             ca_c_mask,
         )
-        c_n_loss = _mean_over_valid(
+        c_n_loss = masked_mean(
             jnp.square(bond_lengths["C-N"] - ideal_lengths["C-N"]),
             peptide_mask,
         )
-        n_ca_c_loss = _mean_over_valid(
+        n_ca_c_loss = masked_mean(
             jnp.square(bond_angles["N-CA-C"] - ideal_angles["N-CA-C"]),
             n_ca_c_mask,
         )
-        ca_c_n_loss = _mean_over_valid(
+        ca_c_n_loss = masked_mean(
             jnp.square(bond_angles["CA-C-N"] - ideal_angles["CA-C-N"]),
             angle_mask,
         )
@@ -168,8 +155,8 @@ def create_dihedral_loss(
                 n_mask[..., :-1] * ca_mask[..., :-1] * c_mask[..., :-1] * n_mask[..., 1:]
             )
 
-        phi_loss = _mean_over_valid(phi_sq_error, phi_mask)
-        psi_loss = _mean_over_valid(psi_sq_error, psi_mask)
+        phi_loss = masked_mean(phi_sq_error, phi_mask)
+        psi_loss = masked_mean(psi_sq_error, psi_mask)
         return phi_weight * phi_loss + psi_weight * psi_loss
 
     return dihedral_loss

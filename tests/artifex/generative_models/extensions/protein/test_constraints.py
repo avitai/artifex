@@ -11,6 +11,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from flax import nnx
+from substrax.math import masked_mean
+from substrax.testing.accuracy import assert_forward_error, unit_roundoff
 
 from artifex.generative_models.core.configuration import (
     ProteinDihedralConfig,
@@ -18,6 +20,7 @@ from artifex.generative_models.core.configuration import (
 )
 from artifex.generative_models.extensions.protein.constraints import (
     BOND_ANGLES,
+    calculate_bond_angles,
     calculate_bond_lengths,
     calculate_dihedral_angles,
     DIHEDRAL_ANGLES,
@@ -308,6 +311,123 @@ class TestProteinBackboneConstraint:
 
         # Verify angles are correct (both should be 90 degrees = pi/2)
         assert jnp.allclose(angles, jnp.array([jnp.pi / 2, jnp.pi / 2]), atol=1e-5)
+
+    def test_ideal_backbone_cn_metrics_exclude_trailing_placeholder_and_masked_residues(
+        self, backbone_constraint
+    ):
+        """Ideal 10-residue backbone gives exact ideal C-N mean and zero loss with/without mask."""
+        n_res = 10
+        stride = 1.458 + 1.523 + 1.329
+        x0 = np.arange(n_res, dtype=np.float32) * stride
+        coords_np = np.zeros((n_res, 4, 3), dtype=np.float32)
+        coords_np[:, 0, 0] = x0
+        coords_np[:, 1, 0] = x0 + 1.458
+        coords_np[:, 2, 0] = x0 + 1.458 + 1.523
+        coords_np[:, 3, 0] = x0 + 1.458 + 1.523
+        coords_np[:, 3, 1] = 1.231
+        coords = jnp.asarray(coords_np)
+        u32 = unit_roundoff(jnp.float32)
+        max_endpoint_norm = float(jnp.max(jnp.linalg.norm(coords, axis=-1)))
+
+        def _bond_err_bound(ideal: float) -> float:
+            # Each endpoint rounds by at most ||p||_2 * u, plus 5 * d * u for subtraction, norm,
+            # and rounded ideal constant.
+            return (2.0 * max_endpoint_norm + 5.0 * ideal) * u32
+
+        def _bond_condition(ideal: float) -> float:
+            return (2.0 * max_endpoint_norm) / ideal + 1.0
+
+        # Unmasked: 9 peptide bonds, zero deviation, exact ideal C-N mean, zero bond loss.
+        res = backbone_constraint(inputs={}, model_outputs=coords)
+        assert res["distances"]["C-N"].shape == (n_res - 1,)
+        assert_forward_error(
+            res["distances"]["C-N"],
+            np.full((n_res - 1,), 1.329, dtype=np.float64),
+            condition=_bond_condition(1.329),
+            what="ideal C-N distances",
+        )
+        assert float(res["mean_deviations"]["C-N"]) <= _bond_err_bound(1.329)
+        val = backbone_constraint.validate(coords)
+        assert_forward_error(
+            val["c_n_length_mean"],
+            np.float64(1.329),
+            condition=_bond_condition(1.329),
+            what="validate C-N mean",
+        )
+        assert float(val["c_n_length_std"]) <= _bond_err_bound(1.329)
+        assert float(backbone_constraint._calculate_bond_loss(coords)) <= (
+            _bond_err_bound(1.523) ** 2
+        )
+
+        # Masked last 3 residues (including displaced atoms): deviations stay within endpoint
+        # rounding bound and valid means stay at ideal lengths.
+        displaced = coords.at[7:, :, :].add(5.0)
+        mask = jnp.ones((n_res, 4), dtype=jnp.float32).at[7:, :].set(0.0)
+        res_masked = backbone_constraint(inputs={"atom_mask": mask}, model_outputs=displaced)
+        for bond_type, ideal in (("N-CA", 1.458), ("CA-C", 1.523), ("C-N", 1.329)):
+            assert float(res_masked["mean_deviations"][bond_type]) <= _bond_err_bound(ideal)
+            key = f"{bond_type.lower().replace('-', '_')}_length_mean"
+            assert_forward_error(
+                res_masked[key],
+                np.float64(ideal),
+                condition=_bond_condition(ideal),
+                what=f"masked {key}",
+            )
+        assert float(backbone_constraint._calculate_bond_loss(displaced, mask)) <= (
+            _bond_err_bound(1.523) ** 2
+        )
+
+        # Residue mask broadcast via mask[..., None] is accepted and matches full atom mask.
+        res_broadcast = backbone_constraint(inputs={"mask": mask[:, :1]}, model_outputs=displaced)
+        assert float(res_broadcast["mean_deviations"]["C-N"]) <= _bond_err_bound(1.329)
+
+        # Incompatible residue-only 1D mask must raise ValueError instead of disabling masking.
+        with pytest.raises(ValueError, match="num_residues, num_atoms"):
+            backbone_constraint(inputs={"mask": jnp.ones((n_res,))}, model_outputs=displaced)
+        with pytest.raises(ValueError, match="num_residues, num_atoms"):
+            calculate_bond_lengths(displaced, jnp.ones((n_res,)))
+        with pytest.raises(ValueError, match="num_residues, num_atoms"):
+            calculate_bond_angles(displaced, jnp.ones((n_res,)))
+
+        # All-zero mask: finite 0.0 value and finite 0.0 gradient under jit, vmap, grad, debug_nans.
+        zero_mask = jnp.zeros((n_res, 4), dtype=jnp.float32)
+        with jax.debug_nans(True):
+            loss_fn = jax.jit(
+                jax.value_and_grad(lambda c: backbone_constraint._calculate_bond_loss(c, zero_mask))
+            )
+            z_val, z_grad = loss_fn(coords)
+            assert float(z_val) == 0.0
+            assert bool(jnp.all(z_grad == 0.0))
+
+            batch_coords = jnp.stack([coords, coords + 0.01])
+            batch_masks = jnp.stack([mask, zero_mask])
+            vmapped = jax.jit(jax.vmap(backbone_constraint._calculate_bond_loss))(
+                batch_coords, batch_masks
+            )
+            assert bool(jnp.all(jnp.isfinite(vmapped)))
+            assert float(vmapped[1]) == 0.0
+
+    def test_masked_mean_broadcasts_mask_to_values_shape(self) -> None:
+        """masked_mean broadcasts lower-rank masks before summing denominator (#109)."""
+        values_np = np.arange(12, dtype=np.float32).reshape(4, 3)
+        mask_np = np.array([1.0, 1.0, 0.0, 0.0], dtype=np.float32)[:, None]
+        expected = float(np.mean(values_np, where=np.broadcast_to(mask_np > 0.0, values_np.shape)))
+
+        values = jnp.asarray(values_np)
+        mask = jnp.asarray(mask_np)
+        assert float(masked_mean(values, mask)) == expected
+        assert float(jax.jit(masked_mean)(values, mask)) == expected
+
+        grad_fn = jax.jit(jax.grad(lambda v: masked_mean(v, mask)))
+        grad_val = grad_fn(values)
+        expected_grad = np.broadcast_to(mask_np, values_np.shape) / 6.0
+        assert_forward_error(grad_val, expected_grad, condition=1.0, what="masked_mean grad")
+
+        batched_v = jnp.stack([values, values + 6.0])
+        batched_m = jnp.stack([mask, mask])
+        vmapped = jax.jit(jax.vmap(masked_mean))(batched_v, batched_m)
+        assert float(vmapped[0]) == expected
+        assert float(vmapped[1]) == expected + 6.0
 
     def test_bond_length_loss(self, backbone_constraint, dummy_coords):
         """Test _bond_length_loss method."""
