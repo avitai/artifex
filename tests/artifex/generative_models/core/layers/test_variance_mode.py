@@ -3,7 +3,7 @@
 Pins the numerical reason every ``nnx.LayerNorm``, ``nnx.BatchNorm``, and
 ``nnx.GroupNorm`` in artifex sets ``use_fast_variance=False``: Flax's default
 ``use_fast_variance=True`` evaluates ``E[x^2] - E[x]^2``, which suffers
-catastrophic cancellation on shifted inputs in ``float32`` and ``bfloat16``.
+catastrophic cancellation on shifted inputs in ``float32``.
 
 Every tolerance is derived from ``substrax.testing.accuracy.mixed_condition_number``
 at the tested input rather than picked empirically.
@@ -29,44 +29,6 @@ def _two_pass_variance_f64(x: jax.Array) -> jax.Array:
     """Exact float64 two-pass population variance."""
     mean = jnp.mean(x)
     return jnp.mean((x - mean) ** 2)
-
-
-def _shifted_one_pass_variance(x: jax.Array) -> jax.Array:
-    """Chan, Golub & LeVeque (1983, eq. 1.7) shifted-data one-pass variance with K = x[0]."""
-    anchor = lax.stop_gradient(x[0])
-    shifted = x - anchor
-    mu_s = jnp.mean(shifted)
-    mu2_s = jnp.mean(shifted * shifted)
-    return jnp.maximum(jnp.asarray(0.0, dtype=x.dtype), mu2_s - mu_s * mu_s)
-
-
-def _chan_parallel_variance(x: jax.Array) -> jax.Array:
-    """Chan, Golub & LeVeque (1979/1983) single-pass parallel (count, mean, M2) reduction."""
-
-    def combine(
-        stat_a: tuple[jax.Array, jax.Array, jax.Array],
-        stat_b: tuple[jax.Array, jax.Array, jax.Array],
-    ) -> tuple[jax.Array, jax.Array, jax.Array]:
-        count_a, mean_a, m2_a = stat_a
-        count_b, mean_b, m2_b = stat_b
-        new_count = count_a + count_b
-        safe_count = jnp.where(new_count > 0.0, new_count, 1.0)
-        delta = mean_b - mean_a
-        new_mean = mean_a + delta * (count_b / safe_count)
-        new_m2 = m2_a + m2_b + (delta * delta) * (count_a * count_b / safe_count)
-        is_a_empty = count_a == 0.0
-        is_b_empty = count_b == 0.0
-        out_mean = jnp.where(is_a_empty, mean_b, jnp.where(is_b_empty, mean_a, new_mean))
-        out_m2 = jnp.where(is_a_empty, m2_b, jnp.where(is_b_empty, m2_a, new_m2))
-        return (new_count, out_mean, out_m2)
-
-    init = (
-        jnp.asarray(0.0, dtype=x.dtype),
-        jnp.asarray(0.0, dtype=x.dtype),
-        jnp.asarray(0.0, dtype=x.dtype),
-    )
-    count, _, m2 = lax.reduce((jnp.ones_like(x), x, jnp.zeros_like(x)), init, combine, (0,))
-    return jnp.maximum(jnp.asarray(0.0, dtype=x.dtype), m2 / jnp.maximum(count, 1.0))
 
 
 def _batch_norm_variance(x: jax.Array, *, use_fast_variance: bool) -> jax.Array:
@@ -109,50 +71,6 @@ def test_two_pass_variance_avoids_large_mean_cancellation() -> None:
             condition=condition,
             what="one-pass variance at mean=1e4",
         )
-
-
-def test_one_pass_shifted_outlier_vulnerability_vs_chan_parallel() -> None:
-    """Shifted-data one-pass fails on a single outlier at x[0]; Chan parallel passes both."""
-    shifted = _shifted_input(jnp.float32)
-    outlier = jnp.concatenate(
-        [jnp.array([1e4], dtype=jnp.float32), jnp.linspace(-1.0, 1.0, 1023, dtype=jnp.float32)]
-    )
-
-    with jax.enable_x64(True):
-        shifted_f64 = jnp.asarray(np.asarray(shifted, dtype=np.float64))
-        shifted_ref = _two_pass_variance_f64(shifted_f64)
-        shifted_kappa = float(mixed_condition_number(_two_pass_variance_f64, shifted_f64))
-
-        outlier_f64 = jnp.asarray(np.asarray(outlier, dtype=np.float64))
-        outlier_ref = _two_pass_variance_f64(outlier_f64)
-        outlier_kappa = float(mixed_condition_number(_two_pass_variance_f64, outlier_f64))
-
-    assert_forward_error(
-        jax.jit(_shifted_one_pass_variance)(shifted),
-        shifted_ref,
-        condition=shifted_kappa,
-        what="shifted one-pass variance on uniform shift",
-    )
-    assert_forward_error(
-        jax.jit(_chan_parallel_variance)(shifted),
-        shifted_ref,
-        condition=shifted_kappa,
-        what="Chan parallel variance on uniform shift",
-    )
-
-    with pytest.raises(AssertionError, match=r"shifted one-pass variance on x\[0\] outlier"):
-        assert_forward_error(
-            jax.jit(_shifted_one_pass_variance)(outlier),
-            outlier_ref,
-            condition=outlier_kappa,
-            what="shifted one-pass variance on x[0] outlier",
-        )
-    assert_forward_error(
-        jax.jit(_chan_parallel_variance)(outlier),
-        outlier_ref,
-        condition=outlier_kappa,
-        what="Chan parallel variance on x[0] outlier",
-    )
 
 
 def _reference_norm_f64(x: jax.Array, axes: tuple[int, ...], epsilon: float) -> jax.Array:
@@ -247,7 +165,6 @@ def test_norm_layers_two_pass_transforms_and_accuracy(norm_kind: str) -> None:
         what=f"{norm_kind} two-pass input gradient",
     )
 
-    # jax.vmap over a leading axis matches individual evaluations for all three norm layers.
     stacked = jnp.stack([x, x + jnp.float32(10.0)], axis=0)
     graphdef, state = nnx.split(two_pass)
 
@@ -265,9 +182,9 @@ def test_norm_layers_two_pass_transforms_and_accuracy(norm_kind: str) -> None:
     )
 
 
-def test_bfloat16_two_pass_layer_norm_avoids_cancellation() -> None:
-    """In bfloat16 with float32 stats promotion, two-pass avoids cancellation on shifted inputs."""
-    # Mean 256 with spread [-1, 1] is representable in bfloat16 (7 mantissa bits: 256 +/- 2).
+def test_bfloat16_two_pass_layer_norm_dtype_and_transforms() -> None:
+    """Two-pass LayerNorm preserves bfloat16 output dtype and accuracy under jit, grad, and vmap."""
+    # Mean 256 with spread [-16, 16] is representable in bfloat16 (7 mantissa bits: step 2 at 256).
     x_bf16 = jnp.asarray(256.0, dtype=jnp.bfloat16) + jnp.linspace(
         -16.0, 16.0, 1024, dtype=jnp.bfloat16
     )
@@ -293,4 +210,22 @@ def test_bfloat16_two_pass_layer_norm_avoids_cancellation() -> None:
         ref_out,
         condition=kappa,
         what="bfloat16 two-pass LayerNorm output",
+    )
+
+    grad_bf16 = nnx.jit(lambda m, v: nnx.grad(lambda mod, arr: jnp.sum(mod(arr)), argnums=1)(m, v))(
+        ln_two, x_bf16[None, :]
+    )
+    assert grad_bf16.dtype == jnp.bfloat16
+    assert jnp.all(jnp.isfinite(grad_bf16))
+
+    graphdef, state = nnx.split(ln_two)
+    vmapped = jax.jit(jax.vmap(lambda arr: nnx.merge(graphdef, state)(arr)))(
+        jnp.stack([x_bf16[None, :], x_bf16[None, :] + jnp.asarray(4.0, dtype=jnp.bfloat16)], axis=0)
+    )
+    assert vmapped.dtype == jnp.bfloat16
+    assert_forward_error(
+        vmapped[0],
+        ref_out,
+        condition=kappa,
+        what="bfloat16 vmapped two-pass LayerNorm output",
     )

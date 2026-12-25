@@ -9,11 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `tests/artifex/generative_models/core/layers/test_variance_mode.py`: added derived-condition
-  regression tests (via `substrax.testing.accuracy.mixed_condition_number`) separating two-pass
-  (`use_fast_variance=False`) from naive one-pass (`use_fast_variance=True`) across `LayerNorm`,
-  `BatchNorm`, and `GroupNorm` under `nnx.jit`, `nnx.grad`, and `jax.vmap` in `float32` and
-  `bfloat16`, alongside shifted-data vs Chan parallel one-pass accuracy checks (#149).
+- `tests/artifex/generative_models/core/layers/test_variance_mode.py` and `deploy/bench_variance.py`:
+  added derived-condition regression tests (via `substrax.testing.accuracy.mixed_condition_number`)
+  separating two-pass (`use_fast_variance=False`) from naive one-pass (`use_fast_variance=True`)
+  across `LayerNorm`, `BatchNorm`, and `GroupNorm` under `nnx.jit`, `nnx.grad`, and `jax.vmap`
+  (plus `bfloat16` dtype and transform checks), and checked in the reproducible GPU variance-mode
+  benchmark script covering `two_pass`, `one_pass_naive`, `one_pass_shifted`, and
+  `one_pass_chan_reduce` across the DiT-B/2, UNet, and ResNet-50 workloads (#149).
 - `artifex.generative_models.core.distributions.discrete`: added an optional non-trainable
   boolean `mask: jax.Array | None = None` parameter (normalized via `substrax.math.as_bool_mask`
   and checked to broadcast to `logits.shape` without expanding batch dimensions) to `Categorical`
