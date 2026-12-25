@@ -26,7 +26,7 @@ from artifex.benchmarks.datasets.celeba_hub import load_celeba
 from artifex.benchmarks.suites.multi_beta_vae_suite import MultiBetaVAEBenchmarkSuite
 
 suite = MultiBetaVAEBenchmarkSuite(
-    dataset=load_celeba(num_samples=100, image_size=64),
+    dataset=load_celeba(num_samples=100, image_size=64, seed=0),
     benchmark_config={"num_samples": 50, "batch_size": 10},
     demo_mode=True,
     rngs=rngs,

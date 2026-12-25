@@ -66,7 +66,7 @@ returns `precision`, `recall` and `f1_score`.
 class PrecisionRecallBenchmark(Benchmark)
 ```
 
-`PrecisionRecallBenchmark(k=3, num_samples=1000, random_seed=None, *, density_weighted=False)`
+`PrecisionRecallBenchmark(k=3, num_samples=1000, *, random_seed, density_weighted=False)`
 draws `num_samples` from the model, takes the dataset as an array or subsamples an
 indexable one, and returns a `BenchmarkResult` named `precision_recall` with the
 three metrics. A model's name never changes how it is scored.

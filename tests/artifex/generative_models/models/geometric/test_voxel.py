@@ -81,7 +81,7 @@ class TestVoxelModel:
 
         # Call model's generation method with new NNX-compatible API
         generated = voxel_model.generate(
-            n_samples=batch_size, rngs=nnx.Rngs(params=jax.random.key(2))
+            n_samples=batch_size, rngs=nnx.Rngs(sample=jax.random.key(2))
         )
 
         # Check output shape
@@ -104,7 +104,7 @@ class TestVoxelModel:
         before = jax.tree.map(jnp.copy, nnx.state(voxel_model, nnx.BatchStat))
 
         def draw():
-            return getattr(voxel_model, method)(2, rngs=nnx.Rngs(params=5))
+            return getattr(voxel_model, method)(2, rngs=nnx.Rngs(sample=5))
 
         fresh_from_training = draw()
 
@@ -139,8 +139,8 @@ class TestVoxelModel:
         model_a = VoxelModel(voxel_config, rngs=nnx.Rngs(params=jax.random.key(10)))
         model_b = VoxelModel(voxel_config, rngs=nnx.Rngs(params=jax.random.key(11)))
 
-        generated_a = model_a.generate(n_samples=1, rngs=nnx.Rngs(params=jax.random.key(12)))
-        generated_b = model_b.generate(n_samples=1, rngs=nnx.Rngs(params=jax.random.key(12)))
+        generated_a = model_a.generate(n_samples=1, rngs=nnx.Rngs(sample=jax.random.key(12)))
+        generated_b = model_b.generate(n_samples=1, rngs=nnx.Rngs(sample=jax.random.key(12)))
 
         assert generated_a.shape == generated_b.shape
         assert not jnp.array_equal(generated_a, generated_b)
@@ -175,7 +175,7 @@ class TestVoxelModel:
         # Generate with a threshold using new NNX-compatible API
         generated = voxel_model.generate(
             n_samples=batch_size,
-            rngs=nnx.Rngs(params=jax.random.key(3)),
+            rngs=nnx.Rngs(sample=jax.random.key(3)),
             threshold=0.5,  # Apply threshold for binary output
         )
 
@@ -219,7 +219,7 @@ class TestVoxelModel:
         batch_size = 2
         generated = small_model.generate(
             n_samples=batch_size,
-            rngs=nnx.Rngs(params=jax.random.key(5)),
+            rngs=nnx.Rngs(sample=jax.random.key(5)),
             threshold=0.5,  # Apply threshold for binary output
         )
 

@@ -214,7 +214,7 @@ class MeshModel(GeometricModel):
         if vertices_input is None:
             if rngs is None:
                 raise TypeError("MeshModel requires explicit rngs when vertices are None")
-            key = stream_key(rngs, "params")
+            key = stream_key(rngs, self.rng_collection)
             latent = jax.random.normal(key, shape=(batch_size, self.latent_dim))
         else:
             # Use input vertices as latent directly
@@ -254,7 +254,7 @@ class MeshModel(GeometricModel):
         Returns:
             Generated vertex positions with shape [n_samples, num_vertices, 3]
         """
-        key = stream_key(rngs, "params")
+        key = stream_key(rngs, self.rng_collection)
 
         # Generate latent vectors
         latents = jax.random.normal(key, shape=(n_samples, self.latent_dim))

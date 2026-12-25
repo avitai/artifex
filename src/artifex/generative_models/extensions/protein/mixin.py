@@ -8,7 +8,7 @@ from typing import Any
 
 import jax
 from flax import nnx
-from substrax.rng import stream_key
+from substrax.rng import PARAMS_STREAM, stream_key
 
 from artifex.generative_models.core.configuration import ProteinMixinConfig
 from artifex.generative_models.extensions.base import ModelExtension
@@ -53,7 +53,7 @@ class ProteinMixinExtension(ModelExtension):
             # Create trainable embedding matrix
             self.aa_embedding = nnx.Param(
                 jax.random.normal(
-                    stream_key(rngs, "params"), (self.num_aa_types, self.embedding_dim)
+                    stream_key(rngs, PARAMS_STREAM), (self.num_aa_types, self.embedding_dim)
                 )
                 * 0.1
             )

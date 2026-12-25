@@ -10,7 +10,7 @@ import jax
 import jax.numpy as jnp
 from datarax.sources import MemorySource, MemorySourceConfig
 from flax import nnx
-from substrax.rng import stream_key
+from substrax.rng import SAMPLE_STREAM, stream_key
 
 
 # ---------------------------------------------------------------------------
@@ -223,7 +223,7 @@ def create_synthetic_timeseries_dataset(
     Returns:
         MemorySource backed by generated timeseries data.
     """
-    key = stream_key(rngs, "sample")
+    key = stream_key(rngs, SAMPLE_STREAM)
     data = generate_synthetic_timeseries(
         num_samples,
         sequence_length=sequence_length,

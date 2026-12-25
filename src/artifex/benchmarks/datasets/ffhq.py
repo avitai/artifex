@@ -18,7 +18,7 @@ from collections.abc import Iterator
 import flax.nnx as nnx
 import jax
 import jax.numpy as jnp
-from substrax.rng import stream_key
+from substrax.rng import SAMPLE_STREAM, stream_key
 
 from artifex.benchmarks.datasets.celeba import CELEBA_ATTRIBUTES
 from artifex.benchmarks.runtime_guards import require_demo_mode
@@ -26,6 +26,8 @@ from artifex.benchmarks.runtime_guards import require_demo_mode
 
 class FFHQDataset:
     """FFHQ dataset for high-resolution face generation."""
+
+    rng_collection: str = SAMPLE_STREAM
 
     def __init__(
         self,
@@ -56,7 +58,7 @@ class FFHQDataset:
         self.image_size = image_size
         self.channels = channels
         self.num_samples = few_shot_samples or num_samples
-        self._base_key = stream_key(rngs, "sample")
+        self._base_key = stream_key(rngs, self.rng_collection)
         self.demo_mode = demo_mode
 
         require_demo_mode(
@@ -236,7 +238,7 @@ class FFHQDataset:
             Few-shot batch with images and metadata
         """
         # Select random indices for few-shot learning
-        key = stream_key(rngs, "sample")
+        key = stream_key(rngs, self.rng_collection)
         selected_indices = jax.random.choice(
             key, jnp.array(self.indices), shape=(num_samples,), replace=False
         )
@@ -259,6 +261,8 @@ class FFHQDataset:
 
 class CelebADataset:
     """CelebA dataset for few-shot adaptation experiments."""
+
+    rng_collection: str = SAMPLE_STREAM
 
     def __init__(
         self,
@@ -288,7 +292,7 @@ class CelebADataset:
         self.channels = channels
         self.num_samples = num_samples
         self.target_attributes = target_attributes or []
-        self._base_key = stream_key(rngs, "sample")
+        self._base_key = stream_key(rngs, self.rng_collection)
 
         # CelebA attribute list (40 attributes)
         self.attributes = CELEBA_ATTRIBUTES

@@ -410,7 +410,7 @@ class MultiBetaVAEBenchmarkSuite(BenchmarkSuite):
         """Initialize the Multi-β VAE benchmark suite.
 
         Args:
-            dataset: The evaluation set, such as ``load_celeba()`` of
+            dataset: The evaluation set, such as ``load_celeba(seed=...)`` of
                 ``artifex.benchmarks.datasets.celeba_hub``
             benchmark_config: Arguments of :class:`MultiBetaVAEBenchmark`
             demo_mode: Whether to allow retained synthetic/demo benchmark paths

@@ -77,7 +77,7 @@ class TestMeshModel:
         batch_size = 3
 
         # Call model's generation method
-        generated = mesh_model.sample(n_samples=batch_size, rngs=nnx.Rngs(params=jax.random.key(2)))
+        generated = mesh_model.sample(n_samples=batch_size, rngs=nnx.Rngs(sample=jax.random.key(2)))
 
         # Check output shape
         assert generated.shape == (batch_size, mesh_model.num_vertices, 3)
@@ -130,7 +130,7 @@ class TestMeshModel:
 
         batch_size = 2
         generated = custom_model.sample(
-            n_samples=batch_size, rngs=nnx.Rngs(params=jax.random.key(4))
+            n_samples=batch_size, rngs=nnx.Rngs(sample=jax.random.key(4))
         )
         assert generated.shape == (batch_size, expected_vertices, 3)
 

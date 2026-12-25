@@ -537,7 +537,7 @@ def run_benchmark_demo():
     # Create benchmark suite with small dataset for demo
     print("\nInitializing benchmark suite...")
     benchmark_suite = MultiBetaVAEBenchmarkSuite(
-        dataset=load_celeba(num_samples=100, image_size=64),  # A small set for the demo
+        dataset=load_celeba(num_samples=100, image_size=64, seed=seed),  # A small set for the demo
         benchmark_config={
             "num_samples": 50,  # Evaluate on 50 samples
             "batch_size": 10,  # Process in batches of 10

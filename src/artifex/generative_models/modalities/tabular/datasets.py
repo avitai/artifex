@@ -12,6 +12,10 @@ from datarax.sources import MemorySource, MemorySourceConfig
 from flax import nnx
 from substrax.rng import stream_key
 
+
+_CONFIG_STREAM = "config"
+_TABULAR_STREAM = "tabular"
+
 from .base import TabularModalityConfig
 
 
@@ -198,7 +202,7 @@ def create_synthetic_tabular_dataset(
     binary_features = tuple(f"bin_{i}" for i in range(num_binary))
 
     categorical_vocab_sizes: dict[str, int] = {}
-    key = stream_key(rngs, "config")
+    key = stream_key(rngs, _CONFIG_STREAM)
 
     for i, feature in enumerate(categorical_features):
         feature_key = jax.random.fold_in(key, i)
@@ -227,7 +231,7 @@ def create_synthetic_tabular_dataset(
         max_categorical_cardinality=max_categorical_cardinality,
     )
 
-    gen_key = stream_key(rngs, "tabular")
+    gen_key = stream_key(rngs, _TABULAR_STREAM)
 
     data = generate_synthetic_tabular_data(modality_config, num_samples, key=gen_key)
 
@@ -265,7 +269,7 @@ def create_simple_tabular_dataset(
         max_categorical_cardinality=10,
     )
 
-    gen_key = stream_key(rngs, "tabular")
+    gen_key = stream_key(rngs, _TABULAR_STREAM)
 
     data = generate_synthetic_tabular_data(modality_config, num_samples, key=gen_key)
 

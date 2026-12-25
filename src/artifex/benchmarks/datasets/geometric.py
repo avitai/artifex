@@ -78,6 +78,8 @@ SHAPENET_SYNSETS = {
 
 # Fraction of the shapes in each split.
 SHAPENET_SPLITS = {"train": 0.8, "val": 0.1, "test": 0.1}
+_DATA_STREAM = "data"
+_BATCH_STREAM = "batch"
 
 
 class ShapeNetDataset:
@@ -90,6 +92,9 @@ class ShapeNetDataset:
 
     The same seed gives the same points, splits and batches.
     """
+
+    data_rng_collection: str = _DATA_STREAM
+    rng_collection: str = _BATCH_STREAM
 
     def __init__(self, data_path: str | Path, config: DataConfig, *, rngs: nnx.Rngs) -> None:
         """Load the shapes and sample their points.
@@ -133,7 +138,7 @@ class ShapeNetDataset:
         if unknown:
             raise ValueError(f"unknown ShapeNet synsets {unknown}")
 
-        seed = jax.random.key_data(stream_key(rngs, "data"))
+        seed = jax.random.key_data(stream_key(rngs, self.data_rng_collection))
         random = np.random.default_rng(np.asarray(seed))
         self.data = self._split(self._load_items(random), random)
 
@@ -266,7 +271,7 @@ class ShapeNetDataset:
         if size == 0:
             raise ValueError(f"No data available for split '{split}'")
 
-        indices = jax.random.randint(stream_key(rngs, "batch"), (batch_size,), 0, size)
+        indices = jax.random.randint(stream_key(rngs, self.rng_collection), (batch_size,), 0, size)
         return {name: self.data[split][name][indices] for name in ("point_clouds", "labels")}
 
     def get_dataset_info(self) -> dict[str, Any]:

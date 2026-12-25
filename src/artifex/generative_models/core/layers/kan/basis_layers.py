@@ -884,6 +884,11 @@ class SineKANLayer(nnx.Module):
     def update_grid(self, x: jax.Array, d_new: int, *, rngs: nnx.Rngs) -> None:
         """Increase number of basis functions and refit.
 
+        Unlike the six deterministic KAN layers whose ``update_grid(x, new_size)``
+        refits spline knots, polynomial degrees, or radial centers directly from ``x``,
+        ``SineKANLayer`` re-samples random Fourier frequencies ``omega ~ N(0, 1)``
+        for the new basis size and therefore requires call-time ``rngs``.
+
         Args:
             x: Input data, shape (batch, n_in).
             d_new: New number of basis functions.

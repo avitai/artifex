@@ -27,22 +27,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
-- `artifex.benchmarks`, `artifex.generative_models.core.layers.kan`,
+- `artifex.benchmarks`, `artifex.data.protein`, `artifex.generative_models.core.layers.kan`,
   `artifex.generative_models.extensions.protein`, `artifex.generative_models.modalities`,
   `artifex.generative_models.models`, and `artifex.generative_models.training`: removed all
   runtime fixed-seed `jax.random.key(0)` / `PRNGKey(0)` / `nnx.Rngs(0)` / `nnx.Rngs(42)` /
-  `nnx.Rngs()` fallbacks across `create_gaussian_mixture`, `create_image_dataset`,
-  `measure_inference_latency`, `LatencyBenchmark`, `OptimizationBenchmark`,
-  `TrainingConvergenceBenchmark`, `OptimizerComparisonBenchmark`, `ProteinStructureBenchmark`,
-  `SineKANLayer.update_grid`, `ProteinMixinExtension`, `MultiModalEvaluationSuite`,
-  `ProteinModality.get_extensions`, `generate_synthetic_tabular_data`,
-  `create_synthetic_tabular_dataset`, `create_simple_tabular_dataset`,
-  `generate_synthetic_timeseries`, `create_synthetic_timeseries_dataset`,
-  `create_simple_timeseries_dataset`, `AutoregressiveModel`, `PixelCNN`, `GraphModel`,
-  `MeshModel`, `PointCloudModel`, `VoxelModel`, `create_data_pipeline`, and `Trainer` (which now
-  require explicit `rngs`, `rng`, `key`, or `random_seed` arguments); removed unused `rngs`
-  parameters from deterministic `BaseEvaluationSuite`, `TabularEvaluationSuite`,
-  `TimeseriesEvaluationSuite`, `TextEvaluationSuite`, and `compute_text_metrics` (#168).
+  `nnx.Rngs()` fallbacks and integer seed defaults across `create_gaussian_mixture`,
+  `create_image_dataset`, `load_celeba`, `create_synthetic_protein_dataset`,
+  `PrecisionRecallBenchmark`, `measure_inference_latency`, `LatencyBenchmark`,
+  `OptimizationBenchmark`, `TrainingConvergenceBenchmark`, `OptimizerComparisonBenchmark`,
+  `ProteinStructureBenchmark`, `ProteinBenchmarkSuite`, `SineKANLayer.update_grid`,
+  `ProteinMixinExtension`, `MultiModalEvaluationSuite`, `ProteinModality.get_extensions`,
+  `generate_synthetic_tabular_data`, `create_synthetic_tabular_dataset`,
+  `create_simple_tabular_dataset`, `generate_synthetic_timeseries`,
+  `create_synthetic_timeseries_dataset`, `create_simple_timeseries_dataset`, `AutoregressiveModel`,
+  `PixelCNN`, `GraphModel`, `MeshModel`, `PointCloudModel`, `VoxelModel`, `create_data_pipeline`,
+  and `Trainer` (which now require explicit `rngs`, `rng`, `key`, `seed`, or `random_seed`
+  arguments); geometric model sampling and `x is None` generation paths now draw from
+  `self.rng_collection` (`substrax.rng.SAMPLE_STREAM`) instead of `params`, `Trainer.evaluate`
+  derives evaluation keys via `substrax.rng.fold_in_name` without mutating `self.rng`, and unused
+  `rngs` parameters were removed from deterministic `BaseEvaluationSuite`,
+  `TabularEvaluationSuite`, `TimeseriesEvaluationSuite`, `TextEvaluationSuite`, and
+  `compute_text_metrics` (#168).
 - `artifex.benchmarks` and `artifex.generative_models.core.protocols.metrics`: removed stored
   `self.rngs` state from `MetricBase`, `BenchmarkBase`, `FFHQDataset`, `CelebADataset`,
   `ShapeNetDataset`, `SyntheticProteinDataset`, `FIDMetric`, `ISMetric`, `MockInceptionModel`,

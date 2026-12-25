@@ -211,7 +211,7 @@ class PointCloudModel(GeometricModel):
         Returns:
             Generated point clouds with shape [n_samples, num_points, 3]
         """
-        key = stream_key(rngs, "params")
+        key = stream_key(rngs, self.rng_collection)
 
         # Create random normal vectors
         shape = (n_samples, self.num_points, self.embed_dim)

@@ -144,8 +144,8 @@ def main():
     """Run the point cloud generation example."""
     # Set random seed for reproducibility
     seed = 42
-    key = jax.random.key(seed)
-    rngs = nnx.Rngs(params=key)
+    params_key, sample_key = jax.random.split(jax.random.key(seed))
+    rngs = nnx.Rngs(params=params_key, sample=sample_key)
 
     print("Creating point cloud model...")  # noqa: T201
     # Create a point cloud model with frozen dataclass configuration

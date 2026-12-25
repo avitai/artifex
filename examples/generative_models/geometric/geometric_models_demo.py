@@ -92,8 +92,8 @@ We initialize the random number generator for reproducible model creation.
 # %%
 def create_demo_rngs(seed: int = 42) -> nnx.Rngs:
     """Create reproducible RNGs for the demo."""
-    rng = jax.random.PRNGKey(seed)
-    return nnx.Rngs(params=rng)
+    params_key, sample_key = jax.random.split(jax.random.key(seed))
+    return nnx.Rngs(params=params_key, sample=sample_key)
 
 
 # %% [markdown]

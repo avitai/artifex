@@ -154,7 +154,7 @@ class VoxelModel(GeometricModel):
         if x is None:
             if rngs is None:
                 raise TypeError("VoxelModel requires explicit rngs when x is None")
-            key = stream_key(rngs, "params")
+            key = stream_key(rngs, self.rng_collection)
             latent_shape = (1, self.latent_dim)
             latent = jax.random.normal(key, shape=latent_shape)
         else:
@@ -205,7 +205,7 @@ class VoxelModel(GeometricModel):
             Generated voxel grids with shape
             [n_samples, resolution, resolution, resolution]
         """
-        key = stream_key(rngs, "params")
+        key = stream_key(rngs, self.rng_collection)
 
         # Sample latent vectors and decode them through the learned voxel model.
         latents = jax.random.normal(key, shape=(n_samples, self.latent_dim))

@@ -32,7 +32,8 @@ class ProteinStructureBenchmark(Benchmark):
     def __init__(
         self,
         num_samples: int = 100,
-        random_seed: int = 42,
+        *,
+        random_seed: int,
         demo_mode: bool = False,
     ) -> None:
         """Initialize the protein structure benchmark.
@@ -240,7 +241,8 @@ class ProteinBenchmarkSuite:
     def __init__(
         self,
         num_samples: int = 100,
-        random_seed: int = 42,
+        *,
+        random_seed: int,
         demo_mode: bool = False,
     ) -> None:
         """Initialize the protein benchmark suite.

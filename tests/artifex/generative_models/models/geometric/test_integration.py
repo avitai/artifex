@@ -98,7 +98,7 @@ class TestGeometricModelIntegration:
 
         # Generate point clouds
         key = jax.random.key(3)
-        point_clouds = point_cloud_model.generate(n_samples=batch_size, rngs=nnx.Rngs(params=key))
+        point_clouds = point_cloud_model.generate(n_samples=batch_size, rngs=nnx.Rngs(sample=key))
 
         # Create a mesh-compatible input from point clouds
         # This would typically use a more sophisticated method
@@ -127,7 +127,7 @@ class TestGeometricModelIntegration:
         key4 = jax.random.key(4)
         voxels = voxel_model.generate(
             n_samples=batch_size,
-            rngs=nnx.Rngs(params=key4),
+            rngs=nnx.Rngs(sample=key4),
             threshold=0.5,  # Binary voxels
         )
 
@@ -164,24 +164,24 @@ class TestGeometricModelIntegration:
 
         # Generate twice with same seed for each model
         pc1 = point_cloud_model.generate(
-            n_samples=batch_size, rngs=nnx.Rngs(params=jax.random.key(seed))
+            n_samples=batch_size, rngs=nnx.Rngs(sample=jax.random.key(seed))
         )
         pc2 = point_cloud_model.generate(
-            n_samples=batch_size, rngs=nnx.Rngs(params=jax.random.key(seed))
+            n_samples=batch_size, rngs=nnx.Rngs(sample=jax.random.key(seed))
         )
 
         mesh1 = mesh_model.generate(
-            n_samples=batch_size, rngs=nnx.Rngs(params=jax.random.key(seed))
+            n_samples=batch_size, rngs=nnx.Rngs(sample=jax.random.key(seed))
         )
         mesh2 = mesh_model.generate(
-            n_samples=batch_size, rngs=nnx.Rngs(params=jax.random.key(seed))
+            n_samples=batch_size, rngs=nnx.Rngs(sample=jax.random.key(seed))
         )
 
         voxel1 = voxel_model.generate(
-            n_samples=batch_size, rngs=nnx.Rngs(params=jax.random.key(seed))
+            n_samples=batch_size, rngs=nnx.Rngs(sample=jax.random.key(seed))
         )
         voxel2 = voxel_model.generate(
-            n_samples=batch_size, rngs=nnx.Rngs(params=jax.random.key(seed))
+            n_samples=batch_size, rngs=nnx.Rngs(sample=jax.random.key(seed))
         )
 
         # Check each pair is identical, but handle None values gracefully

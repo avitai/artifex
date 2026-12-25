@@ -237,8 +237,8 @@ class PrecisionRecallBenchmark(Benchmark):
         self,
         k: int = _DEFAULT_K,
         num_samples: int = 1000,
-        random_seed: int | None = None,
         *,
+        random_seed: int,
         density_weighted: bool = False,
     ) -> None:
         """Configure the sample count, the seed and the manifold estimate."""
@@ -251,7 +251,7 @@ class PrecisionRecallBenchmark(Benchmark):
         )
         self.k = k
         self.num_samples = num_samples
-        self.random_seed = 42 if random_seed is None else random_seed
+        self.random_seed = random_seed
         self.density_weighted = density_weighted
 
     def _real_samples(self, dataset: DatasetProtocol | Sequence[Any] | Any, key: jax.Array) -> Any:

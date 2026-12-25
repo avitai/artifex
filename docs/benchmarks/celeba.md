@@ -12,7 +12,7 @@ as ground-truth factors.
 ```python
 from artifex.benchmarks.datasets.celeba_hub import load_celeba
 
-dataset = load_celeba("valid", num_samples=1000, image_size=128)
+dataset = load_celeba("valid", num_samples=1000, image_size=128, seed=0)
 batch = dataset.get_batch(batch_size=32, start_idx=0)
 batch["images"].shape      # (32, 128, 128, 3), values in [0, 1]
 batch["attributes"].shape  # (32, 9), one column per name in dataset.attribute_names
