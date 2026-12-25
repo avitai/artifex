@@ -293,10 +293,10 @@ class TestImageMetricsUnifiedConfig:
         # Should be instance of MetricBase
         assert isinstance(metric, MetricBase)
 
-        # Should have required attributes from base
+        # Should have required attributes from base and hold no mutable rngs state
         assert hasattr(metric, "compute")
         assert hasattr(metric, "validate_inputs")
-        assert hasattr(metric, "rngs")
+        assert not hasattr(metric, "rngs")
 
 
 class TestTextMetricsUnifiedConfig:

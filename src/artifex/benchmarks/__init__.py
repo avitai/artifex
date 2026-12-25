@@ -81,7 +81,7 @@ def create_benchmark_suite(
         config = {}
 
     if suite_type == "geometric":
-        return GeometricBenchmarkSuite(config=config, rngs=rngs)
+        return GeometricBenchmarkSuite(config=config)
     if suite_type == "multi_beta_vae":
         if "dataset" not in config:
             raise ValueError("the 'multi_beta_vae' suite needs a 'dataset' in its config")

@@ -211,7 +211,7 @@ class StyleGAN3Benchmark(BenchmarkBase):
         )
         self.metrics = StyleGANMetrics(rngs=rngs, config=metrics_config)
 
-    def _setup_benchmark_components(self) -> None:
+    def _setup_benchmark_components(self, *, rngs: nnx.Rngs) -> None:
         """Setup benchmark-specific components."""
         # Create StyleGAN3 generator config
         gen_config = StyleGAN3GeneratorConfig(
@@ -229,7 +229,7 @@ class StyleGAN3Benchmark(BenchmarkBase):
         # Create StyleGAN3 generator
         self.generator = StyleGAN3Generator(
             config=gen_config,
-            rngs=self.rngs,
+            rngs=rngs,
         )
 
         # Create discriminator for GAN training evaluation
@@ -247,7 +247,7 @@ class StyleGAN3Benchmark(BenchmarkBase):
 
         self.discriminator = Discriminator(
             config=disc_config,
-            rngs=self.rngs,
+            rngs=rngs,
         )
 
     def run_training(self) -> dict[str, float]:
@@ -262,12 +262,12 @@ class StyleGAN3Benchmark(BenchmarkBase):
             "discriminator_loss": 0.7,
         }
 
-    def run_evaluation(self) -> dict[str, float]:
+    def run_evaluation(self, *, rngs: nnx.Rngs) -> dict[str, float]:
         """Execute the evaluation phase of the benchmark."""
         # Generate sample images (reduced batch size)
         sample_images = self.generator.sample(
             n_samples=min(20, self.num_samples),  # Reduced from 100 to 20
-            rngs=self.rngs,
+            rngs=rngs,
         )
 
         # Get real images from dataset (reduced batch size)
@@ -287,7 +287,7 @@ class StyleGAN3Benchmark(BenchmarkBase):
         style_quality = self.metrics.style_mixing_metric.compute_style_mixing_quality(
             self.generator,
             num_samples=10,
-            rngs=self.rngs,  # Reduced from 50 to 10
+            rngs=rngs,  # Reduced from 50 to 10
         )
         results["style_mixing_quality"] = float(style_quality["style_mixing_quality"])
 
@@ -303,7 +303,7 @@ class StyleGAN3Benchmark(BenchmarkBase):
                 adapted_generator=self.generator,  # Use same for demo
                 target_dataset=self.celeba_dataset,
                 num_samples=min(10, self.num_evaluation_samples),  # Reduced samples
-                rngs=self.rngs,
+                rngs=rngs,
             )
             results["few_shot_adaptation_score"] = float(few_shot_score["fid_improvement"])
 
@@ -312,7 +312,7 @@ class StyleGAN3Benchmark(BenchmarkBase):
             equivariance_score = self.metrics.equivariance_metric.evaluate_equivariance(
                 self.generator,
                 num_samples=10,
-                rngs=self.rngs,  # Reduced from 50 to 10
+                rngs=rngs,  # Reduced from 50 to 10
             )
             results["equivariance_score"] = float(equivariance_score["overall_equivariance"])
         else:
@@ -361,11 +361,11 @@ class StyleGAN3Benchmark(BenchmarkBase):
                 # Handle single model (generator only)
                 self.generator = model
 
-    def run_benchmark(self) -> BenchmarkResult:
+    def run_benchmark(self, *, rngs: nnx.Rngs) -> BenchmarkResult:
         """Run complete StyleGAN3 benchmark evaluation."""
         # Run evaluation and training
         training_metrics = self.run_training()
-        evaluation_metrics = self.run_evaluation()
+        evaluation_metrics = self.run_evaluation(rngs=rngs)
 
         # Combine all metrics
         all_metrics = {**training_metrics, **evaluation_metrics}
@@ -404,8 +404,6 @@ class StyleGAN3Suite:
             image_sizes: List of image sizes to benchmark
             rngs: Random number generators
         """
-        self.rngs = rngs
-
         # Use smaller image sizes to reduce memory usage
         if image_sizes is None:
             image_sizes = [32, 64]  # Reduced from [64, 128, 256] to [32, 64]
@@ -430,12 +428,13 @@ class StyleGAN3Suite:
             self.benchmarks[img_size] = benchmark
 
     def run_all_benchmarks(
-        self, models: dict[int, Any] | None = None
+        self, models: dict[int, Any] | None = None, *, rngs: nnx.Rngs
     ) -> dict[int, BenchmarkResult]:
         """Run benchmarks for all image sizes.
 
         Args:
             models: Optional dictionary mapping image_size -> model
+            rngs: Call-time random number generators
 
         Returns:
             Dictionary of benchmark results for each image size
@@ -450,7 +449,7 @@ class StyleGAN3Suite:
                 benchmark.setup_model(models[img_size])
 
             # Run benchmark
-            result = benchmark.run_benchmark()
+            result = benchmark.run_benchmark(rngs=rngs)
             results[img_size] = result
 
             # Print progress
@@ -506,15 +505,15 @@ class StyleGAN3Suite:
         return summary
 
 
-def create_stylegan3_demo():
+def create_stylegan3_demo(*, rngs: nnx.Rngs):
     """Create a StyleGAN3 demo with sample results.
+
+    Args:
+        rngs: Random number generators for model initialization and evaluation.
 
     Returns:
         Dictionary containing demo results in expected format.
     """
-    # Initialize RNGs
-    rngs = nnx.Rngs(42)
-
     # Create configuration
     config = StyleGAN3BenchmarkConfig(
         image_size=256,
@@ -527,10 +526,9 @@ def create_stylegan3_demo():
 
     # Create and run benchmark
     benchmark = StyleGAN3Benchmark(config, rngs=rngs)
-    benchmark._setup_benchmark_components()
 
     # Run benchmark
-    benchmark_result = benchmark.run_benchmark()
+    benchmark_result = benchmark.run_benchmark(rngs=rngs)
 
     # Generate sample images
     sample_images = jnp.zeros((4, 256, 256, 3))  # Mock sample images

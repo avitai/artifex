@@ -267,7 +267,7 @@ class TestStyleGANDatasets:
         """Test FFHQ few-shot batch generation."""
         dataset = FFHQDataset(image_size=128, num_samples=1000, demo_mode=True, rngs=rngs)
 
-        few_shot_batch = dataset.get_few_shot_batch(num_samples=50)
+        few_shot_batch = dataset.get_few_shot_batch(num_samples=50, rngs=rngs)
 
         assert "images" in few_shot_batch
         assert "indices" in few_shot_batch
@@ -528,7 +528,7 @@ class TestStyleGAN3Benchmark:
         benchmark = StyleGAN3Benchmark(config, rngs=rngs)
 
         # Run benchmark (will create default generator)
-        result = benchmark.run_benchmark()
+        result = benchmark.run_benchmark(rngs=rngs)
 
         # Check result structure
         assert result.tags["model_name"] == config.name
@@ -568,9 +568,9 @@ class TestStyleGAN3Benchmark:
 
         benchmark = StyleGAN3Benchmark(config, rngs=rngs)
         benchmark.run_training = lambda: {"train_metric": 1.0}
-        benchmark.run_evaluation = lambda: {"eval_metric": 2.0}
+        benchmark.run_evaluation = lambda *, rngs: {"eval_metric": 2.0}
 
-        result = benchmark.run_benchmark()
+        result = benchmark.run_benchmark(rngs=rngs)
 
         assert result.metadata["config"]["image_size"] == config.image_size
         assert result.metadata["config"]["model_name"] == config.model_name
@@ -585,7 +585,7 @@ class TestStyleGAN3Benchmark:
         assert 64 in suite.benchmarks
 
         # Run all benchmarks
-        results = suite.run_all_benchmarks()
+        results = suite.run_all_benchmarks(rngs=rngs)
         assert len(results) == 1
         assert 64 in results
 
@@ -598,9 +598,9 @@ class TestStyleGAN3Benchmark:
         assert "results_by_size" in summary
         assert summary["total_benchmarks"] == 1
 
-    def test_stylegan3_demo(self):
+    def test_stylegan3_demo(self, rngs):
         """Test StyleGAN3 demo function."""
-        demo_results = create_stylegan3_demo()
+        demo_results = create_stylegan3_demo(rngs=rngs)
 
         assert "benchmark_results" in demo_results
         assert "performance_summary" in demo_results

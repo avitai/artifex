@@ -43,8 +43,8 @@ class MockBenchmark(BenchmarkBase):
     def __new__(cls, *args, **kwargs):
         return object.__new__(cls)
 
-    def _setup_benchmark_components(self):
-        pass
+    def _setup_benchmark_components(self, *, rngs: nnx.Rngs) -> None:
+        del rngs
 
     def run_training(self):
         return {"training_loss": 0.1, "training_time": 100}

@@ -18,6 +18,7 @@ from collections.abc import Iterator
 import flax.nnx as nnx
 import jax
 import jax.numpy as jnp
+from substrax.rng import stream_key
 
 from artifex.benchmarks.datasets.celeba import CELEBA_ATTRIBUTES
 from artifex.benchmarks.runtime_guards import require_demo_mode
@@ -55,7 +56,7 @@ class FFHQDataset:
         self.image_size = image_size
         self.channels = channels
         self.num_samples = few_shot_samples or num_samples
-        self.rngs = rngs
+        self._base_key = stream_key(rngs, "sample")
         self.demo_mode = demo_mode
 
         require_demo_mode(
@@ -93,7 +94,7 @@ class FFHQDataset:
             Mock face image of shape (height, width, channels)
         """
         # Use index for reproducible generation
-        key = jax.random.fold_in(self.rngs.sample(), index)
+        key = jax.random.fold_in(self._base_key, index)
 
         # Generate base face structure
         image = jax.random.uniform(
@@ -219,17 +220,23 @@ class FFHQDataset:
                 "indices": jnp.array(batch_indices),
             }
 
-    def get_few_shot_batch(self, num_samples: int = 100) -> dict[str, jax.Array | int]:
+    def get_few_shot_batch(
+        self,
+        num_samples: int = 100,
+        *,
+        rngs: nnx.Rngs,
+    ) -> dict[str, jax.Array | int]:
         """Get a few-shot batch for domain adaptation.
 
         Args:
             num_samples: Number of samples for few-shot learning
+            rngs: Call-time random number generators
 
         Returns:
             Few-shot batch with images and metadata
         """
         # Select random indices for few-shot learning
-        key = self.rngs.sample()
+        key = stream_key(rngs, "sample")
         selected_indices = jax.random.choice(
             key, jnp.array(self.indices), shape=(num_samples,), replace=False
         )
@@ -281,7 +288,7 @@ class CelebADataset:
         self.channels = channels
         self.num_samples = num_samples
         self.target_attributes = target_attributes or []
-        self.rngs = rngs
+        self._base_key = stream_key(rngs, "sample")
 
         # CelebA attribute list (40 attributes)
         self.attributes = CELEBA_ATTRIBUTES
@@ -311,13 +318,13 @@ class CelebADataset:
         """
         # Generate attributes if not provided
         if attributes is None:
-            key = jax.random.fold_in(self.rngs.sample(), index)
+            key = jax.random.fold_in(self._base_key, index)
             attributes = jax.random.bernoulli(key, p=0.3, shape=(len(self.attributes),)).astype(
                 jnp.float32
             )
 
         # Generate base image (similar to FFHQ but with attribute variations)
-        key = jax.random.fold_in(self.rngs.sample(), index + 1000)
+        key = jax.random.fold_in(self._base_key, index + 1000)
         image = self._generate_attributed_face(key, attributes)
 
         return image, attributes

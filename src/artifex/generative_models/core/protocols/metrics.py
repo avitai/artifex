@@ -9,8 +9,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import flax.nnx as nnx
-
 
 class MetricBase:
     """Single shared runtime base class for Artifex metrics."""
@@ -20,7 +18,6 @@ class MetricBase:
         *,
         name: str | None = None,
         batch_size: int = 32,
-        rngs: nnx.Rngs | None = None,
         modality: str = "unknown",
         higher_is_better: bool = True,
     ) -> None:
@@ -42,7 +39,6 @@ class MetricBase:
         self.batch_size = batch_size
         self.eval_batch_size = batch_size
         self.config: object | None = None
-        self.rngs = rngs
         self.modality = modality
         self._higher_is_better = higher_is_better
 

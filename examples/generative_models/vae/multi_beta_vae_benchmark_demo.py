@@ -587,7 +587,7 @@ def run_benchmark_demo():
 
         # Run benchmark
         start_time = time.time()
-        results = benchmark_suite.run_all(model, training_time_per_epoch=training_time)
+        results = benchmark_suite.run_all(model, training_time_per_epoch=training_time, rngs=rngs)
         elapsed = time.time() - start_time
 
         print(f"\nBenchmark completed in {elapsed:.2f} seconds")

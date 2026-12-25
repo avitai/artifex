@@ -42,7 +42,6 @@
       "PLR0913": 1
     },
     "src/artifex/benchmarks/metrics/core.py": {
-      "PLR0402": 1,
       "PLR0913": 1
     },
     "src/artifex/benchmarks/metrics/disentanglement.py": {
@@ -110,7 +109,7 @@
       "PLR0915": 1
     },
     "src/artifex/benchmarks/suites/geometric_suite.py": {
-      "ANN001": 2,
+      "ANN001": 1,
       "ANN204": 2,
       "RET504": 1
     },
@@ -318,8 +317,7 @@
     },
     "src/artifex/generative_models/core/protocols/metrics.py": {
       "ANN002": 2,
-      "ANN003": 2,
-      "PLR0402": 1
+      "ANN003": 2
     },
     "src/artifex/generative_models/core/sampling/blackjax_samplers.py": {
       "PLR0913": 3

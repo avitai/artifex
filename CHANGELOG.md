@@ -27,6 +27,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- `artifex.benchmarks` and `artifex.generative_models.core.protocols.metrics`: removed stored
+  `self.rngs` state from `MetricBase`, `BenchmarkBase`, `FFHQDataset`, `CelebADataset`,
+  `ShapeNetDataset`, `SyntheticProteinDataset`, `FIDMetric`, `ISMetric`, `MockInceptionModel`,
+  `StyleMixingMetric`, `EquivarianceMetric`, `StyleGANMetrics`, `PointCloudGenerationBenchmark`,
+  `GeometricBenchmarkSuite`, `MultiBetaVAEBenchmark`, `StyleGAN3Benchmark`, and
+  `StyleGAN3Suite`. `MetricBase.__init__` and `GeometricBenchmarkSuite.__init__` no longer accept
+  `rngs`; `BenchmarkBase._setup_benchmark_components(*, rngs)`, `FFHQDataset.get_few_shot_batch`,
+  `ShapeNetDataset.get_batch`, `SyntheticProteinDataset.get_batch`, `StyleMixingMetric.compute`,
+  `EquivarianceMetric.compute`, `StyleGANMetrics.compute`, `PointCloudGenerationBenchmark`
+  (`run`, `run_training`, `run_evaluation`), `GeometricBenchmarkSuite.run_all_benchmarks`,
+  `MultiBetaVAEBenchmark.run`, `StyleGAN3Benchmark` (`run_evaluation`, `run_benchmark`),
+  `StyleGAN3Suite.run_all_benchmarks`, and `create_stylegan3_demo` now require explicit call-time
+  `rngs` (#168).
 - `artifex.generative_models.models.flow`: removed unused `rngs` parameters from deterministic
   normalizing-flow methods (`forward`, `inverse`, `log_prob`, `loss_fn`, `__call__`, and
   `_scale_and_translate`) across `FlowLayer`, `NormalizingFlow`, `RealNVP`, `CouplingLayer`,

@@ -25,11 +25,11 @@ class PointCloudMetrics(MetricBase):
         pc_params = _init_metric_from_config(
             self,
             config=config,
-            rngs=rngs,
             metric_key="point_cloud",
             modality="geometric",
             higher_is_better=True,
         )
+        del rngs
         self.metric_name = "point_cloud_metrics"
 
         # Point cloud parameters from config

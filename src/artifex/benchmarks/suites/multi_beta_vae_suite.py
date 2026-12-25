@@ -99,7 +99,6 @@ class MultiBetaVAEBenchmark(Benchmark):
         self.num_samples = len(dataset) if num_samples is None else num_samples
         self.batch_size = batch_size
         self.demo_mode = demo_mode
-        self.rngs = rngs
 
         # Initialize metrics with proper configurations
         mig_config = EvaluationConfig(
@@ -166,6 +165,8 @@ class MultiBetaVAEBenchmark(Benchmark):
         self,
         model: BenchmarkModelProtocol,
         dataset: DatasetProtocol | BatchableDatasetProtocol | None = None,
+        *,
+        rngs: nnx.Rngs,
         **kwargs,
     ) -> BenchmarkResult:
         """Run the Multi-β VAE controllable generation benchmark.
@@ -173,6 +174,7 @@ class MultiBetaVAEBenchmark(Benchmark):
         Args:
             model: Model to benchmark
             dataset: Dataset to use for benchmarking (if None, uses self.dataset)
+            rngs: Call-time random number generator keys
             **kwargs: Additional benchmark parameters
 
         Returns:
@@ -210,7 +212,7 @@ class MultiBetaVAEBenchmark(Benchmark):
             )
 
             # Run model on batch
-            batch_results = self._evaluate_batch(model, batch_data, **kwargs)
+            batch_results = self._evaluate_batch(model, batch_data, rngs=rngs, **kwargs)
 
             # Accumulate metrics
             for metric_name, value in batch_results.items():
@@ -260,12 +262,15 @@ class MultiBetaVAEBenchmark(Benchmark):
 
         return result
 
-    def _evaluate_batch(self, model, batch_data: dict[str, Any], **kwargs) -> dict[str, Any]:
+    def _evaluate_batch(
+        self, model, batch_data: dict[str, Any], *, rngs: nnx.Rngs, **kwargs
+    ) -> dict[str, Any]:
         """Evaluate model on a single batch.
 
         Args:
             model: Model to evaluate
             batch_data: Batch of image data
+            rngs: Call-time random number generators
             **kwargs: Additional evaluation parameters
 
         Returns:
@@ -275,7 +280,7 @@ class MultiBetaVAEBenchmark(Benchmark):
         images = batch_data["images"]
         attributes = batch_data.get("attributes")
 
-        model_outputs = self._run_model_inference(model, batch_data, **kwargs)
+        model_outputs = self._run_model_inference(model, batch_data, rngs=rngs, **kwargs)
 
         reconstructed_images = model_outputs.get("reconstructions")
         latent_codes = model_outputs.get("latent_codes")
@@ -323,12 +328,15 @@ class MultiBetaVAEBenchmark(Benchmark):
 
         return batch_metrics
 
-    def _run_model_inference(self, model, batch_data: dict[str, Any], **kwargs) -> dict[str, Any]:
+    def _run_model_inference(
+        self, model, batch_data: dict[str, Any], *, rngs: nnx.Rngs, **kwargs
+    ) -> dict[str, Any]:
         """Run model inference on batch data.
 
         Args:
             model: Model to run
             batch_data: Input batch
+            rngs: Call-time random number generators
             **kwargs: Additional parameters
 
         Returns:
@@ -338,9 +346,9 @@ class MultiBetaVAEBenchmark(Benchmark):
         # The actual implementation would depend on the model interface
 
         if hasattr(model, "encode_decode"):
-            results = model.encode_decode(images=batch_data["images"], rngs=self.rngs)
+            results = model.encode_decode(images=batch_data["images"], rngs=rngs)
         elif hasattr(model, "__call__"):
-            results = model(batch_data["images"], rngs=self.rngs)
+            results = model(batch_data["images"], rngs=rngs)
         else:
             raise ValueError(
                 "MultiBetaVAEBenchmark requires a model with encode_decode(...) or __call__(...) "
@@ -413,20 +421,19 @@ class MultiBetaVAEBenchmarkSuite(BenchmarkSuite):
             description="Complete Multi-β VAE controllable generation evaluation suite",
         )
 
-        self.rngs = rngs
         self.demo_mode = demo_mode
 
         self.benchmark_config = benchmark_config or {}
         self.dataset = dataset
 
         # Initialize benchmarks
-        self._setup_benchmarks()
+        self._setup_benchmarks(rngs=rngs)
 
-    def _setup_benchmarks(self):
+    def _setup_benchmarks(self, *, rngs: nnx.Rngs):
         """Set up all benchmarks in the suite."""
         # Main controllable generation benchmark
         vae_benchmark = MultiBetaVAEBenchmark(
-            dataset=self.dataset, demo_mode=self.demo_mode, **self.benchmark_config, rngs=self.rngs
+            dataset=self.dataset, demo_mode=self.demo_mode, **self.benchmark_config, rngs=rngs
         )
 
         self.add_benchmark(vae_benchmark)

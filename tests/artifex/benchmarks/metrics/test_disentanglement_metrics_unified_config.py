@@ -213,10 +213,10 @@ class TestDisentanglementMetricsUnifiedConfig:
         mig = MutualInformationGapMetric(rngs=rngs, config=config)
         assert isinstance(mig, MetricBase)
 
-        # All should have required methods
+        # All should have required methods and hold no mutable rngs state
         assert hasattr(mig, "compute")
         assert hasattr(mig, "validate_inputs")
-        assert hasattr(mig, "rngs")
+        assert not hasattr(mig, "rngs")
 
     def test_validation_inputs_for_disentanglement_metrics(self, rngs, test_data):
         """Test input validation for disentanglement metrics."""

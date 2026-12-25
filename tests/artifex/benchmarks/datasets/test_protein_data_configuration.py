@@ -65,7 +65,7 @@ class TestSyntheticProteinDatasetWithDataConfig:
             data_path=str(protein_config.data_dir), config=protein_config, rngs=rngs
         )
 
-        batch = dataset.get_batch()
+        batch = dataset.get_batch(rngs=rngs)
 
         # Check batch structure
         assert "coordinates" in batch
@@ -107,7 +107,7 @@ class TestSyntheticProteinDatasetWithDataConfig:
         # Get multiple batches
         batches = []
         for _ in range(3):
-            batch = dataset.get_batch(batch_size=4)
+            batch = dataset.get_batch(batch_size=4, rngs=rngs)
             batches.append(batch)
 
         # Check consistency
@@ -143,7 +143,7 @@ class TestProteinDatasetWithDifferentConfigs:
 
         dataset = SyntheticProteinDataset(data_path=str(config.data_dir), config=config, rngs=rngs)
 
-        batch = dataset.get_batch()
+        batch = dataset.get_batch(rngs=rngs)
         assert batch["coordinates"].shape == (4, 5, 3, 3)
         assert batch["flat_coordinates"].shape == (4, 45)  # 5 * 3 * 3
 
@@ -165,6 +165,6 @@ class TestProteinDatasetWithDifferentConfigs:
 
         dataset = SyntheticProteinDataset(data_path=str(config.data_dir), config=config, rngs=rngs)
 
-        batch = dataset.get_batch()
+        batch = dataset.get_batch(rngs=rngs)
         assert batch["coordinates"].shape == (16, 20, 5, 3)
         assert batch["flat_coordinates"].shape == (16, 300)  # 20 * 5 * 3

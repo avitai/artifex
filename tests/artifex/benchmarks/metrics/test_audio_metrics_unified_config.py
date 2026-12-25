@@ -140,10 +140,10 @@ class TestAudioMetricsUnifiedConfig:
         spectral = SpectralMetric(rngs=rngs, config=config)
         assert isinstance(spectral, MetricBase)
 
-        # All should have required methods
+        # All should have required methods and hold no mutable rngs state
         assert hasattr(spectral, "compute")
         assert hasattr(spectral, "validate_inputs")
-        assert hasattr(spectral, "rngs")
+        assert not hasattr(spectral, "rngs")
 
     def test_validation_inputs_for_audio_metrics(self, rngs, test_audio):
         """Test input validation for audio metrics."""

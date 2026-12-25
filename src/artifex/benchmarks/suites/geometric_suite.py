@@ -73,20 +73,22 @@ class PointCloudGenerationBenchmark(Benchmark):
             metadata={"evaluation_config": self.eval_config},
         )
         super().__init__(config=benchmark_config)
-        self.rngs = rngs
         self.performance_targets: dict[str, float] = {}
-        self._setup_benchmark_components()
+        self._setup_benchmark_components(rngs=rngs)
 
     def run(
         self,
         model: BenchmarkModelProtocol,
         dataset: DatasetProtocol | BatchableDatasetProtocol | None = None,
+        *,
+        rngs: nnx.Rngs,
     ) -> BenchmarkResult:
         """Run the point cloud generation benchmark.
 
         Args:
             model: Model to benchmark
             dataset: Optional dataset to use (will use default if None)
+            rngs: Call-time random number generators
 
         Returns:
             BenchmarkResult with computed metrics
@@ -96,7 +98,7 @@ class PointCloudGenerationBenchmark(Benchmark):
             dataset = self.dataset
 
         # Run evaluation
-        evaluation_results = self.run_evaluation(model, dataset)
+        evaluation_results = self.run_evaluation(model, dataset, rngs=rngs)
 
         # Create and return benchmark result
         return self.result(
@@ -145,14 +147,14 @@ class PointCloudGenerationBenchmark(Benchmark):
 
         return str(dataset_path), dataset_config
 
-    def _setup_benchmark_components(self) -> None:
+    def _setup_benchmark_components(self, *, rngs: nnx.Rngs) -> None:
         """Setup benchmark-specific components."""
         dataset_path, dataset_config = self._resolve_dataset_spec()
 
         self.dataset = ShapeNetDataset(
             data_path=dataset_path,
             config=dataset_config,
-            rngs=self.rngs,
+            rngs=rngs,
         )
 
         # Initialize model
@@ -222,11 +224,11 @@ class PointCloudGenerationBenchmark(Benchmark):
 
         self.model: PointCloudModel = PointCloudModel(
             config=point_cloud_config,
-            rngs=self.rngs,
+            rngs=rngs,
         )
 
         # Initialize metrics with the evaluation configuration
-        self.metrics = PointCloudMetrics(rngs=self.rngs, config=self.eval_config)
+        self.metrics = PointCloudMetrics(rngs=rngs, config=self.eval_config)
 
         # Performance targets
         if self.original_config:
@@ -249,8 +251,11 @@ class PointCloudGenerationBenchmark(Benchmark):
                 },
             )
 
-    def run_training(self) -> dict[str, float | int]:
+    def run_training(self, *, rngs: nnx.Rngs) -> dict[str, float | int]:
         """Execute the training phase of the benchmark.
+
+        Args:
+            rngs: Call-time random number generators
 
         Returns:
             Dictionary containing training metrics and performance measures
@@ -286,11 +291,11 @@ class PointCloudGenerationBenchmark(Benchmark):
             epoch_start = time.time()
 
             # Get training batch
-            batch = self.dataset.get_batch(batch_size, split="train")
+            batch = self.dataset.get_batch(batch_size, split="train", rngs=rngs)
 
             # Simplified training step
             # In real implementation, this would include proper optimization
-            model_output = self.model(batch["point_clouds"], rngs=self.rngs)
+            model_output = self.model(batch["point_clouds"], rngs=rngs)
 
             # Calculate basic training metrics
             loss = jnp.mean((model_output["positions"] - batch["point_clouds"]) ** 2)
@@ -320,12 +325,15 @@ class PointCloudGenerationBenchmark(Benchmark):
         self,
         model: BenchmarkModelProtocol | PointCloudModel | None = None,
         dataset: DatasetProtocol | BatchableDatasetProtocol | ShapeNetDataset | None = None,
+        *,
+        rngs: nnx.Rngs,
     ) -> dict[str, float | int]:
         """Execute the evaluation phase of the benchmark.
 
         Args:
             model: Optional model to evaluate (uses internal model if None)
             dataset: Optional dataset to use (uses internal dataset if None)
+            rngs: Call-time random number generators
 
         Returns:
             Dictionary containing evaluation metrics and performance measures
@@ -339,6 +347,7 @@ class PointCloudGenerationBenchmark(Benchmark):
             eval_batch = dataset.get_batch(
                 batch_size=self.eval_config.eval_batch_size,
                 split="test",
+                rngs=rngs,
             )
         else:
             if not hasattr(dataset, "get_batch"):
@@ -352,7 +361,7 @@ class PointCloudGenerationBenchmark(Benchmark):
             generated_samples = active_model(eval_batch["point_clouds"])
         else:
             generated_samples = {
-                "positions": active_model.predict(eval_batch["point_clouds"], rngs=self.rngs)
+                "positions": active_model.predict(eval_batch["point_clouds"], rngs=rngs)
             }
 
         # Calculate evaluation metrics
@@ -425,16 +434,14 @@ class GeometricBenchmarkSuite:
     orchestration and result aggregation.
     """
 
-    def __init__(self, *, rngs: nnx.Rngs, config):
+    def __init__(self, *, config: dict[str, Any]):
         """Initialize geometric benchmark suite.
 
         Args:
             config: Suite configuration as EvaluationConfig or dict.
                 If dict is provided, it will be adapted to EvaluationConfig.
-            rngs: NNX Rngs for all benchmarks
         """
         self.config = config
-        self.rngs = rngs
         self._benchmark_configs = self._initialize_benchmarks()
         self.benchmarks: dict[str, PointCloudGenerationBenchmark | None] = {
             name: None for name in self._benchmark_configs
@@ -463,19 +470,24 @@ class GeometricBenchmarkSuite:
 
         return benchmarks
 
-    def _get_benchmark(self, benchmark_name: str) -> PointCloudGenerationBenchmark:
+    def _get_benchmark(
+        self, benchmark_name: str, *, rngs: nnx.Rngs
+    ) -> PointCloudGenerationBenchmark:
         """Materialize a benchmark on demand and cache it for later reuse."""
         benchmark = self.benchmarks[benchmark_name]
         if benchmark is None:
             benchmark = PointCloudGenerationBenchmark(
-                rngs=self.rngs,
+                rngs=rngs,
                 config=self._benchmark_configs[benchmark_name],
             )
             self.benchmarks[benchmark_name] = benchmark
         return benchmark
 
-    def run_all_benchmarks(self) -> dict[str, dict[str, Any]]:
+    def run_all_benchmarks(self, *, rngs: nnx.Rngs) -> dict[str, dict[str, Any]]:
         """Run all benchmarks in the suite.
+
+        Args:
+            rngs: Call-time random number generators
 
         Returns:
             Dictionary with results from all benchmarks
@@ -483,14 +495,14 @@ class GeometricBenchmarkSuite:
         results: dict[str, dict[str, Any]] = {}
 
         for benchmark_name in self.benchmarks:
-            benchmark = self._get_benchmark(benchmark_name)
+            benchmark = self._get_benchmark(benchmark_name, rngs=rngs)
             logger.info("Running %s benchmark...", benchmark_name)
 
             # Run training
-            training_results = benchmark.run_training()
+            training_results = benchmark.run_training(rngs=rngs)
 
             # Run evaluation
-            evaluation_results = benchmark.run_evaluation()
+            evaluation_results = benchmark.run_evaluation(rngs=rngs)
 
             # Combine results
             combined_results = {**training_results, **evaluation_results}
