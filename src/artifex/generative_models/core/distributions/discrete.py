@@ -5,7 +5,7 @@ import jax
 import jax.numpy as jnp
 from flax import nnx
 from jax.typing import ArrayLike
-from substrax.control_flow.errors import error_if
+from substrax.control_flow import error_if
 from substrax.rng import SAMPLE_STREAM
 
 from .base import Distribution
