@@ -248,6 +248,8 @@ def test_sample_token_large_vocabulary_float32_and_float64_calibration() -> None
                 f"true_entropy={true_entropy:.4f}, mc_se={mc_se:.4f}"
             )
 
-        # Positive control: a 0.98 temperature shift exceeds the 4 * mc_se bound.
-        miscalibrated_entropy = _chunked_entropy(logits_f32, temperature=0.98)
+        # Positive control: at T = 0.97, exact E_{p_T}[-log p] shifts by -0.302 nats
+        # (se = 0.0309), leaving a 5.7-se margin past the 0.126-nat bound (one-sided
+        # false-failure rate < 1e-4).
+        miscalibrated_entropy = _chunked_entropy(logits_f32, temperature=0.97)
         assert abs(miscalibrated_entropy - true_entropy) > bound
