@@ -24,7 +24,6 @@ RETAINED_RUNTIME_PAGES: dict[str, dict[str, object]] = {
 
 COMING_SOON_PAGES = {
     "adapter.md": "artifex.generative_models.inference.adapter",
-    "ancestral.md": "artifex.generative_models.inference.ancestral",
     "autoregressive_generator.md": "artifex.generative_models.inference.autoregressive_generator",
     "base.md": "artifex.generative_models.inference.base",
     "beam_search.md": "artifex.generative_models.inference.beam_search",
@@ -168,3 +167,30 @@ def test_inference_index_nav_and_mkdocs_split_supported_from_coming_soon() -> No
     for page_name in COMING_SOON_PAGES:
         assert f"inference/{page_name}" not in current_block
         assert f"inference/{page_name}" in coming_soon_block
+
+
+def test_ancestral_sampling_surface_and_docs_are_truthful() -> None:
+    """No public doc advertises a standalone ancestral module; autoregressive models share tokens."""
+    assert not (DOCS_ROOT / "ancestral.md").exists()
+    assert not (REPO_ROOT / "docs" / "core" / "ancestral.md").exists()
+    assert not (
+        REPO_ROOT / "src" / "artifex" / "generative_models" / "core" / "sampling" / "ancestral.py"
+    ).exists()
+
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    assert "(ancestral, MCMC, ODE/SDE)" not in readme
+
+    architecture = (REPO_ROOT / "docs" / "core" / "architecture.md").read_text(encoding="utf-8")
+    assert "MCMC, ancestral" not in architecture
+
+    mkdocs = (REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+    assert "inference/ancestral.md" not in mkdocs
+
+    # Every autoregressive model/trainer shares core.sampling.tokens instead of local top-k/top-p.
+    for rel_path in (
+        "src/artifex/generative_models/models/autoregressive/base.py",
+        "src/artifex/generative_models/models/autoregressive/pixel_cnn.py",
+        "src/artifex/generative_models/training/trainers/autoregressive_trainer.py",
+    ):
+        text = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+        assert "artifex.generative_models.core.sampling.tokens" in text

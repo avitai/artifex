@@ -171,6 +171,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- `docs/inference/ancestral.md`: removed the stale "Coming soon" placeholder for the non-existent
+  `artifex.generative_models.inference.ancestral` module, updated `README.md`,
+  `docs/core/architecture.md`, `docs/api/sampling.md`, and `mkdocs.yml` to document the shipped
+  sampling surface (`core.sampling.tokens` and family-owned ancestral generation) accurately, and
+  added contract and distributional calibration tests (#72).
 - `scripts/check_conformance_ratchet.py`: removed the dead legacy `known_failures.py` fallback
   branch, dynamic `importlib` loading, and import-time `sys.path` mutation; invoke with
   `PYTHONPATH=.` so `tests/artifex/nnx_conformance/cases.py` is imported directly (#148).
