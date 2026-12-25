@@ -10,10 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `artifex.generative_models.core.distributions.discrete`: added an optional non-trainable
-  boolean `mask: jax.Array | None = None` parameter to `Categorical` and `OneHotCategorical`,
-  applied at use time via `jnp.where(mask, logits, jnp.finfo(logits.dtype).min)` so trainable
-  `logits` stay finite while masked classes receive exact zero probability and zero gradient and
-  all-false masks remain finite across `float32`, `bfloat16`, and `float16` (#161).
+  boolean `mask: jax.Array | None = None` parameter (normalized via `substrax.math.as_bool_mask`
+  and checked to broadcast to `logits.shape` without expanding batch dimensions) to `Categorical`
+  and `OneHotCategorical`. Applies `jnp.where(mask, logits, jnp.finfo(logits.dtype).min)` at use
+  time so trainable `logits` stay finite while masked classes receive exact zero probability and
+  zero gradient, all-false masks remain finite across `float32`, `bfloat16`, and `float16`,
+  `Categorical.log_prob` returns `-inf` for masked classes, and `Categorical.kl_divergence`
+  returns `+inf` when `other` masks a class active in `self` (#161).
 
 ### Breaking
 

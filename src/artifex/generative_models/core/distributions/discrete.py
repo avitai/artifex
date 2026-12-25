@@ -6,6 +6,7 @@ import jax.numpy as jnp
 from flax import nnx
 from jax.typing import ArrayLike
 from substrax.control_flow import error_if
+from substrax.math import as_bool_mask
 from substrax.rng import SAMPLE_STREAM
 
 from .base import Distribution
@@ -59,10 +60,13 @@ def _resolve_categorical_mask(
     mask: ArrayLike | None,
     logits_shape: tuple[int, ...],
 ) -> jax.Array | None:
-    """Validate and normalize an optional boolean category mask."""
+    """Validate and normalize an optional boolean category mask.
+
+    The mask must broadcast to ``logits_shape`` without expanding the batch shape.
+    """
     if mask is None:
         return None
-    mask_arr = jnp.asarray(mask, dtype=jnp.bool_)
+    mask_arr = as_bool_mask(mask)
     try:
         broadcast_shape = jnp.broadcast_shapes(logits_shape, mask_arr.shape)
     except ValueError as err:
@@ -70,10 +74,10 @@ def _resolve_categorical_mask(
             f"Categorical mask shape {mask_arr.shape} is not broadcastable to "
             f"logits shape {logits_shape}."
         ) from err
-    if broadcast_shape[-1] != logits_shape[-1]:
+    if broadcast_shape != logits_shape:
         raise ValueError(
-            f"Categorical mask trailing dimension {mask_arr.shape[-1]} must match "
-            f"logits trailing dimension {logits_shape[-1]} or be 1."
+            f"Categorical mask shape {mask_arr.shape} must broadcast to logits shape "
+            f"{logits_shape} without expanding batch dimensions."
         )
     return mask_arr
 
@@ -209,16 +213,63 @@ class Categorical(Distribution):
         """Construct the current Distrax Categorical from NNX parameters."""
         return distrax.Categorical(logits=self._masked_logits())
 
+    def log_prob(self, x: jax.Array) -> jax.Array:
+        """Compute log probability of ``x``, returning ``-inf`` for masked classes.
+
+        Args:
+            x: Category indices.
+
+        Returns:
+            Log probability of ``x`` (``-inf`` where ``mask`` is ``False``).
+        """
+        if self.mask is None:
+            return super().log_prob(x)
+        dist = self._distribution()
+        self._check_finite(x, "input")
+        self._validate_parameters(dist)
+        lp = dist.log_prob(x)
+        logits = self._materialize_array(self.logits)
+        num_categories = logits.shape[-1]
+        full_mask = jnp.broadcast_to(self._materialize_array(self.mask), logits.shape)
+        x_int = jnp.asarray(x, dtype=jnp.int32)
+        in_domain = (x_int >= 0) & (x_int < num_categories)
+        safe_x = jnp.clip(x_int, 0, num_categories - 1)
+        one_hot = jax.nn.one_hot(safe_x, num_categories, dtype=jnp.bool_)
+        is_active = jnp.any(full_mask & one_hot, axis=-1)
+        return jnp.where(in_domain & is_active, lp, jnp.asarray(-jnp.inf, dtype=lp.dtype))
+
+    def _effective_support(self, target_shape: tuple[int, ...]) -> jax.Array:
+        """Return boolean mask of classes with positive probability mass."""
+        if self.mask is None:
+            return jnp.ones(target_shape, dtype=jnp.bool_)
+        full_mask = jnp.broadcast_to(self._materialize_array(self.mask), target_shape)
+        has_any = jnp.any(full_mask, axis=-1, keepdims=True)
+        return jnp.where(has_any, full_mask, jnp.ones(target_shape, dtype=jnp.bool_))
+
     def kl_divergence(self, other: "Categorical") -> jax.Array:
         """Compute KL divergence between this Categorical and another.
 
+        Follows ``torch.distributions.kl._kl_categorical_categorical``: returns
+        ``+inf`` wherever ``self`` places positive probability mass on a class
+        masked out by ``other``, while keeping gradients finite on the selected
+        branch.
+
         Args:
-            other: Another Categorical distribution
+            other: Another Categorical distribution.
 
         Returns:
-            KL divergence
+            KL divergence.
         """
-        return super().kl_divergence(other)
+        kl = super().kl_divergence(other)
+        if self.mask is None and other.mask is None:
+            return kl
+        p_logits = self._materialize_array(self.logits)
+        q_logits = other._materialize_array(other.logits)
+        target_shape = jnp.broadcast_shapes(p_logits.shape, q_logits.shape)
+        p_support = self._effective_support(target_shape)
+        q_support = other._effective_support(target_shape)
+        support_mismatch = jnp.any(p_support & ~q_support, axis=-1)
+        return jnp.where(support_mismatch, jnp.asarray(jnp.inf, dtype=kl.dtype), kl)
 
     def mode(self) -> jax.Array:
         """Compute the mode of the distribution.

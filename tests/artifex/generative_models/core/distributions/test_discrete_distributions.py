@@ -518,6 +518,48 @@ def test_categorical_mask_accuracy_non_trainable_and_methods() -> None:
     assert float(masked_cat.logits[...][0]) == orig_masked_logit
     assert bool(jnp.array_equal(masked_cat.mask, mask))
 
-    # Incompatible mask shape raises ValueError at construction.
+    # Incompatible or batch-expanding mask shapes raise ValueError at construction.
     with pytest.raises(ValueError, match="not broadcastable"):
         Categorical(logits=logits, mask=jnp.array([True, False]))
+    with pytest.raises(ValueError, match="without expanding batch dimensions"):
+        Categorical(logits=jnp.zeros((3,), dtype=jnp.float32), mask=jnp.ones((4, 3), dtype=bool))
+
+    # Numeric masks follow substrax.math.as_bool_mask (> 0): negative entries are masked out.
+    numeric_mask_cat = Categorical(
+        logits=logits,
+        mask=jnp.array([0.5, -1.0, 0.0], dtype=jnp.float32),
+    )
+    assert bool(
+        jnp.array_equal(numeric_mask_cat.mask, jnp.array([True, False, False], dtype=jnp.bool_))
+    )
+
+    # Masked log_prob returns exact -inf; KL(unmasked || masked) returns exact +inf;
+    # gradients remain finite under debug_nans(True).
+    with jax.debug_nans(True), jax.numpy_dtype_promotion("strict"):
+        assert float(masked_cat.log_prob(jnp.array(0, dtype=jnp.int32))) == -jnp.inf
+        grad_active = jax.grad(
+            lambda x: Categorical(logits=x, mask=mask).log_prob(jnp.array(1, dtype=jnp.int32))
+        )(logits)
+        assert bool(jnp.all(jnp.isfinite(grad_active)))
+        assert float(grad_active[0]) == 0.0
+        grad_masked = jax.grad(
+            lambda x: Categorical(logits=x, mask=mask).log_prob(jnp.array(0, dtype=jnp.int32))
+        )(logits)
+        assert bool(jnp.array_equal(grad_masked, jnp.zeros_like(logits)))
+
+        unmasked_cat = Categorical(logits=logits)
+        kl_inf = unmasked_cat.kl_divergence(masked_cat)
+        assert float(kl_inf) == jnp.inf
+        grad_kl_inf = jax.grad(
+            lambda x: Categorical(logits=logits).kl_divergence(Categorical(logits=x, mask=mask))
+        )(logits)
+        assert bool(jnp.all(grad_kl_inf == 0.0))
+
+        # KL(masked || unmasked) stays finite and matches active-subset KL.
+        kl_finite = masked_cat.kl_divergence(unmasked_cat)
+        assert bool(jnp.isfinite(kl_finite))
+        grad_kl_finite = jax.grad(
+            lambda x: Categorical(logits=x, mask=mask).kl_divergence(Categorical(logits=logits))
+        )(logits)
+        assert bool(jnp.all(jnp.isfinite(grad_kl_finite)))
+        assert float(grad_kl_finite[0]) == 0.0
