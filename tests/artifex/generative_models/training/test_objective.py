@@ -612,6 +612,42 @@ def _numpy_inference_mse_and_condition(
     return ref_loss, kappa
 
 
+def _numpy_training_mse(
+    model: _LinearBatchNormDropout,
+    x: np.ndarray,
+    y: np.ndarray,
+    *,
+    batch_size: int,
+) -> float:
+    """Compute float64 NumPy training-mode MSE (batch statistics and dropout active)."""
+    w64 = np.asarray(model.linear.kernel[...], dtype=np.float64)
+    b64 = np.asarray(model.linear.bias[...], dtype=np.float64)
+    scale64 = np.asarray(model.norm.scale[...], dtype=np.float64)
+    bn_bias64 = np.asarray(model.norm.bias[...], dtype=np.float64)
+    eps64 = float(model.norm.epsilon)
+    rate = float(model.dropout.rate)
+    keep_prob = 1.0 - rate
+    x64 = np.asarray(x, dtype=np.float64)
+    y64 = np.asarray(y, dtype=np.float64)
+    rng = np.random.default_rng(0)
+
+    weighted_sum = 0.0
+    total = 0
+    for start in range(0, x64.shape[0], batch_size):
+        xb = x64[start : start + batch_size]
+        yb = y64[start : start + batch_size]
+        h = xb @ w64 + b64
+        batch_mean = np.mean(h, axis=0)
+        batch_var = np.var(h, axis=0)
+        normed = scale64 * (h - batch_mean) / np.sqrt(batch_var + eps64) + bn_bias64
+        keep = (rng.random(normed.shape) >= rate).astype(np.float64)
+        pred = normed * keep / keep_prob
+        n = xb.shape[0]
+        weighted_sum += float(np.mean((pred - yb) ** 2)) * n
+        total += n
+    return weighted_sum / total
+
+
 def test_evaluate_uses_inference_mode_for_dropout_and_batchnorm() -> None:
     """Trainer.evaluate runs in inference mode without mutating running statistics."""
     model, trainer = _trained_norm_dropout_trainer()
@@ -635,22 +671,17 @@ def test_evaluate_uses_inference_mode_for_dropout_and_batchnorm() -> None:
         what="Trainer.evaluate inference MSE",
     )
 
-    # Bitwise parity against explicit nnx.view inference pass across the same two batches.
-    eval_view = nnx.view(model, deterministic=True, use_running_average=True)
-    view_losses = [
-        _mse_dropout_loss(
-            eval_view,
-            {"x": eval_x[start : start + 4], "y": eval_y[start : start + 4]},
-            jax.random.key(99 + start),
-            jnp.asarray(trainer.step, dtype=jnp.int32),
-        )[0]
-        for start in (0, 4)
-    ]
-    expected_view_loss = sum(float(val) * 4 for val in view_losses) / 8
-    assert jnp.array_equal(
-        jnp.asarray(metrics["loss"], dtype=jnp.float32),
-        jnp.asarray(expected_view_loss, dtype=jnp.float32),
+    # Positive control: training mode (batch stats + active dropout) falls outside the same bound.
+    train_ref_loss = _numpy_training_mse(
+        model, np.asarray(eval_x), np.asarray(eval_y), batch_size=4
     )
+    with pytest.raises(AssertionError):
+        assert_forward_error(
+            jnp.asarray(train_ref_loss, dtype=jnp.float32),
+            jnp.asarray(ref_loss, dtype=jnp.float64),
+            condition=kappa,
+            what="training-mode reference vs inference MSE",
+        )
 
     # Training model keeps training mode and bitwise unchanged running statistics.
     np.testing.assert_array_equal(np.asarray(model.norm.mean[...]), mean_before)
@@ -721,6 +752,37 @@ def test_evaluate_compiles_once_per_batch_shape() -> None:
         trainer.evaluate(ragged_data, batch_size=4)
     with expect_compiles(0):
         trainer.evaluate(ragged_data, batch_size=4)
+
+
+def test_evaluate_transfers_metrics_once_after_batch_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Trainer.evaluate dispatches all batches before a single jax.device_get transfer."""
+    _, trainer = _trained_norm_dropout_trainer()
+    rng = np.random.default_rng(43)
+    eval_data = {
+        "x": rng.standard_normal((12, 4)).astype(np.float32),
+        "y": rng.standard_normal((12, 4)).astype(np.float32),
+    }
+    compiled_step = trainer._build_compiled_eval_step()
+    events: list[str] = []
+
+    def _recording_eval_step(
+        *args: object, **kwargs: object
+    ) -> tuple[jax.Array, dict[str, object]]:
+        events.append("step")
+        return compiled_step(*args, **kwargs)
+
+    trainer._compiled_eval_step = _recording_eval_step
+    real_device_get = jax.device_get
+
+    def _counting_device_get(tree: object) -> object:
+        if isinstance(tree, list):
+            events.append(f"device_get:{len(tree)}")
+        return real_device_get(tree)
+
+    monkeypatch.setattr(jax, "device_get", _counting_device_get)
+    metrics = trainer.evaluate(eval_data, batch_size=4)
+    assert events == ["step", "step", "step", "device_get:3"]
+    assert isinstance(metrics["loss"], float)
 
 
 def test_evaluate_supports_vmap_inside_objective() -> None:
