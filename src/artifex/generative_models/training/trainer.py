@@ -11,7 +11,6 @@ from typing import Any, cast, NamedTuple
 
 import jax
 import jax.numpy as jnp
-import numpy as np
 import optax
 from datarax.pipeline import Pipeline
 from datarax.sources import MemorySource, MemorySourceConfig
@@ -52,8 +51,8 @@ _OBJECTIVE_ENTRY = "objective"
 
 
 def _host_scalar(value: Any) -> Any:
-    """Convert 0-d host NumPy arrays from ``jax.device_get`` to Python floats."""
-    return float(value) if isinstance(value, np.ndarray) and value.ndim == 0 else value
+    """Convert 0-d host arrays from ``jax.device_get`` to Python floats."""
+    return float(value) if getattr(value, "ndim", None) == 0 else value
 
 
 def _host_weighted_average(weighted: list[tuple[dict[str, Any], int]]) -> dict[str, Any]:
