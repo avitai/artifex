@@ -44,3 +44,9 @@ from artifex.generative_models.models.energy import (
   package alongside the base classes
 - `train_step(batch)` returns the losses of a batch and fills the sample buffer. It does not
   change the parameters: see the [training loop](../../user-guide/models/ebm-guide.md#basic-training-loop)
+
+## API Reference
+
+::: artifex.generative_models.models.energy.EnergyBasedModel
+    options:
+      show_root_heading: true

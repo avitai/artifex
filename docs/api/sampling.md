@@ -66,7 +66,7 @@ def log_density(x):
     return -0.5 * jnp.sum(x**2)
 
 
-draws = hmc_sampling(log_density, jnp.zeros(2), 1000, key=jax.random.key(0), step_size=0.3)
+draws = hmc_sampling(log_density, jnp.zeros(2), 20, key=jax.random.key(0), step_size=0.3)
 ```
 
 Anything that is not one key, an `nnx.Rngs` or a batch of keys included, is
@@ -88,7 +88,7 @@ acceptance rate, and for NUTS and HMC whether a step diverged.
 
 ```python
 draws, info = nuts_sampling(
-    log_density, jnp.zeros(2), 1000, key=jax.random.key(0), step_size=0.3, return_info=True
+    log_density, jnp.zeros(2), 20, key=jax.random.key(0), step_size=0.3, return_info=True
 )
 divergent_steps = int(info.is_divergent.sum())
 ```
@@ -156,3 +156,33 @@ autoregressive token decoding (`decode_tokens`), and latent prior-to-decoder sam
 
 Helpers that are not exported from the top-level package are imported from
 their owning submodules directly, for example `core.sampling.ode`.
+
+## API Reference
+
+::: artifex.generative_models.core.sampling.ClassifierFreeGuidance
+    options:
+      show_root_heading: true
+
+::: artifex.generative_models.core.sampling.DiffusionSampler
+    options:
+      show_root_heading: true
+
+::: artifex.generative_models.core.sampling.hmc_sampling
+    options:
+      show_root_heading: true
+
+::: artifex.generative_models.core.sampling.mala_sampling
+    options:
+      show_root_heading: true
+
+::: artifex.generative_models.core.sampling.nuts_sampling
+    options:
+      show_root_heading: true
+
+::: artifex.generative_models.core.sampling.mcmc_sampling
+    options:
+      show_root_heading: true
+
+::: artifex.generative_models.core.sampling.sde_sampling
+    options:
+      show_root_heading: true

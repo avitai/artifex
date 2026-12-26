@@ -84,24 +84,24 @@ from artifex.generative_models.models.diffusion import DDPMModel
 
 config = DDPMConfig(
     name="ddpm",
-    input_shape=(32, 32, 3),
+    input_shape=(16, 16, 3),
     backbone=UNetBackboneConfig(
         name="unet",
-        hidden_dims=(64, 128),
+        hidden_dims=(16, 32),
         activation="silu",
         in_channels=3,
         out_channels=3,
         channel_mult=(1, 2),
     ),
-    noise_schedule=NoiseScheduleConfig(name="schedule", num_timesteps=1000),
+    noise_schedule=NoiseScheduleConfig(name="schedule", num_timesteps=10),
 )
-x = jnp.zeros((4, 32, 32, 3))
+x = jnp.zeros((2, 16, 16, 3))
 
 model = DDPMModel(config=config, rngs=nnx.Rngs(0))
 model.train()
-losses = model.loss_fn({'x': x})
+losses = model.loss_fn({"x": x}, rngs=nnx.Rngs(1))
 model.eval()
-samples = model.sample(4)
+samples = model.sample(2, rngs=nnx.Rngs(2), steps=4)
 ```
 
 `loss_fn` runs the forward diffusion and the denoising pass itself. A prediction
@@ -113,5 +113,32 @@ loss it applies comes from `DDPMConfig.loss_type` (`mse`, `l1`, or `huber`).
 Call the model directly when you want its outputs:
 
 ```python
+timesteps = jnp.zeros((2,), dtype=jnp.int32)
 outputs = model(x, timesteps)
 ```
+
+## API Reference
+
+::: artifex.generative_models.models.diffusion.DiffusionModel
+    options:
+      show_root_heading: true
+
+::: artifex.generative_models.models.diffusion.DDPMModel
+    options:
+      show_root_heading: true
+
+::: artifex.generative_models.models.diffusion.ScoreDiffusionModel
+    options:
+      show_root_heading: true
+
+::: artifex.generative_models.models.diffusion.LDMModel
+    options:
+      show_root_heading: true
+
+::: artifex.generative_models.models.diffusion.DiTModel
+    options:
+      show_root_heading: true
+
+::: artifex.generative_models.models.diffusion.ClassifierPotential
+    options:
+      show_root_heading: true
