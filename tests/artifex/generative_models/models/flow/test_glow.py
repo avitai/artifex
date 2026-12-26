@@ -78,7 +78,6 @@ class TestActNormLayer:
         layer = ActNormLayer(num_channels, rngs=rngs)
 
         assert layer.num_channels == num_channels
-        assert not hasattr(layer, "initialized")
         assert layer.logs[...].shape == (1, 1, 1, num_channels)
         assert layer.bias[...].shape == (1, 1, 1, num_channels)
         assert bool(jnp.array_equal(layer.logs[...], jnp.zeros_like(layer.logs[...])))

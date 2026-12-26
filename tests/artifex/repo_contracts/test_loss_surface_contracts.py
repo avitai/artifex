@@ -1,26 +1,9 @@
 """Contracts for the public generative loss surface."""
 
-import importlib
 from pathlib import Path
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-
-
-def test_core_losses_public_surface_does_not_export_suite_builders() -> None:
-    """Loss modules should expose primitives, not duplicate management facades."""
-    losses_module = importlib.import_module("artifex.generative_models.core.losses")
-
-    assert not hasattr(losses_module, "create_gan_loss_suite")
-    assert not hasattr(losses_module, "create_image_generation_loss_suite")
-    assert not hasattr(losses_module, "CompositeLoss")
-    assert not hasattr(losses_module, "WeightedLoss")
-    assert not hasattr(losses_module, "ScheduledLoss")
-    assert not hasattr(losses_module, "LossCollection")
-    assert not hasattr(losses_module, "LossMetrics")
-    assert not hasattr(losses_module, "LossScheduler")
-    assert not hasattr(losses_module, "create_loss_suite")
-    assert not hasattr(losses_module, "create_weighted_loss")
 
 
 def test_loss_docs_do_not_teach_deleted_suite_builders() -> None:

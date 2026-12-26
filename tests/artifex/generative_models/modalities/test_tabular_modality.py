@@ -154,7 +154,6 @@ class TestTabularModality:
         """Test tabular modality initialization."""
         modality = TabularModality(config=simple_config, rngs=rngs)
         assert modality.config.num_features == 5
-        assert not hasattr(modality, "rngs")
 
     def test_modality_requires_typed_config(self, rngs):
         """The retained public constructor should require TabularModalityConfig."""

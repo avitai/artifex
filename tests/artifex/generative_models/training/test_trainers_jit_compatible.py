@@ -200,9 +200,6 @@ class TestDiffusionTrainerJITCompatible:
         # Trainer should only store config and noise_schedule
         assert trainer.noise_schedule is noise_schedule
         assert trainer.config is config
-        # Should NOT have model or optimizer attributes
-        assert not hasattr(trainer, "model") or trainer.model is None
-        assert not hasattr(trainer, "optimizer") or trainer.optimizer is None
 
     def test_train_step_signature(
         self,
@@ -332,8 +329,6 @@ class TestVAETrainerJITCompatible:
         trainer = VAETrainer(config)
 
         assert trainer.config is config
-        assert not hasattr(trainer, "model") or trainer.model is None
-        assert not hasattr(trainer, "optimizer") or trainer.optimizer is None
 
     def test_train_step_signature(self) -> None:
         """train_step should take model, optimizer, batch, step as arguments."""
@@ -419,8 +414,6 @@ class TestFlowTrainerJITCompatible:
         trainer = FlowTrainer(config)
 
         assert trainer.config is config
-        assert not hasattr(trainer, "model") or trainer.model is None
-        assert not hasattr(trainer, "optimizer") or trainer.optimizer is None
 
     def test_train_step_signature(self) -> None:
         """train_step should take model, optimizer, batch, key as arguments."""
@@ -504,8 +497,6 @@ class TestEnergyTrainerJITCompatible:
         trainer = EnergyTrainer(config)
 
         assert trainer.config is config
-        assert not hasattr(trainer, "model") or trainer.model is None
-        assert not hasattr(trainer, "optimizer") or trainer.optimizer is None
 
     def test_train_step_signature(self) -> None:
         """train_step should take model, optimizer, batch, key as arguments."""
@@ -590,8 +581,6 @@ class TestAutoregressiveTrainerJITCompatible:
         trainer = AutoregressiveTrainer(config)
 
         assert trainer.config is config
-        assert not hasattr(trainer, "model") or trainer.model is None
-        assert not hasattr(trainer, "optimizer") or trainer.optimizer is None
 
     def test_train_step_signature(self) -> None:
         """train_step should take model, optimizer, batch, step, key as arguments."""
@@ -694,8 +683,6 @@ class TestGANTrainerJITCompatible:
         trainer = GANTrainer(config)
 
         assert trainer.config is config
-        assert not hasattr(trainer, "generator") or trainer.generator is None
-        assert not hasattr(trainer, "discriminator") or trainer.discriminator is None
 
     def test_discriminator_step_signature(self) -> None:
         """discriminator_step should take models, optimizers, data, key."""

@@ -82,8 +82,3 @@ class TestModelTypeRegistry:
         registry.clear()
 
         assert len(registry.list_names()) == 0
-
-    def test_registry_has_no_discovery_api(self):
-        """The registry should stay explicit rather than auto-discovering builders."""
-        registry = ModelTypeRegistry()
-        assert not hasattr(registry, "discover_builders")

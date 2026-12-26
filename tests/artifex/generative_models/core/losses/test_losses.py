@@ -32,15 +32,6 @@ from artifex.generative_models.core.losses import (
 class TestReductionThroughCalibrax:
     """Every loss reduces through calibrax's ``reduce_values``; artifex keeps no reducer."""
 
-    def test_the_base_module_is_gone(self):
-        """``losses.base`` held ``reduce_loss``; the package exports no reducer of its own."""
-        import importlib.util
-
-        from artifex.generative_models.core import losses
-
-        assert importlib.util.find_spec("artifex.generative_models.core.losses.base") is None
-        assert not hasattr(losses, "reduce_loss")
-
     def test_weighted_mean_is_normalised_by_the_weights(self):
         """A weighted mean is ``sum(w * x) / sum(w)``, as in every calibrax loss."""
         predictions = jnp.array([1.0, 2.0, 3.0, 4.0])
@@ -292,19 +283,7 @@ class TestNNXIntegration:
 class TestPublicLossSurface:
     """Test the reviewed public loss surface."""
 
-    def test_dead_management_facades_are_not_part_of_public_loss_api(self):
-        """Loss APIs should stay focused on primitives and shared functional helpers."""
-        losses_module = importlib.import_module("artifex.generative_models.core.losses")
-
-        assert not hasattr(losses_module, "CompositeLoss")
-        assert not hasattr(losses_module, "WeightedLoss")
-        assert not hasattr(losses_module, "ScheduledLoss")
-        assert not hasattr(losses_module, "create_gan_loss_suite")
-        assert not hasattr(losses_module, "create_image_generation_loss_suite")
-        assert not hasattr(losses_module, "LossCollection")
-        assert not hasattr(losses_module, "LossMetrics")
-        assert not hasattr(losses_module, "LossScheduler")
-        assert not hasattr(losses_module, "create_loss_suite")
-        assert not hasattr(losses_module, "create_weighted_loss")
+    def test_composable_subpackage_is_removed(self):
+        """Composable loss subpackage is not part of the public loss API."""
         with pytest.raises(ModuleNotFoundError):
             importlib.import_module("artifex.generative_models.core.losses.composable")

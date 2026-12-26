@@ -36,8 +36,6 @@ class TestProfilingConfig:
         assert config.log_dir == "logs/profiles"
         assert config.start_step == 10
         assert config.end_step == 20
-        assert not hasattr(config, "trace_memory")
-        assert not hasattr(config, "trace_python")
 
     def test_config_custom_values(self):
         """ProfilingConfig should accept custom values."""

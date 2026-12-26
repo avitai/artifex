@@ -4,7 +4,6 @@ Tests for the metrics logger implementation.
 These tests verify the metrics logging functionality in Artifex library.
 """
 
-import importlib
 import tempfile
 
 import jax.numpy as jnp
@@ -270,10 +269,3 @@ def test_log_comparison(console_logger):
 
     # This should not raise any exceptions
     metrics_logger.log_comparison(real, gen, step=10)
-
-
-def test_deleted_default_metrics_helper_is_not_reexported() -> None:
-    """The public logging surface should require explicit metric objects."""
-    utils_logging = importlib.import_module("artifex.generative_models.utils.logging")
-
-    assert not hasattr(utils_logging, "get_default_metrics")

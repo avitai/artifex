@@ -1076,19 +1076,6 @@ class TestBackendSelection:
 class TestSurface:
     """The published surface must describe only what the code does."""
 
-    def test_no_triton_symbols_remain(self) -> None:
-        """The orphaned Triton kernel and its scaffolding are gone."""
-        import artifex.generative_models.core.layers.flash_attention as module
-
-        for removed in (
-            "flash_attention_forward_kernel",
-            "TRITON_AVAILABLE",
-            "FlashAttentionConfig",
-            "AttentionMask",
-            "PADDING_SEGMENT_ID",
-        ):
-            assert not hasattr(module, removed), f"{removed} should have been removed"
-
     def test_segment_ids_are_not_silently_accepted(self) -> None:
         """Segment IDs never masked across segments, so they must not be accepted.
 

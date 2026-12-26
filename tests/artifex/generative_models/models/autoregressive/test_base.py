@@ -91,7 +91,6 @@ class TestAutoregressiveModel:
         assert model.vocab_size == model_config["vocab_size"]
         assert model.sequence_length == model_config["sequence_length"]
         assert model.hidden_size == model_config["hidden_size"]
-        assert not hasattr(model, "rngs")
 
     def test_forward_pass(self, model, batch_data):
         """Test forward pass."""

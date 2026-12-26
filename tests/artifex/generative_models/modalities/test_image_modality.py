@@ -184,7 +184,6 @@ class TestImageModality:
 
         assert modality.name == "image"
         assert modality.config == config
-        assert not hasattr(modality, "rngs")
 
     def test_initialization_without_config(self):
         """Test ImageModality initialization without config."""
@@ -312,8 +311,6 @@ class TestImageHelperSurface:
         assert jnp.isfinite(augmented).all()
         assert hasattr(processor, "random_flip")
         assert hasattr(processor, "random_brightness")
-        assert not hasattr(processor, "random_rotation")
-        assert not hasattr(processor, "random_contrast")
 
 
 class TestImageModalityAdapter:

@@ -130,17 +130,9 @@ class TestTextModality:
         with pytest.raises(TypeError, match="unexpected keyword argument"):
             TextModality(vocab_size=32000, max_length=512, rngs=rngs)
 
-    def test_modality_is_not_a_standalone_text_generator(self, rngs):
-        """Text generation remains model-owned rather than a TextModality method."""
-        modality = TextModality(rngs=rngs)
-
-        assert not hasattr(modality, "generate")
-        assert not hasattr(modality, "generate_text")
-
     def test_public_surface_keeps_real_evaluator_and_representation_owners(self):
         """The text package should expose the surviving evaluator and enum owners only."""
         assert hasattr(text_pkg, "TextEvaluationSuite")
-        assert not hasattr(text_pkg, "TextEvaluator")
         assert isinstance(TextRepresentation.WORD_LEVEL, TextRepresentation)
 
         with pytest.raises(TypeError, match="unexpected keyword argument"):

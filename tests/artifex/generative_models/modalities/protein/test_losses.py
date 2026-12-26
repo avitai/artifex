@@ -1,7 +1,5 @@
 """Tests for protein-specific loss functions."""
 
-import importlib
-
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -117,14 +115,6 @@ def test_create_protein_structure_loss(protein_batch):
         2.0 * losses["rmsd_loss"] + 1.0 * losses["backbone_loss"] + 0.5 * losses["dihedral_loss"]
     )
     assert jnp.allclose(losses["total_loss"], expected_total)
-
-
-def test_protein_losses_do_not_export_local_registry_or_composite_framework():
-    """Protein losses should not duplicate the shared composition framework."""
-    losses_module = importlib.import_module("artifex.generative_models.modalities.protein.losses")
-
-    assert not hasattr(losses_module, "CompositeLoss")
-    assert not hasattr(losses_module, "LossRegistry")
 
 
 def test_rmsd_loss_zero_error_gradient_is_zero_under_debug_nans(protein_batch) -> None:

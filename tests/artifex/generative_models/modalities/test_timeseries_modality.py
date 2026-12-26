@@ -154,8 +154,6 @@ class TestTimeseriesModality:
         assert hasattr(timeseries_pkg, "TimeseriesModality")
         assert hasattr(timeseries_pkg, "TimeseriesEvaluationSuite")
         assert hasattr(timeseries_pkg, "compute_timeseries_metrics")
-        assert not hasattr(timeseries_pkg, "TimeSeriesModality")
-        assert not hasattr(timeseries_pkg, "TimeSeriesEvaluator")
 
     def test_preprocess_data(self, rngs):
         """Test data preprocessing."""

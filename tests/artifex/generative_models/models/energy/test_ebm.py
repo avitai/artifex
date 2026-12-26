@@ -419,7 +419,6 @@ class TestDeepCNNEnergyFunction:
         assert deep_cnn.input_channels == 3
         assert deep_cnn.hidden_dims == [16, 32, 64]
         assert deep_cnn.use_residual is True
-        assert not hasattr(deep_cnn, "use_spectral_norm")
 
     def test_deep_cnn_energy_function_forward_pass(self, energy_rngs: nnx.Rngs):
         """Test Deep CNN energy function forward pass."""

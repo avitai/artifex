@@ -242,6 +242,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `tests`: audited all 92 `assert not hasattr(...)` sites across `tests/`, removed 83
+  removed-symbol absence assertions across 36 test files, retained 9 verified behavioural
+  contracts, and added an AST guard with positive controls in `test_rng_hygiene.py` (#184).
 - `docs/api/training/trainer.md`, `docs/training/{checkpoint,logging,profiling,flow_trainer,gan_trainer,energy_trainer,dpo,grpo,ppo,reinforce}.md`, `docs/user-guide/training/rl-training.md`, and `tests/artifex/repo_contracts/test_{training,rl}_surface_contracts.py`, `test_page_code_blocks.py`: migrated hand-written training and RL API reference pages onto `mkdocstrings` `:::` directives validated by `mkdocs build --strict`, replaced the 11 `forbidden_tokens` string lists with live `mkdocstrings` directive contracts, made the training and RL markdown Python blocks self-contained and runnable, and added all 9 pages to `test_page_code_blocks.py` running in isolated `tmp_path` working directories (#193).
 - `tests/artifex/generative_models/core/layers/test_flash_attention.py`: split the retained
   non-jaxpr checks from

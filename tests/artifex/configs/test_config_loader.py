@@ -306,7 +306,6 @@ class TestLoadYamlConfig:
         assert mesh.subdivision_level == 3
         assert mesh.num_vertices == 642
         assert mesh.vertex_dim == 3
-        assert not hasattr(mesh, "num_faces")
         assert "num_faces" not in mesh_yaml
 
         assert voxel.name == "default_voxel_model"
@@ -450,7 +449,6 @@ class TestLoadYamlConfig:
         config = load_experiment_config("protein_diffusion_experiment")
 
         assert isinstance(config, ExperimentTemplateConfig)
-        assert not hasattr(config, "name")
         assert config.experiment_name == "protein_diffusion_cath"
         assert config.model_config == "models/geometric/protein_point_cloud.yaml"
         assert config.data_config == "data/protein_dataset.yaml"

@@ -91,7 +91,6 @@ class TestEnergyTrainingConfig:
         assert config.replay_buffer_init_prob == 0.95
         assert config.energy_regularization == 0.0
         assert config.gradient_penalty_weight == 0.0
-        assert not hasattr(config, "mcmc_sampler")
 
     def test_config_custom_values(self) -> None:
         """EnergyTrainingConfig should accept custom values."""

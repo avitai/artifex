@@ -189,7 +189,6 @@ class TestDCGANDiscriminator:
         assert discriminator.input_shape == input_shape
         assert discriminator.batch_norm is False
         assert discriminator.dropout_rate == 0.0
-        assert not hasattr(discriminator, "use_spectral_norm")
 
     def test_discriminator_forward_pass(self, discriminator, rng, input_shape):
         """Test discriminator forward pass."""
