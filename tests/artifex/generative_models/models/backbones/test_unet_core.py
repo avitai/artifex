@@ -2,8 +2,10 @@
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from flax import nnx
+from substrax.testing.accuracy import assert_forward_error
 
 from artifex.generative_models.core.configuration import UNetBackboneConfig
 from artifex.generative_models.models.backbones.unet import (
@@ -111,6 +113,46 @@ class TestTimeEmbedding:
 
         assert output.shape == (2, embedding_dim)
         assert jnp.isfinite(output).all()
+
+    def test_bfloat16_parameters_preserve_float32_sinusoid_and_distinct_timesteps(self, rngs):
+        """Sinusoid is computed in float32 before casting to bf16 so 0..999 stay distinct."""
+        embedding_dim = 64
+        time_emb = TimeEmbedding(embedding_dim, rngs=rngs)
+        # Set dense layers to identity/zero-bias in bf16 so output isolates the sinusoidal features
+        # through dense1 (using identity + silu + identity in float64 reference).
+        eye_bf16 = jnp.eye(embedding_dim, dtype=jnp.bfloat16)
+        zero_bf16 = jnp.zeros((embedding_dim,), dtype=jnp.bfloat16)
+        time_emb.dense1.kernel = nnx.Param(eye_bf16)
+        time_emb.dense1.bias = nnx.Param(zero_bf16)
+        time_emb.dense2.kernel = nnx.Param(eye_bf16)
+        time_emb.dense2.bias = nnx.Param(zero_bf16)
+
+        t = jnp.arange(1000, dtype=jnp.int32)
+        with jax.numpy_dtype_promotion("strict"), jax.debug_nans(True):
+            out_bf16 = jax.jit(lambda ts: time_emb(ts))(t)
+
+        assert out_bf16.dtype == jnp.bfloat16
+        assert out_bf16.shape == (1000, embedding_dim)
+        # All 1000 timesteps must remain distinct (bf16 sinusoid collapses to ~507 rows).
+        unique_rows = np.unique(np.asarray(out_bf16, dtype=np.float32), axis=0)
+        assert unique_rows.shape[0] == 1000
+
+        # Float64 reference: float32 sinusoid -> bf16 cast -> silu.
+        half_dim = embedding_dim // 2
+        t64 = np.arange(1000, dtype=np.float64)
+        freqs64 = np.exp(
+            np.arange(half_dim, dtype=np.float64) * (-np.log(10000.0) / (half_dim - 1))
+        )
+        angles64 = t64[:, None] * freqs64[None, :]
+        sinusoid64 = np.concatenate([np.sin(angles64), np.cos(angles64)], axis=1)
+        ref_silu = sinusoid64 / (1.0 + np.exp(-sinusoid64))
+        # bf16 output rounding dominates at condition ~2, whereas bf16-computed angles give error ~2.0.
+        assert_forward_error(
+            out_bf16,
+            ref_silu,
+            condition=2.0,
+            what="TimeEmbedding bf16 parameters with float32 sinusoid",
+        )
 
 
 class TestConvBlock:

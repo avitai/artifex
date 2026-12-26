@@ -211,6 +211,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `artifex.generative_models.models.diffusion.stable_diffusion` and
+  `artifex.generative_models.models.backbones.unet`: replaced `StableDiffusionModel`'s inline
+  `float32` schedule arithmetic with `create_noise_schedule(config.noise_schedule)` and
+  `self.noise_schedule.q_sample` so `sqrt_one_minus_alphas_cumprod` preserves full
+  `float64`-derived accuracy at early timesteps (eliminating the `1.39e3 u` cancellation at
+  `t = 0`), and computed `TimeEmbedding` sinusoidal frequencies and trig values in `float32`
+  before casting once to the dense parameter dtype so `bfloat16` parameters keep all 1000
+  distinct timesteps and `StableDiffusionModel.train_step` runs under
+  `jax.numpy_dtype_promotion("strict")` (#169).
 - `artifex.generative_models`: replaced hardcoded `-1e9` and `-1e30` mask floors with
   `jnp.finfo(dtype).min` in `core.layers.causal` (`create_attention_mask`, `apply_causal_mask`),
   `extensions.nlp.embeddings.TextEmbeddings` (max pooling via `jnp.where`), and
