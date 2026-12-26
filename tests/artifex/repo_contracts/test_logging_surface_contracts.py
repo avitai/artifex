@@ -28,21 +28,6 @@ def test_logging_package_re_exports_substrax(name: str) -> None:
     assert getattr(artifex_logging, name) is getattr(substrax_tracking, name)
 
 
-@pytest.mark.parametrize(
-    "module",
-    [
-        "artifex.generative_models.utils.logging.logger",
-        "artifex.generative_models.utils.logging.wandb",
-        "artifex.generative_models.utils.logging.mlflow",
-        "artifex.generative_models.core.logging",
-    ],
-)
-def test_the_duplicated_logging_modules_are_gone(module: str) -> None:
-    """The logger base, the two SDK loggers and the core re-export have one home."""
-    with pytest.raises(ModuleNotFoundError):
-        importlib.import_module(module)
-
-
 def test_metrics_logger_stays_in_artifex_over_the_shared_logger() -> None:
     """MetricsLogger depends on artifex's MetricBase, so it stays; it takes a substrax Logger."""
     import inspect

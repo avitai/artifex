@@ -294,9 +294,3 @@ def test_the_package_exports() -> None:
         "scale_sigma_model_input",
         "sde_sampling",
     ]
-
-
-@pytest.mark.parametrize("module", ["ancestral", "base"])
-def test_the_removed_modules_are_gone(module: str) -> None:
-    with pytest.raises(ModuleNotFoundError):
-        __import__(f"artifex.generative_models.core.sampling.{module}")

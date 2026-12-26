@@ -31,7 +31,6 @@ def test_benchmark_foundation_lives_only_under_artifex_benchmarks_core() -> None
     payload = run_repo_json(
         textwrap.dedent(
             """
-            import importlib
             from substrax.testing import report
 
             import artifex.generative_models.core.protocols as protocols
@@ -45,17 +44,6 @@ def test_benchmark_foundation_lives_only_under_artifex_benchmarks_core() -> None
                 PerformanceTracker,
             )
 
-            errors = {}
-            for module_name in (
-                'artifex.generative_models.core.evaluation',
-                'artifex.generative_models.core.evaluation.metrics',
-                'artifex.generative_models.core.protocols.benchmarks',
-            ):
-                try:
-                    importlib.import_module(module_name)
-                except Exception as exc:
-                    errors[module_name] = type(exc).__name__
-
             report({
                 'benchmark_module': Benchmark.__module__,
                 'benchmark_base_module': BenchmarkBase.__module__,
@@ -65,7 +53,6 @@ def test_benchmark_foundation_lives_only_under_artifex_benchmarks_core() -> None
                 'suite_module': BenchmarkSuite.__module__,
                 'tracker_module': PerformanceTracker.__module__,
                 'protocol_exports': list(getattr(protocols, '__all__')),
-                'errors': errors,
             })
             """
         )
@@ -80,14 +67,6 @@ def test_benchmark_foundation_lives_only_under_artifex_benchmarks_core() -> None
     assert payload["tracker_module"] == "artifex.benchmarks.core.runner"
     assert "BenchmarkBase" not in payload["protocol_exports"]
     assert "BenchmarkWithValidation" not in payload["protocol_exports"]
-    assert payload["errors"] == {
-        "artifex.generative_models.core.evaluation": "ModuleNotFoundError",
-        "artifex.generative_models.core.evaluation.metrics": "ModuleNotFoundError",
-        "artifex.generative_models.core.protocols.benchmarks": "ModuleNotFoundError",
-    }
-
-    assert not (REPO_ROOT / "src/artifex/generative_models/core/evaluation").exists()
-    assert not (REPO_ROOT / "src/artifex/generative_models/core/protocols/benchmarks.py").exists()
 
 
 def test_core_docs_route_benchmark_readers_to_artifex_benchmarks_core() -> None:

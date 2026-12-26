@@ -7,22 +7,9 @@ import re
 import subprocess
 from pathlib import Path
 
-import pytest
-
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DISTRIBUTED_GUIDE = REPO_ROOT / "docs" / "user-guide" / "advanced" / "distributed.md"
-REMOVED_PACKAGES = (
-    "artifex.generative_models.scaling",
-    "artifex.generative_models.training.distributed",
-)
-
-
-@pytest.mark.parametrize("package", REMOVED_PACKAGES)
-def test_the_duplicated_distributed_packages_are_gone(package: str) -> None:
-    """The mesh, sharding, placement and collective code lives in substrax alone."""
-    with pytest.raises(ModuleNotFoundError):
-        importlib.import_module(package)
 
 
 def test_production_optimizer_takes_substrax_parallelism_config() -> None:

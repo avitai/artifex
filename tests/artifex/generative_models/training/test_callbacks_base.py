@@ -550,9 +550,9 @@ class TestCallbackSlots:
             CallbackList,
         )
 
-        # Verify __slots__ is defined
-        assert hasattr(CallbackList, "__slots__"), "CallbackList should use __slots__"
-        assert hasattr(BaseCallback, "__slots__"), "BaseCallback should use __slots__"
+        # Verify exact __slots__ declarations
+        assert BaseCallback.__slots__ == ()
+        assert CallbackList.__slots__ == ("_callbacks",)
 
         # Verify no __dict__ on instances (slots working)
         cb = BaseCallback()

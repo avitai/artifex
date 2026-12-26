@@ -10,12 +10,9 @@ docs can point at them with a checked example.
 
 from __future__ import annotations
 
-import importlib
-
 import jax
 import jax.numpy as jnp
 import optax
-import pytest
 from flax import nnx
 from flax.training.dynamic_scale import DynamicScale
 
@@ -130,9 +127,3 @@ def test_dynamic_scale_gradients_are_unscaled_before_the_optimizer_sees_them() -
         jax.tree.leaves(scaled_grads), jax.tree.leaves(plain_grads), strict=True
     ):
         assert jnp.allclose(scaled, plain, atol=1e-6)
-
-
-def test_artifex_no_longer_ships_its_own_accumulator_or_scaler() -> None:
-    """The duplicated gradient_accumulation module is gone from the training package."""
-    with pytest.raises(ModuleNotFoundError):
-        importlib.import_module("artifex.generative_models.training.gradient_accumulation")

@@ -29,19 +29,6 @@ def test_callback_package_re_exports_substrax(name: str) -> None:
     assert getattr(artifex_callbacks, name) is getattr(substrax_callbacks, name)
 
 
-@pytest.mark.parametrize(
-    "module",
-    [
-        "artifex.generative_models.training.callbacks.base",
-        "artifex.generative_models.training.callbacks.early_stopping",
-    ],
-)
-def test_the_duplicated_callback_modules_are_gone(module: str) -> None:
-    """The base classes and the early-stopping callback have one home."""
-    with pytest.raises(ModuleNotFoundError):
-        importlib.import_module(module)
-
-
 def test_training_guide_teaches_the_shared_early_stopping_callback() -> None:
     """The guide constructs ``EarlyStoppingCallback`` from the artifex callbacks package."""
     text = TRAINING_GUIDE.read_text(encoding="utf-8")

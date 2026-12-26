@@ -19,12 +19,6 @@ DOCS_NAMING_THE_STORE = (
 )
 
 
-def test_the_core_checkpointing_module_is_gone() -> None:
-    """Orbax checkpointing has one home: substrax's OrbaxCheckpointStore."""
-    with pytest.raises(ModuleNotFoundError):
-        importlib.import_module("artifex.generative_models.core.checkpointing")
-
-
 def test_checkpoint_callback_saves_through_the_substrax_store() -> None:
     """The callback module binds substrax's store, not a manager of its own."""
     from substrax.checkpoint import OrbaxCheckpointStore

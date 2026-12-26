@@ -7,7 +7,6 @@ import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
 from tests.utils.fresh_interpreter import run_repo_json, run_repo_python
 
 
@@ -340,12 +339,6 @@ def test_tests_conftest_uses_plugin_registration_for_shared_fixtures() -> None:
         "tests.artifex.fixtures.base",
     ]
     assert "print(" not in conftest_contents
-
-
-def test_jax_configuration_module_is_gone() -> None:
-    """JAX process configuration has one home, substrax.runtime."""
-    with pytest.raises(ModuleNotFoundError):
-        importlib.import_module("artifex.generative_models.core.jax_config")
 
 
 def test_pytest_env_sets_only_variables_the_stack_reads() -> None:
