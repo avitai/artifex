@@ -202,6 +202,9 @@ nav:
       - Loss Functions:
           - Loss Examples: tutorials/losses/loss-examples.md
       - Sampling Methods:
+          - Swapping Diffusion Samplers at Fixed NFE: examples/generative_models/diffusion/compare_diffusion_samplers.md
+          - Classifier-Free Guidance Wrapper: examples/generative_models/diffusion/cfg_inference_wrapper.md
+          - Caller-Owned Sampling Loop: examples/generative_models/diffusion/caller_owned_sampling_loop.md
           - BlackJAX Integration: tutorials/sampling/blackjax-example.md
           - BlackJAX Sampling Examples: tutorials/sampling/blackjax-sampling-examples.md
           - BlackJAX Integration Examples: tutorials/sampling/blackjax-integration-examples.md

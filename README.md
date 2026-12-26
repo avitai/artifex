@@ -94,7 +94,7 @@ See [Design Philosophy](docs/development/philosophy.md) for detailed discussion.
 - **Unified Configuration**: Frozen dataclass configs with nested validation
 - **Protocol-Based Design**: Clear interfaces for models, trainers, and data
 - **Modular Losses**: Composable loss functions (reconstruction, adversarial, perceptual)
-- **Flexible Sampling**: MCMC chains, ODE/SDE solvers, and token decoding in `core.sampling`, alongside family-owned ancestral generation (diffusion reverse chains, autoregressive decoding, and latent prior-to-decoder sampling)
+- **Flexible Sampling**: Model-independent `DiffusionSampler` with swappable steppers (`DDPMStep`, `DDIMStep`, `DPMSolver2MStep`, `EDMEulerStep`, `EDMHeunStep`, `EulerAncestralStep`, `VESDEStep`, `FlowEulerStep`), MCMC chains, ODE/SDE solvers, and token decoding in `core.sampling`
 - **Extension System**: Domain-specific constraints and functionality
 - **Evaluation Framework**: Standardized metrics and benchmarks with Calibrax-aligned composition
 
