@@ -50,6 +50,16 @@ _PRODUCER = Producer(name="artifex", version=version("avitai-artifex"))
 _OBJECTIVE_ENTRY = "objective"
 
 
+def _host_metrics(loss: jax.Array, metrics: dict[str, Any]) -> dict[str, Any]:
+    """Convert scalar JAX array metrics and loss to Python floats on host."""
+    converted = {
+        key: float(value) if isinstance(value, jax.Array) and value.ndim == 0 else value
+        for key, value in metrics.items()
+    }
+    converted["loss"] = float(loss)
+    return converted
+
+
 class _EpochContext(NamedTuple):
     """What one training epoch needs beyond the pipeline it iterates."""
 
@@ -218,8 +228,9 @@ class Trainer:
 
         # Training state (step counter and rng)
         self.step = 0
-        # The compiled gradient step, built on first use (see _build_compiled_step).
+        # Compiled training and evaluation steps, built on first use.
         self._compiled_step: Callable[..., tuple[jax.Array, dict[str, Any], Any]] | None = None
+        self._compiled_eval_step: Callable[..., tuple[jax.Array, dict[str, Any]]] | None = None
 
     def _give_parameters_their_own_dtype(self) -> None:
         """Make every parameter strongly typed, so that the step compiles once.
@@ -407,6 +418,33 @@ class Trainer:
             return loss, metrics, new_opt_state
 
         return compiled_step
+
+    def _build_compiled_eval_step(self) -> Callable[..., tuple[jax.Array, dict[str, Any]]]:
+        """Compile the inference-mode evaluation step once per batch shape.
+
+        The compiled function takes the model, the objective's module if it is one, a batch,
+        and ``(eval_rng, step_index)``, evaluates on an inference-mode clone without mutating
+        either module, and returns ``(loss, metrics)``.
+        """
+        loss_fn = self.loss_fn
+
+        @nnx.jit
+        def compiled_eval_step(
+            model: nnx.Module,
+            objective: nnx.Module | None,
+            batch: dict[str, Any],
+            step_state: tuple[jax.Array, jax.Array],
+        ) -> tuple[jax.Array, dict[str, Any]]:
+            eval_rng, step_index = step_state
+            return evaluate_objective(
+                model,
+                loss_fn if objective is None else objective,
+                batch,
+                eval_rng,
+                step_index,
+            )
+
+        return compiled_eval_step
 
     def train_step(self, batch: dict[str, Any]) -> dict[str, Any]:
         """Execute a single training step through the compiled gradient step.
@@ -643,12 +681,14 @@ class Trainer:
         return epoch_metrics
 
     def evaluate(self, data: dict[str, Any], batch_size: int) -> dict[str, Any]:
-        """Evaluate the model on every record of ``data``.
+        """Evaluate the model in inference mode on every record of ``data``.
 
         One pass serves every record once; the last batch holds the records left, which may be
-        fewer than ``batch_size``. Each batch's metrics weigh in by the records it holds, so
-        the result is the per-record average over ``data``. The state of the model and of the
-        objective is left as it was.
+        fewer than ``batch_size``. Each batch runs through the compiled ``nnx.jit`` evaluation
+        step on an inference-mode view (dropout disabled, batch normalization using stored
+        running statistics) and weighs in by the records it holds, so the result is the
+        per-record average over ``data``. The state of the model, the objective, and the
+        trainer RNG is left unchanged.
 
         Args:
             data: Evaluation data dictionary
@@ -663,6 +703,10 @@ class Trainer:
         pipeline = create_data_pipeline(
             source, batch_size=batch_size, rngs=nnx.Rngs(eval_pipeline_rng)
         )
+        if self._compiled_eval_step is None:
+            self._compiled_eval_step = self._build_compiled_eval_step()
+        objective = objective_module(self.loss_fn)
+        step_index = jnp.asarray(self.step, dtype=jnp.int32)
         weighted: list[tuple[dict[str, Any], int]] = []
 
         for batch_idx, batch in enumerate(pipeline):
@@ -670,10 +714,10 @@ class Trainer:
             if not records:
                 continue
             eval_rng = jax.random.fold_in(eval_base_rng, batch_idx)
-            loss, metrics = evaluate_objective(
-                self.model, self.loss_fn, batch.data, eval_rng, jnp.array(self.step)
+            loss, metrics = self._compiled_eval_step(
+                self.model, objective, batch.data, (eval_rng, step_index)
             )
-            weighted.append(({**metrics, "loss": float(loss)}, records))
+            weighted.append((_host_metrics(loss, metrics), records))
 
         if not weighted:
             return {}

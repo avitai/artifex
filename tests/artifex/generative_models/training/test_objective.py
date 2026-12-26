@@ -14,7 +14,10 @@ import jax.numpy as jnp
 import numpy as np
 import optax
 import pytest
+from datarax.sources import MemorySource, MemorySourceConfig
 from flax import nnx
+from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
+from substrax.testing.compiles import expect_compiles
 
 from artifex.generative_models.core.configuration import (
     ExtensionConfig,
@@ -23,6 +26,7 @@ from artifex.generative_models.core.configuration import (
 )
 from artifex.generative_models.extensions.base import Extension, LossExtension
 from artifex.generative_models.training import train_epoch_staged, train_epoch_streaming, Trainer
+from artifex.generative_models.training.loops.streaming import create_data_pipeline
 from artifex.generative_models.training.objective import objective_value_and_grad
 from artifex.generative_models.training.trainers import (
     AutoregressiveTrainer,
@@ -515,3 +519,286 @@ class TestFamilyTrainers:
             # Four reductions over at most 16 values each, in either order.
             bound = 4 * 16 * float(np.finfo(np.float32).eps) * alone
             assert abs(float(together[index]) - alone) <= bound
+
+
+class _LinearBatchNormDropout(nnx.Module):
+    """Linear -> BatchNorm -> Dropout(0.5) module for inference-mode evaluation tests."""
+
+    def __init__(self, *, rngs: nnx.Rngs) -> None:
+        self.linear = nnx.Linear(4, 4, rngs=rngs)
+        self.norm = nnx.BatchNorm(4, rngs=rngs)
+        self.dropout = nnx.Dropout(0.5)
+
+    def __call__(self, x: jax.Array, *, rngs: nnx.Rngs | None = None) -> jax.Array:
+        return self.dropout(self.norm(self.linear(x)), rngs=rngs)
+
+
+def _mse_dropout_loss(
+    model: nnx.Module,
+    batch: dict[str, jax.Array],
+    rng: jax.Array,
+    step: jax.Array,
+) -> tuple[jax.Array, dict[str, jax.Array]]:
+    del step
+    pred = model(batch["x"], rngs=nnx.Rngs(dropout=rng))
+    loss = jnp.mean((pred - batch["y"]) ** 2)
+    return loss, {"mse": loss}
+
+
+def _trained_norm_dropout_trainer() -> tuple[_LinearBatchNormDropout, Trainer]:
+    """Return a Linear -> BatchNorm -> Dropout model and trainer after two training steps."""
+    model = _LinearBatchNormDropout(rngs=nnx.Rngs(7))
+    trainer = _trainer(model, _mse_dropout_loss, rng=jax.random.key(11))
+    # Shift train batch away from (0, 1) so running mean/var differ from both init and eval batch.
+    train_x = 3.0 + 2.0 * jax.random.normal(jax.random.key(12), (4, 4))
+    train_y = jax.random.normal(jax.random.key(13), (4, 4))
+    for _ in range(2):
+        trainer.train_step({"x": train_x, "y": train_y})
+    return model, trainer
+
+
+def _numpy_inference_mse_and_condition(
+    model: _LinearBatchNormDropout,
+    x: np.ndarray,
+    y: np.ndarray,
+) -> tuple[float, float]:
+    """Compute float64 NumPy inference MSE and its mixed condition number outside Flax."""
+    w64 = np.asarray(model.linear.kernel[...], dtype=np.float64)
+    b64 = np.asarray(model.linear.bias[...], dtype=np.float64)
+    mean64 = np.asarray(model.norm.mean[...], dtype=np.float64)
+    var64 = np.asarray(model.norm.var[...], dtype=np.float64)
+    scale64 = np.asarray(model.norm.scale[...], dtype=np.float64)
+    bn_bias64 = np.asarray(model.norm.bias[...], dtype=np.float64)
+    eps64 = float(model.norm.epsilon)
+    x64 = np.asarray(x, dtype=np.float64)
+    y64 = np.asarray(y, dtype=np.float64)
+
+    # Independent float64 NumPy inference formula: dropout is the identity.
+    pred64 = scale64 * (x64 @ w64 + b64 - mean64) / np.sqrt(var64 + eps64) + bn_bias64
+    ref_loss = float(np.mean((pred64 - y64) ** 2))
+
+    # Derive mixed condition number over all floating-point inputs of the loss.
+    shapes = [
+        x64.shape,
+        y64.shape,
+        w64.shape,
+        b64.shape,
+        mean64.shape,
+        var64.shape,
+        scale64.shape,
+        bn_bias64.shape,
+    ]
+    sizes = [int(np.prod(s)) for s in shapes]
+    offsets = np.cumsum([0, *sizes])
+    theta = np.concatenate(
+        [arr.ravel() for arr in (x64, y64, w64, b64, mean64, var64, scale64, bn_bias64)]
+    )
+
+    with jax.enable_x64(True):
+
+        def _loss_from_flat(flat: jax.Array) -> jax.Array:
+            parts = [
+                flat[int(offsets[i]) : int(offsets[i + 1])].reshape(shapes[i])
+                for i in range(len(shapes))
+            ]
+            xf, yf, wf, bf, mf, vf, sf, bbf = parts
+            pred = sf * (xf @ wf + bf - mf) / jnp.sqrt(vf + eps64) + bbf
+            return jnp.mean((pred - yf) ** 2)
+
+        kappa = float(
+            mixed_condition_number(_loss_from_flat, jnp.asarray(theta, dtype=jnp.float64))
+        )
+
+    return ref_loss, kappa
+
+
+def test_evaluate_uses_inference_mode_for_dropout_and_batchnorm() -> None:
+    """Trainer.evaluate runs in inference mode without mutating running statistics."""
+    model, trainer = _trained_norm_dropout_trainer()
+    eval_x = jax.random.normal(jax.random.key(21), (8, 4)) - 1.5
+    eval_y = jax.random.normal(jax.random.key(22), (8, 4))
+    eval_data = {"x": eval_x, "y": eval_y}
+
+    mean_before = np.asarray(model.norm.mean[...]).copy()
+    var_before = np.asarray(model.norm.var[...]).copy()
+
+    metrics = trainer.evaluate(eval_data, batch_size=4)
+
+    # Outside-the-library float64 NumPy reference with derived mixed condition number.
+    ref_loss, kappa = _numpy_inference_mse_and_condition(
+        model, np.asarray(eval_x), np.asarray(eval_y)
+    )
+    assert_forward_error(
+        jnp.asarray(metrics["loss"], dtype=jnp.float32),
+        jnp.asarray(ref_loss, dtype=jnp.float64),
+        condition=kappa,
+        what="Trainer.evaluate inference MSE",
+    )
+
+    # Bitwise parity against explicit nnx.view inference pass across the same two batches.
+    eval_view = nnx.view(model, deterministic=True, use_running_average=True)
+    view_losses = [
+        _mse_dropout_loss(
+            eval_view,
+            {"x": eval_x[start : start + 4], "y": eval_y[start : start + 4]},
+            jax.random.key(99 + start),
+            jnp.asarray(trainer.step, dtype=jnp.int32),
+        )[0]
+        for start in (0, 4)
+    ]
+    expected_view_loss = sum(float(val) * 4 for val in view_losses) / 8
+    assert jnp.array_equal(
+        jnp.asarray(metrics["loss"], dtype=jnp.float32),
+        jnp.asarray(expected_view_loss, dtype=jnp.float32),
+    )
+
+    # Training model keeps training mode and bitwise unchanged running statistics.
+    np.testing.assert_array_equal(np.asarray(model.norm.mean[...]), mean_before)
+    np.testing.assert_array_equal(np.asarray(model.norm.var[...]), var_before)
+    assert not model.dropout.deterministic
+    assert not model.norm.use_running_average
+
+
+def test_evaluate_is_deterministic_across_repeated_calls() -> None:
+    """Repeated Trainer.evaluate calls return bitwise identical metrics and preserve state."""
+    model, trainer = _trained_norm_dropout_trainer()
+    eval_data = {
+        "x": jax.random.normal(jax.random.key(31), (8, 4)),
+        "y": jax.random.normal(jax.random.key(32), (8, 4)),
+    }
+
+    mean_before = np.asarray(model.norm.mean[...]).copy()
+    var_before = np.asarray(model.norm.var[...]).copy()
+    rng_before = np.asarray(jax.random.key_data(trainer.rng)).copy()
+
+    first = trainer.evaluate(eval_data, batch_size=4)
+    second = trainer.evaluate(eval_data, batch_size=4)
+
+    assert set(first) == set(second)
+    for key in first:
+        assert jnp.array_equal(jnp.asarray(first[key]), jnp.asarray(second[key]))
+    np.testing.assert_array_equal(np.asarray(model.norm.mean[...]), mean_before)
+    np.testing.assert_array_equal(np.asarray(model.norm.var[...]), var_before)
+    np.testing.assert_array_equal(np.asarray(jax.random.key_data(trainer.rng)), rng_before)
+
+    # Inference mode disables dropout, so changing trainer.rng yields bitwise identical metrics.
+    trainer.rng = jax.random.key(999)
+    third = trainer.evaluate(eval_data, batch_size=4)
+    for key in first:
+        assert jnp.array_equal(jnp.asarray(first[key]), jnp.asarray(third[key]))
+
+
+def _warm_eval_pipeline(data: dict[str, jax.Array], batch_size: int) -> None:
+    """Warm datarax's process-wide pipeline RNG helper so compile counts isolate Trainer.evaluate."""
+    list(
+        create_data_pipeline(
+            MemorySource(MemorySourceConfig(), data),
+            batch_size=batch_size,
+            rngs=nnx.Rngs(0),
+        )
+    )
+
+
+def test_evaluate_compiles_once_per_batch_shape() -> None:
+    """Trainer.evaluate compiles once per batch shape across batches and repeated calls."""
+    _, trainer = _trained_norm_dropout_trainer()
+    eval_data = {
+        "x": jax.random.normal(jax.random.key(41), (12, 4)),
+        "y": jax.random.normal(jax.random.key(42), (12, 4)),
+    }
+    _warm_eval_pipeline(eval_data, batch_size=4)
+
+    # Two full evaluation passes (6 batches of shape (4, 4)) trigger exactly one compile.
+    with expect_compiles(1):
+        first = trainer.evaluate(eval_data, batch_size=4)
+        second = trainer.evaluate(eval_data, batch_size=4)
+    assert jnp.array_equal(jnp.asarray(first["loss"]), jnp.asarray(second["loss"]))
+
+    # A ragged final batch (10 records -> batches 4, 4, 2) compiles only once for size 2.
+    ragged_data = {"x": eval_data["x"][:10], "y": eval_data["y"][:10]}
+    _warm_eval_pipeline(ragged_data, batch_size=4)
+    with expect_compiles(1):
+        trainer.evaluate(ragged_data, batch_size=4)
+    with expect_compiles(0):
+        trainer.evaluate(ragged_data, batch_size=4)
+
+
+def test_evaluate_supports_vmap_inside_objective() -> None:
+    """Trainer.evaluate runs an objective using jax.vmap in inference mode under nnx.jit."""
+    model, _ = _trained_norm_dropout_trainer()
+    eval_x = jax.random.normal(jax.random.key(51), (8, 4))
+    eval_y = jax.random.normal(jax.random.key(52), (8, 4))
+
+    def _vmap_loss(
+        net: nnx.Module,
+        batch: dict[str, jax.Array],
+        rng: jax.Array,
+        step: jax.Array,
+    ) -> tuple[jax.Array, dict[str, jax.Array]]:
+        del rng, step
+
+        def _per_sample(sample_x: jax.Array) -> jax.Array:
+            return net(sample_x[None, :])[0]
+
+        preds = jax.vmap(_per_sample)(batch["x"])
+        loss = jnp.mean((preds - batch["y"]) ** 2)
+        return loss, {"mse": loss}
+
+    trainer = _trainer(model, _vmap_loss, rng=jax.random.key(53))
+    mean_before = np.asarray(model.norm.mean[...]).copy()
+    var_before = np.asarray(model.norm.var[...]).copy()
+    eval_data = {"x": eval_x, "y": eval_y}
+    _warm_eval_pipeline(eval_data, batch_size=4)
+
+    with expect_compiles(1):
+        metrics = trainer.evaluate(eval_data, batch_size=4)
+
+    ref_loss, kappa = _numpy_inference_mse_and_condition(
+        model, np.asarray(eval_x), np.asarray(eval_y)
+    )
+    assert_forward_error(
+        jnp.asarray(metrics["loss"], dtype=jnp.float32),
+        jnp.asarray(ref_loss, dtype=jnp.float64),
+        condition=kappa,
+        what="Trainer.evaluate vmap inference MSE",
+    )
+    np.testing.assert_array_equal(np.asarray(model.norm.mean[...]), mean_before)
+    np.testing.assert_array_equal(np.asarray(model.norm.var[...]), var_before)
+
+
+@pytest.mark.parametrize("graph", [True, False])
+def test_evaluate_leaves_stateful_objective_intact_in_either_graph_mode(graph: bool) -> None:
+    """Trainer.evaluate does not mutate a stateful nnx.Module objective in graph or tree mode."""
+
+    class _StatefulEvalObjective(nnx.Module):
+        def __init__(self) -> None:
+            self.avg = jnp.zeros((), dtype=jnp.float32)
+
+        def __call__(
+            self,
+            net: nnx.Module,
+            batch: dict[str, jax.Array],
+            rng: jax.Array,
+            step: jax.Array,
+        ) -> tuple[jax.Array, dict[str, jax.Array]]:
+            del rng, step
+            pred = net(batch["x"])
+            loss = jnp.mean((pred - batch["y"]) ** 2)
+            self.avg = 0.5 * self.avg + 0.5 * loss
+            return loss, {"avg": self.avg}
+
+    with nnx.set_graph_mode(graph):
+        model = _LinearBatchNormDropout(rngs=nnx.Rngs(61))
+        objective = _StatefulEvalObjective()
+        trainer = _trainer(model, objective, rng=jax.random.key(62))
+        metrics = trainer.evaluate(
+            {
+                "x": jax.random.normal(jax.random.key(63), (8, 4)),
+                "y": jax.random.normal(jax.random.key(64), (8, 4)),
+            },
+            batch_size=4,
+        )
+        assert np.isfinite(metrics["loss"])
+        assert float(objective.avg) == 0.0
+        assert not model.dropout.deterministic
+        assert not model.norm.use_running_average
