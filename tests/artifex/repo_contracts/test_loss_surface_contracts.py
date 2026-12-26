@@ -64,16 +64,6 @@ def test_core_losses_public_surface_matches_expected_primitives() -> None:
     ]
 
 
-def test_loss_docs_do_not_teach_deleted_suite_builders() -> None:
-    """The deleted composable-loss page stays absent while live loss docs remain."""
-    assert not (PROJECT_ROOT / "docs" / "core" / "composable.md").exists()
-    for doc_path in (
-        PROJECT_ROOT / "docs" / "tutorials" / "losses" / "loss-examples.md",
-        PROJECT_ROOT / "docs" / "api" / "core" / "losses.md",
-    ):
-        assert doc_path.exists()
-
-
 def test_core_loss_docs_teach_primitive_and_calibrax_backed_surface() -> None:
     """The core loss docs describe the surviving primitive surface."""
     loss_docs = PROJECT_ROOT / "docs" / "api" / "core" / "losses.md"

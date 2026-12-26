@@ -60,12 +60,6 @@ def test_clean_cache_preserves_repo_contract_targets(tmp_path: Path) -> None:
     assert (tmp_path / "uv.lock").exists()
 
 
-def test_orphaned_mutation_helpers_are_not_retained() -> None:
-    """Unsupported write-capable helper scripts should not stay in the repo."""
-    assert not (REPO_ROOT / "scripts" / "fix_imports.py").exists()
-    assert not (REPO_ROOT / "scripts" / "migrate_batch_sizes.py").exists()
-
-
 def test_jupytext_sync_creates_missing_notebook_pair(tmp_path: Path) -> None:
     """The retained jupytext helper should create the missing paired notebook."""
     python_file = tmp_path / "example.py"

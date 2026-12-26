@@ -255,8 +255,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `mkdocstrings` `:::` directives and runnable `test_page_code_blocks.py` checks (annotating
   `**kwargs: Any` on `GenerativeModel` and `EnergyBasedModel.loss_fn` for strict `griffe` docs
   builds), extended global doc import and config checks to cover all `examples/**/*.py` scripts,
-  and replaced removed-name doc ban lists and negative export-absence assertions with exact
-  inventory, environment-variable, `__all__`, signature, and dataclass-field contracts (#197).
+  and replaced removed-name doc ban lists, exists-only file checks, and negative export/file/field
+  absence assertions with exact inventory, environment-variable, `__all__`, signature, and
+  dataclass-field contracts (#197).
 - `docs/api/training/trainer.md`, `docs/training/{checkpoint,logging,profiling,flow_trainer,gan_trainer,energy_trainer,dpo,grpo,ppo,reinforce}.md`, `docs/user-guide/training/rl-training.md`, and `tests/artifex/repo_contracts/test_{training,rl}_surface_contracts.py`, `test_page_code_blocks.py`: migrated hand-written training and RL API reference pages onto `mkdocstrings` `:::` directives validated by `mkdocs build --strict`, replaced the 11 `forbidden_tokens` string lists with live `mkdocstrings` directive contracts, made the training and RL markdown Python blocks self-contained and runnable, and added all 9 pages to `test_page_code_blocks.py` running in isolated `tmp_path` working directories (#193).
 - `tests/artifex/generative_models/core/layers/test_flash_attention.py`: split the retained
   non-jaxpr checks from

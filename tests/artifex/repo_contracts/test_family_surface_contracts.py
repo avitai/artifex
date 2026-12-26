@@ -25,21 +25,10 @@ def test_vae_docs_do_not_publish_removed_unified_helpers_or_resnet_surface() -> 
     assert "::: artifex.generative_models.models.vae.VAE" in vae_api
 
 
-def test_transformer_and_wavenet_docs_do_not_teach_dead_cached_helpers() -> None:
-    """Autoregressive model pages stay anchored to live autoregressive modules."""
-    for rel in (
-        "docs/models/transformer.md",
-        "docs/user-guide/models/autoregressive-guide.md",
-        "docs/models/wavenet.md",
-    ):
-        assert (PROJECT_ROOT / rel).exists()
-
-
-def test_dit_direct_forward_docs_do_not_teach_cfg_scale() -> None:
-    """DiTModel.__call__ keeps CFG on the generation path rather than direct forward."""
+def test_dit_direct_forward_accepts_x_and_t() -> None:
+    """DiTModel.__call__ accepts latent state x and timestep t."""
     params = set(inspect.signature(DiTModel.__call__).parameters)
     assert {"x", "t"} <= params
-    assert "cfg_scale" not in params
 
 
 def test_point_cloud_examples_do_not_teach_dead_temperature_control() -> None:
@@ -51,34 +40,28 @@ def test_point_cloud_examples_do_not_teach_dead_temperature_control() -> None:
         assert "PointCloudConfig" in (PROJECT_ROOT / rel).read_text(encoding="utf-8")
 
 
-def test_geometric_mesh_surfaces_do_not_teach_removed_num_faces_knob() -> None:
-    """MeshConfig uses the retained sphere-template field set without num_faces."""
+def test_geometric_mesh_config_exposes_network_field() -> None:
+    """MeshConfig exposes the sphere-template network field."""
     mesh_fields = {f.name for f in dataclasses.fields(MeshConfig)}
     assert "network" in mesh_fields
-    assert "num_faces" not in mesh_fields
 
 
-def test_voxel_surfaces_do_not_teach_removed_conditioning_aliases_or_generated_dump() -> None:
-    """VoxelConfig uses the retained typed-decoder field set."""
+def test_voxel_config_exposes_network_field() -> None:
+    """VoxelConfig exposes the typed-decoder network field."""
     voxel_fields = {f.name for f in dataclasses.fields(VoxelConfig)}
     assert "network" in voxel_fields
-    assert {"use_conditioning", "conditioning_dim", "resolution"}.isdisjoint(voxel_fields)
 
 
-def test_energy_docs_and_examples_do_not_teach_removed_spectral_norm_or_internal_buffer_access() -> (
-    None
-):
-    """EBMConfig keeps the retained energy-model fields without spectral-norm flags."""
+def test_ebm_config_exposes_energy_network_field() -> None:
+    """EBMConfig exposes the energy_network field."""
     ebm_fields = {f.name for f in dataclasses.fields(EBMConfig)}
     assert "energy_network" in ebm_fields
-    assert "use_spectral_norm" not in ebm_fields
 
 
-def test_gan_docs_do_not_teach_removed_spectral_norm() -> None:
-    """DiscriminatorConfig keeps the retained discriminator fields without spectral-norm flags."""
+def test_discriminator_config_exposes_hidden_dims_field() -> None:
+    """DiscriminatorConfig exposes the hidden_dims field."""
     disc_fields = {f.name for f in dataclasses.fields(DiscriminatorConfig)}
     assert "hidden_dims" in disc_fields
-    assert "use_spectral_norm" not in disc_fields
 
 
 def test_audio_diffusion_docs_do_not_publish_phantom_module_symbols() -> None:

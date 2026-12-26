@@ -58,6 +58,8 @@ def test_callback_package_exports_match_expected_surface() -> None:
     artifex_callbacks = importlib.import_module("artifex.generative_models.training.callbacks")
 
     assert set(artifex_callbacks.__all__) == EXPECTED_CALLBACK_EXPORTS
+
+
 def test_training_guide_teaches_the_shared_early_stopping_callback() -> None:
     """The guide constructs ``EarlyStoppingCallback`` from the artifex callbacks package."""
     text = TRAINING_GUIDE.read_text(encoding="utf-8")
