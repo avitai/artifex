@@ -249,6 +249,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `artifex.generative_models.models.{diffusion,energy}`: replaced all 9 string-literal
+  `stream_key(rngs, "noise"|"timestep")` draws (`diffusion/{base,ddpm,latent,score,stable_diffusion}.py`
+  and `energy/ebm.py`) with `substrax.rng.NOISE_STREAM` and `substrax.rng.TIMESTEP_STREAM`.
 - Dependencies and `.github/workflows/publish.yml`: raised sibling dependency ranges to
   `substrax>=0.1.55,<0.1.56` (core and `test` extra), `calibrax>=0.1.41,<0.1.42`, and
   `datarax>=0.1.29,<0.1.30`; capped `jax>=0.12.1,<0.12.2` and `jaxlib>=0.12.1,<0.12.2`

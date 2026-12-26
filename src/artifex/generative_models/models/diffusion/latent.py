@@ -18,7 +18,7 @@ from typing import cast
 import jax
 import jax.numpy as jnp
 from flax import nnx
-from substrax.rng import stream_key
+from substrax.rng import stream_key, TIMESTEP_STREAM
 
 from artifex.generative_models.core.configuration import LatentDiffusionConfig
 from artifex.generative_models.core.configuration.projection_config import (
@@ -469,7 +469,7 @@ class LDMModel(DDPMModel):
             if t is None:
                 batch_size = x.shape[0]
                 t = jax.random.randint(
-                    stream_key(active_rngs, "timestep"), (batch_size,), 0, self.noise_steps
+                    stream_key(active_rngs, TIMESTEP_STREAM), (batch_size,), 0, self.noise_steps
                 )
             z_noisy, noise = self.forward_diffusion(z, t, rngs=active_rngs)
 

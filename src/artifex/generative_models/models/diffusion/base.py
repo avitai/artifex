@@ -6,7 +6,7 @@ from typing import Any, cast
 import jax
 import jax.numpy as jnp
 from flax import nnx
-from substrax.rng import stream_key
+from substrax.rng import NOISE_STREAM, stream_key, TIMESTEP_STREAM
 
 from artifex.generative_models.core.base import GenerativeModel
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
@@ -631,8 +631,8 @@ class DiffusionModel(GenerativeModel):
         batch_size = x.shape[0]
 
         num_timesteps = self.noise_schedule.num_timesteps
-        t = jax.random.randint(stream_key(rngs, "timestep"), (batch_size,), 0, num_timesteps)
-        noise = jax.random.normal(stream_key(rngs, "noise"), x.shape).astype(x.dtype)
+        t = jax.random.randint(stream_key(rngs, TIMESTEP_STREAM), (batch_size,), 0, num_timesteps)
+        noise = jax.random.normal(stream_key(rngs, NOISE_STREAM), x.shape).astype(x.dtype)
 
         noisy_x = self.q_sample(x, t, noise=noise)
         forward_out = (
