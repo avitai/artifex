@@ -59,6 +59,12 @@ Array = jax.Array
 #: Axis holding the sequence length in ``[batch..., length, heads, depth]``.
 SEQUENCE_AXIS = -3
 
+#: Maximum batch chunk size when a batch-1 bias meets a per-batch boolean mask on cuDNN.
+#: Bounds intermediate ``(chunk, H, T, S)`` memory to ``O(chunk * H * T * S)`` rather
+#: than ``O(B * H * T * S)`` across both the masked-bias guard and JAX's internal
+#: ``combine_bias_and_mask`` sum (Jumper et al. 2021, Supp. 1.11.8 subbatching).
+_CUDNN_BROADCAST_BIAS_BATCH_CHUNK = 8
+
 
 def _sequence_length_mask(
     lengths: Array,
@@ -462,14 +468,12 @@ def _contract_with_values(
     return out.reshape((*out.shape[:-3], query_heads, out.shape[-1]))
 
 
-def _broadcast_bias_or_mask_seq(
+def _flatten_leading_batch(
     tensor: Array,
     *,
     batch_shape: tuple[int, ...],
-    q_len: int,
-    kv_len: int,
 ) -> Array:
-    """Broadcast leading batch dims and ``(q_len, kv_len)`` to match cuDNN layout checks."""
+    """Flatten leading batch axes to ``(B_or_1, H, T_t, S_t)`` without expanding ``(T, S)``."""
     head_dim = tensor.shape[-3]
     leading = tensor.shape[:-3]
     if leading and leading != batch_shape:
@@ -487,8 +491,19 @@ def _broadcast_bias_or_mask_seq(
     flat_batch = 1
     for d in target_lead:
         flat_batch *= d
-    tensor = tensor.reshape((flat_batch, head_dim, tensor.shape[-2], tensor.shape[-1]))
-    return jnp.broadcast_to(tensor, (flat_batch, head_dim, q_len, kv_len))
+    return tensor.reshape((flat_batch, head_dim, tensor.shape[-2], tensor.shape[-1]))
+
+
+def _broadcast_bias_or_mask_seq(
+    tensor: Array,
+    *,
+    batch_shape: tuple[int, ...],
+    q_len: int,
+    kv_len: int,
+) -> Array:
+    """Broadcast leading batch dims and ``(q_len, kv_len)`` to match cuDNN layout checks."""
+    flat = _flatten_leading_batch(tensor, batch_shape=batch_shape)
+    return jnp.broadcast_to(flat, (flat.shape[0], flat.shape[1], q_len, kv_len))
 
 
 def _pad_odd_cudnn_inputs(
@@ -996,6 +1011,64 @@ def _chunked_sizes_if_eligible(
     return (query_chunk_size or 128, key_chunk_size or 128)
 
 
+def _run_chunked_cudnn_broadcast_bias_leaf(
+    qkv: tuple[Array, Array, Array],
+    bias_seq: Array,
+    mask_flat: Array,
+    *,
+    kwargs: dict[str, Any],
+) -> Array:
+    """Subbatch cuDNN attention when a batch-1 bias meets a larger per-batch mask."""
+    q_flat, k_flat, v_flat = qkv
+    orig_q_len, orig_kv_len = q_flat.shape[1], k_flat.shape[1]
+    pad_q, pad_k = orig_q_len % 2, orig_kv_len % 2
+    b_pad = (
+        jnp.pad(bias_seq, ((0, 0), (0, 0), (0, pad_q), (0, pad_k)))
+        if (pad_q or pad_k)
+        else bias_seq
+    )
+    q_seq_lens = kwargs.get("query_seq_lengths")
+    kv_seq_lens = kwargs.get("key_value_seq_lengths")
+    base_kwargs = {
+        k_name: v_val
+        for k_name, v_val in kwargs.items()
+        if k_name not in ("query_seq_lengths", "key_value_seq_lengths")
+    }
+
+    def _slice(
+        xs: tuple[Array, Array, Array, Array, Array | None, Array | None],
+    ) -> Array:
+        qi, ki, vi, mi, qli, kvli = xs
+        qi, ki, vi, mi = qi[None], ki[None], vi[None], mi[None]
+        if pad_q:
+            qi = jnp.pad(qi, ((0, 0), (0, pad_q), (0, 0), (0, 0)))
+        if pad_k:
+            ki = jnp.pad(ki, ((0, 0), (0, pad_k), (0, 0), (0, 0)))
+            vi = jnp.pad(vi, ((0, 0), (0, pad_k), (0, 0), (0, 0)))
+        mi_seq = jnp.broadcast_to(mi, (1, mi.shape[1], orig_q_len, orig_kv_len))
+        if pad_q or pad_k:
+            mi_seq = jnp.pad(
+                mi_seq, ((0, 0), (0, 0), (0, pad_q), (0, pad_k)), constant_values=False
+            )
+        bi = jnp.where(mi_seq, b_pad, jnp.zeros((), b_pad.dtype))
+        slice_kwargs = dict(base_kwargs)
+        if qli is not None:
+            slice_kwargs["query_seq_lengths"] = qli[None]
+        if kvli is not None:
+            slice_kwargs["key_value_seq_lengths"] = kvli[None]
+        with jax.numpy_dtype_promotion("standard"):
+            out = jax.nn.dot_product_attention(
+                qi, ki, vi, bias=bi, mask=mi_seq, implementation="cudnn", **slice_kwargs
+            )
+        return out[0, :orig_q_len, :, :]
+
+    return jax.lax.map(
+        jax.remat(_slice),
+        (q_flat, k_flat, v_flat, mask_flat, q_seq_lens, kv_seq_lens),
+        batch_size=_CUDNN_BROADCAST_BIAS_BATCH_CHUNK,
+    )
+
+
 def _run_cudnn_attention_leaf(
     qkv: tuple[Array, Array, Array],
     bias: Array | None,
@@ -1005,6 +1078,23 @@ def _run_cudnn_attention_leaf(
 ) -> Array:
     """Execute guarded cuDNN FlashAttention after factored-batch reduction."""
     query, key, value = qkv
+    batch_shape = query.shape[:-3]
+    flat_batch = 1
+    for d in batch_shape:
+        flat_batch *= d
+    if bias is not None and mask is not None and flat_batch > _CUDNN_BROADCAST_BIAS_BATCH_CHUNK:
+        b_flat = _flatten_leading_batch(bias, batch_shape=batch_shape)
+        m_flat = _flatten_leading_batch(as_bool_mask(mask), batch_shape=batch_shape)
+        if b_flat.shape[0] == 1 and m_flat.shape[0] == flat_batch:
+            orig_q_len, orig_kv_len = query.shape[-3], key.shape[-3]
+            q_flat = query.reshape((flat_batch, orig_q_len, query.shape[-2], query.shape[-1]))
+            k_flat = key.reshape((flat_batch, orig_kv_len, key.shape[-2], key.shape[-1]))
+            v_flat = value.reshape((flat_batch, orig_kv_len, value.shape[-2], value.shape[-1]))
+            b_seq = jnp.broadcast_to(b_flat, (1, b_flat.shape[1], orig_q_len, orig_kv_len))
+            out_chunked = _run_chunked_cudnn_broadcast_bias_leaf(
+                (q_flat, k_flat, v_flat), b_seq, m_flat, kwargs=kwargs
+            )
+            return out_chunked.reshape((*batch_shape, orig_q_len, query.shape[-2], value.shape[-1]))
     q_c, k_c, v_c, b_c, m_c, batch_shape, orig_q_len = _prepare_cudnn_inputs(
         query, key, value, bias, mask
     )
@@ -1304,7 +1394,12 @@ def flash_dot_product_attention(
         value: Values, shape ``[batch..., length, heads, depth]``.
         bias: Additive bias broadcastable to ``[batch..., heads, q_len, kv_len]``.
         mask: Boolean mask broadcastable to ``[batch..., heads, q_len, kv_len]``,
-            where ``True`` means the position takes part in attention.
+            where ``True`` means the position takes part in attention. On cuDNN with a
+            batch-1 bias and a prefix-contiguous key mask, pass ``key_value_seq_lengths``
+            without ``mask`` to use native ``MaskType.PADDING`` directly; arbitrary
+            per-batch boolean masks paired with a batch-1 bias are subbatched with
+            ``jax.lax.map`` and ``jax.remat`` to bound temporary memory to
+            ``O(chunk * H * q_len * kv_len)``.
         broadcast_dropout: Share the dropout mask across batch and head axes.
         dropout_rng: Key for attention dropout.
         dropout_rate: Attention dropout rate.

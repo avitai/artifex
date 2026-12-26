@@ -1878,3 +1878,170 @@ def test_masked_nan_bias_matches_a_zero_bias_on_cudnn() -> None:
 
     _, scanned = jax.lax.scan(_scan_step, q, jnp.stack([poisoned, poisoned]))
     assert bool(jnp.isfinite(scanned).all())
+
+
+def test_cudnn_broadcast_bias_with_per_batch_mask_chunks_without_cubic_expansion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Batch-1 bias with large per-batch mask chunks on cuDNN without O(B*H*T*S) expansion."""
+    from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
+
+    from artifex.generative_models.core.layers.flash_attention import _dispatch_cudnn_attention
+
+    original = jax.nn.dot_product_attention
+    seen_bias_batches: list[int] = []
+
+    def capture(
+        q: jax.Array,
+        k: jax.Array,
+        v: jax.Array,
+        *,
+        bias: jax.Array | None = None,
+        mask: jax.Array | None = None,
+        implementation: str | None = None,
+        **kw: object,
+    ) -> jax.Array:
+        assert implementation == "cudnn"
+        if bias is not None:
+            seen_bias_batches.append(int(bias.shape[0]))
+        out_f32 = original(
+            q.astype(jnp.float32),
+            k.astype(jnp.float32),
+            v.astype(jnp.float32),
+            bias=None if bias is None else bias.astype(jnp.float32),
+            mask=mask,
+            implementation="xla",
+            **kw,  # type: ignore[arg-type]
+        )
+        return out_f32.astype(q.dtype)
+
+    monkeypatch.setattr(jax.nn, "dot_product_attention", capture)
+
+    def _ref_f64(
+        qq: jax.Array, kk: jax.Array, vv: jax.Array, bb: jax.Array, mm: jax.Array
+    ) -> jax.Array:
+        scale = jnp.asarray(1.0 / (qq.shape[-1] ** 0.5), dtype=jnp.float64)
+        logits = jnp.einsum("...qhd,...khd->...hqk", qq * scale, kk) + bb
+        neg_large = jnp.asarray(-0.7 * float(jnp.finfo(jnp.float64).max), dtype=jnp.float64)
+        masked_logits = jnp.where(mm, logits, neg_large)
+        shifted = masked_logits - jnp.max(masked_logits, axis=-1, keepdims=True)
+        exp_scores = jnp.where(mm, jnp.exp(shifted), jnp.asarray(0.0, dtype=jnp.float64))
+        denom = jnp.sum(exp_scores, axis=-1, keepdims=True)
+        safe_denom = jnp.where(denom > 0.0, denom, 1.0)
+        return jnp.einsum("...hqk,...khd->...qhd", exp_scores / safe_denom, vv)
+
+    # Non-divisible B=13 (> chunk 8) with odd T=S=15 exercises both full chunk and remainder.
+    keys = jax.random.split(jax.random.key(186), 4)
+    with jax.enable_x64(True):
+        q64 = jax.random.normal(keys[0], (13, 15, 2, 8), dtype=jnp.float64)
+        k64 = jax.random.normal(keys[1], (13, 15, 2, 8), dtype=jnp.float64)
+        v64 = jax.random.normal(keys[2], (13, 15, 2, 8), dtype=jnp.float64)
+        b64 = jax.random.normal(keys[3], (1, 2, 15, 15), dtype=jnp.float64)
+        mask = jnp.ones((13, 1, 1, 15), dtype=bool).at[:, :, :, -1].set(False)
+        ref_out = _ref_f64(q64, k64, v64, b64, mask)
+        kappa = mixed_condition_number(
+            lambda qq, kk, vv, bb: _ref_f64(qq, kk, vv, bb, mask), q64, k64, v64, b64
+        )
+        q_bf, k_bf, v_bf, b_bf = (
+            q64.astype(jnp.bfloat16),
+            k64.astype(jnp.bfloat16),
+            v64.astype(jnp.bfloat16),
+            b64.astype(jnp.bfloat16),
+        )
+        b_nan = b_bf.at[:, :, :, -1].set(jnp.nan)
+        b_pair = jnp.stack([b_bf, b_nan])
+
+    with jax.numpy_dtype_promotion("strict"), jax.debug_nans(True):
+        run = jax.jit(
+            lambda qq, kk, vv, bb: _dispatch_cudnn_attention((qq, kk, vv), bb, mask, kwargs={})
+        )
+        out_clean = run(q_bf, k_bf, v_bf, b_bf)
+        out_nan = run(q_bf, k_bf, v_bf, b_nan)
+        assert jnp.array_equal(out_nan, out_clean)
+        assert seen_bias_batches and max(seen_bias_batches) < 13
+        assert_forward_error(out_clean, ref_out, condition=kappa, what="chunked cudnn b13 forward")
+
+        loss = lambda qq, kk, vv, bb: jnp.sum(
+            _dispatch_cudnn_attention((qq, kk, vv), bb, mask, kwargs={}).astype(jnp.float32) ** 2
+        )
+        g_clean = jax.jit(jax.grad(loss, argnums=(0, 1, 2, 3)))(q_bf, k_bf, v_bf, b_bf)
+        g_nan = jax.jit(jax.grad(loss, argnums=(0, 1, 2, 3)))(q_bf, k_bf, v_bf, b_nan)
+        for gc, gn in zip(g_clean, g_nan, strict=True):
+            assert jnp.array_equal(gn, gc)
+        assert jnp.array_equal(g_nan[3][..., -1], jnp.zeros_like(g_nan[3][..., -1]))
+
+        vm = jax.jit(
+            jax.vmap(lambda bb: _dispatch_cudnn_attention((q_bf, k_bf, v_bf), bb, mask, kwargs={}))
+        )(b_pair)
+        assert jnp.array_equal(vm[0], vm[1])
+
+        _, scanned = jax.jit(
+            lambda bs: jax.lax.scan(
+                lambda carry, bb: (
+                    _dispatch_cudnn_attention((carry, k_bf, v_bf), bb, mask, kwargs={}),
+                    None,
+                ),
+                q_bf,
+                bs,
+            )
+        )(b_pair)
+        assert scanned is None
+
+
+@pytest.mark.accelerator(kind="gpu")
+def test_cudnn_broadcast_bias_with_mask_bounds_compiled_temp_memory() -> None:
+    """On CUDA cuDNN, batch-1 bias with per-batch mask avoids cubic temp allocation."""
+    n_len, n_heads, d_head = 64, 4, 32
+    q = jnp.ones((1, n_len, n_len, n_heads, d_head), dtype=jnp.bfloat16)
+    b = jnp.ones((1, 1, n_heads, n_len, n_len), dtype=jnp.bfloat16)
+    m = jnp.ones((1, n_len, 1, 1, n_len), dtype=bool).at[..., -1].set(False)
+    b_nan = b.at[..., -1].set(jnp.nan)
+    b_pair = jnp.stack([b, b_nan])
+
+    fn = jax.jit(
+        lambda qq, kk, vv, bb, mm: flash_dot_product_attention(
+            qq, kk, vv, bias=bb, mask=mm, deterministic=True
+        )
+    )
+    compiled = fn.lower(q, q, q, b, m).compile()
+    cubic_bytes = n_len * n_heads * n_len * n_len * 2
+    assert compiled.memory_analysis().temp_size_in_bytes < cubic_bytes
+
+    with jax.debug_nans(True):
+        out_clean = fn(q, q, q, b, m)
+        out_nan = fn(q, q, q, b_nan, m)
+        assert jnp.array_equal(out_nan, out_clean)
+
+        loss = lambda qq, bb: jnp.sum(
+            flash_dot_product_attention(qq, qq, qq, bias=bb, mask=m, deterministic=True).astype(
+                jnp.float32
+            )
+            ** 2
+        )
+        gq_c, gb_c = jax.jit(jax.grad(loss, argnums=(0, 1)))(q, b)
+        gq_n, gb_n = jax.jit(jax.grad(loss, argnums=(0, 1)))(q, b_nan)
+        assert jnp.array_equal(gq_n, gq_c)
+        assert jnp.array_equal(gb_n, gb_c)
+        assert jnp.array_equal(gb_n[..., -1], jnp.zeros_like(gb_n[..., -1]))
+
+        vm = jax.jit(
+            jax.vmap(
+                lambda bb: flash_dot_product_attention(q, q, q, bias=bb, mask=m, deterministic=True)
+            )
+        )(b_pair)
+        assert jnp.array_equal(vm[0], vm[1])
+
+    # Prefix-contiguous key masks passed via key_value_seq_lengths use MaskType.PADDING with 0 temp.
+    q4 = jnp.ones((n_len, n_len, n_heads, d_head), dtype=jnp.bfloat16)
+    b4 = jnp.ones((1, n_heads, n_len, n_len), dtype=jnp.bfloat16)
+    kv_lens = jnp.full((n_len,), n_len - 1, dtype=jnp.int32)
+    pad_fn = jax.jit(
+        lambda qq, bb, lens: flash_dot_product_attention(
+            qq, qq, qq, bias=bb, key_value_seq_lengths=lens, deterministic=True
+        )
+    )
+    pad_compiled = pad_fn.lower(q4, b4, kv_lens).compile()
+    assert pad_compiled.memory_analysis().temp_size_in_bytes < cubic_bytes
+    assert jnp.array_equal(
+        pad_fn(q4, b4.at[..., -1].set(jnp.nan), kv_lens), pad_fn(q4, b4, kv_lens)
+    )
