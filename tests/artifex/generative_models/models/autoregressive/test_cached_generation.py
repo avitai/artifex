@@ -20,6 +20,7 @@ from artifex.generative_models.core.configuration import (
     TransformerNetworkConfig,
 )
 from artifex.generative_models.core.configuration.autoregressive_config import WaveNetConfig
+from artifex.generative_models.core.layers.positional import rotate_heads
 from artifex.generative_models.models.autoregressive import (
     TransformerAutoregressiveModel,
     WaveNet,
@@ -779,3 +780,316 @@ def test_cached_and_uncached_stochastic_decoding_guarded_parity() -> None:
     _guarded_stochastic_agreement(
         w_cached, w_uncached, w_ref64, w_key, start=1, temperature=temperature, condition=w_cond
     )
+
+
+def _count_scan_eqns(jaxpr: jax.extend.core.Jaxpr) -> int:
+    """Count top-level and nested ``scan`` primitives in a traced jaxpr."""
+    total = 0
+    for eqn in jaxpr.eqns:
+        if eqn.primitive.name == "scan":
+            total += 1
+        for sub in eqn.params.values():
+            if hasattr(sub, "jaxpr"):
+                total += _count_scan_eqns(sub.jaxpr)
+    return total
+
+
+def _transformer_prefill_then_decode_logits(
+    model: TransformerAutoregressiveModel, tokens: jax.Array, prompt_len: int
+) -> jax.Array:
+    """Run one-pass ``prefill_cache`` on ``tokens[:, :prompt_len]`` then ``decode_step`` for rest."""
+    batch, seq_len = tokens.shape
+    graphdef, state = nnx.split(model)
+    work = nnx.merge(graphdef, state)
+    embed_dtype = work.token_embedding.embedding[...].dtype
+    work.init_cache((batch, seq_len, work.embed_dim), dtype=embed_dtype)
+    last_prompt_logits = work.prefill_cache(tokens[:, :prompt_len])
+    per_step = [last_prompt_logits]
+    for pos in range(prompt_len, seq_len):
+        per_step.append(
+            work.decode_step(tokens[:, pos : pos + 1], jnp.asarray(pos, dtype=jnp.int32))
+        )
+    return jnp.stack(per_step, axis=1)
+
+
+def _wavenet_prefill_then_decode_logits(
+    model: WaveNet, tokens: jax.Array, prompt_len: int
+) -> jax.Array:
+    """Run one-pass ``prefill_cache`` on ``tokens[:, :prompt_len]`` then ``decode_step`` for rest."""
+    seq_len = tokens.shape[1]
+    last_prompt_logits, cache = model.prefill_cache(tokens[:, :prompt_len])
+    per_step = [last_prompt_logits]
+    for pos in range(prompt_len, seq_len):
+        logits_t, cache = model.decode_step(tokens[:, pos], cache)
+        per_step.append(logits_t)
+    return jnp.stack(per_step, axis=1)
+
+
+@pytest.mark.parametrize("positional_encoding", ["sinusoidal", "learned", "rotary"])
+def test_transformer_one_pass_prefill_matches_float64_for_all_prompt_lengths(
+    positional_encoding: str,
+) -> None:
+    """One-pass transformer prefill matches float64 uncached for P=1..L-1, jit, vmap, and grad."""
+    seq_len = 8
+    model = _make_transformer(positional_encoding=positional_encoding, sequence_length=seq_len)
+    model.eval()
+    tokens = jax.random.randint(jax.random.key(83), (2, seq_len), 0, model.vocab_size)
+    ref64, cond = _transformer_ref64_and_cond(model, tokens)
+
+    with jax.numpy_dtype_promotion("strict"), jax.debug_nans(True), jax.debug_infs(True):
+        # 1. Every prompt length P in 1..L-1 matches float64 uncached logits and sets cache_index=P.
+        for prompt_len in range(1, seq_len):
+            logits = _transformer_prefill_then_decode_logits(model, tokens, prompt_len)
+            assert logits.shape == (2, seq_len - prompt_len + 1, model.vocab_size)
+            assert_forward_error(
+                logits,
+                ref64[:, prompt_len - 1 :, :],
+                condition=cond,
+                what=f"transformer ({positional_encoding}) one-pass prefill P={prompt_len} vs f64",
+            )
+
+        # Verify cache_index == P, trailing cache slots stay zero, and prefill uses 0 scan loops.
+        prompt_len = 4
+        graphdef, state = nnx.split(model)
+        work = nnx.merge(graphdef, state)
+        embed_dtype = work.token_embedding.embedding[...].dtype
+        work.init_cache((2, seq_len, work.embed_dim), dtype=embed_dtype)
+        last_logits = work.prefill_cache(tokens[:, :prompt_len])
+        assert last_logits.shape == (2, model.vocab_size)
+        for layer in work.transformer_layers:
+            assert layer.attention.cache_index is not None
+            assert layer.attention.cached_key is not None
+            assert layer.attention.cached_value is not None
+            assert int(layer.attention.cache_index[...]) == prompt_len
+            assert jnp.all(layer.attention.cached_key[...][:, prompt_len:, :, :] == 0)
+            assert jnp.all(layer.attention.cached_value[...][:, prompt_len:, :, :] == 0)
+        if positional_encoding == "rotary":
+            layer0 = work.transformer_layers[0]
+            assert layer0.attention.cached_key is not None
+            expected_k0 = rotate_heads(
+                layer0.attention.key(layer0.norm1(work.token_embedding(tokens[:, :prompt_len])))
+            )
+            assert jnp.array_equal(layer0.attention.cached_key[...][:, :prompt_len], expected_k0)
+
+        def _pure_prefill(prompt_in: jax.Array) -> jax.Array:
+            w = nnx.merge(graphdef, state)
+            w.init_cache((prompt_in.shape[0], seq_len, w.embed_dim), dtype=embed_dtype)
+            return w.prefill_cache(prompt_in)
+
+        prefill_jaxpr = jax.make_jaxpr(_pure_prefill)(tokens[:, :prompt_len])
+        assert _count_scan_eqns(prefill_jaxpr.jaxpr) == 0
+
+        # 2. Under nnx.jit for P=1..L-1.
+        @nnx.jit(static_argnames=("p_len",))
+        def _jitted_prefill_decode(
+            m: TransformerAutoregressiveModel, toks: jax.Array, p_len: int
+        ) -> jax.Array:
+            return _transformer_prefill_then_decode_logits(m, toks, p_len)
+
+        for prompt_len in (1, 4, seq_len - 1):
+            jitted_logits = _jitted_prefill_decode(model, tokens, prompt_len)
+            assert_forward_error(
+                jitted_logits,
+                ref64[:, prompt_len - 1 :, :],
+                condition=cond,
+                what=f"transformer ({positional_encoding}) jit prefill P={prompt_len} vs f64",
+            )
+
+        # 3. Under jax.vmap over distinct prompts (shape [num_prompts, seq_len]).
+        prompt_batch = jax.random.randint(jax.random.key(89), (3, seq_len), 0, model.vocab_size)
+        vmap_ref64, vmap_cond = _transformer_ref64_and_cond(model, prompt_batch)
+        vmapped_logits = jax.vmap(
+            lambda seq_1d: _transformer_prefill_then_decode_logits(model, seq_1d[None, :], 3)[0]
+        )(prompt_batch)
+        assert_forward_error(
+            vmapped_logits,
+            vmap_ref64[:, 2:, :],
+            condition=vmap_cond,
+            what=f"transformer ({positional_encoding}) vmap over prompts prefill vs f64",
+        )
+
+        # 4. Empty prompt and prompt longer than cache raise ValueError.
+        with pytest.raises(ValueError, match="at least one prompt token"):
+            work.prefill_cache(tokens[:, :0])
+        with pytest.raises(ValueError, match="exceeds"):
+            work.prefill_cache(jnp.zeros((2, seq_len + 1), dtype=jnp.int32))
+
+        # 5. Parameter gradients through one-pass prefill + decode match float64 uncached gradients.
+        def _non_invariant(path: tuple[object, ...], val: object) -> bool:
+            if not isinstance(val, nnx.Param):
+                return False
+            if positional_encoding != "rotary" and len(path) >= 2 and path[-2:] == ("key", "bias"):
+                return False
+            return True
+
+        gd32, p32, rest32 = nnx.split(model, _non_invariant, ...)
+        prefill_grad = jax.grad(
+            lambda p: jnp.sum(
+                _transformer_prefill_then_decode_logits(nnx.merge(gd32, p, rest32), tokens, 3) ** 2
+            )
+        )(p32)
+        with jax.enable_x64(True), jax.numpy_dtype_promotion("standard"):
+            m64 = _make_transformer(
+                positional_encoding=positional_encoding, sequence_length=seq_len
+            )
+            m64.eval()
+            _copy_state_as_float64(model, m64)
+            gd64, p64, rest64 = nnx.split(m64, _non_invariant, ...)
+
+            def _prefill_grad_map64(params: nnx.State) -> nnx.State:
+                return jax.grad(
+                    lambda p: jnp.sum(nnx.merge(gd64, p, rest64)(tokens)["logits"][:, 2:, :] ** 2)
+                )(params)
+
+            ref_grad64 = _prefill_grad_map64(p64)
+            grad_cond = mixed_condition_number(_prefill_grad_map64, p64, batch_size=64)
+        assert_forward_error(
+            prefill_grad,
+            ref_grad64,
+            condition=grad_cond,
+            what=f"transformer ({positional_encoding}) prefill+decode gradients f32 vs f64",
+        )
+
+
+@pytest.mark.parametrize(
+    ("use_gated_activation", "kernel_size"),
+    [(True, 2), (False, 2), (True, 3), (True, 5)],
+)
+def test_wavenet_one_pass_prefill_matches_float64_for_all_prompt_lengths(
+    use_gated_activation: bool,
+    kernel_size: int,
+) -> None:
+    """One-pass WaveNet prefill matches float64 uncached for P=1..L-1, jit, and vmap."""
+    seq_len = 10
+    model = _make_wavenet(
+        use_gated_activation=use_gated_activation,
+        kernel_size=kernel_size,
+        sequence_length=seq_len,
+    )
+    model.eval()
+    tokens = jax.random.randint(jax.random.key(97), (2, seq_len), 0, model.vocab_size)
+    ref64, cond = _wavenet_ref64_and_cond(model, tokens)
+
+    with jax.numpy_dtype_promotion("strict"), jax.debug_nans(True), jax.debug_infs(True):
+        # 1. Every prompt length P in 1..L-1 (covering P < buf_len, P == buf_len, P > buf_len).
+        for prompt_len in range(1, seq_len):
+            logits = _wavenet_prefill_then_decode_logits(model, tokens, prompt_len)
+            assert logits.shape == (2, seq_len - prompt_len + 1, model.vocab_size)
+            assert_forward_error(
+                logits,
+                ref64[:, prompt_len - 1 :, :],
+                condition=cond,
+                what=(
+                    f"wavenet (gated={use_gated_activation}, k={kernel_size}) "
+                    f"one-pass prefill P={prompt_len} vs f64"
+                ),
+            )
+
+        # Verify queue shapes and 0 scan primitives in prefill_cache.
+        prompt_len = 5
+        last_logits, cache = model.prefill_cache(tokens[:, :prompt_len])
+        init_buf, block_bufs, _step = cache
+        assert last_logits.shape == (2, model.vocab_size)
+        assert init_buf.shape == (
+            2,
+            (model.initial_conv.kernel_size - 1) * model.initial_conv.dilation,
+            model.residual_channels,
+        )
+        for block, buf in zip(model.residual_blocks, block_bufs, strict=True):
+            assert buf.shape == (
+                2,
+                (block.kernel_size - 1) * block.dilation,
+                model.residual_channels,
+            )
+
+        graphdef, state = nnx.split(model)
+        prefill_jaxpr = jax.make_jaxpr(lambda p: nnx.merge(graphdef, state).prefill_cache(p))(
+            tokens[:, :prompt_len]
+        )
+        assert _count_scan_eqns(prefill_jaxpr.jaxpr) == 0
+
+        # 2. Under nnx.jit.
+        @nnx.jit(static_argnames=("p_len",))
+        def _jitted_wavenet_prefill_decode(m: WaveNet, toks: jax.Array, p_len: int) -> jax.Array:
+            return _wavenet_prefill_then_decode_logits(m, toks, p_len)
+
+        for prompt_len in (1, 5, seq_len - 1):
+            jitted_logits = _jitted_wavenet_prefill_decode(model, tokens, prompt_len)
+            assert_forward_error(
+                jitted_logits,
+                ref64[:, prompt_len - 1 :, :],
+                condition=cond,
+                what=f"wavenet (k={kernel_size}) jit prefill P={prompt_len} vs f64",
+            )
+
+        # 3. Under jax.vmap over distinct prompts.
+        prompt_batch = jax.random.randint(jax.random.key(101), (3, seq_len), 0, model.vocab_size)
+        vmap_ref64, vmap_cond = _wavenet_ref64_and_cond(model, prompt_batch)
+        vmapped_logits = jax.vmap(
+            lambda seq_1d: _wavenet_prefill_then_decode_logits(model, seq_1d[None, :], 4)[0]
+        )(prompt_batch)
+        assert_forward_error(
+            vmapped_logits,
+            vmap_ref64[:, 3:, :],
+            condition=vmap_cond,
+            what=f"wavenet (k={kernel_size}) vmap over prompts prefill vs f64",
+        )
+
+        # 4. Empty prompt raises ValueError.
+        with pytest.raises(ValueError, match="at least one prompt token"):
+            model.prefill_cache(tokens[:, :0])
+
+        # 5. Parameter gradients through one-pass prefill + decode match float64 uncached gradients.
+        prefill_grad = nnx.grad(
+            lambda m: jnp.sum(_wavenet_prefill_then_decode_logits(m, tokens, 4) ** 2)
+        )(model)
+        with jax.enable_x64(True), jax.numpy_dtype_promotion("standard"):
+            m64 = _make_wavenet(
+                use_gated_activation=use_gated_activation,
+                kernel_size=kernel_size,
+                sequence_length=seq_len,
+            )
+            m64.eval()
+            _copy_state_as_float64(model, m64)
+            gd64, p64, rest64 = nnx.split(m64, nnx.Param, ...)
+
+            def _wavenet_prefill_grad_map64(params: nnx.State) -> nnx.State:
+                return jax.grad(
+                    lambda p: jnp.sum(nnx.merge(gd64, p, rest64)(tokens)["logits"][:, 3:, :] ** 2)
+                )(params)
+
+            ref_grad64 = _wavenet_prefill_grad_map64(p64)
+            grad_cond = mixed_condition_number(_wavenet_prefill_grad_map64, p64, batch_size=64)
+        assert_forward_error(
+            prefill_grad,
+            ref_grad64,
+            condition=grad_cond,
+            what=f"wavenet (gated={use_gated_activation}, k={kernel_size}) prefill+decode grad f32 vs f64",
+        )
+
+
+def test_cached_generation_uses_single_decode_scan_with_no_prefill_scan() -> None:
+    """End-to-end cached generation runs one parallel prefill and one decode scan."""
+    t_model = _make_transformer(positional_encoding="rotary", sequence_length=8)
+    w_model = _make_wavenet(sequence_length=8)
+    t_model.eval()
+    w_model.eval()
+    prompt = jnp.array([[1, 2, 3, 4]], dtype=jnp.int32)
+    key = jax.random.key(103)
+
+    t_gd, t_st = nnx.split(t_model)
+    w_gd, w_st = nnx.split(w_model)
+
+    t_jaxpr = jax.make_jaxpr(
+        lambda p, k: nnx.merge(t_gd, t_st).generate_with_cache(
+            n_samples=1, prompt=p, max_length=8, top_k=1, rngs=nnx.Rngs(sample=k)
+        )
+    )(prompt, key)
+    w_jaxpr = jax.make_jaxpr(
+        lambda p, k: nnx.merge(w_gd, w_st).generate_fast(
+            n_samples=1, prompt=p, max_length=8, top_k=1, rngs=nnx.Rngs(sample=k)
+        )
+    )(prompt, key)
+
+    assert _count_scan_eqns(t_jaxpr.jaxpr) == 1
+    assert _count_scan_eqns(w_jaxpr.jaxpr) == 1

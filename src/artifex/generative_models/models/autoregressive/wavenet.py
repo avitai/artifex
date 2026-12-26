@@ -54,6 +54,17 @@ def _apply_pointwise_conv(x_t: jax.Array, conv: nnx.Conv) -> jax.Array:
     return out
 
 
+def _tail_conv_queue(x: jax.Array, *, kernel_size: int, dilation: int) -> jax.Array:
+    """Slice the last ``(kernel_size - 1) * dilation`` frames of ``x``, left-padded with zeros."""
+    buf_len = (kernel_size - 1) * dilation
+    if buf_len == 0:
+        return jnp.zeros((x.shape[0], 0, x.shape[2]), dtype=x.dtype)
+    seq_len = x.shape[1]
+    if seq_len >= buf_len:
+        return x[:, seq_len - buf_len :, :]
+    return jnp.pad(x, ((0, 0), (buf_len - seq_len, 0), (0, 0)))
+
+
 def _decode_wavenet_fast(  # noqa: PLR0913  # mirrors decode_tokens options for run_in_inference_mode
     model: "WaveNet",
     sequences: jax.Array,
@@ -64,10 +75,11 @@ def _decode_wavenet_fast(  # noqa: PLR0913  # mirrors decode_tokens options for 
     top_k: int | None,
     top_p: float | None,
 ) -> jax.Array:
-    """Fill ``sequences[:, start:]`` via O(1)-per-step dilated conv queues (Paine et al. 2016)."""
-    batch, _length = sequences.shape
-    embed_dtype = model.input_embedding.embedding[...].dtype
-    initial_cache = model.init_cache(batch, dtype=embed_dtype)
+    """Prefill in one conv pass and decode via O(1)-per-step queues (Paine et al. 2016)."""
+
+    def _run_prefill(prompt: jax.Array) -> tuple[WaveNetCache, jax.Array]:
+        logits_last, cache = model.prefill_cache(prompt)
+        return cache, logits_last
 
     def _run_step(
         cur_cache: WaveNetCache, token_col: jax.Array, _position: jax.Array
@@ -76,8 +88,8 @@ def _decode_wavenet_fast(  # noqa: PLR0913  # mirrors decode_tokens options for 
         return next_cache, logits_t
 
     return decode_tokens_cached(
+        _run_prefill,
         _run_step,
-        initial_cache,
         sequences,
         start,
         key,
@@ -334,6 +346,51 @@ class WaveNet(AutoregressiveModel):
             for block in self.residual_blocks
         )
         return (init_buf, block_bufs, jnp.asarray(0, dtype=jnp.int32))
+
+    def prefill_cache(self, prompt: jax.Array) -> tuple[jax.Array, WaveNetCache]:
+        """Run one parallel causal-conv pass over ``prompt`` and fill per-layer queues.
+
+        Each layer's queue holds its last ``(kernel_size - 1) * dilation`` inputs (left-padded
+        with zeros when ``prompt`` is shorter than the queue) with write offset ``0``, and only
+        the final prompt position's skip sum is projected to vocabulary logits.
+
+        Args:
+            prompt: Prompt token ids of shape ``[batch, prompt_len]`` with ``prompt_len >= 1``.
+
+        Returns:
+            Tuple ``(last_logits, cache)`` with ``last_logits`` of shape ``[batch, vocab_size]``.
+
+        Raises:
+            ValueError: If ``prompt`` is empty.
+        """
+        if prompt.shape[1] < 1:
+            raise ValueError("prefill_cache requires at least one prompt token")
+        embedded = self.input_embedding(prompt)
+        init_buf = _tail_conv_queue(
+            embedded,
+            kernel_size=self.initial_conv.kernel_size,
+            dilation=self.initial_conv.dilation,
+        )
+        residual = self.initial_conv(embedded)
+
+        block_bufs: list[jax.Array] = []
+        last_skips: list[jax.Array] = []
+        for block in self.residual_blocks:
+            block_bufs.append(
+                _tail_conv_queue(
+                    residual,
+                    kernel_size=block.kernel_size,
+                    dilation=block.dilation,
+                )
+            )
+            residual, skip = block(residual)
+            last_skips.append(skip[:, -1, :])
+
+        skip_sum = jnp.sum(jnp.stack(last_skips, axis=0), axis=0)
+        post1 = _apply_pointwise_conv(self.activation_fn(skip_sum), self.post_conv1)
+        logits = _apply_pointwise_conv(self.activation_fn(post1), self.post_conv2)
+        cache: WaveNetCache = (init_buf, tuple(block_bufs), jnp.asarray(0, dtype=jnp.int32))
+        return logits, cache
 
     def decode_step(self, token: jax.Array, cache: WaveNetCache) -> tuple[jax.Array, WaveNetCache]:
         """Advance all dilated convolution queues by one token and return next-token logits.

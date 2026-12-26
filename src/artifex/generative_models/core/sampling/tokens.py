@@ -136,8 +136,8 @@ def decode_tokens(  # noqa: PLR0913  # the options of sample_token, by the same 
 
 
 def decode_tokens_cached[CacheT](  # noqa: PLR0913  # mirrors decode_tokens options
+    prefill_fn: Callable[[jax.Array], tuple[CacheT, jax.Array]],
     step_fn: Callable[[CacheT, jax.Array, jax.Array], tuple[CacheT, jax.Array]],
-    initial_cache: CacheT,
     sequences: jax.Array,
     start: int,
     key: jax.Array,
@@ -146,16 +146,18 @@ def decode_tokens_cached[CacheT](  # noqa: PLR0913  # mirrors decode_tokens opti
     top_k: int | None = None,
     top_p: float | None = None,
 ) -> jax.Array:
-    """Prefill ``sequences[:, :start]`` and generate ``sequences[:, start:]`` via ``jax.lax.scan``.
+    """Prefill ``sequences[:, :start]`` in one pass and decode ``sequences[:, start:]`` via scan.
 
     Uses the exact same per-position key folding ``jax.random.fold_in(key, position)`` as
     :func:`decode_tokens` so cached and uncached decoding share identical random draws.
 
     Args:
+        prefill_fn: Pure parallel prompt prefill ``prompt -> (cache, last_logits)`` where
+            ``prompt`` has shape ``(batch, start)``, ``cache`` is the populated cache pytree,
+            and ``last_logits`` has shape ``(batch, vocabulary)`` for position ``start - 1``.
         step_fn: Pure step ``(cache, token_col, position) -> (next_cache, logits)`` where
             ``token_col`` has shape ``(batch, 1)``, ``position`` is a scalar ``int32`` index,
             and ``logits`` has shape ``(batch, vocabulary)``.
-        initial_cache: Initial cache pytree allocated for ``sequences.shape``.
         sequences: Token buffer ``(batch, length)`` whose first ``start`` tokens are given.
         start: First position to fill, at least 1.
         key: Random key; position ``t`` uses ``fold_in(key, t)``.
@@ -176,14 +178,7 @@ def decode_tokens_cached[CacheT](  # noqa: PLR0913  # mirrors decode_tokens opti
     if start >= length:
         return sequences
 
-    def _prefill_body(cache: CacheT, position: jax.Array) -> tuple[CacheT, jax.Array]:
-        token_col = jax.lax.dynamic_slice_in_dim(sequences, position, 1, axis=1)
-        return step_fn(cache, token_col, position)
-
-    cache, prefill_logits = jax.lax.scan(
-        _prefill_body, initial_cache, jnp.arange(start, dtype=jnp.int32)
-    )
-    last_logits = prefill_logits[-1]
+    cache, last_logits = prefill_fn(sequences[:, :start])
 
     if start == length - 1:
         final_token = sample_token(
