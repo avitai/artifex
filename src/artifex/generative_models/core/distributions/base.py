@@ -147,46 +147,5 @@ class Distribution(nnx.Module):
         expanded_arrays = [jnp.expand_dims(arr, axis=axis) for arr in arrays]
         return jnp.concatenate(expanded_arrays, axis=axis)
 
-    @staticmethod
-    def _memory_efficient_vmap(func, in_axes=0, out_axes=0, chunk_size: int | None = None):
-        if chunk_size is None:
-            return jax.vmap(func, in_axes=in_axes, out_axes=out_axes)
-
-        def chunked_vmap(*args, **kwargs):
-            first_arg = args[0] if args else next(iter(kwargs.values()))
-            if isinstance(in_axes, int):
-                total_size = first_arg.shape[in_axes]
-            else:
-                axis = in_axes[0] if isinstance(in_axes, (tuple, list)) else in_axes
-                total_size = first_arg.shape[axis]
-
-            if total_size <= chunk_size:
-                return jax.vmap(func, in_axes=in_axes, out_axes=out_axes)(*args, **kwargs)
-
-            results = []
-            for i in range(0, total_size, chunk_size):
-                end_idx = min(i + chunk_size, total_size)
-                chunk_args = []
-                for arg, axis in zip(
-                    args, in_axes if isinstance(in_axes, (tuple, list)) else [in_axes] * len(args)
-                ):
-                    if axis is None:
-                        chunk_args.append(arg)
-                    else:
-                        chunk_args.append(jax.lax.dynamic_slice_in_dim(arg, i, end_idx - i, axis))
-
-                chunk_result = jax.vmap(func, in_axes=in_axes, out_axes=out_axes)(*chunk_args)
-                results.append(chunk_result)
-
-            if isinstance(out_axes, int):
-                return jnp.concatenate(results, axis=out_axes)
-
-            return tuple(
-                jnp.concatenate([result[i] for result in results], axis=axis)
-                for i, axis in enumerate(out_axes)
-            )
-
-        return chunked_vmap
-
 
 __all__ = ["Distribution"]
