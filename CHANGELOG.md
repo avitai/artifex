@@ -169,6 +169,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `tests/artifex/generative_models/core/layers/test_flash_attention.py`: added cross-path masked non-finite bias contract tests comparing masked `NaN` biases against random finite biases for outputs, Q/K/V gradients, live bias-gradient entries, and exact `0.0` masked bias gradients under `jax.jit`, `jax.grad`, `jax.vmap`, and `jit` `jax.debug_nans(True)` (extending #151).
 - `tests/artifex/generative_models/models/flow/test_coupling_gradients.py`: added `float64`
   first- and second-order `jax.test_util.check_grads` (`modes=("fwd", "rev")`) and transform
   (`jit`, `vmap`, `jacfwd`, `jacrev`, `nnx.jit`, `slogdet`) verification across `CouplingLayer`,

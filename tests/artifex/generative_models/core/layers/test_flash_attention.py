@@ -26,6 +26,8 @@ from artifex.generative_models.core.layers.attention_backend import (
     select_attention_backend,
 )
 from artifex.generative_models.core.layers.flash_attention import (
+    chunked_dot_product_attention,
+    ChunkedAttentionConfig,
     flash_dot_product_attention,
     FlashMultiHeadAttention,
 )
@@ -1878,3 +1880,234 @@ def test_masked_nan_bias_matches_a_zero_bias_on_cudnn() -> None:
 
     _, scanned = jax.lax.scan(_scan_step, q, jnp.stack([poisoned, poisoned]))
     assert bool(jnp.isfinite(scanned).all())
+
+
+@pytest.mark.parametrize(
+    ("path", "dtype"),
+    [
+        ("chunked", jnp.float32),
+        ("chunked", jnp.bfloat16),
+        ("flash", jnp.float32),
+        ("flash", jnp.bfloat16),
+    ],
+)
+@pytest.mark.parametrize("use_causal_only", [False, True])
+def test_masked_nonfinite_bias_matches_clean_bias_under_jit_grad_and_vmap(
+    path: str,
+    dtype: jnp.dtype,
+    use_causal_only: bool,
+) -> None:
+    """Masked NaN bias matches random finite clean bias bitwise under jit, grad, and vmap.
+
+    Outputs, Q/K/V gradients, and live bias-gradient entries are derived to match the random
+    finite clean-bias reference bitwise because masked entries are discarded before softmax;
+    bias gradients at masked entries are exact zero.
+    """
+    k1, k2, k3, k4 = jax.random.split(jax.random.key(31), 4)
+    q = jax.random.normal(k1, (2, 8, 2, 16), dtype=dtype)
+    k = jax.random.normal(k2, (2, 8, 2, 16), dtype=dtype)
+    v = jax.random.normal(k3, (2, 8, 2, 16), dtype=dtype)
+
+    clean_bias = jax.random.normal(k4, (2, 2, 8, 8), dtype=dtype)
+    if use_causal_only:
+        mask = None
+        is_causal = True
+        masked_positions = (jnp.arange(8)[None, :] > jnp.arange(8)[:, None])[None, None, :, :]
+        poisoned_bias = jnp.where(
+            masked_positions,
+            jnp.asarray(jnp.nan, dtype=dtype),
+            clean_bias,
+        )
+    else:
+        mask = jnp.ones((2, 1, 8, 8), dtype=bool).at[:, :, :, -2:].set(False)
+        is_causal = False
+        masked_positions = ~jnp.broadcast_to(mask, clean_bias.shape)
+        poisoned_bias = clean_bias.at[:, :, :, -2:].set(jnp.nan)
+    live_positions = ~masked_positions
+
+    def attn(qq: jax.Array, kk: jax.Array, vv: jax.Array, bb: jax.Array) -> jax.Array:
+        if path == "chunked":
+            return chunked_dot_product_attention(
+                (qq, kk, vv),
+                bias=bb,
+                mask=mask,
+                config=ChunkedAttentionConfig(
+                    is_causal=is_causal,
+                    query_chunk_size=4,
+                    key_chunk_size=4,
+                ),
+            )
+        return flash_dot_product_attention(
+            qq,
+            kk,
+            vv,
+            bias=bb,
+            mask=mask,
+            deterministic=True,
+            is_causal=is_causal,
+        )
+
+    def loss_fn(qq: jax.Array, kk: jax.Array, vv: jax.Array, bb: jax.Array) -> jax.Array:
+        out = attn(qq, kk, vv, bb)
+        weights = jnp.linspace(0.1, 1.0, out.size, dtype=jnp.float32).reshape(out.shape)
+        return jnp.sum(out.astype(jnp.float32) * weights)
+
+    grad_fn = jax.grad(loss_fn, argnums=(0, 1, 2, 3))
+    stacked_biases = jnp.stack([poisoned_bias, clean_bias])
+    zero = jnp.zeros((), dtype=dtype)
+
+    with jax.numpy_dtype_promotion("standard"), jax.debug_nans(True):
+        ref_jit = jax.jit(attn)(q, k, v, clean_bias)
+        out_jit = jax.jit(attn)(q, k, v, poisoned_bias)
+        assert jnp.array_equal(out_jit, ref_jit)
+
+        ref_gq_j, ref_gk_j, ref_gv_j, ref_gb_j = jax.jit(grad_fn)(q, k, v, clean_bias)
+        gq_j, gk_j, gv_j, gb_j = jax.jit(grad_fn)(q, k, v, poisoned_bias)
+        assert jnp.array_equal(gq_j, ref_gq_j)
+        assert jnp.array_equal(gk_j, ref_gk_j)
+        assert jnp.array_equal(gv_j, ref_gv_j)
+        assert jnp.array_equal(
+            jnp.where(live_positions, gb_j, zero),
+            jnp.where(live_positions, ref_gb_j, zero),
+        )
+        assert jnp.array_equal(
+            jnp.where(masked_positions, gb_j, zero),
+            jnp.zeros_like(gb_j),
+        )
+
+        vmapped = jax.jit(jax.vmap(lambda bb: attn(q, k, v, bb)))(stacked_biases)
+        assert jnp.array_equal(vmapped[0], vmapped[1])
+
+
+@pytest.mark.parametrize("dtype", [jnp.float32, jnp.bfloat16])
+def test_padding_masked_nonfinite_bias_matches_clean_bias_under_jit_grad_vmap(
+    dtype: jnp.dtype,
+) -> None:
+    """Padding-masked NaN bias via key_value_seq_lengths matches clean bias under jit/grad/vmap."""
+    k1, k2, k3, k4 = jax.random.split(jax.random.key(37), 4)
+    q = jax.random.normal(k1, (2, 8, 2, 16), dtype=dtype)
+    k = jax.random.normal(k2, (2, 8, 2, 16), dtype=dtype)
+    v = jax.random.normal(k3, (2, 8, 2, 16), dtype=dtype)
+    kv_lens = jnp.array([6, 5], dtype=jnp.int32)
+    clean_bias = jax.random.normal(k4, (2, 2, 8, 8), dtype=dtype)
+    valid_k = (jnp.arange(8)[None, :] < kv_lens[:, None])[:, None, None, :]
+    poisoned_bias = jnp.where(valid_k, clean_bias, jnp.asarray(jnp.nan, dtype=dtype))
+    stacked = jnp.stack([poisoned_bias, clean_bias])
+    zero = jnp.zeros((), dtype=dtype)
+
+    def run(qq: jax.Array, kk: jax.Array, vv: jax.Array, bb: jax.Array) -> jax.Array:
+        return flash_dot_product_attention(
+            qq,
+            kk,
+            vv,
+            bias=bb,
+            key_value_seq_lengths=kv_lens,
+            deterministic=True,
+        )
+
+    def loss_fn(qq: jax.Array, kk: jax.Array, vv: jax.Array, bb: jax.Array) -> jax.Array:
+        return jnp.sum(run(qq, kk, vv, bb).astype(jnp.float32) ** 2)
+
+    grad_fn = jax.grad(loss_fn, argnums=(0, 1, 2, 3))
+    with jax.numpy_dtype_promotion("standard"), jax.debug_nans(True):
+        assert jnp.array_equal(
+            jax.jit(run)(q, k, v, poisoned_bias), jax.jit(run)(q, k, v, clean_bias)
+        )
+        ref_gq, ref_gk, ref_gv, ref_gb = jax.jit(grad_fn)(q, k, v, clean_bias)
+        gq, gk, gv, gb = jax.jit(grad_fn)(q, k, v, poisoned_bias)
+        assert jnp.array_equal(gq, ref_gq)
+        assert jnp.array_equal(gk, ref_gk)
+        assert jnp.array_equal(gv, ref_gv)
+        assert jnp.array_equal(
+            jnp.where(valid_k, gb, zero),
+            jnp.where(valid_k, ref_gb, zero),
+        )
+        assert jnp.array_equal(
+            jnp.where(~valid_k, gb, zero),
+            jnp.zeros_like(gb),
+        )
+        vmapped = jax.jit(jax.vmap(lambda bb: run(q, k, v, bb)))(stacked)
+        assert jnp.array_equal(vmapped[0], vmapped[1])
+
+
+def test_flash_to_chunked_odd_and_broadcast_bias_match_clean_bias_under_jit() -> None:
+    """flash -> chunked, odd causal lengths, and broadcast biases match clean bias under jit."""
+    k1, k2, k3, k4, k5 = jax.random.split(jax.random.key(43), 5)
+    q_odd = jax.random.normal(k1, (2, 7, 2, 16), dtype=jnp.bfloat16)
+    k_odd = jax.random.normal(k2, (2, 7, 2, 16), dtype=jnp.bfloat16)
+    v_odd = jax.random.normal(k3, (2, 7, 2, 16), dtype=jnp.bfloat16)
+    upper7 = (jnp.arange(7)[None, :] > jnp.arange(7)[:, None])[None, None, :, :]
+    b_odd_clean = jax.random.normal(k4, (2, 2, 7, 7), dtype=jnp.bfloat16)
+    b_odd_nan = jnp.where(upper7, jnp.asarray(jnp.nan, dtype=jnp.bfloat16), b_odd_clean)
+
+    q_even = jax.random.normal(k1, (2, 8, 2, 16), dtype=jnp.bfloat16)
+    k_even = jax.random.normal(k2, (2, 8, 2, 16), dtype=jnp.bfloat16)
+    v_even = jax.random.normal(k3, (2, 8, 2, 16), dtype=jnp.bfloat16)
+    m_exp = jnp.ones((2, 1, 8, 8), dtype=bool).at[:, :, :, -1].set(False)
+    b_bcast_clean = jax.random.normal(k5, (1, 1, 1, 8), dtype=jnp.bfloat16)
+    b_bcast_nan = b_bcast_clean.at[:, :, :, -1].set(jnp.nan)
+
+    with jax.numpy_dtype_promotion("standard"), jax.debug_nans(True):
+        run_chunked = jax.jit(
+            lambda bb: flash_dot_product_attention(
+                q_even,
+                k_even,
+                v_even,
+                bias=bb,
+                mask=m_exp,
+                deterministic=True,
+                query_chunk_size=4,
+                key_chunk_size=4,
+            )
+        )
+        assert jnp.array_equal(run_chunked(b_bcast_nan), run_chunked(b_bcast_clean))
+
+        run_odd = jax.jit(
+            lambda bb: flash_dot_product_attention(
+                q_odd, k_odd, v_odd, bias=bb, is_causal=True, deterministic=True
+            )
+        )
+        assert jnp.array_equal(run_odd(b_odd_nan), run_odd(b_odd_clean))
+
+        run_bcast = jax.jit(
+            lambda bb: flash_dot_product_attention(
+                q_even, k_even, v_even, bias=bb, mask=m_exp, deterministic=True
+            )
+        )
+        assert jnp.array_equal(run_bcast(b_bcast_nan), run_bcast(b_bcast_clean))
+
+
+def test_partially_live_broadcast_bias_isolates_masked_batch_slice() -> None:
+    """A broadcast bias NaN masked in batch 0 and live in batch 1 does not poison batch 0.
+
+    Guards the full-resolution ``jnp.where(m_c, b_c, 0)`` in ``_run_cudnn_attention_leaf``
+    from #151: removing that guard turns batch 0's output and Q/K/V gradients into NaN on cuDNN.
+    """
+    k1, k2, k3, k4 = jax.random.split(jax.random.key(47), 4)
+    q = jax.random.normal(k1, (2, 8, 2, 16), dtype=jnp.bfloat16)
+    k = jax.random.normal(k2, (2, 8, 2, 16), dtype=jnp.bfloat16)
+    v = jax.random.normal(k3, (2, 8, 2, 16), dtype=jnp.bfloat16)
+    mask = jnp.ones((2, 1, 8, 8), dtype=bool).at[0, :, :, -1].set(False)
+    clean_bias = jax.random.normal(k4, (1, 1, 8, 8), dtype=jnp.bfloat16)
+    partial_bias = clean_bias.at[0, 0, :, -1].set(jnp.nan)
+
+    def attn(qq: jax.Array, kk: jax.Array, vv: jax.Array, bb: jax.Array) -> jax.Array:
+        return flash_dot_product_attention(qq, kk, vv, bias=bb, mask=mask, deterministic=True)
+
+    with jax.numpy_dtype_promotion("standard"):
+        ref_out = jax.jit(attn)(q, k, v, clean_bias)
+        out = jax.jit(attn)(q, k, v, partial_bias)
+        assert jnp.array_equal(out[0], ref_out[0])
+        assert bool(jnp.isnan(out[1]).any())
+
+        grad_b0 = jax.jit(
+            jax.grad(
+                lambda qq, kk, vv, bb: jnp.sum(attn(qq, kk, vv, bb)[0].astype(jnp.float32) ** 2),
+                argnums=(0, 1, 2),
+            )
+        )
+        ref_gq, ref_gk, ref_gv = grad_b0(q, k, v, clean_bias)
+        gq, gk, gv = grad_b0(q, k, v, partial_bias)
+        assert jnp.array_equal(gq[0], ref_gq[0])
+        assert jnp.array_equal(gk[0], ref_gk[0])
+        assert jnp.array_equal(gv[0], ref_gv[0])
