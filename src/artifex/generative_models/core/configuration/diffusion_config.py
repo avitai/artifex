@@ -91,6 +91,7 @@ class NoiseScheduleConfig(BaseConfig):
     beta_start: float = 1e-4
     beta_end: float = 2e-2
     clip_min: float = 1e-20
+    rescale_betas_zero_snr: bool = False
 
     def __post_init__(self) -> None:
         """Validate configuration after initialization.

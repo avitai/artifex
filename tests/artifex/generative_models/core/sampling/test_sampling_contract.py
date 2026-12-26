@@ -255,23 +255,48 @@ def test_the_package_exports() -> None:
     assert sorted(sampling.__all__) == [
         "ClassifierFreeGuidance",
         "CleanEstimateProjector",
+        "ContinuousTimeSchedule",
+        "DDIMStep",
+        "DDPMStep",
+        "DPMSolver2MStep",
+        "DiffusionSampler",
+        "DiffusionSamplerWithEarlyStopping",
+        "DiffusionStep",
+        "DiscreteTimeSchedule",
+        "EDMEulerStep",
+        "EDMHeunStep",
+        "EulerAncestralStep",
+        "FlowEulerStep",
+        "KarrasTimeSchedule",
+        "SamplerStep",
+        "StepInfo",
+        "TimeSchedule",
+        "VESDEStep",
+        "build_diffusion_sampler",
+        "convert_discrete_prediction",
+        "convert_sigma_prediction",
         "decode_tokens",
+        "discrete_timesteps",
         "effective_sample_size",
         "euler_maruyama_step",
         "hmc_sampling",
         "inference_view",
+        "make_cfg_inference_fn",
+        "make_scaled_sigma_inference_fn",
         "mala_sampling",
         "mcmc_sampling",
         "milstein_step",
         "nuts_sampling",
         "project_clean_estimate",
         "run_in_inference_mode",
+        "sample_batch_normal",
         "sample_token",
+        "scale_sigma_model_input",
         "sde_sampling",
     ]
 
 
-@pytest.mark.parametrize("module", ["ancestral", "base", "diffusion"])
+@pytest.mark.parametrize("module", ["ancestral", "base"])
 def test_the_removed_modules_are_gone(module: str) -> None:
     with pytest.raises(ModuleNotFoundError):
         __import__(f"artifex.generative_models.core.sampling.{module}")
