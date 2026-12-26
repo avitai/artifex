@@ -15,16 +15,17 @@ Two kernels are reachable, both through the public JAX API:
 
 | Backend | Used when | Notes |
 | --- | --- | --- |
-| `cudnn` | Inputs are eligible, nothing forces XLA, and the dense XLA score matrix exceeds `score_matrix_budget_bytes` (default 16 MiB) | NVIDIA's fused kernel |
-| `xla`   | Default (matching `jax.nn.dot_product_attention(implementation=None)`) | Delegates to `flax.nnx.nn.attention.dot_product_attention` |
+| `cudnn` | Inputs are eligible, nothing forces XLA, and the caller sets `score_matrix_budget_bytes` strictly below one forward score matrix at the traced shape (pass `0` for any positive shape) | NVIDIA's fused kernel |
+| `xla`   | Default (`score_matrix_budget_bytes=None`, matching `jax.nn.dot_product_attention(implementation=None)` and Flax) | Delegates to `flax.nnx.nn.attention.dot_product_attention` |
 
-Selection happens in artifex following `jax.nn.dot_product_attention`'s XLA
-default (`jax/_src/nn/functions.py:1241-1249` at `jax 0.12.1`) and switching
-eligible half-precision GPU calls to cuDNN only when the dense XLA score matrix
-(`batch_size * num_heads * query_length * key_length * acc_itemsize`) exceeds
-`DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES` (16 MiB). Short-sequence workloads stay
-on XLA without cuDNN launch overhead, while large score matrices switch to cuDNN
-to avoid quadratic memory materialisation.
+Selection follows `jax.nn.dot_product_attention(implementation=None)`
+(`jax/_src/nn/functions.py:1241-1249` in `jax 0.12.1`) and Flax's
+`MultiHeadAttention`, keeping XLA by default for every call. Callers that want
+cuDNN on eligible half-precision GPU shapes pass `score_matrix_budget_bytes`
+explicitly (`0` selects cuDNN for any positive shape; a positive threshold is
+compared against `xla_score_matrix_bytes`, which estimates one forward score
+matrix at the traced shape (per-example under `jax.vmap`, not compiled
+`temp_size_in_bytes`).
 
 Based on:
 
@@ -65,9 +66,10 @@ attention = FlashMultiHeadAttention(
     dtype=jnp.bfloat16,
     param_dtype=jnp.bfloat16,
     decode=False,
+    score_matrix_budget_bytes=0,
     rngs=nnx.Rngs(0),
 )
-attention.resolve_backend()  # AttentionBackend.XLA (default without shape)
+attention.resolve_backend()  # AttentionBackend.XLA (no shape supplied)
 attention.resolve_backend(batch_size=4, query_length=512, key_length=512)  # AttentionBackend.CUDNN on an eligible GPU
 ```
 
@@ -155,8 +157,10 @@ def select_attention_backend(*, dtype, head_dim, device_kind, compute_capability
                              deterministic, dropout_rate, sow_weights,
                              use_chunked=False, has_explicit_precision=False,
                              score_matrix_bytes=None,
-                             score_matrix_budget_bytes=DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES) -> AttentionBackend
+                             score_matrix_budget_bytes=None) -> AttentionBackend
 ```
 
-Defaults to XLA like JAX and selects cuDNN only when hardware eligibility holds,
-no blocking condition is active, and `score_matrix_bytes > score_matrix_budget_bytes`.
+Defaults to XLA (`score_matrix_budget_bytes=None`) like JAX and Flax, and
+selects cuDNN only when hardware eligibility holds, no blocking condition is
+active, a non-`None` `score_matrix_budget_bytes` is provided, and
+`score_matrix_bytes > score_matrix_budget_bytes`.

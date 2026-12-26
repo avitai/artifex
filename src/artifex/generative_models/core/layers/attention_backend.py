@@ -3,12 +3,17 @@
 JAX ships two attention implementations reachable from the public API: the
 portable XLA lowering and NVIDIA's fused cuDNN kernel. Passing
 ``implementation=None`` to :func:`jax.nn.dot_product_attention` defaults to XLA
-(``jax/_src/nn/functions.py:1241-1249`` in ``jax 0.12.1``). Artifex follows
-that default and switches an eligible GPU call to cuDNN only when the dense XLA
-score matrix would exceed a stated byte budget
-(:data:`DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES`), avoiding cuDNN launch and
-workspace overhead on short sequences while keeping long sequences off the
-quadratic ``O(B * H * T * S)`` materialised score buffer.
+(``jax/_src/nn/functions.py:1241-1249`` in ``jax 0.12.1``), and Flax's
+:class:`flax.nnx.MultiHeadAttention` delegates without setting
+``implementation``, so both keep XLA by default and never auto-switch to cuDNN.
+PyTorch SDPA (``sdp_utils.cpp``) instead walks a fixed priority list, and
+OpenXLA Tokamax uses explicit backend selection or autotuning.
+
+Artifex follows JAX and Flax: :func:`select_attention_backend` defaults to
+:attr:`AttentionBackend.XLA` (``score_matrix_budget_bytes=None``). Callers that
+want cuDNN on eligible half-precision GPU shapes opt in explicitly by supplying
+a ``score_matrix_budget_bytes`` threshold (or ``0`` to select cuDNN for any
+positive score matrix).
 
 The hardware eligibility constraints below mirror ``check_is_flash_attention``
 and the dtype guard in ``jax/_src/cudnn/fused_attention_stablehlo.py``.
@@ -41,11 +46,6 @@ HEAD_DIM_MAX_HOPPER = 256
 #: Compute capability at which the larger head-dimension limit becomes available.
 HOPPER_COMPUTE_CAPABILITY = (9, 0)
 
-#: Default byte budget (16 MiB) for one dense XLA attention score matrix.
-#: Eligible GPU calls stay on XLA at or below this budget and switch to fused
-#: cuDNN FlashAttention strictly above it.
-DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES = 16 * 1024 * 1024
-
 
 class AttentionBackend(StrEnum):
     """An attention implementation that this library will actually dispatch to."""
@@ -62,22 +62,27 @@ def xla_score_matrix_bytes(
     key_length: int,
     dtype: DTypeLike,
 ) -> int:
-    """Return the byte size of one dense XLA attention score matrix.
+    """Estimate the byte size of one forward XLA score matrix at the traced shape.
 
     XLA's ``dot_product_attention`` accumulates logits in
     ``working_float_dtype(dtype)`` (``float32`` for ``bfloat16`` and ``float16``,
-    ``float64`` for ``float64``), producing a tensor of shape
+    ``float64`` for ``float64``), producing a forward score tensor of shape
     ``(batch_size, num_heads, query_length, key_length)``.
 
+    This is an estimate of one forward score matrix at the traced shape, not a
+    bound on compiled ``temp_size_in_bytes``: reverse-mode ``value_and_grad``
+    also retains softmax outputs/logits, and inside ``jax.vmap`` the traced
+    query carries per-example shapes (the mapped axis lies outside the trace).
+
     Args:
-        batch_size: Product of all leading batch dimensions.
+        batch_size: Product of all leading batch dimensions visible in the trace.
         num_heads: Number of query attention heads.
         query_length: Query sequence length.
         key_length: Key/value sequence length.
         dtype: Computation dtype of the query, key, and value arrays.
 
     Returns:
-        Byte count of the dense score matrix in working precision.
+        Byte count of one forward score matrix in working precision.
     """
     b = validate_non_negative_int(batch_size, "batch_size")
     h = validate_non_negative_int(num_heads, "num_heads")
@@ -152,6 +157,24 @@ def local_device_profile() -> tuple[str, tuple[int, int] | None]:
     return kind, (major, minor)
 
 
+def _exceeds_score_matrix_budget(
+    score_matrix_bytes: int | None,
+    score_matrix_budget_bytes: int | None,
+) -> bool:
+    """Validate optional byte counts and report whether ``score_matrix_bytes > budget``."""
+    budget = (
+        None
+        if score_matrix_budget_bytes is None
+        else validate_non_negative_int(score_matrix_budget_bytes, "score_matrix_budget_bytes")
+    )
+    score_bytes = (
+        None
+        if score_matrix_bytes is None
+        else validate_non_negative_int(score_matrix_bytes, "score_matrix_bytes")
+    )
+    return budget is not None and score_bytes is not None and score_bytes > budget
+
+
 def select_attention_backend(
     *,
     dtype: DTypeLike,
@@ -164,15 +187,25 @@ def select_attention_backend(
     use_chunked: bool = False,
     has_explicit_precision: bool = False,
     score_matrix_bytes: int | None = None,
-    score_matrix_budget_bytes: int = DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES,
+    score_matrix_budget_bytes: int | None = None,
 ) -> AttentionBackend:
     """Choose the attention backend for one call.
 
-    Defaults to :attr:`AttentionBackend.XLA`, matching
-    :func:`jax.nn.dot_product_attention` when ``implementation=None``. Switches
-    to :attr:`AttentionBackend.CUDNN` only when hardware eligibility holds, none
-    of the blocking capabilities below are active, and ``score_matrix_bytes`` is
-    provided and strictly exceeds ``score_matrix_budget_bytes``.
+    Defaults to :attr:`AttentionBackend.XLA` when ``score_matrix_budget_bytes``
+    is ``None``, matching :func:`jax.nn.dot_product_attention`
+    (``jax/_src/nn/functions.py:1241-1249`` in ``jax 0.12.1``) and Flax's
+    :class:`flax.nnx.MultiHeadAttention`, neither of which switches to cuDNN on
+    its own (whereas PyTorch SDPA walks a fixed priority list and OpenXLA
+    Tokamax uses explicit selection or autotuning).
+
+    Switches to :attr:`AttentionBackend.CUDNN` only when the caller supplies a
+    non-``None`` ``score_matrix_budget_bytes``, hardware eligibility holds, none
+    of the blocking capabilities below are active, and ``score_matrix_bytes``
+    strictly exceeds ``score_matrix_budget_bytes``. Because ``score_matrix_bytes``
+    is one forward score matrix at the traced shape (per-example inside
+    ``jax.vmap``), it is not a bound on compiled ``temp_size_in_bytes``; callers
+    wanting cuDNN regardless of shape or ``vmap`` batching can pass
+    ``score_matrix_budget_bytes=0``.
 
     Four capabilities force the portable path even on eligible hardware:
 
@@ -199,30 +232,25 @@ def select_attention_backend(
         sow_weights: Whether the caller asked for the attention weights.
         use_chunked: Whether the caller requested chunked online-softmax XLA tiling.
         has_explicit_precision: Whether the caller supplied a non-``None`` precision.
-        score_matrix_bytes: Dense XLA score-matrix byte size for this call, or
-            ``None`` when no shape is supplied (defaults to XLA).
-        score_matrix_budget_bytes: Maximum dense score-matrix size in bytes kept
-            on XLA before switching an eligible GPU call to cuDNN. Pass ``0`` to
+        score_matrix_bytes: Estimated byte size of one forward XLA score matrix
+            at the traced shape, or ``None`` when no shape is supplied.
+        score_matrix_budget_bytes: Optional caller-chosen threshold in bytes.
+            When ``None`` (the default), always selects XLA. When non-``None``,
+            eligible unblocked GPU calls switch to cuDNN when
+            ``score_matrix_bytes > score_matrix_budget_bytes``. Pass ``0`` to
             select cuDNN for any positive score matrix on eligible hardware.
 
     Returns:
         The backend to dispatch to.
     """
-    budget = validate_non_negative_int(score_matrix_budget_bytes, "score_matrix_budget_bytes")
-    score_bytes = (
-        None
-        if score_matrix_bytes is None
-        else validate_non_negative_int(score_matrix_bytes, "score_matrix_bytes")
+    exceeds_budget = _exceeds_score_matrix_budget(score_matrix_bytes, score_matrix_budget_bytes)
+    blocked = (
+        sow_weights
+        or use_chunked
+        or has_explicit_precision
+        or (not deterministic and dropout_rate > 0.0)
     )
-
-    if sow_weights or use_chunked or has_explicit_precision:
-        return AttentionBackend.XLA
-
-    has_live_dropout = not deterministic and dropout_rate > 0.0
-    if has_live_dropout:
-        return AttentionBackend.XLA
-
-    if score_bytes is None or score_bytes <= budget:
+    if blocked or not exceeds_budget:
         return AttentionBackend.XLA
 
     if is_cudnn_eligible(
