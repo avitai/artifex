@@ -2,6 +2,7 @@
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from flax import nnx
 from substrax.testing import TraceCounter
@@ -377,18 +378,20 @@ class TestPointCloudModel:
             kernel_condition, bias_condition = mixed_condition_number(
                 ref_coord_proj_grads, emb64, raw64
             )
+            assert float(jnp.linalg.norm(expected_kernel_grad)) > 0.0
+            assert float(jnp.linalg.norm(expected_bias_grad)) > 0.0
+            expected_kernel_grad_np = np.asarray(expected_kernel_grad, dtype=np.float64)
+            expected_bias_grad_np = np.asarray(expected_bias_grad, dtype=np.float64)
 
-        assert float(jnp.linalg.norm(expected_kernel_grad)) > 0.0
-        assert float(jnp.linalg.norm(expected_bias_grad)) > 0.0
         assert_forward_error(
             grads_atom["coord_proj"]["kernel"][...],
-            expected_kernel_grad,
+            expected_kernel_grad_np,
             condition=kernel_condition,
             what="projected atom_positions coord_proj kernel gradient",
         )
         assert_forward_error(
             grads_atom["coord_proj"]["bias"][...],
-            expected_bias_grad,
+            expected_bias_grad_np,
             condition=bias_condition,
             what="projected atom_positions coord_proj bias gradient",
         )

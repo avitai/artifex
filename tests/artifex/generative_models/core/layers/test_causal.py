@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from flax import nnx
 from substrax.testing.accuracy import assert_forward_error
@@ -68,7 +69,7 @@ def test_clip_text_encoder_attention_mask_keeps_real_tokens_and_ignores_padding(
         )
         assert_forward_error(
             out_all_ones,
-            out_none.astype(jnp.float64),
+            np.asarray(out_none, dtype=np.float64),
             condition=4.0,
             what="CLIPTextEncoder all-ones mask vs None",
         )
