@@ -541,12 +541,13 @@ class GeometricDemoTrainer:
         """Validate for one epoch over the full validation split."""
         print("   🧪 Validating...")
 
-        val_size = self.dataset_info["val_size"]
+        val_clouds = self.dataset.data["val"]["point_clouds"]
+        val_size = int(val_clouds.shape[0])
         if val_size <= 0:
             return {}
 
         val_batch_size = min(self.training_config.batch_size, val_size)
-        val_data = {"point_clouds": self.dataset.data["val"]["point_clouds"]}
+        val_data = {"point_clouds": val_clouds}
         eval_metrics = trainer.evaluate(val_data, batch_size=val_batch_size)
 
         return {f"val_{key}": float(value) for key, value in eval_metrics.items()}
