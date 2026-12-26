@@ -208,16 +208,25 @@ class TestVAEConfigValidation:
                 kl_weight=-0.5,
             )
 
-    def test_encoder_type_rejects_removed_resnet_surface(
+    def test_encoder_type_accepts_only_dense_and_cnn(
         self, encoder_config: EncoderConfig, decoder_config: DecoderConfig
     ) -> None:
-        """VAEConfig should only accept the retained dense and cnn encoder types."""
+        """VAEConfig should accept dense and cnn encoder types and reject others."""
+        for valid_type in ("dense", "cnn"):
+            config = VAEConfig(
+                name="vae",
+                encoder=encoder_config,
+                decoder=decoder_config,
+                encoder_type=valid_type,
+            )
+            assert config.encoder_type == valid_type
+
         with pytest.raises(ValueError, match="encoder_type"):
             VAEConfig(
                 name="vae",
                 encoder=encoder_config,
                 decoder=decoder_config,
-                encoder_type="resnet",
+                encoder_type="unknown_encoder",
             )
 
     def test_kl_weight_zero_allowed(
