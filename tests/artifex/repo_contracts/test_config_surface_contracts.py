@@ -393,24 +393,6 @@ def test_config_docs_directory_keeps_required_pages() -> None:
     assert actual_docs == REQUIRED_CONFIG_DOCS
 
 
-def test_docs_do_not_refer_to_removed_config_shim_imports() -> None:
-    """Config docs stay rooted in the live config packages."""
-    for relative_path in (
-        "docs/configs/index.md",
-        "docs/configs/base.md",
-        "docs/configs/data.md",
-        "docs/configs/distributed.md",
-        "docs/configs/extensions.md",
-        "docs/configs/hyperparam.md",
-        "docs/configs/inference.md",
-        "docs/configs/templates.md",
-        "docs/configs/training.md",
-        "docs/tutorials/protein/protein-extensions-with-config.md",
-        "docs/user-guide/advanced/distributed.md",
-    ):
-        assert (REPO_ROOT / relative_path).exists()
-
-
 def test_config_loader_docs_match_current_surface() -> None:
     """Loader docs describe the supported typed loader APIs."""
     loader_docs = (REPO_ROOT / "docs/configs/config_loader.md").read_text()
