@@ -372,13 +372,13 @@ class GeometricDemoTrainer:
             print("-" * 40)
 
             # Training phase
-            train_metrics = self._train_epoch(trainer, epoch)
+            train_metrics = self._train_epoch(trainer)
 
             # Validation phase
-            val_metrics = self._validate_epoch(trainer, epoch)
+            val_metrics = self._validate_epoch(trainer)
 
             # Update learning rate
-            current_lr = self._update_learning_rate(trainer, epoch)
+            current_lr = self._update_learning_rate(trainer)
 
             # Log and save metrics
             self._log_epoch_metrics(epoch, train_metrics, val_metrics, current_lr)
@@ -395,7 +395,7 @@ class GeometricDemoTrainer:
         print(f"\n✅ Training completed in {training_time:.2f} seconds")
 
         # Final evaluation
-        final_metrics = self._final_evaluation(trainer)
+        final_metrics = self._final_evaluation()
 
         # Generate complete report
         self._generate_training_report(training_time, final_metrics)
@@ -505,9 +505,8 @@ class GeometricDemoTrainer:
 
         return optimizer
 
-    def _train_epoch(self, trainer, epoch):
+    def _train_epoch(self, trainer):
         """Train for one epoch."""
-        del epoch
         print("   🏃 Training...")
 
         epoch_losses = []
@@ -538,24 +537,22 @@ class GeometricDemoTrainer:
 
         return avg_metrics
 
-    def _validate_epoch(self, trainer, epoch):
-        """Validate for one epoch."""
-        del epoch
+    def _validate_epoch(self, trainer):
+        """Validate for one epoch over the full validation split."""
         print("   🧪 Validating...")
 
         val_size = self.dataset_info["val_size"]
         if val_size <= 0:
-            return {"val_loss": 0.0}
+            return {}
 
         val_batch_size = min(self.training_config.batch_size, val_size)
-        val_data = self.dataset.get_batch(batch_size=val_size, split="val", rngs=self.rngs)
+        val_data = {"point_clouds": self.dataset.data["val"]["point_clouds"]}
         eval_metrics = trainer.evaluate(val_data, batch_size=val_batch_size)
 
         return {f"val_{key}": float(value) for key, value in eval_metrics.items()}
 
-    def _update_learning_rate(self, trainer, epoch):
+    def _update_learning_rate(self, trainer):
         """Update and return current learning rate."""
-        del epoch
         if callable(self.lr_schedule):
             current_lr = self.lr_schedule(trainer.step)
         else:
@@ -565,12 +562,11 @@ class GeometricDemoTrainer:
 
     def _log_epoch_metrics(self, epoch, train_metrics, val_metrics, current_lr):
         """Log metrics for the epoch."""
-        # Combine metrics
-
         # Update training history
         self.training_history["epochs"].append(epoch)
         self.training_history["train_losses"].append(train_metrics["train_loss"])
-        self.training_history["val_losses"].append(val_metrics["val_loss"])
+        if "val_loss" in val_metrics:
+            self.training_history["val_losses"].append(val_metrics["val_loss"])
         self.training_history["learning_rates"].append(current_lr)
         self.training_history["train_metrics"].append(train_metrics)
         self.training_history["val_metrics"].append(val_metrics)
@@ -578,7 +574,8 @@ class GeometricDemoTrainer:
         # Print summary
         print(f"   📊 Epoch {epoch + 1} Summary:")
         print(f"      Train Loss: {train_metrics['train_loss']:.6f}")
-        print(f"      Val Loss: {val_metrics['val_loss']:.6f}")
+        if "val_loss" in val_metrics:
+            print(f"      Val Loss: {val_metrics['val_loss']:.6f}")
         print(f"      Learning Rate: {current_lr:.2e}")
 
         # # Log to metrics logger
@@ -608,7 +605,8 @@ class GeometricDemoTrainer:
 
         # Loss curves
         axes[0, 0].plot(epochs, self.training_history["train_losses"], label="Train")
-        axes[0, 0].plot(epochs, self.training_history["val_losses"], label="Val")
+        if self.training_history["val_losses"]:
+            axes[0, 0].plot(epochs, self.training_history["val_losses"], label="Val")
         axes[0, 0].set_title("Loss Curves")
         axes[0, 0].set_xlabel("Epoch")
         axes[0, 0].set_ylabel("Loss")
@@ -627,10 +625,14 @@ class GeometricDemoTrainer:
         train_chamfer = [
             m.get("train_chamfer_loss", 0) for m in self.training_history["train_metrics"]
         ]
-        val_chamfer = [m.get("val_chamfer_loss", 0) for m in self.training_history["val_metrics"]]
-
         axes[1, 0].plot(epochs, train_chamfer, label="Train")
-        axes[1, 0].plot(epochs, val_chamfer, label="Val")
+        if any("val_chamfer_loss" in m for m in self.training_history["val_metrics"]):
+            val_chamfer = [
+                m["val_chamfer_loss"]
+                for m in self.training_history["val_metrics"]
+                if "val_chamfer_loss" in m
+            ]
+            axes[1, 0].plot(epochs[: len(val_chamfer)], val_chamfer, label="Val")
         axes[1, 0].set_title("Chamfer Distance")
         axes[1, 0].set_xlabel("Epoch")
         axes[1, 0].set_ylabel("Chamfer Distance")
@@ -703,9 +705,8 @@ class GeometricDemoTrainer:
         plt.savefig(f"{self.workdir}/plots/samples_epoch_{epoch + 1}.png", dpi=150)
         plt.close()
 
-    def _final_evaluation(self, trainer):
-        """Complete final evaluation."""
-        del trainer
+    def _final_evaluation(self):
+        """Complete final evaluation against the full test split without resampling."""
         print("\n🧪 Running Final Complete Evaluation")
         print("=" * 50)
 
@@ -718,15 +719,13 @@ class GeometricDemoTrainer:
         )
         point_cloud_metrics = PointCloudMetrics(rngs=self.rngs, config=metrics_config)
 
-        # Generate samples for evaluation
-        print("   🎲 Generating evaluation samples...")
-        n_eval_samples = max(4, min(16, self.dataset_info["test_size"]))
+        # Use the full test split as Sr and generate the same count for Sg so
+        # leave-one-out 1-NNA, COV, and MMD see equal-sized sets with no duplicates.
+        print("   📊 Evaluating against full test split...")
+        real_samples = self.dataset.data["test"]["point_clouds"]
+        n_eval_samples = int(real_samples.shape[0])
+        print(f"   🎲 Generating {n_eval_samples} evaluation samples...")
         generated_samples = self.model.sample(n_samples=n_eval_samples, rngs=self.rngs)
-
-        # Get real test samples
-        print("   📊 Evaluating against test set...")
-        test_batch = self.dataset.get_batch(batch_size=n_eval_samples, split="test", rngs=self.rngs)
-        real_samples = test_batch["point_clouds"]
 
         # Compute complete metrics
         print("   🔢 Computing metrics...")
@@ -809,13 +808,14 @@ class GeometricDemoTrainer:
         print("=" * 50)
 
         # Create report
+        val_losses = self.training_history["val_losses"]
         report = {
             "training_summary": {
                 "total_time": training_time,
                 "total_epochs": self.training_config.num_epochs,
                 "final_train_loss": self.training_history["train_losses"][-1],
-                "final_val_loss": self.training_history["val_losses"][-1],
-                "best_val_loss": min(self.training_history["val_losses"]),
+                "final_val_loss": val_losses[-1] if val_losses else None,
+                "best_val_loss": min(val_losses) if val_losses else None,
             },
             "model_info": {
                 "embed_dim": self.model.embed_dim,
@@ -832,8 +832,9 @@ class GeometricDemoTrainer:
         print(f"   ⏱️  Total training time: {training_time:.2f} seconds")
         print(f"   🔄 Total epochs: {self.training_config.num_epochs}")
         print(f"   📉 Final train loss: {report['training_summary']['final_train_loss']:.6f}")
-        print(f"   📉 Final val loss: {report['training_summary']['final_val_loss']:.6f}")
-        print(f"   🏆 Best val loss: {report['training_summary']['best_val_loss']:.6f}")
+        if report["training_summary"]["final_val_loss"] is not None:
+            print(f"   📉 Final val loss: {report['training_summary']['final_val_loss']:.6f}")
+            print(f"   🏆 Best val loss: {report['training_summary']['best_val_loss']:.6f}")
 
         print("\n🎯 Final Evaluation Metrics:")
         for metric, value in final_metrics.items():
@@ -876,7 +877,8 @@ class GeometricDemoTrainer:
 
         # Loss curves
         axes[0, 0].plot(epochs, self.training_history["train_losses"], label="Train")
-        axes[0, 0].plot(epochs, self.training_history["val_losses"], label="Val")
+        if self.training_history["val_losses"]:
+            axes[0, 0].plot(epochs, self.training_history["val_losses"], label="Val")
         axes[0, 0].set_title("Loss Curves")
         axes[0, 0].legend()
         axes[0, 0].grid(True)
@@ -901,12 +903,14 @@ class GeometricDemoTrainer:
             train_chamfer = [
                 m.get("train_chamfer_loss", 0) for m in self.training_history["train_metrics"]
             ]
-            val_chamfer = [
-                m.get("val_chamfer_loss", 0) for m in self.training_history["val_metrics"]
-            ]
-
             axes[1, 0].plot(epochs, train_chamfer, label="Train Chamfer")
-            axes[1, 0].plot(epochs, val_chamfer, label="Val Chamfer")
+            if any("val_chamfer_loss" in m for m in self.training_history["val_metrics"]):
+                val_chamfer = [
+                    m["val_chamfer_loss"]
+                    for m in self.training_history["val_metrics"]
+                    if "val_chamfer_loss" in m
+                ]
+                axes[1, 0].plot(epochs[: len(val_chamfer)], val_chamfer, label="Val Chamfer")
             axes[1, 0].set_title("Chamfer Distance Over Time")
             axes[1, 0].legend()
             axes[1, 0].grid(True)
