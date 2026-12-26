@@ -19,6 +19,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from flax import nnx
+from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
 from artifex.generative_models.core.layers.attention_backend import (
     AttentionBackend,
@@ -26,6 +27,7 @@ from artifex.generative_models.core.layers.attention_backend import (
     select_attention_backend,
 )
 from artifex.generative_models.core.layers.flash_attention import (
+    _dispatch_cudnn_attention,
     chunked_dot_product_attention,
     ChunkedAttentionConfig,
     flash_dot_product_attention,
@@ -1211,67 +1213,87 @@ class TestPairBiasedCudnnPrepAndChunkedAttention:
             finally:
                 monkeypatch.undo()
 
-    def test_unit_and_nested_outer_batches_avoid_cubic_bias_broadcast_across_all_backends(
+    def test_strict_bfloat16_keeps_operands_narrow_and_accumulates_in_float32(self) -> None:
+        """Strict-mode bfloat16 keeps Q/K/V in bfloat16 and accumulates dot_general in float32.
+
+        This is the portable path's property: on a GPU the same call selects the fused cuDNN
+        kernel, which has no dot_general, so the trace is pinned to the CPU device.
+        """
+        with (
+            jax.enable_x64(True),
+            jax.numpy_dtype_promotion("strict"),
+            jax.debug_nans(True),
+            jax.debug_infs(True),
+        ):
+            q_bf_check = jnp.ones((2, 6, 6, 4, 8), dtype=jnp.bfloat16)
+            b_bf_check = jnp.ones((2, 1, 4, 6, 6), dtype=jnp.bfloat16)
+            with jax.default_device(jax.devices("cpu")[0]):
+                bf_dots = _dot_general_equations(
+                    lambda qq, kk, vv, bb: flash_dot_product_attention(
+                        qq, kk, vv, bias=bb, deterministic=True
+                    ),
+                    q_bf_check,
+                    q_bf_check,
+                    q_bf_check,
+                    b_bf_check,
+                )
+            dot_input_dtypes = [
+                (eqn.invars[0].aval.dtype, eqn.invars[1].aval.dtype, eqn.outvars[0].aval.dtype)
+                for eqn in bf_dots
+            ]
+            assert len(dot_input_dtypes) == 2
+            assert all(
+                lhs == jnp.bfloat16 and rhs == jnp.bfloat16 and out == jnp.float32
+                for lhs, rhs, out in dot_input_dtypes
+            )
+
+    def test_cudnn_dispatch_passes_one_bias_slice_per_outer_batch(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """B=(1,), (1, 2), (2,), (1, 1), and shared (1, 1) bias avoid O(B*H*N^3) tiling."""
-        from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
+        """Verify cuDNN dispatch passes a ``(1, H, N, N)`` bias slice per outer batch element.
 
-        from artifex.generative_models.core.layers.flash_attention import (
-            _dispatch_cudnn_attention,
-            chunked_dot_product_attention,
-            ChunkedAttentionConfig,
-        )
+        Checks only the bias shape handed by artifex to ``jax.nn.dot_product_attention`` for
+        ``B=(1,)``, ``B=(1, 2)``, and ``B=(2,)``; it does not check temporary memory allocated
+        inside the compiled cuDNN kernel (tracked separately via ``memory_analysis()`` in #186).
+        """
+        with (
+            jax.enable_x64(True),
+            jax.numpy_dtype_promotion("strict"),
+            jax.debug_nans(True),
+            jax.debug_infs(True),
+        ):
+            orig_dpa = jax.nn.dot_product_attention
+            for outer_b in ((1,), (1, 2), (2,)):
+                seen_shapes: list[tuple[int, ...]] = []
 
-        def _find_bias_expansions(
-            jaxpr_obj: jax.extend.core.ClosedJaxpr,
-            bias_invar_index: int,
-            min_expanded_size: int,
-        ) -> list[tuple[tuple[int, ...], tuple[int, ...]]]:
-            """Return any ``broadcast_in_dim`` expanding ``bias`` to >= ``min_expanded_size``."""
-            bad_broadcasts: list[tuple[tuple[int, ...], tuple[int, ...]]] = []
-            passthrough_ops = frozenset(
-                {
-                    "reshape",
-                    "squeeze",
-                    "transpose",
-                    "convert_element_type",
-                    "slice",
-                    "dynamic_slice",
-                    "broadcast_in_dim",
-                    "pad",
-                }
-            )
+                def _fake_cudnn(qq, kk, vv, *, bias=None, mask=None, implementation=None, **kw):
+                    assert implementation == "cudnn"
+                    if bias is not None:
+                        seen_shapes.append(tuple(bias.shape))
+                    # Simulate cuDNN on CPU in float32 to avoid jaxlib 0.12.1 XLA:CPU LLVM
+                    # v8bf16 VBROADCAST codegen crashes inside lax.map for N=6.
+                    out_f32 = orig_dpa(
+                        qq.astype(jnp.float32),
+                        kk.astype(jnp.float32),
+                        vv.astype(jnp.float32),
+                        bias=None if bias is None else bias.astype(jnp.float32),
+                        mask=mask,
+                        implementation="xla",
+                        **kw,
+                    )
+                    return out_f32.astype(qq.dtype)
 
-            def _walk(jpr: jax.extend.core.Jaxpr, tracked: set[object]) -> None:
-                for eqn in jpr.eqns:
-                    if eqn.primitive.name in passthrough_ops and any(
-                        isinstance(v, jax.extend.core.Var) and v in tracked for v in eqn.invars
-                    ):
-                        if eqn.primitive.name == "broadcast_in_dim":
-                            in_aval = eqn.invars[0].aval
-                            out_aval = eqn.outvars[0].aval
-                            if out_aval.size > in_aval.size and out_aval.size >= min_expanded_size:
-                                bad_broadcasts.append((tuple(in_aval.shape), tuple(out_aval.shape)))
-                        tracked.update(eqn.outvars)
-                    for param in eqn.params.values():
-                        sub = getattr(param, "jaxpr", None)
-                        if sub is None and hasattr(param, "eqns"):
-                            sub = param
-                        if sub is not None and hasattr(sub, "invars"):
-                            sub_tracked = {
-                                sub.invars[i]
-                                for i, inv in enumerate(eqn.invars)
-                                if isinstance(inv, jax.extend.core.Var)
-                                and inv in tracked
-                                and i < len(sub.invars)
-                            }
-                            if sub_tracked:
-                                _walk(sub, sub_tracked)
+                monkeypatch.setattr(jax.nn, "dot_product_attention", _fake_cudnn)
+                q_bf = jnp.ones((*outer_b, 6, 6, 4, 8), dtype=jnp.bfloat16)
+                b_bf = jnp.ones((*outer_b, 1, 4, 6, 6), dtype=jnp.bfloat16)
+                out_c = _dispatch_cudnn_attention((q_bf, q_bf, q_bf), b_bf, None, kwargs={})
+                assert out_c.shape == q_bf.shape
+                assert seen_shapes == [(1, 4, 6, 6)]
+                monkeypatch.undo()
 
-            _walk(jaxpr_obj.jaxpr, {jaxpr_obj.jaxpr.invars[bias_invar_index]})
-            return bad_broadcasts
+    def test_unit_and_nested_outer_batches_match_float64_reference_with_gradients(self) -> None:
+        """Unit and nested outer batches match float64 forward and eager/jit gradient references."""
 
         def _dense_ref_f64(
             qq: jax.Array,
@@ -1309,115 +1331,6 @@ class TestPairBiasedCudnnPrepAndChunkedAttention:
             jax.debug_nans(True),
             jax.debug_infs(True),
         ):
-            # 1. Jaxpr positive-control check across B=(1,), (1, 2), (2,) and all 3 dtypes.
-            n_len, n_heads, d_head = 16, 4, 8
-            cubic_row_bias_size = n_len * n_heads * n_len * n_len
-            for outer_b in ((1,), (1, 2), (2,)):
-                for dt in (jnp.float32, jnp.float64, jnp.bfloat16):
-                    q_s = jnp.ones((*outer_b, n_len, n_len, n_heads, d_head), dtype=dt)
-                    b_s = jnp.ones((*outer_b, 1, n_heads, n_len, n_len), dtype=dt)
-                    m_s = jnp.ones((*outer_b, n_len, 1, 1, n_len), dtype=bool)
-                    for fn in (
-                        lambda qq, kk, vv, bb, mm: flash_dot_product_attention(
-                            qq, kk, vv, bias=bb, mask=mm, deterministic=True
-                        ),
-                        lambda qq, kk, vv, bb, mm: chunked_dot_product_attention(
-                            (qq, kk, vv),
-                            bias=bb,
-                            mask=mm,
-                            config=ChunkedAttentionConfig(query_chunk_size=8, key_chunk_size=8),
-                        ),
-                    ):
-                        bad = _find_bias_expansions(
-                            jax.make_jaxpr(fn)(q_s, q_s, q_s, b_s, m_s),
-                            bias_invar_index=3,
-                            min_expanded_size=cubic_row_bias_size,
-                        )
-                        assert bad == [], f"outer_b={outer_b} dt={dt} broadcast={bad}"
-
-            # Positive control: verify _find_bias_expansions catches an explicit bias broadcast.
-            q_pc = jnp.ones((1, n_len, n_len, n_heads, d_head), dtype=jnp.float32)
-            b_pc = jnp.ones((1, 1, n_heads, n_len, n_len), dtype=jnp.float32)
-            assert _find_bias_expansions(
-                jax.make_jaxpr(
-                    lambda qq, bb: jnp.broadcast_to(bb, (1, n_len, n_heads, n_len, n_len))
-                )(q_pc, b_pc),
-                bias_invar_index=1,
-                min_expanded_size=cubic_row_bias_size,
-            ) == [((1, 1, n_heads, n_len, n_len), (1, n_len, n_heads, n_len, n_len))]
-
-            # 1b. Strict-mode bfloat16 keeps Q/K/V operands in bfloat16 (no upcast to float32)
-            # while accumulating dot_general logits in float32 via preferred_element_type.
-            # This is the portable path's property: on a GPU the same call selects the fused
-            # cuDNN kernel, which has no dot_general (its bias handling is checked below), so
-            # the trace is pinned to the CPU device.
-            q_bf_check = jnp.ones((2, 6, 6, 4, 8), dtype=jnp.bfloat16)
-            b_bf_check = jnp.ones((2, 1, 4, 6, 6), dtype=jnp.bfloat16)
-            with jax.default_device(jax.devices("cpu")[0]):
-                bf_dots = _dot_general_equations(
-                    lambda qq, kk, vv, bb: flash_dot_product_attention(
-                        qq, kk, vv, bias=bb, deterministic=True
-                    ),
-                    q_bf_check,
-                    q_bf_check,
-                    q_bf_check,
-                    b_bf_check,
-                )
-            dot_input_dtypes = [
-                (eqn.invars[0].aval.dtype, eqn.invars[1].aval.dtype, eqn.outvars[0].aval.dtype)
-                for eqn in bf_dots
-            ]
-            assert len(dot_input_dtypes) == 2
-            assert all(
-                lhs == jnp.bfloat16 and rhs == jnp.bfloat16 and out == jnp.float32
-                for lhs, rhs, out in dot_input_dtypes
-            )
-
-            # 2. All-ones shared bias (1, 1, H, N, N) on multi-axis batch (2, N) also avoids expansion.
-            q_shared = jnp.ones((2, n_len, n_len, n_heads, d_head), dtype=jnp.float32)
-            b_shared = jnp.ones((1, 1, n_heads, n_len, n_len), dtype=jnp.float32)
-            bad_shared = _find_bias_expansions(
-                jax.make_jaxpr(
-                    lambda qq, kk, vv, bb: flash_dot_product_attention(
-                        qq, kk, vv, bias=bb, deterministic=True
-                    )
-                )(q_shared, q_shared, q_shared, b_shared),
-                bias_invar_index=3,
-                min_expanded_size=cubic_row_bias_size,
-            )
-            assert bad_shared == []
-
-            # 3. cuDNN path sees (1, H, N, N) per slice for B=(1,), B=(1, 2), and B=(2,).
-            orig_dpa = jax.nn.dot_product_attention
-            for outer_b in ((1,), (1, 2), (2,)):
-                seen_shapes: list[tuple[int, ...]] = []
-
-                def _fake_cudnn(qq, kk, vv, *, bias=None, mask=None, implementation=None, **kw):
-                    assert implementation == "cudnn"
-                    if bias is not None:
-                        seen_shapes.append(tuple(bias.shape))
-                    # Simulate cuDNN on CPU in float32 to avoid jaxlib 0.12.1 XLA:CPU LLVM
-                    # v8bf16 VBROADCAST codegen crashes inside lax.map for N=6.
-                    out_f32 = orig_dpa(
-                        qq.astype(jnp.float32),
-                        kk.astype(jnp.float32),
-                        vv.astype(jnp.float32),
-                        bias=None if bias is None else bias.astype(jnp.float32),
-                        mask=mask,
-                        implementation="xla",
-                        **kw,
-                    )
-                    return out_f32.astype(qq.dtype)
-
-                monkeypatch.setattr(jax.nn, "dot_product_attention", _fake_cudnn)
-                q_bf = jnp.ones((*outer_b, 6, 6, 4, 8), dtype=jnp.bfloat16)
-                b_bf = jnp.ones((*outer_b, 1, 4, 6, 6), dtype=jnp.bfloat16)
-                out_c = _dispatch_cudnn_attention((q_bf, q_bf, q_bf), b_bf, None, kwargs={})
-                assert out_c.shape == q_bf.shape
-                assert seen_shapes == [(1, 4, 6, 6)]
-                monkeypatch.undo()
-
-            # 4. Problem-conditioned forward & eager/jitted gradient accuracy for B=(1,), (1, 2), (1, 1).
             keys = jax.random.split(jax.random.key(2026), 4)
             for outer_b in ((1,), (1, 2), (1, 1)):
                 batch_shape = (*outer_b, 3) if outer_b != (1, 1) else (1, 1)

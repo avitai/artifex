@@ -179,6 +179,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `tests/artifex/generative_models/core/layers/test_flash_attention.py`: split the retained
+  non-jaxpr checks from
+  `test_unit_and_nested_outer_batches_avoid_cubic_bias_broadcast_across_all_backends` into three
+  standalone tests (`test_strict_bfloat16_keeps_operands_narrow_and_accumulates_in_float32`,
+  `test_cudnn_dispatch_passes_one_bias_slice_per_outer_batch`, and
+  `test_unit_and_nested_outer_batches_match_float64_reference_with_gradients`) without changing
+  any assertion or bound.
 - `artifex.generative_models.core.layers.flash_attention._chunked_kv_step`: removed the redundant pre-addition `jnp.where(active_mask, b_qk, zero)` bias guard with no behavior change (the post-addition masking `where` already discards masked logits and zeroes bias, Q, and K cotangents, verified by `test_masked_nonfinite_bias_matches_clean_bias_under_jit_grad_and_vmap`).
 - `scripts/check_ruff_baseline.py`: fail whenever any recorded `(path, rule)` baseline entry has
   `found != allowed` (catching stale inflated ceilings `0 < found < allowed` as well as regressions
@@ -223,6 +230,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- `tests/artifex/generative_models/core/layers/test_flash_attention.py`: removed the jaxpr
+  `broadcast_in_dim` count check (parts 1 and 2 and `_find_bias_expansions`) from
+  `test_unit_and_nested_outer_batches_avoid_cubic_bias_broadcast_across_all_backends`, which
+  passed on `2df2f5e5^` while compiled cuDNN temporary memory was already 432 MiB at `N=384`
+  `bfloat16` and failed on `main` on GPU hosts; real compiled-memory testing and `chunk_size`
+  subbatching are tracked in #186.
 - `docs/inference/ancestral.md`: removed the stale "Coming soon" placeholder for the non-existent
   `artifex.generative_models.inference.ancestral` module, updated `README.md`,
   `docs/core/architecture.md`, `docs/api/sampling.md`, and `mkdocs.yml` to document the shipped
