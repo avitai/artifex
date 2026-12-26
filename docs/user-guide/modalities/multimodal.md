@@ -844,7 +844,7 @@ for epoch in range(num_epochs):
     val_pipeline.reset()
     for val_batch in val_pipeline:
         # Validation step
-        # val_loss = validate_step(model, val_batch)
+        # val_metrics = trainer.evaluate(val_batch, batch_size=batch_size)
         pass
 
     print(f"Epoch {epoch + 1}/{num_epochs} complete")

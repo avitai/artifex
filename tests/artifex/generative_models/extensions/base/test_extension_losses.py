@@ -159,7 +159,7 @@ def test_a_train_step_keeps_the_state_an_extension_changes() -> None:
 
 def test_validation_reports_the_extension_loss() -> None:
     trainer = _trainer(ExtendedModel({"mean": _mean_loss(0.5)}, rngs=nnx.Rngs(0)))
-    metrics = trainer.validate_step({"input": jnp.ones((4, 3))})
+    metrics = trainer.evaluate({"input": jnp.ones((4, 3))}, batch_size=4)
     assert float(metrics["loss"]) == float(metrics["base"] + metrics["mean"])
 
 
