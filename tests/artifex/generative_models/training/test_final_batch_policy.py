@@ -224,7 +224,7 @@ class TestEvaluationAveragesOverTheRecords:
         metrics = trainer.evaluate(_data(), batch_size=_BATCH)
 
         # The mean id over the 70 records; an unweighted mean of batch means would differ.
-        assert metrics["loss"] == pytest.approx(float(np.mean(np.arange(_N))))
+        assert metrics["loss"] == float(np.mean(np.arange(_N)))
 
     def test_a_divisible_split_is_unchanged(self, tmp_path: Path) -> None:
         trainer = _trainer(tmp_path, loss_fn=_id_mean_loss_fn)
@@ -232,7 +232,7 @@ class TestEvaluationAveragesOverTheRecords:
 
         metrics = trainer.evaluate(data, batch_size=_BATCH)
 
-        assert metrics["loss"] == pytest.approx(float(np.mean(np.arange(4 * _BATCH))))
+        assert metrics["loss"] == float(np.mean(np.arange(4 * _BATCH)))
 
 
 class TestTrainEpochWithALoader:

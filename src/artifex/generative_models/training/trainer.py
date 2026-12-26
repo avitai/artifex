@@ -11,6 +11,7 @@ from typing import Any, cast, NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import optax
 from datarax.pipeline import Pipeline
 from datarax.sources import MemorySource, MemorySourceConfig
@@ -50,24 +51,21 @@ _PRODUCER = Producer(name="artifex", version=version("avitai-artifex"))
 _OBJECTIVE_ENTRY = "objective"
 
 
-def _host_scalar(value: Any) -> Any:
-    """Convert 0-d host arrays from ``jax.device_get`` to Python floats."""
-    return float(value) if getattr(value, "ndim", None) == 0 else value
-
-
 def _host_weighted_average(weighted: list[tuple[dict[str, Any], int]]) -> dict[str, Any]:
-    """Read device metric scalars once via ``jax.device_get`` and compute weighted means."""
-    host_batches = jax.device_get([metrics for metrics, _ in weighted])
-    counts = [records for _, records in weighted]
-    total = sum(counts)
-    return {
-        key: sum(
-            _host_scalar(batch[key]) * records
-            for batch, records in zip(host_batches, counts, strict=True)
-        )
-        / total
-        for key in host_batches[0]
-    }
+    """Transfer batch metrics once via ``jax.device_get``, stack on host, and average in float64."""
+    batches = [metrics for metrics, _ in weighted]
+    counts = np.asarray([records for _, records in weighted], dtype=np.float64)
+    # Match Flax common_utils.get_metrics: transfer once via jax.device_get (parallel
+    # copy_to_host_async across all leaves), then stack on host with np.stack so varying
+    # batch counts never trigger an extra jit(stack) compilation.
+    host_batches = jax.device_get(batches)
+    stacked = jax.tree.map(lambda *xs: np.stack(xs), *host_batches)
+
+    def _weighted_mean(values: Any) -> Any:
+        mean = np.average(np.asarray(values, dtype=np.float64), axis=0, weights=counts)
+        return float(mean) if mean.ndim == 0 else mean
+
+    return jax.tree.map(_weighted_mean, stacked)
 
 
 class _EpochContext(NamedTuple):
