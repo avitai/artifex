@@ -19,17 +19,25 @@ PAGES = (
         DOCS / "user-guide" / "concepts" / f"{family}-explained.md"
         for family in ("autoregressive", "diffusion", "ebm", "flow", "gan", "vae")
     ),
+    DOCS / "api" / "training" / "trainer.md",
     DOCS / "community" / "faq.md",
     DOCS / "guides" / "extensions.md",
     DOCS / "guides" / "custom-extensions.md",
     DOCS / "training" / "checkpoint.md",
+    DOCS / "training" / "dpo.md",
     DOCS / "training" / "energy_trainer.md",
     DOCS / "training" / "diffusion_trainer.md",
     DOCS / "training" / "factory.md",
+    DOCS / "training" / "flow_trainer.md",
+    DOCS / "training" / "gan_trainer.md",
+    DOCS / "training" / "grpo.md",
     DOCS / "training" / "index.md",
     DOCS / "training" / "logging.md",
+    DOCS / "training" / "ppo.md",
     DOCS / "training" / "profiling.md",
+    DOCS / "training" / "reinforce.md",
     DOCS / "tutorials" / "energy" / "simple-ebm.md",
+    DOCS / "user-guide" / "advanced" / "checkpointing.md",
     DOCS / "user-guide" / "integrations" / "tensorboard.md",
     DOCS / "user-guide" / "integrations" / "wandb.md",
     DOCS / "user-guide" / "models" / "autoregressive-guide.md",
@@ -42,6 +50,7 @@ PAGES = (
     DOCS / "user-guide" / "training" / "logging.md",
     DOCS / "user-guide" / "training" / "overview.md",
     DOCS / "user-guide" / "training" / "profiling.md",
+    DOCS / "user-guide" / "training" / "rl-training.md",
     DOCS / "user-guide" / "training" / "training-guide.md",
 )
 
@@ -54,11 +63,11 @@ PAGES = (
 
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda page: page.stem)
-def test_python_blocks_run_in_page_order(page: Path) -> None:
+def test_python_blocks_run_in_page_order(page: Path, tmp_path: Path) -> None:
     """Every python block on the page runs, after the blocks before it, without error."""
     blocks = python_blocks(page)
     assert blocks, f"{page.name} has no python block"
 
-    result = run_repo_python("\n\n".join(blocks))
+    result = run_repo_python("\n\n".join(blocks), cwd=tmp_path)
 
     assert result.returncode == 0, f"{page.name} failed:\n{result.stderr}"

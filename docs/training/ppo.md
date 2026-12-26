@@ -13,6 +13,7 @@ old-policy log probabilities, returns, and advantages.
 
 ```python
 from flax import nnx
+import jax.numpy as jnp
 import optax
 
 from artifex.generative_models.training import PPOConfig, PPOTrainer
@@ -22,9 +23,28 @@ from artifex.generative_models.training.rl import (
     SequenceRolloutBatch,
 )
 
+
+class ActorCriticModel(nnx.Module):
+    def __init__(self, vocab_size: int = 16, hidden_dim: int = 8, *, rngs: nnx.Rngs) -> None:
+        self.embed = nnx.Embed(vocab_size, hidden_dim, rngs=rngs)
+        self.actor = nnx.Linear(hidden_dim, vocab_size, rngs=rngs)
+        self.critic = nnx.Linear(hidden_dim, 1, rngs=rngs)
+
+    def __call__(self, tokens: jnp.ndarray) -> tuple[jnp.ndarray, jnp.ndarray]:
+        h = nnx.relu(self.embed(tokens))
+        return self.actor(h), self.critic(h).squeeze(-1)
+
+
 model = ActorCriticModel(rngs=nnx.Rngs(0))
 optimizer = nnx.Optimizer(model, optax.adam(3e-4), wrt=nnx.Param)
 trainer = PPOTrainer(model, optimizer, PPOConfig())
+
+token_sequences = jnp.arange(12, dtype=jnp.int32).reshape(2, 6) % 16
+response_mask = jnp.array([[0.0, 0.0, 1.0, 1.0, 1.0, 1.0]] * 2, dtype=jnp.float32)
+old_log_probs = jnp.full((2, 5), -1.0, dtype=jnp.float32)
+returns = jnp.ones((2, 5), dtype=jnp.float32)
+advantages = jnp.array([[0.0, 0.5, 0.5, -0.5, -0.5]] * 2, dtype=jnp.float32)
+dones = jnp.array([[0.0, 0.0, 0.0, 0.0, 1.0]] * 2, dtype=jnp.float32)
 
 sequence_batch = GeneratedSequenceBatch(
     generation=GeneratedBatch(outputs=token_sequences),

@@ -35,6 +35,7 @@ adds prompt-group structure for grouped algorithms such as GRPO.
 
 ```python
 from flax import nnx
+import jax.numpy as jnp
 import optax
 
 from artifex.generative_models.training import REINFORCEConfig, REINFORCETrainer
@@ -44,9 +45,25 @@ from artifex.generative_models.training.rl import (
     SequenceRolloutBatch,
 )
 
+
+class PolicyModel(nnx.Module):
+    def __init__(self, vocab_size: int = 16, hidden_dim: int = 8, *, rngs: nnx.Rngs) -> None:
+        self.embed = nnx.Embed(vocab_size, hidden_dim, rngs=rngs)
+        self.head = nnx.Linear(hidden_dim, vocab_size, rngs=rngs)
+
+    def __call__(self, tokens: jnp.ndarray) -> jnp.ndarray:
+        return self.head(self.embed(tokens))
+
+
 model = PolicyModel(rngs=nnx.Rngs(0))
+reference_model = PolicyModel(rngs=nnx.Rngs(1))
 optimizer = nnx.Optimizer(model, optax.adam(1e-4), wrt=nnx.Param)
 trainer = REINFORCETrainer(model, optimizer, REINFORCEConfig())
+
+token_sequences = jnp.arange(24, dtype=jnp.int32).reshape(4, 6) % 16
+sequence_rewards = jnp.array([1.0, 0.5, -0.5, -1.0], dtype=jnp.float32)
+response_mask = jnp.array([[0.0, 0.0, 1.0, 1.0, 1.0, 1.0]] * 4, dtype=jnp.float32)
+token_rewards = jnp.array([[0.0, 0.0, 0.25, 0.25, 0.5]] * 4, dtype=jnp.float32)
 
 rollout = SequenceRolloutBatch(
     sequence_batch=GeneratedSequenceBatch(
@@ -69,7 +86,26 @@ from artifex.generative_models.training.rl import (
     SequenceRolloutBatch,
 )
 
-trainer = PPOTrainer(model, optimizer, PPOConfig())
+
+class ActorCriticModel(nnx.Module):
+    def __init__(self, vocab_size: int = 16, hidden_dim: int = 8, *, rngs: nnx.Rngs) -> None:
+        self.embed = nnx.Embed(vocab_size, hidden_dim, rngs=rngs)
+        self.actor = nnx.Linear(hidden_dim, vocab_size, rngs=rngs)
+        self.critic = nnx.Linear(hidden_dim, 1, rngs=rngs)
+
+    def __call__(self, tokens: jnp.ndarray) -> tuple[jnp.ndarray, jnp.ndarray]:
+        h = nnx.relu(self.embed(tokens))
+        return self.actor(h), self.critic(h).squeeze(-1)
+
+
+ac_model = ActorCriticModel(rngs=nnx.Rngs(2))
+ac_optimizer = nnx.Optimizer(ac_model, optax.adam(3e-4), wrt=nnx.Param)
+ppo_trainer = PPOTrainer(ac_model, ac_optimizer, PPOConfig())
+
+old_log_probs = jnp.full((4, 5), -1.0, dtype=jnp.float32)
+returns = jnp.ones((4, 5), dtype=jnp.float32)
+advantages = jnp.array([[0.0, 0.5, 0.5, -0.5, -0.5]] * 4, dtype=jnp.float32)
+dones = jnp.array([[0.0, 0.0, 0.0, 0.0, 1.0]] * 4, dtype=jnp.float32)
 
 rollout = SequenceRolloutBatch(
     sequence_batch=GeneratedSequenceBatch(
@@ -82,7 +118,7 @@ rollout = SequenceRolloutBatch(
     dones=dones,
 )
 
-loss, metrics = trainer.train_step(rollout)
+loss, metrics = ppo_trainer.train_step(rollout)
 ```
 
 `PPOTrainer` requires `old_log_probs=`, `returns=`, and `advantages=` on the
@@ -138,6 +174,11 @@ trainer = DPOTrainer(
     config=DPOConfig(beta=0.1),
 )
 
+chosen_sequences = token_sequences[:2]
+rejected_sequences = (chosen_sequences + 1) % 16
+chosen_loss_mask = response_mask[:2]
+rejected_loss_mask = response_mask[:2]
+
 preference_batch = PreferenceBatch(
     chosen=GeneratedSequenceBatch.from_sequences(
         chosen_sequences,
@@ -165,6 +206,7 @@ still use callback utilities around your own rollout loop:
 from artifex.generative_models.training.callbacks import CallbackList
 
 callbacks = CallbackList([])
+rollout_stream = [preference_batch]
 
 for step, rollout in enumerate(rollout_stream):
     callbacks.on_batch_begin(None, step)

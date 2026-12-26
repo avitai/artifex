@@ -13,6 +13,7 @@ generation contracts.
 
 ```python
 from flax import nnx
+import jax.numpy as jnp
 import optax
 
 from artifex.generative_models.training import DPOConfig, DPOTrainer
@@ -20,6 +21,16 @@ from artifex.generative_models.training.rl import (
     GeneratedSequenceBatch,
     PreferenceBatch,
 )
+
+
+class PolicyModel(nnx.Module):
+    def __init__(self, vocab_size: int = 16, hidden_dim: int = 8, *, rngs: nnx.Rngs) -> None:
+        self.embed = nnx.Embed(vocab_size, hidden_dim, rngs=rngs)
+        self.head = nnx.Linear(hidden_dim, vocab_size, rngs=rngs)
+
+    def __call__(self, tokens: jnp.ndarray) -> jnp.ndarray:
+        return self.head(self.embed(tokens))
+
 
 model = PolicyModel(rngs=nnx.Rngs(0))
 reference_model = PolicyModel(rngs=nnx.Rngs(1))
@@ -31,6 +42,11 @@ trainer = DPOTrainer(
     optimizer=optimizer,
     config=DPOConfig(beta=0.1, label_smoothing=0.0),
 )
+
+chosen_sequences = jnp.arange(12, dtype=jnp.int32).reshape(2, 6) % 16
+rejected_sequences = (chosen_sequences + 1) % 16
+chosen_loss_mask = jnp.array([[0.0, 0.0, 1.0, 1.0, 1.0, 1.0]] * 2)
+rejected_loss_mask = jnp.array([[0.0, 0.0, 1.0, 1.0, 1.0, 1.0]] * 2)
 
 batch = PreferenceBatch(
     chosen=GeneratedSequenceBatch.from_sequences(
