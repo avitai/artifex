@@ -428,10 +428,19 @@ class TestCliffordLinear:
         layer = CliffordLinear(
             metric=(1,), in_channels=4, out_channels=8, use_bias=False, rngs=rngs
         )
-        assert not hasattr(layer, "bias") or layer.bias is None
-        x = jnp.ones((2, 4, 2))
+        param_paths = {path for path, _ in nnx.state(layer, nnx.Param).flat_state()}
+        assert param_paths == {("weight",)}
+        assert bool(jnp.array_equal(layer(jnp.zeros((2, 4, 2))), jnp.zeros((2, 8, 2))))
+        x = jax.random.normal(jax.random.key(0), (2, 4, 2))
         out = layer(x)
         assert out.shape == (2, 8, 2)
+        _, kernel = layer._get_kernel(layer.weight[...], layer.metric)
+        expected = jnp.moveaxis(
+            (jnp.moveaxis(x, -1, 1).reshape(2, -1) @ kernel.T).reshape(2, 2, -1),
+            1,
+            -1,
+        )
+        assert bool(jnp.array_equal(out, expected))
 
     def test_jit_compatible(self, rngs) -> None:
         """Layer works under jax.jit."""

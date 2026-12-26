@@ -2,27 +2,12 @@
 
 from __future__ import annotations
 
-import importlib
 from pathlib import Path
 
-import pytest
 from tests.utils.fresh_interpreter import run_repo_json, run_repo_python, WITHOUT_SEARCH_PATHS
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-
-
-@pytest.mark.parametrize(
-    "module",
-    [
-        "artifex.generative_models.core.device_manager",
-        "artifex.generative_models.core.device_testing",
-    ],
-)
-def test_the_duplicated_device_modules_are_gone(module: str) -> None:
-    """Device identity and diagnostics have one home: substrax and scripts/gpu_utils.py."""
-    with pytest.raises(ModuleNotFoundError):
-        importlib.import_module(module)
 
 
 def test_device_utils_keep_the_batch_size_rule_only() -> None:

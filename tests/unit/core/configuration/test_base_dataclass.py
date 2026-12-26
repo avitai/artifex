@@ -62,11 +62,7 @@ class TestBaseConfig:
         """Test that tags field is a tuple (immutable), not a list."""
         config = BaseConfig(name="test", tags=("tag1", "tag2"))
 
-        # Verify it's a tuple
-        assert isinstance(config.tags, tuple)
-
-        # Tuples don't have append method
-        assert not hasattr(config.tags, "append")
+        assert type(config.tags) is tuple
 
     def test_from_dict_basic(self):
         """Test creating config from dict using dacite."""

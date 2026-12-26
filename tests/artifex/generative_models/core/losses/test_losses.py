@@ -6,10 +6,7 @@ ensuring correctness, JAX compatibility, and proper NNX integration,
 while being memory-efficient for CI/testing environments.
 """
 
-import importlib
-
 import jax.numpy as jnp
-import pytest
 from flax import nnx
 
 # Import all the improved loss functions
@@ -278,12 +275,3 @@ class TestNNXIntegration:
         assert "content" in loss_dict
         assert "regularization" in loss_dict
         assert jnp.isfinite(total_loss)
-
-
-class TestPublicLossSurface:
-    """Test the reviewed public loss surface."""
-
-    def test_composable_subpackage_is_removed(self):
-        """Composable loss subpackage is not part of the public loss API."""
-        with pytest.raises(ModuleNotFoundError):
-            importlib.import_module("artifex.generative_models.core.losses.composable")

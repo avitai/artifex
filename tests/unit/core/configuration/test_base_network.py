@@ -114,11 +114,7 @@ class TestBaseNetworkConfig:
             activation="relu",
         )
 
-        # Verify it's a tuple
-        assert isinstance(config.hidden_dims, tuple)
-
-        # Tuples don't have append method
-        assert not hasattr(config.hidden_dims, "append")
+        assert type(config.hidden_dims) is tuple
 
     def test_from_dict_basic(self):
         """Test creating config from dict using dacite."""

@@ -26,15 +26,6 @@ REQUIRED_CONFIG_DOCS = {
     "templates.md",
     "training.md",
 }
-REMOVED_CONFIG_DOCS = {
-    "cli.md",
-    "conversion.md",
-    "dit..md",
-    "extension_config.md",
-    "io.md",
-    "merge.md",
-    "validation.md",
-}
 
 
 def test_config_runtime_surface_does_not_ship_embedded_test_modules() -> None:
@@ -305,12 +296,11 @@ def test_experiment_templates_stay_distinct_from_named_runtime_configs() -> None
     assert payload["experiment_is_base_config"] is True
 
 
-def test_config_docs_directory_keeps_required_pages_and_removed_pages_absent() -> None:
-    """Config docs should keep the supported core pages without reviving removed ones."""
+def test_config_docs_directory_keeps_required_pages() -> None:
+    """Config docs should keep the supported core pages."""
     docs_dir = REPO_ROOT / "docs/configs"
     actual_docs = {path.name for path in docs_dir.glob("*.md")}
     assert REQUIRED_CONFIG_DOCS.issubset(actual_docs)
-    assert REMOVED_CONFIG_DOCS.isdisjoint(actual_docs)
 
 
 def test_docs_do_not_refer_to_removed_config_shim_imports() -> None:

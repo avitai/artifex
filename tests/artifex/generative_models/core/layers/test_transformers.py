@@ -682,9 +682,32 @@ class TestTransformerEncoder:
             y = encoder(x)
             assert y.shape == (batch_size, seq_len, hidden_dim)
 
-            # Check pos_encoding attribute
+            # Check pos_encoding parameter surface and output behaviour
+            param_paths = {path for path, _ in nnx.state(encoder, nnx.Param).flat_state()}
+            base_paths = {
+                ("layers", 0, "attention", "key", "bias"),
+                ("layers", 0, "attention", "key", "kernel"),
+                ("layers", 0, "attention", "out", "bias"),
+                ("layers", 0, "attention", "out", "kernel"),
+                ("layers", 0, "attention", "query", "bias"),
+                ("layers", 0, "attention", "query", "kernel"),
+                ("layers", 0, "attention", "value", "bias"),
+                ("layers", 0, "attention", "value", "kernel"),
+                ("layers", 0, "mlp", "fc1", "bias"),
+                ("layers", 0, "mlp", "fc1", "kernel"),
+                ("layers", 0, "mlp", "fc2", "bias"),
+                ("layers", 0, "mlp", "fc2", "kernel"),
+                ("layers", 0, "norm1", "bias"),
+                ("layers", 0, "norm1", "scale"),
+                ("layers", 0, "norm2", "bias"),
+                ("layers", 0, "norm2", "scale"),
+                ("norm", "bias"),
+                ("norm", "scale"),
+            }
             if pos_type == "none":
-                assert not hasattr(encoder, "pos_encoding")
+                assert param_paths == base_paths
+                expected = encoder.norm(encoder.layers[0](x))
+                assert bool(jnp.array_equal(y, expected))
             else:
                 assert hasattr(encoder, "pos_encoding")
 

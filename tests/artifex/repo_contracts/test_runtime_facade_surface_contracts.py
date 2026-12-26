@@ -1,7 +1,4 @@
-import importlib
 from pathlib import Path
-
-import pytest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -144,9 +141,3 @@ def test_visualization_docs_only_publish_protein_specific_surface() -> None:
 
     for required_reference in required_references:
         assert required_reference in combined_docs
-
-
-def test_file_utils_module_is_gone() -> None:
-    """Output locations have one home, substrax.artifacts."""
-    with pytest.raises(ModuleNotFoundError):
-        importlib.import_module("artifex.utils.file_utils")

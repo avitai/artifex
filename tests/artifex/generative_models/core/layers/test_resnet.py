@@ -53,13 +53,28 @@ class TestResNetBlock:
         assert block.norm_type == "batch"
         assert block.activation is nnx.relu
 
-        # Check layer creation
+        # Check layer creation and exact parameter set (identity skip, no projection)
         assert isinstance(block.conv1, nnx.Conv)
         assert isinstance(block.conv2, nnx.Conv)
-        assert not hasattr(block, "skip_projection")  # Not needed: same features, stride=1
         assert isinstance(block.norm1, nnx.BatchNorm)
         assert isinstance(block.norm2, nnx.BatchNorm)
         assert block.norm_skip is None
+        param_paths = {path for path, _ in nnx.state(block, nnx.Param).flat_state()}
+        assert param_paths == {
+            ("conv1", "bias"),
+            ("conv1", "kernel"),
+            ("conv2", "bias"),
+            ("conv2", "kernel"),
+            ("norm1", "bias"),
+            ("norm1", "scale"),
+            ("norm2", "bias"),
+            ("norm2", "scale"),
+        }
+        x = jax.random.normal(jax.random.key(0), (1, 4, 4, 64))
+        h = block.activation(block.norm1(block.conv1(x), use_running_average=True))
+        h = block.norm2(block.conv2(h), use_running_average=True)
+        expected = block.activation(h + x)
+        assert bool(jnp.array_equal(block(x, deterministic=True), expected))
 
     def test_init_custom_parameters(self, rng_keys):
         """Test initialization with custom parameters."""
@@ -268,14 +283,34 @@ class TestBottleneckBlock:
         assert block.norm_type == "batch"
         assert block.activation == nnx.relu
 
-        # Check layer creation
+        # Check layer creation and exact parameter set (identity skip, no projection)
         assert isinstance(block.conv1, nnx.Conv)
         assert isinstance(block.conv2, nnx.Conv)
         assert isinstance(block.conv3, nnx.Conv)
-        assert not hasattr(block, "skip_projection")  # Not needed: same features, stride=1
         assert isinstance(block.norm1, nnx.BatchNorm)
         assert isinstance(block.norm2, nnx.BatchNorm)
         assert isinstance(block.norm3, nnx.BatchNorm)
+        param_paths = {path for path, _ in nnx.state(block, nnx.Param).flat_state()}
+        assert param_paths == {
+            ("conv1", "bias"),
+            ("conv1", "kernel"),
+            ("conv2", "bias"),
+            ("conv2", "kernel"),
+            ("conv3", "bias"),
+            ("conv3", "kernel"),
+            ("norm1", "bias"),
+            ("norm1", "scale"),
+            ("norm2", "bias"),
+            ("norm2", "scale"),
+            ("norm3", "bias"),
+            ("norm3", "scale"),
+        }
+        x = jax.random.normal(jax.random.key(1), (1, 4, 4, 256))
+        h = block.activation(block.norm1(block.conv1(x), use_running_average=True))
+        h = block.activation(block.norm2(block.conv2(h), use_running_average=True))
+        h = block.norm3(block.conv3(h), use_running_average=True)
+        expected = block.activation(h + x)
+        assert bool(jnp.array_equal(block(x, deterministic=True), expected))
 
     def test_init_custom_parameters(self, rng_keys):
         """Test initialization with custom parameters."""

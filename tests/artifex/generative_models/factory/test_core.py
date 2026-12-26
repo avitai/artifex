@@ -37,8 +37,11 @@ class MockModality:
 class MockAdapter:
     """Mock adapter for testing."""
 
+    adapt_calls: int = 0
+
     def adapt(self, model, config):
         """Adapt a model."""
+        type(self).adapt_calls += 1
         model.adapted = True
         return model
 
@@ -86,8 +89,10 @@ class TestModelFactory:
         from artifex.generative_models.modalities.registry import _MODALITY_REGISTRY
 
         original = _MODALITY_REGISTRY.copy()
+        MockAdapter.adapt_calls = 0
         register_modality("mock", MockModality)
         yield
+        MockAdapter.adapt_calls = 0
         _MODALITY_REGISTRY.clear()
         _MODALITY_REGISTRY.update(original)
 
@@ -96,14 +101,14 @@ class TestModelFactory:
         model = factory.create(vae_config, rngs=rngs)
 
         assert model is not None
-        assert not hasattr(model, "adapted")
+        assert MockAdapter.adapt_calls == 0
 
     def test_create_model_with_modality(self, factory, vae_config, rngs):
         """Test creating a model with modality adaptation."""
         model = factory.create(vae_config, modality="mock", rngs=rngs)
 
         assert model is not None
-        assert hasattr(model, "adapted")
+        assert MockAdapter.adapt_calls == 1
         assert model.adapted is True
 
     def test_extract_model_type_from_config(self, factory):
