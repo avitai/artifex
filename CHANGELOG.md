@@ -249,6 +249,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Dependencies and `.github/workflows/publish.yml`: raised sibling dependency ranges to
+  `substrax>=0.1.55,<0.1.56` (core and `test` extra), `calibrax>=0.1.41,<0.1.42`, and
+  `datarax>=0.1.29,<0.1.30`; capped `jax>=0.12.1,<0.12.2` and `jaxlib>=0.12.1,<0.12.2`
+  (core and `cuda12` extra) until a Flax release ships commit `b3243f77` for
+  `google/flax#5709` (tracked in `avitai/substrax#186`); relocked `uv.lock`; and added the
+  `verify-fresh-install` unlocked wheel import gate before upload in `publish.yml`.
 - `tests`: audited all 92 `assert not hasattr(...)` sites, 11 `pytest.raises(ModuleNotFoundError)`
   removed-module import tests, and removed-name absence checks (`inspect.signature`, `find_spec`,
   deleted-file `.exists()`, removed-command `--help`, and unknown-kwarg `TypeError` tests) across

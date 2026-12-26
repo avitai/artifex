@@ -1074,3 +1074,20 @@ def test_integration_and_end_to_end_start_with_the_unit_tests() -> None:
     for name in ("integration_tests", "e2e_tests"):
         assert set(_needs(jobs[name])) == {"quality", GATE_JOB}, name
         assert "unit_tests" not in _transitive_needs(name, jobs), name
+
+
+def test_publish_workflow_verifies_unlocked_fresh_wheel_install() -> None:
+    """Publish must test the built wheel in an isolated, lockfile-free environment before upload."""
+    workflow = _load_yaml(".github/workflows/publish.yml")
+    jobs = workflow["jobs"]
+    verify = jobs["verify-fresh-install"]
+
+    assert set(_needs(verify)) == {"build"}
+    assert not any(step.get("uses", "").startswith("actions/checkout@") for step in verify["steps"])
+    run_scripts = "\n".join(step.get("run", "") for step in verify["steps"])
+    assert "uv run --isolated --no-project --no-config" in run_scripts
+    assert "import artifex" in run_scripts
+    assert "from flax import nnx" in run_scripts
+
+    for downstream in ("create-github-release", "publish-testpypi", "publish-pypi"):
+        assert "verify-fresh-install" in set(_needs(jobs[downstream])), downstream
