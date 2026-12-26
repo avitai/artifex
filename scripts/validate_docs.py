@@ -103,9 +103,10 @@ class DocValidator:
 
     def _check_module_exists(self, module_name: str) -> bool:
         """Check whether a fully qualified Python module exists."""
-        for candidate in self._module_candidates(module_name):
-            if candidate in self.module_map:
-                return True
+        candidates = self._module_candidates(module_name)
+        if any(candidate in self.module_map for candidate in candidates):
+            return True
+        for candidate in candidates:
             try:
                 if importlib.util.find_spec(candidate) is not None:
                     return True

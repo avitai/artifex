@@ -137,7 +137,7 @@ To checkpoint trainer state together with application state, such as a data
 iterator's state, save `Trainer.checkpoint_state()` with the `data_iterator` item
 beside it. Restore with the same items as templates, check the record, then call
 `Trainer.apply_checkpoint_state(checkpoint.items, step=checkpoint.step)`. The
-[Trainer API reference](../../api/training/trainer.md#apply_checkpoint_state)
+[Trainer API reference](../../api/training/trainer.md#checkpointing-integration)
 shows the full sequence.
 
 ### Asynchronous Checkpointing

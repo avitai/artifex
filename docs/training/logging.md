@@ -31,47 +31,47 @@ TensorBoard is not installed.
 - Text and missing values are left out. A metric with more than one value raises a `ValueError`.
 - The logger is closed when training ends.
 
-## LoggerCallbackConfig
+## API Reference
 
-| Field | Default | Meaning |
-| --- | --- | --- |
-| `log_every_n_steps` | `1` | record the metrics of every N-th training step |
-| `log_on_epoch_end` | `True` | record the metrics of each epoch |
-| `prefix` | `""` | text in front of each metric name |
+::: artifex.generative_models.training.callbacks.logging.LoggerCallbackConfig
+    options:
+      show_root_heading: true
+      members_order: source
 
-`WandbLoggerConfig` and `TensorBoardLoggerConfig` have these fields too. All configurations are
-frozen and take keyword arguments only.
+::: artifex.generative_models.training.callbacks.logging.LoggerCallback
+    options:
+      show_root_heading: true
+      members_order: source
 
-## WandbLoggerConfig
+::: artifex.generative_models.training.callbacks.logging.WandbLoggerConfig
+    options:
+      show_root_heading: true
+      members_order: source
 
-| Field | Default | Meaning |
-| --- | --- | --- |
-| `project` | required | W&B project |
-| `entity` | `None` | W&B user or team |
-| `name` | `None` | run name, the project's name when left out |
-| `tags` | `()` | tags of the run |
-| `notes` | `None` | notes about the run |
-| `config` | `{}` | hyperparameters recorded on the run |
-| `mode` | `"online"` | `"online"`, `"offline"` or `"disabled"` |
-| `resume` | `None` | W&B's policy for continuing a run |
-| `log_dir` | `None` | directory of W&B's local files |
+::: artifex.generative_models.training.callbacks.logging.WandbLoggerCallback
+    options:
+      show_root_heading: true
+      members_order: source
 
-## TensorBoardLoggerConfig
+::: artifex.generative_models.training.callbacks.tensorboard.TensorBoardLoggerConfig
+    options:
+      show_root_heading: true
+      members_order: source
 
-| Field | Default | Meaning |
-| --- | --- | --- |
-| `log_dir` | `"logs/tensorboard"` | directory of the event files |
-| `flush_secs` | `120` | the longest time, in seconds, a value waits before it is written to disk |
-| `max_queue` | `10` | the number of values that may wait before they are written to disk |
+::: artifex.generative_models.training.callbacks.tensorboard.TensorBoardLoggerCallback
+    options:
+      show_root_heading: true
+      members_order: source
 
-## ProgressBarConfig
+::: artifex.generative_models.training.callbacks.progress.ProgressBarConfig
+    options:
+      show_root_heading: true
+      members_order: source
 
-| Field | Default | Meaning |
-| --- | --- | --- |
-| `show_eta` | `True` | show the estimated time left |
-| `show_metrics` | `True` | show the latest scalar metrics, up to three |
-| `leave` | `True` | keep an epoch's bar on the screen when the epoch ends |
-| `disable` | `False` | show nothing |
+::: artifex.generative_models.training.callbacks.progress.ProgressBarCallback
+    options:
+      show_root_heading: true
+      members_order: source
 
 The bar has a total when the trainer has `steps_per_epoch`, which the shared `Trainer` sets.
 

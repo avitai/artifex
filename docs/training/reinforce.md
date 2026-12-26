@@ -61,6 +61,18 @@ terminal `sequence_rewards`.
       show_root_heading: true
       members_order: source
 
+## API Reference
+
+::: artifex.generative_models.training.rl.reinforce.REINFORCETrainer
+    options:
+      show_root_heading: true
+      members_order: source
+
+::: artifex.generative_models.training.rl.types.SequenceRolloutBatch
+    options:
+      show_root_heading: true
+      members_order: source
+
 ## Related Documentation
 
 - [PPO Trainer](ppo.md)

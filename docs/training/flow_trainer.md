@@ -134,6 +134,13 @@ class FlowModel(nnx.Module):
 where `x_t` matches the sample shape and `t` is a `(batch,)` tensor of sampled
 times.
 
+## API Reference
+
+::: artifex.generative_models.training.trainers.flow_trainer.FlowTrainer
+    options:
+      show_root_heading: true
+      members_order: source
+
 ## References
 
 - Lipman, Y., Chen, R. T. Q., Ben-Hamu, H., Nickel, M., & Le, M. (2023). Flow Matching for Generative Modeling. *ICLR*.

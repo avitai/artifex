@@ -101,6 +101,13 @@ g_loss, g_metrics = trainer.generator_step(
 Use `gp_weight` for Wasserstein-style gradient penalties and `r1_weight` when
 you want R1 regularization on real data.
 
+## API Reference
+
+::: artifex.generative_models.training.trainers.gan_trainer.GANTrainer
+    options:
+      show_root_heading: true
+      members_order: source
+
 ## Related Documentation
 
 - [Training Systems](index.md)
