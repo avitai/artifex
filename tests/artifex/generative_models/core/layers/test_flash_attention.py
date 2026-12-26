@@ -23,8 +23,10 @@ from substrax.testing.accuracy import assert_forward_error, mixed_condition_numb
 
 from artifex.generative_models.core.layers.attention_backend import (
     AttentionBackend,
+    DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES,
     is_cudnn_eligible,
     select_attention_backend,
+    xla_score_matrix_bytes,
 )
 from artifex.generative_models.core.layers.flash_attention import (
     _dispatch_cudnn_attention,
@@ -362,7 +364,7 @@ class TestDropoutArgumentChecks:
         """A deterministic bfloat16 call that would take cuDNN is refused before dispatch.
 
         The device profile reports compute capability 8.9 (an Ada GPU such as the RTX 4090),
-        so the selector picks cuDNN for this call; the check must come before that choice.
+        and the zero budget selects cuDNN for this call; the check must come before that choice.
         """
         gpu_profile = ("gpu", (8, 9))
         assert (
@@ -374,6 +376,8 @@ class TestDropoutArgumentChecks:
                 deterministic=True,
                 dropout_rate=1.0,
                 sow_weights=False,
+                score_matrix_bytes=1,
+                score_matrix_budget_bytes=0,
             )
             is AttentionBackend.CUDNN
         )
@@ -383,7 +387,14 @@ class TestDropoutArgumentChecks:
         )
         query = jnp.ones((2, 6, 4, 8), dtype=jnp.bfloat16)
         with pytest.raises(ValueError, match=r"dropout_rate must be in the range \[0, 1\)"):
-            flash_dot_product_attention(query, query, query, dropout_rate=1.0, deterministic=True)
+            flash_dot_product_attention(
+                query,
+                query,
+                query,
+                dropout_rate=1.0,
+                deterministic=True,
+                score_matrix_budget_bytes=0,
+            )
 
 
 class TestParityWithNNX:
@@ -739,8 +750,8 @@ class TestBackendSelection:
         )
         assert decision is AttentionBackend.XLA
 
-    def test_eligible_inference_selects_cudnn(self) -> None:
-        """With nothing blocking it, the fused kernel must be chosen."""
+    def test_default_selection_stays_on_xla_like_jax(self) -> None:
+        """Without an above-budget score matrix, selection defaults to XLA like JAX."""
         decision = select_attention_backend(
             dtype=jnp.bfloat16,
             head_dim=64,
@@ -750,10 +761,111 @@ class TestBackendSelection:
             dropout_rate=0.0,
             sow_weights=False,
         )
+        assert decision is AttentionBackend.XLA
+
+    def test_select_attention_backend_switches_to_cudnn_above_score_matrix_budget(
+        self,
+    ) -> None:
+        """Eligible GPU calls stay on XLA within the score-matrix budget and switch above it."""
+        # Short-sequence workloads (Transolver G=32, G=64) stay well inside the 16 MiB budget.
+        assert (
+            xla_score_matrix_bytes(
+                batch_size=8, num_heads=8, query_length=32, key_length=32, dtype=jnp.bfloat16
+            )
+            == 262_144
+        )
+        assert (
+            xla_score_matrix_bytes(
+                batch_size=8, num_heads=8, query_length=64, key_length=64, dtype=jnp.bfloat16
+            )
+            == 1_048_576
+        )
+        # Float64 softmax keeps float64 score matrices (8 bytes per entry) when x64 is enabled.
+        with jax.enable_x64(True):
+            assert (
+                xla_score_matrix_bytes(
+                    batch_size=2,
+                    num_heads=4,
+                    query_length=16,
+                    key_length=16,
+                    dtype=jnp.float64,
+                )
+                == 2 * 4 * 16 * 16 * 8
+            )
+
+        common = dict(
+            dtype=jnp.bfloat16,
+            head_dim=64,
+            device_kind="gpu",
+            compute_capability=(9, 0),
+            deterministic=True,
+            dropout_rate=0.0,
+            sow_weights=False,
+        )
+        # At and below budget -> XLA.
+        assert select_attention_backend(**common, score_matrix_bytes=1_048_576) is (
+            AttentionBackend.XLA
+        )
+        assert (
+            select_attention_backend(
+                **common, score_matrix_bytes=DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES
+            )
+            is AttentionBackend.XLA
+        )
+        # Strictly above budget -> cuDNN.
+        assert (
+            select_attention_backend(
+                **common, score_matrix_bytes=DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES + 1
+            )
+            is AttentionBackend.CUDNN
+        )
+        long_seq_bytes = xla_score_matrix_bytes(
+            batch_size=4, num_heads=8, query_length=512, key_length=512, dtype=jnp.bfloat16
+        )
+        assert long_seq_bytes == 32 * 1024 * 1024
+        assert select_attention_backend(**common, score_matrix_bytes=long_seq_bytes) is (
+            AttentionBackend.CUDNN
+        )
+        # Zero budget selects cuDNN for any positive score matrix on eligible hardware.
+        assert (
+            select_attention_backend(**common, score_matrix_bytes=1, score_matrix_budget_bytes=0)
+            is AttentionBackend.CUDNN
+        )
+        # Blocked capabilities stay on XLA even above budget.
+        assert (
+            select_attention_backend(
+                dtype=jnp.bfloat16,
+                head_dim=64,
+                device_kind="gpu",
+                compute_capability=(9, 0),
+                deterministic=False,
+                dropout_rate=0.1,
+                sow_weights=False,
+                score_matrix_bytes=long_seq_bytes,
+            )
+            is AttentionBackend.XLA
+        )
+        with pytest.raises(ValueError, match="non-negative integer"):
+            select_attention_backend(**common, score_matrix_bytes=-1)
+        with pytest.raises(TypeError, match="integer"):
+            select_attention_backend(**common, score_matrix_budget_bytes=True)  # type: ignore[arg-type]
+
+    def test_eligible_inference_selects_cudnn(self) -> None:
+        """Above the score-matrix budget with nothing blocking it, cuDNN is chosen."""
+        decision = select_attention_backend(
+            dtype=jnp.bfloat16,
+            head_dim=64,
+            device_kind="gpu",
+            compute_capability=(9, 0),
+            deterministic=True,
+            dropout_rate=0.0,
+            sow_weights=False,
+            score_matrix_bytes=DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES + 1,
+        )
         assert decision is AttentionBackend.CUDNN
 
     def test_dropout_rate_zero_is_fusable_even_when_training(self) -> None:
-        """A zero rate means no dropout at all, so fusion stays available."""
+        """A zero rate means no dropout at all, so fusion stays available above budget."""
         decision = select_attention_backend(
             dtype=jnp.bfloat16,
             head_dim=64,
@@ -762,8 +874,87 @@ class TestBackendSelection:
             deterministic=False,
             dropout_rate=0.0,
             sow_weights=False,
+            score_matrix_bytes=DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES + 1,
         )
         assert decision is AttentionBackend.CUDNN
+
+    def test_flash_mha_resolve_backend_honors_score_matrix_budget(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """FlashMultiHeadAttention.resolve_backend agrees with the score-matrix rule."""
+        monkeypatch.setattr(
+            "artifex.generative_models.core.layers.flash_attention.local_device_profile",
+            lambda: ("gpu", (9, 0)),
+        )
+        mha = FlashMultiHeadAttention(
+            num_heads=8,
+            in_features=512,
+            dtype=jnp.bfloat16,
+            param_dtype=jnp.bfloat16,
+            decode=False,
+            rngs=nnx.Rngs(0),
+        )
+        assert mha.resolve_backend() is AttentionBackend.XLA
+        assert (
+            mha.resolve_backend(batch_size=8, query_length=64, key_length=64)
+            is AttentionBackend.XLA
+        )
+        assert (
+            mha.resolve_backend(batch_size=4, query_length=512, key_length=512)
+            is AttentionBackend.CUDNN
+        )
+        with pytest.raises(ValueError, match="batch_size, query_length, and key_length"):
+            mha.resolve_backend(batch_size=4, query_length=512)
+
+    def test_short_bfloat16_attention_accuracy_and_transforms(self) -> None:
+        """Short bfloat16 attention composes under jit/vmap/grad/strict and matches float64."""
+        k1, k2, k3 = jax.random.split(jax.random.key(200), 3)
+        q32 = jax.random.normal(k1, (2, 32, 4, 32), dtype=jnp.float32)
+        k32 = jax.random.normal(k2, (2, 32, 4, 32), dtype=jnp.float32)
+        v32 = jax.random.normal(k3, (2, 32, 4, 32), dtype=jnp.float32)
+        q_bf = q32.astype(jnp.bfloat16)
+        k_bf = k32.astype(jnp.bfloat16)
+        v_bf = v32.astype(jnp.bfloat16)
+
+        with jax.enable_x64(True):
+            q64, k64, v64 = (
+                q_bf.astype(jnp.float64),
+                k_bf.astype(jnp.float64),
+                v_bf.astype(jnp.float64),
+            )
+            ref64 = np.asarray(
+                flash_dot_product_attention(q64, k64, v64, deterministic=True), dtype=np.float64
+            )
+            cond = float(
+                mixed_condition_number(
+                    lambda qa, ka, va: flash_dot_product_attention(qa, ka, va, deterministic=True),
+                    q64,
+                    k64,
+                    v64,
+                )
+            )
+
+        with jax.numpy_dtype_promotion("strict"), jax.debug_nans(True):
+            eager = flash_dot_product_attention(q_bf, k_bf, v_bf, deterministic=True)
+            jitted = jax.jit(
+                lambda qa, ka, va: flash_dot_product_attention(qa, ka, va, deterministic=True)
+            )(q_bf, k_bf, v_bf)
+            vmapped = jax.vmap(
+                lambda qa, ka, va: flash_dot_product_attention(qa, ka, va, deterministic=True)
+            )(q_bf, k_bf, v_bf)
+            gq = jax.grad(
+                lambda qa: jnp.sum(
+                    flash_dot_product_attention(qa, k_bf, v_bf, deterministic=True).astype(
+                        jnp.float32
+                    )
+                )
+            )(q_bf)
+
+        assert_forward_error(eager, ref64, condition=cond, what="short bf16 eager vs f64")
+        assert_forward_error(jitted, ref64, condition=cond, what="short bf16 jit vs f64")
+        assert_forward_error(vmapped, ref64, condition=cond, what="short bf16 vmap vs f64")
+        assert gq.shape == q_bf.shape
+        assert bool(jnp.all(jnp.isfinite(gq)))
 
 
 class TestSurface:
@@ -875,8 +1066,13 @@ class TestFusedBackendOnGpu:
         The reference runs nnx's XLA kernel over identical weights, so this
         compares fused against unfused without switching devices.
         """
-        flash, reference = make_pair(dtype=jnp.bfloat16, param_dtype=jnp.bfloat16)
-        assert flash.resolve_backend() is AttentionBackend.CUDNN, "expected the fused path"
+        flash, reference = make_pair(
+            dtype=jnp.bfloat16, param_dtype=jnp.bfloat16, score_matrix_budget_bytes=0
+        )
+        assert (
+            flash.resolve_backend(batch_size=BATCH, query_length=SEQ_LEN, key_length=SEQ_LEN)
+            is AttentionBackend.CUDNN
+        ), "expected the fused path"
         x = make_inputs(dtype=jnp.bfloat16)
         assert jnp.allclose(
             flash(x).astype(jnp.float32), reference(x).astype(jnp.float32), atol=2e-2
@@ -889,20 +1085,35 @@ class TestFusedBackendOnGpu:
         still present. Selecting cuDNN there raises ``NotImplementedError`` for
         the missing CPU lowering, so the selector has to honour the scope.
         """
-        flash, _ = make_pair(dtype=jnp.bfloat16, param_dtype=jnp.bfloat16)
+        flash, _ = make_pair(
+            dtype=jnp.bfloat16, param_dtype=jnp.bfloat16, score_matrix_budget_bytes=0
+        )
         with jax.default_device(jax.devices("cpu")[0]):
-            assert flash.resolve_backend() is AttentionBackend.XLA
+            assert (
+                flash.resolve_backend(batch_size=BATCH, query_length=SEQ_LEN, key_length=SEQ_LEN)
+                is AttentionBackend.XLA
+            )
             assert flash(make_inputs(dtype=jnp.bfloat16)).shape == (BATCH, SEQ_LEN, IN_FEATURES)
 
     def test_selected_backend_is_cudnn_for_bfloat16(self) -> None:
-        """An eligible bf16 module must actually reach the fused path."""
+        """An eligible bf16 module stays on XLA for small shapes and fuses above budget."""
         flash, _ = make_pair(dtype=jnp.bfloat16, param_dtype=jnp.bfloat16)
-        assert flash.resolve_backend() is AttentionBackend.CUDNN
+        assert (
+            flash.resolve_backend(batch_size=BATCH, query_length=SEQ_LEN, key_length=SEQ_LEN)
+            is AttentionBackend.XLA
+        )
+        assert (
+            flash.resolve_backend(batch_size=4, query_length=512, key_length=512)
+            is AttentionBackend.CUDNN
+        )
 
     def test_float32_module_falls_back_to_xla(self) -> None:
         """The default float32 module cannot be fused, and must say so."""
         flash, _ = make_pair()
-        assert flash.resolve_backend() is AttentionBackend.XLA
+        assert (
+            flash.resolve_backend(batch_size=4, query_length=512, key_length=512)
+            is AttentionBackend.XLA
+        )
 
     @pytest.mark.parametrize("dtype", [jnp.bfloat16, jnp.float16])
     def test_cudnn_eager_debug_nans_stays_quiet_on_masked_nonfinite_bias(
@@ -919,11 +1130,17 @@ class TestFusedBackendOnGpu:
 
         with jax.numpy_dtype_promotion("standard"):
             expected = flash_dot_product_attention(
-                q, k, v, bias=clean_bias, mask=mask, deterministic=True
+                q, k, v, bias=clean_bias, mask=mask, deterministic=True, score_matrix_budget_bytes=0
             )
             with jax.debug_nans(True):
                 actual = flash_dot_product_attention(
-                    q, k, v, bias=poisoned_bias, mask=mask, deterministic=True
+                    q,
+                    k,
+                    v,
+                    bias=poisoned_bias,
+                    mask=mask,
+                    deterministic=True,
+                    score_matrix_budget_bytes=0,
                 )
             assert bool(jnp.isfinite(actual).all())
             assert jnp.array_equal(actual, expected)

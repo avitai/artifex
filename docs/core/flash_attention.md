@@ -15,11 +15,16 @@ Two kernels are reachable, both through the public JAX API:
 
 | Backend | Used when | Notes |
 | --- | --- | --- |
-| `cudnn` | Inputs are eligible and nothing forces the portable path | NVIDIA's fused kernel |
-| `xla`   | Otherwise | Delegates to `flax.nnx.nn.attention.dot_product_attention` |
+| `cudnn` | Inputs are eligible, nothing forces XLA, and the dense XLA score matrix exceeds `score_matrix_budget_bytes` (default 16 MiB) | NVIDIA's fused kernel |
+| `xla`   | Default (matching `jax.nn.dot_product_attention(implementation=None)`) | Delegates to `flax.nnx.nn.attention.dot_product_attention` |
 
-Selection happens in artifex because `jax.nn.dot_product_attention` does not
-choose for itself: passing `implementation=None` always takes the XLA path.
+Selection happens in artifex following `jax.nn.dot_product_attention`'s XLA
+default (`jax/_src/nn/functions.py:1241-1249` at `jax 0.12.1`) and switching
+eligible half-precision GPU calls to cuDNN only when the dense XLA score matrix
+(`batch_size * num_heads * query_length * key_length * acc_itemsize`) exceeds
+`DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES` (16 MiB). Short-sequence workloads stay
+on XLA without cuDNN launch overhead, while large score matrices switch to cuDNN
+to avoid quadratic memory materialisation.
 
 Based on:
 
@@ -62,7 +67,8 @@ attention = FlashMultiHeadAttention(
     decode=False,
     rngs=nnx.Rngs(0),
 )
-attention.resolve_backend()  # AttentionBackend.CUDNN on an eligible GPU
+attention.resolve_backend()  # AttentionBackend.XLA (default without shape)
+attention.resolve_backend(batch_size=4, query_length=512, key_length=512)  # AttentionBackend.CUDNN on an eligible GPU
 ```
 
 ## Float64
@@ -146,7 +152,11 @@ Pure predicate over the cuDNN constraints, so the rules stay testable without a 
 
 ```python
 def select_attention_backend(*, dtype, head_dim, device_kind, compute_capability,
-                             deterministic, dropout_rate, sow_weights) -> AttentionBackend
+                             deterministic, dropout_rate, sow_weights,
+                             use_chunked=False, has_explicit_precision=False,
+                             score_matrix_bytes=None,
+                             score_matrix_budget_bytes=DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES) -> AttentionBackend
 ```
 
-Applies the eligibility rules together with the two forced-fallback conditions.
+Defaults to XLA like JAX and selects cuDNN only when hardware eligibility holds,
+no blocking condition is active, and `score_matrix_bytes > score_matrix_budget_bytes`.

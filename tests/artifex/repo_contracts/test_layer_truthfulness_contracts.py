@@ -147,6 +147,7 @@ def test_live_dropout_is_never_fused() -> None:
 
             from artifex.generative_models.core.layers.attention_backend import (
                 AttentionBackend,
+                DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES,
                 select_attention_backend,
             )
 
@@ -156,22 +157,39 @@ def test_live_dropout_is_never_fused() -> None:
                 device_kind='gpu',
                 compute_capability=(9, 0),
             )
+            above_budget = DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES + 1
             report({
-                'inference': select_attention_backend(
+                'default_no_shape': select_attention_backend(
                     **eligible, deterministic=True, dropout_rate=0.0, sow_weights=False
                 ).value,
+                'inference_above_budget': select_attention_backend(
+                    **eligible,
+                    deterministic=True,
+                    dropout_rate=0.0,
+                    sow_weights=False,
+                    score_matrix_bytes=above_budget,
+                ).value,
                 'live_dropout': select_attention_backend(
-                    **eligible, deterministic=False, dropout_rate=0.1, sow_weights=False
+                    **eligible,
+                    deterministic=False,
+                    dropout_rate=0.1,
+                    sow_weights=False,
+                    score_matrix_bytes=above_budget,
                 ).value,
                 'sow_weights': select_attention_backend(
-                    **eligible, deterministic=True, dropout_rate=0.0, sow_weights=True
+                    **eligible,
+                    deterministic=True,
+                    dropout_rate=0.0,
+                    sow_weights=True,
+                    score_matrix_bytes=above_budget,
                 ).value,
             })
             """
         )
     )
 
-    assert payload["inference"] == "cudnn"
+    assert payload["default_no_shape"] == "xla"
+    assert payload["inference_above_budget"] == "cudnn"
     assert payload["live_dropout"] == "xla"
     assert payload["sow_weights"] == "xla"
 

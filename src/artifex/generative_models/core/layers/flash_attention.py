@@ -26,6 +26,8 @@ Based on:
 
 from __future__ import annotations
 
+import functools
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -45,11 +47,14 @@ from substrax.math import (
     promote_dtypes,
     working_float_dtype,
 )
+from substrax.validation import validate_non_negative_int
 
 from artifex.generative_models.core.layers.attention_backend import (
     AttentionBackend,
+    DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES,
     local_device_profile,
     select_attention_backend,
+    xla_score_matrix_bytes,
 )
 from artifex.generative_models.core.layers.conditioning import StrictLayerNorm
 
@@ -1299,6 +1304,7 @@ def flash_dot_product_attention(
     key_value_seq_lengths: Array | None = None,
     query_chunk_size: int | None = None,
     key_chunk_size: int | None = None,
+    score_matrix_budget_bytes: int = DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES,
 ) -> Array:
     """Compute dot-product attention, fusing the kernel when that is possible.
 
@@ -1344,6 +1350,9 @@ def flash_dot_product_attention(
             chunked XLA attention on the portable path.
         key_chunk_size: Optional key/value tile size for memory-bounded online-softmax
             chunked XLA attention on the portable path.
+        score_matrix_budget_bytes: Dense XLA score-matrix byte budget above which
+            eligible GPU calls switch to fused cuDNN FlashAttention. Defaults to
+            :data:`DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES` (16 MiB).
 
     Returns:
         Attention output with the same shape as ``query``. A ``dropout_rate`` outside
@@ -1357,6 +1366,13 @@ def flash_dot_product_attention(
     is_causal = _resolve_causal(is_causal, query_length, key_length)
 
     device_kind, compute_capability = local_device_profile()
+    score_matrix_bytes = xla_score_matrix_bytes(
+        batch_size=math.prod(query.shape[:-3]),
+        num_heads=query.shape[-2],
+        query_length=query_length,
+        key_length=key_length,
+        dtype=compute_dtype,
+    )
     backend = select_attention_backend(
         dtype=compute_dtype,
         head_dim=query.shape[-1],
@@ -1367,6 +1383,8 @@ def flash_dot_product_attention(
         sow_weights=module is not None,
         use_chunked=(query_chunk_size is not None or key_chunk_size is not None),
         has_explicit_precision=precision is not None,
+        score_matrix_bytes=score_matrix_bytes,
+        score_matrix_budget_bytes=score_matrix_budget_bytes,
     )
 
     if backend is AttentionBackend.CUDNN:
@@ -1468,6 +1486,7 @@ class FlashMultiHeadAttention(nnx.MultiHeadAttention):
         causal: bool = False,
         attention_fn: Callable[..., Array] | None = None,
         keep_rngs: bool = False,
+        score_matrix_budget_bytes: int = DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES,
         **kwargs: Any,
     ) -> None:
         """Initialise the module.
@@ -1485,8 +1504,16 @@ class FlashMultiHeadAttention(nnx.MultiHeadAttention):
             keep_rngs: Whether to hold a dropout stream. ``False`` by default, unlike
                 :class:`flax.nnx.MultiHeadAttention`: the dropout key is passed at call
                 time, so a training call without one raises instead of drawing silently.
+            score_matrix_budget_bytes: Dense XLA score-matrix byte budget above which
+                eligible GPU calls switch to fused cuDNN FlashAttention.
             **kwargs: Forwarded to :class:`flax.nnx.MultiHeadAttention`.
         """
+        budget = validate_non_negative_int(score_matrix_budget_bytes, "score_matrix_budget_bytes")
+        default_attention_fn: Callable[..., Array] = (
+            flash_dot_product_attention
+            if budget == DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES
+            else functools.partial(flash_dot_product_attention, score_matrix_budget_bytes=budget)
+        )
         kwargs.setdefault("qkv_promote_dtype", _promote_dtype)
         kwargs.setdefault("out_promote_dtype", _promote_dtype)
         kwargs.setdefault("ln_promote_dtype", _promote_dtype)
@@ -1496,13 +1523,12 @@ class FlashMultiHeadAttention(nnx.MultiHeadAttention):
             qkv_features,
             out_features,
             in_kv_features,
-            attention_fn=(
-                attention_fn if attention_fn is not None else flash_dot_product_attention
-            ),
+            attention_fn=(attention_fn if attention_fn is not None else default_attention_fn),
             keep_rngs=keep_rngs,
             **kwargs,
         )
         self.causal = causal
+        self.score_matrix_budget_bytes = budget
         if self.normalize_qk:
             if isinstance(self.query_ln, nnx.LayerNorm):
                 self.query_ln = StrictLayerNorm(self.query_ln)  # type: ignore[assignment]
@@ -1536,19 +1562,50 @@ class FlashMultiHeadAttention(nnx.MultiHeadAttention):
         *,
         deterministic: bool = True,
         sow_weights: bool = False,
+        batch_size: int | None = None,
+        query_length: int | None = None,
+        key_length: int | None = None,
     ) -> AttentionBackend:
         """Report which kernel this configuration reaches on the current device.
 
         Args:
             deterministic: Whether dropout would be disabled for the call.
             sow_weights: Whether the call would ask for the attention weights.
+            batch_size: Optional product of leading batch dimensions. Must be
+                provided together with ``query_length`` and ``key_length``.
+            query_length: Optional query sequence length.
+            key_length: Optional key/value sequence length.
 
         Returns:
-            The backend that :func:`flash_attention` would dispatch to.
+            The backend that :func:`flash_dot_product_attention` would dispatch to.
+
+        Raises:
+            ValueError: If only a subset of ``batch_size``, ``query_length``, and
+                ``key_length`` is provided.
         """
+        shape_args = (batch_size, query_length, key_length)
+        if any(arg is not None for arg in shape_args) and not all(
+            arg is not None for arg in shape_args
+        ):
+            raise ValueError(
+                "batch_size, query_length, and key_length must either all be "
+                "provided or all be None."
+            )
+        dtype = self.dtype if self.dtype is not None else self.param_dtype
+        score_bytes = (
+            None
+            if batch_size is None or query_length is None or key_length is None
+            else xla_score_matrix_bytes(
+                batch_size=batch_size,
+                num_heads=self.num_heads,
+                query_length=query_length,
+                key_length=key_length,
+                dtype=dtype,
+            )
+        )
         device_kind, compute_capability = local_device_profile()
         return select_attention_backend(
-            dtype=self.dtype if self.dtype is not None else self.param_dtype,
+            dtype=dtype,
             head_dim=self.head_dim,
             device_kind=device_kind,
             compute_capability=compute_capability,
@@ -1556,4 +1613,6 @@ class FlashMultiHeadAttention(nnx.MultiHeadAttention):
             dropout_rate=self.dropout_rate,
             sow_weights=sow_weights,
             has_explicit_precision=self.precision is not None,
+            score_matrix_bytes=score_bytes,
+            score_matrix_budget_bytes=self.score_matrix_budget_bytes,
         )
