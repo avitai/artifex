@@ -45,6 +45,43 @@ class ClassifierFreeGuidance:
     unconditional_conditioning: Any
     scale: ArrayLike
 
+    def double_call(  # noqa: DOC502  # ValueError raised by _check
+        self,
+        predict: Prediction,
+        x: jax.Array,
+        t: jax.Array,
+        *,
+        conditioning: Any,
+    ) -> tuple[Any, Any]:
+        """Run ``predict`` once on the doubled ``[cond, uncond]`` batch and split outputs.
+
+        Args:
+            predict: The model's prediction, called as ``predict(x, t, conditioning=...)``.
+            x: The state, with the batch on the leading axis.
+            t: The time or noise level: a scalar, or one value per sample.
+            conditioning: The condition to guide towards, with the batch on the leading axis.
+
+        Returns:
+            Tuple ``(conditional_output, unconditional_output)`` matching ``predict``'s pytree.
+        """
+        batch = x.shape[0]
+        scale = jnp.asarray(self.scale)
+        self._check(conditioning, batch, scale)
+        times = jnp.broadcast_to(jnp.asarray(t), (batch, *jnp.shape(t)[1:]))
+        doubled = predict(
+            jnp.concatenate([x, x]),
+            jnp.concatenate([times, times]),
+            conditioning=jax.tree.map(
+                lambda c, u: jnp.concatenate([c, u]),
+                conditioning,
+                self.unconditional_conditioning,
+            ),
+        )
+        return (
+            jax.tree.map(lambda leaf: leaf[:batch], doubled),
+            jax.tree.map(lambda leaf: leaf[batch:], doubled),
+        )
+
     def __call__(  # noqa: DOC502  # ValueError raised by _check
         self,
         predict: Prediction,
@@ -72,20 +109,9 @@ class ClassifierFreeGuidance:
                 in structure or in a leaf's shape, if a conditioning leaf does not hold one
                 entry per sample, or if the scale is neither a scalar nor one value per sample.
         """
-        batch = x.shape[0]
         scale = jnp.asarray(self.scale)
-        self._check(conditioning, batch, scale)
-        times = jnp.broadcast_to(jnp.asarray(t), (batch, *jnp.shape(t)[1:]))
-        doubled = predict(
-            jnp.concatenate([x, x]),
-            jnp.concatenate([times, times]),
-            conditioning=jax.tree.map(
-                lambda c, u: jnp.concatenate([c, u]),
-                conditioning,
-                self.unconditional_conditioning,
-            ),
-        )
-        return jax.tree.map(lambda leaf: _combine(leaf, batch, scale), doubled)
+        cond, uncond = self.double_call(predict, x, t, conditioning=conditioning)
+        return jax.tree.map(lambda c, u: _combine_halves(c, u, scale), cond, uncond)
 
     def _check(self, conditioning: Any, batch: int, scale: jax.Array) -> None:
         """Refuse inputs that cannot be guided, before the model is called."""
@@ -119,8 +145,9 @@ class ClassifierFreeGuidance:
             )
 
 
-def _combine(doubled: jax.Array, batch: int, scale: jax.Array) -> jax.Array:
+def _combine_halves(
+    conditional: jax.Array, unconditional: jax.Array, scale: jax.Array
+) -> jax.Array:
     """Combine the conditional and unconditional halves of one output leaf."""
-    conditional, unconditional = doubled[:batch], doubled[batch:]
-    weight = expand_dims_to_match(scale.astype(doubled.dtype), doubled.ndim)
+    weight = expand_dims_to_match(scale.astype(conditional.dtype), conditional.ndim)
     return unconditional + weight * (conditional - unconditional)

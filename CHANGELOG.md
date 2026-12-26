@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `artifex.generative_models.core.sampling.diffusion`, `artifex.generative_models.core.sampling.guidance`,
+  and `artifex.generative_models.core.noise_schedule`: added a model-independent reverse-diffusion
+  sampling architecture (`DiffusionSampler`, `DiffusionSamplerWithEarlyStopping`, `StepInfo`,
+  `DiffusionStep`, `TimeSchedule`, `SamplerStep`, `sample_batch_normal`, `discrete_timesteps`,
+  `DiscreteTimeSchedule`, `KarrasTimeSchedule`, `ContinuousTimeSchedule`,
+  `convert_discrete_prediction`, `convert_sigma_prediction`, `scale_sigma_model_input`,
+  `make_cfg_inference_fn`, `make_scaled_sigma_inference_fn`, `DDPMStep`, `DDIMStep`,
+  `EDMEulerStep`, `EDMHeunStep`, `EulerAncestralStep`, `DPMSolver2MStep`, `FlowEulerStep`,
+  `VESDEStep`, and `build_diffusion_sampler`) running inside a single `jax.lax.scan` (or
+  `jax.lax.while_loop` with per-sample freezing) with wide `jax.random.split` PRNG trees,
+  stepper-agnostic `initialize`/`update`/`finalize` transitions (including two-substage Heun,
+  EDM stochastic churn per Karras et al. 2022 Algorithm 2, exact `alpha_s0 -> 0` double-where
+  limits in `DPMSolver2MStep`, variance-preserving `v`-prediction conversion, and single-pass
+  doubled-batch `ClassifierFreeGuidance.double_call`), `NoiseSchedule.convert_predictions`,
+  Dekker-compensated `(hi, lo)` `log_alphas_cumprod` tables for float32 posterior-variance
+  stability, `rescale_zero_terminal_snr` and `NoiseScheduleConfig.rescale_betas_zero_snr` (Lin
+  et al., WACV 2024, Algorithm 1), and pinned `diffusers` / `k-diffusion` reference parity tests
+  (#71).
 - `tests/artifex/generative_models/core/layers/test_variance_mode.py` and `deploy/bench_variance.py`:
   added derived-condition regression tests (via `substrax.testing.accuracy.mixed_condition_number`)
   separating two-pass (`use_fast_variance=False`) from naive one-pass (`use_fast_variance=True`)

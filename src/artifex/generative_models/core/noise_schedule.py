@@ -17,7 +17,9 @@ Functions:
 """
 
 import abc
+from typing import Any
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 from flax import nnx
@@ -26,6 +28,101 @@ from substrax.math import safe_divide
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import NoiseScheduleConfig
 from artifex.generative_models.core.configuration.diffusion_config import DiffusionPredictionType
+from artifex.generative_models.core.configuration.validation import validate_positive_float
+
+
+def rescale_zero_terminal_snr(betas: np.ndarray) -> np.ndarray:
+    """Rescale float64 betas so the terminal timestep reaches zero SNR.
+
+    Implements Algorithm 1 of Lin et al. (WACV 2024, "Common Diffusion Noise
+    Schedules and Sample Steps are Flawed") and HuggingFace diffusers'
+    ``rescale_zero_terminal_snr`` in float64 NumPy.
+
+    Args:
+        betas: 1D beta array.
+
+    Returns:
+        Float64 array of rescaled betas with ``alphas_cumprod[-1] == 0.0``.
+    """
+    betas_64 = np.asarray(betas, dtype=np.float64)
+    if betas_64.shape[0] <= 1:
+        return np.ones_like(betas_64, dtype=np.float64)
+
+    alphas_cumprod = np.cumprod(1.0 - betas_64)
+    alphas_bar_sqrt = np.sqrt(alphas_cumprod)
+    sqrt_0 = float(alphas_bar_sqrt[0])
+    sqrt_t = float(alphas_bar_sqrt[-1])
+
+    shifted = alphas_bar_sqrt - sqrt_t
+    denom = sqrt_0 - sqrt_t
+    scaled = shifted * (sqrt_0 / denom) if denom > 0.0 else shifted
+    scaled[-1] = 0.0
+
+    alphas_bar = scaled**2
+    prev = alphas_bar[:-1]
+    alphas_tail = np.divide(
+        alphas_bar[1:],
+        prev,
+        out=np.zeros_like(alphas_bar[1:]),
+        where=prev > 0.0,
+    )
+    alphas = np.concatenate([alphas_bar[:1], alphas_tail])
+    return 1.0 - alphas
+
+
+def karras_sigmas(
+    num_steps: int,
+    *,
+    sigma_min: float = 0.002,
+    sigma_max: float = 80.0,
+    rho: float = 7.0,
+    dtype: Any = None,
+) -> jax.Array:
+    """Build a descending Karras et al. (2022) noise schedule from ``sigma_max`` to ``sigma_min``.
+
+    Pins exact endpoints so ``sigmas[0] == sigma_max`` and ``sigmas[-1] == sigma_min``
+    in the output dtype without power-roundtrip drift below ``sigma_min``.
+
+    Args:
+        num_steps: Number of discrete noise levels (``>= 2``).
+        sigma_min: Smallest noise level.
+        sigma_max: Largest noise level.
+        rho: Schedule curvature exponent.
+        dtype: Optional floating output dtype; defaults to ``float64`` when
+            ``jax.enable_x64`` is active and ``float32`` otherwise.
+
+    Returns:
+        Descending 1D array of shape ``(num_steps,)`` in ``dtype``.
+
+    Raises:
+        TypeError: If ``dtype`` is not a floating-point dtype.
+        ValueError: If ``num_steps < 2``, ``sigma_min <= 0``, ``sigma_max <= sigma_min``,
+            or ``rho <= 0``.
+    """
+    if num_steps < 2:
+        msg = f"num_steps must be >= 2, got {num_steps}"
+        raise ValueError(msg)
+    if sigma_min <= 0.0 or sigma_max <= sigma_min:
+        msg = f"Expected 0 < sigma_min < sigma_max, got {sigma_min}, {sigma_max}"
+        raise ValueError(msg)
+    validate_positive_float(rho, "rho")
+
+    out_dtype = jnp.dtype(jnp.result_type(float)) if dtype is None else jnp.dtype(dtype)
+    if not jnp.issubdtype(out_dtype, jnp.floating):
+        msg = f"dtype must be a floating-point dtype, got {out_dtype}"
+        raise TypeError(msg)
+
+    ramp = jnp.linspace(0.0, 1.0, num_steps, dtype=out_dtype)
+    inv_rho = 1.0 / rho
+    max_inv = jnp.asarray(sigma_max**inv_rho, dtype=out_dtype)
+    min_inv = jnp.asarray(sigma_min**inv_rho, dtype=out_dtype)
+    sigmas = (max_inv + ramp * (min_inv - max_inv)) ** rho
+    return (
+        sigmas.at[0]
+        .set(jnp.asarray(sigma_max, dtype=out_dtype))
+        .at[-1]
+        .set(jnp.asarray(sigma_min, dtype=out_dtype))
+    )
 
 
 def derive_schedule_quantities(
@@ -63,6 +160,17 @@ def derive_schedule_quantities(
     alphas = 1.0 - betas_64
     alphas_cumprod = np.cumprod(alphas)
     alphas_cumprod_prev = np.append(1.0, alphas_cumprod[:-1])
+    # Compensated (hi, lo) float32 log-cumulative-alpha tables (Dekker 1971) derived in
+    # float64 via log1p(-betas) so strided transitions form
+    # 1 - abar_t / abar_prev = -expm1((hi_t - hi_prev) + (lo_t - lo_prev)) within ~2 u in
+    # pure float32 without cancellation. Zero-SNR entries store 0.0 and are guarded by
+    # alphas_cumprod > 0 at use sites so debug_infs stays clean.
+    log_alphas = np.log1p(-betas_64, out=np.zeros_like(betas_64), where=alphas > 0.0)
+    log_alphas_cumprod_64 = np.where(alphas_cumprod > 0.0, np.cumsum(log_alphas), 0.0)
+    log_alphas_cumprod_hi = log_alphas_cumprod_64.astype(np.float32)
+    log_alphas_cumprod_lo = (
+        log_alphas_cumprod_64 - log_alphas_cumprod_hi.astype(np.float64)
+    ).astype(np.float32)
 
     # Carried as first-class quantities so no consumer re-derives them in float32.
     one_minus_alphas_cumprod = 1.0 - alphas_cumprod
@@ -75,17 +183,25 @@ def derive_schedule_quantities(
     # NumPy raises, so the clamp is now explicit.
     log_variance_head = posterior_variance[min(1, posterior_variance.shape[0] - 1)]
 
+    inv_alphas_cumprod = np.divide(
+        1.0,
+        alphas_cumprod,
+        out=np.full_like(alphas_cumprod, np.inf),
+        where=alphas_cumprod > 0.0,
+    )
     quantities = {
         "alphas": alphas,
         "alphas_cumprod": alphas_cumprod,
         "alphas_cumprod_prev": alphas_cumprod_prev,
+        "log_alphas_cumprod": log_alphas_cumprod_hi,
+        "log_alphas_cumprod_lo": log_alphas_cumprod_lo,
         "one_minus_alphas_cumprod": one_minus_alphas_cumprod,
         "one_minus_alphas_cumprod_prev": one_minus_alphas_cumprod_prev,
         "sqrt_alphas_cumprod": np.sqrt(alphas_cumprod),
         "sqrt_one_minus_alphas_cumprod": np.sqrt(one_minus_alphas_cumprod),
         "log_one_minus_alphas_cumprod": np.log(np.clip(one_minus_alphas_cumprod, clip_min, None)),
-        "sqrt_recip_alphas_cumprod": np.sqrt(1.0 / alphas_cumprod),
-        "sqrt_recipm1_alphas_cumprod": np.sqrt(1.0 / alphas_cumprod - 1.0),
+        "sqrt_recip_alphas_cumprod": np.sqrt(inv_alphas_cumprod),
+        "sqrt_recipm1_alphas_cumprod": np.sqrt(np.maximum(inv_alphas_cumprod - 1.0, 0.0)),
         "posterior_variance": posterior_variance,
         "posterior_log_variance_clipped": np.log(
             np.append(log_variance_head, posterior_variance[1:])
@@ -203,6 +319,8 @@ class NoiseSchedule(nnx.Module, abc.ABC):
             ),
             dtype=np.float64,
         )
+        if config.rescale_betas_zero_snr:
+            betas_64 = rescale_zero_terminal_snr(betas_64)
         self.betas = jnp.asarray(betas_64, dtype=jnp.float32)
 
         # Derive every schedule table from the float64 betas before narrowing
@@ -243,6 +361,8 @@ class NoiseSchedule(nnx.Module, abc.ABC):
         self.alphas = derived["alphas"]
         self.alphas_cumprod = derived["alphas_cumprod"]
         self.alphas_cumprod_prev = derived["alphas_cumprod_prev"]
+        self.log_alphas_cumprod = derived["log_alphas_cumprod"]
+        self.log_alphas_cumprod_lo = derived["log_alphas_cumprod_lo"]
         self.one_minus_alphas_cumprod = derived["one_minus_alphas_cumprod"]
         self.one_minus_alphas_cumprod_prev = derived["one_minus_alphas_cumprod_prev"]
 
@@ -398,6 +518,61 @@ class NoiseSchedule(nnx.Module, abc.ABC):
             self.sqrt_one_minus_alphas_cumprod, t, x_t.shape
         )
         return sqrt_one_minus_alphas_cumprod_t * x_t + sqrt_alphas_cumprod_t * v
+
+    def convert_predictions(
+        self,
+        model_output: jnp.ndarray,
+        x_t: jnp.ndarray,
+        t: jnp.ndarray,
+        *,
+        prediction_type: str = "epsilon",
+    ) -> tuple[jnp.ndarray, jnp.ndarray]:
+        """Convert raw discrete-schedule model output to ``(pred_x0, pred_eps)``.
+
+        Single prediction-conversion owner for the diffusion process (matching
+        ``google/hackable_diffusion`` ``GaussianProcess.convert_predictions``). Supports
+        ``"epsilon"``, ``"x0"``, ``"v"``, and ``"score"`` parameterizations in ``x_t.dtype``.
+
+        Args:
+            model_output: Raw model prediction matching ``x_t.shape``.
+            x_t: Current noisy sample tensor.
+            t: Integer timestep scalar or per-sample array.
+            prediction_type: One of ``"epsilon"``, ``"x0"``, ``"v"``, or ``"score"``.
+
+        Returns:
+            Tuple ``(pred_x0, pred_eps)`` in ``x_t.dtype``.
+
+        Raises:
+            ValueError: If ``prediction_type`` is unsupported.
+        """
+        dtype = x_t.dtype
+        t_idx = jnp.asarray(t, dtype=jnp.int32)
+        out = model_output.astype(dtype)
+        sqrt_alpha = expand_dims_to_match(self.sqrt_alphas_cumprod[t_idx].astype(dtype), x_t.ndim)
+        sqrt_one_minus = expand_dims_to_match(
+            self.sqrt_one_minus_alphas_cumprod[t_idx].astype(dtype), x_t.ndim
+        )
+        if prediction_type == "epsilon":
+            sqrt_recip = expand_dims_to_match(
+                self.sqrt_recip_alphas_cumprod[t_idx].astype(dtype), x_t.ndim
+            )
+            sqrt_recipm1 = expand_dims_to_match(
+                self.sqrt_recipm1_alphas_cumprod[t_idx].astype(dtype), x_t.ndim
+            )
+            return sqrt_recip * x_t - sqrt_recipm1 * out, out
+        if prediction_type == "x0":
+            return out, safe_divide(x_t - sqrt_alpha * out, sqrt_one_minus)
+        if prediction_type == "v":
+            return sqrt_alpha * x_t - sqrt_one_minus * out, sqrt_one_minus * x_t + sqrt_alpha * out
+        if prediction_type == "score":
+            one_minus = expand_dims_to_match(
+                self.one_minus_alphas_cumprod[t_idx].astype(dtype), x_t.ndim
+            )
+            return safe_divide(x_t + one_minus * out, sqrt_alpha), -sqrt_one_minus * out
+        raise ValueError(
+            f"Unsupported prediction_type {prediction_type!r}; expected one of "
+            "'epsilon', 'x0', 'v', or 'score'"
+        )
 
     def snr(self, t: jnp.ndarray) -> jnp.ndarray:
         """Signal-to-noise ratio alpha_bar_t / (1 - alpha_bar_t) at integer timesteps t."""
