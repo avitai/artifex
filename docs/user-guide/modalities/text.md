@@ -862,7 +862,7 @@ for epoch in range(10):
     val_pipeline.reset()
     for val_batch in val_pipeline:
         pass
-        # val_loss = validate_step(model, val_batch["text_tokens"])
+        # val_metrics = trainer.evaluate(val_batch, batch_size=batch_size)
 
     print(f"Epoch {epoch + 1}/10 complete")
 ```

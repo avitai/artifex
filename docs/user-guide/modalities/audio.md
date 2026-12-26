@@ -804,10 +804,7 @@ for epoch in range(num_epochs):
         # loss = train_step(model, augmented)
 
     # Validation (no augmentation)
-    val_batches = val_audio.shape[0] // batch_size
-    for i in range(val_batches):
-        val_batch = val_audio[i * batch_size : (i + 1) * batch_size]
-        # val_loss = validate_step(model, val_batch)
+    # val_metrics = trainer.evaluate({"audio": val_audio}, batch_size=batch_size)
 
     print(f"Epoch {epoch + 1}/{num_epochs} complete")
 ```

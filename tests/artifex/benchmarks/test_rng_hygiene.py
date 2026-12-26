@@ -12,6 +12,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from flax import nnx
+from substrax.rng import fold_in_name
 from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
 from artifex.benchmarks.core.nnx import BenchmarkBase
@@ -448,6 +449,62 @@ def test_trainer_evaluate_does_not_advance_training_rng() -> None:
         strict=True,
     ):
         assert jnp.array_equal(leaf_a, leaf_b)
+
+
+def test_trainer_evaluate_uses_distinct_keys_per_batch() -> None:
+    """Trainer.evaluate folds each batch index so identical batches draw distinct RNG keys."""
+
+    def stochastic_draw_loss(
+        model: nnx.Module,
+        batch: dict[str, jax.Array],
+        rng: jax.Array,
+        step: jax.Array,
+    ) -> tuple[jax.Array, dict[str, jax.Array]]:
+        del model, step
+        x = batch["x"]
+        draw = jnp.mean(jax.random.normal(rng, x.shape, dtype=x.dtype))
+        return draw, {"draw": draw}
+
+    cfg = TrainingConfig(
+        name="eval_distinct_batch_keys",
+        batch_size=2,
+        num_epochs=1,
+        optimizer=OptimizerConfig(name="opt", optimizer_type="adam", learning_rate=1e-2),
+    )
+    init_key = jax.random.key(99)
+    trainer = Trainer(
+        nnx.Linear(4, 4, rngs=nnx.Rngs(0)),
+        cfg,
+        rng=init_key,
+        loss_fn=stochastic_draw_loss,
+    )
+    metrics = trainer.evaluate({"x": jnp.ones((6, 4), dtype=jnp.float32)}, batch_size=2)
+    assert bool(jnp.array_equal(trainer.rng, init_key))
+
+    eval_base = fold_in_name(init_key, "evaluate")
+    per_batch_draws = jnp.stack(
+        [
+            jax.random.normal(jax.random.fold_in(eval_base, idx), (2, 4), dtype=jnp.float32)
+            for idx in range(3)
+        ]
+    )
+    with jax.enable_x64(True):
+
+        def ref_mean(draws_64: jax.Array) -> jax.Array:
+            return jnp.mean(draws_64)
+
+        draws_64 = per_batch_draws.astype(jnp.float64)
+        expected = ref_mean(draws_64)
+        kappa = mixed_condition_number(ref_mean, draws_64)
+
+    assert_forward_error(
+        jnp.asarray(metrics["draw"], dtype=jnp.float32),
+        expected,
+        condition=kappa,
+        what="Trainer.evaluate distinct per-batch folded keys mean",
+    )
+    repeated_single_batch = float(jnp.mean(per_batch_draws[0]))
+    assert metrics["draw"] != repeated_single_batch
 
 
 def test_no_fixed_seed_runtime_fallbacks_in_src_tree() -> None:

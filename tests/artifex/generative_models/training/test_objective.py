@@ -349,7 +349,6 @@ class TestGenericTrainer:
         model = _extended(DropoutVAE(rngs=nnx.Rngs(0)), {"count": term})
         trainer = _trainer(model, _vae().create_loss_fn())
         before = _leaves(model)
-        trainer.validate_step({"image": IMAGES[:4]})
         trainer.evaluate({"image": IMAGES}, batch_size=4)
         _assert_same(_leaves(model), before)
         assert int(term.calls[...]) == 0

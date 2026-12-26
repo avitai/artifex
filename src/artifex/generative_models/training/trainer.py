@@ -221,7 +221,6 @@ class Trainer:
 
         # Store training metrics for convenience
         self.train_metrics: list[dict[str, Any]] = []
-        self.val_metrics: list[dict[str, Any]] = []
 
         # The batches per epoch and the schedule horizon are what the data holds, so they
         # are known once ``train`` builds its pipeline, not guessed at construction.
@@ -490,34 +489,6 @@ class Trainer:
 
         if self.callbacks is not None:
             self.callbacks.on_batch_end(self, self.step, metrics)
-
-        return metrics
-
-    def validate_step(self, batch: dict[str, Any]) -> dict[str, Any]:
-        """Evaluate the objective on one batch; no training state changes but the key.
-
-        Args:
-            batch: Batch of validation data
-
-        Returns:
-            Dictionary of validation metrics
-        """
-        # Split RNG for validation
-        self.rng, val_rng = jax.random.split(self.rng)
-
-        # Compute validation loss (no gradients needed)
-        loss, metrics = evaluate_objective(
-            self.model, self.loss_fn, batch, val_rng, jnp.array(self.step)
-        )
-
-        metrics = {**metrics, "loss": float(loss), "step": self.step}
-
-        # Log metrics if callback is provided
-        if self.log_callback is not None:
-            self.log_callback(self.step, metrics, prefix="val")
-
-        # Store metrics
-        self.val_metrics.append(metrics)
 
         return metrics
 

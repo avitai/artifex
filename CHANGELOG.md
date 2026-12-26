@@ -52,6 +52,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- `artifex.generative_models.training.trainer`: removed `Trainer.validate_step` (which mutated
+  `Trainer.rng` via `jax.random.split` during validation) and the write-only `Trainer.val_metrics`
+  list; use `Trainer.evaluate(data, batch_size)`, which folds `"evaluate"` and each batch index
+  into `self.rng` without advancing training randomness (#183).
 - `artifex.benchmarks`: deleted the compatibility re-export module
   `artifex.benchmarks.protein_model_adapters` and its documentation page
   `docs/benchmarks/protein_model_adapters.md`; import `ProteinPointCloudAdapter` directly from
