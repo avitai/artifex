@@ -50,6 +50,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Categorical.log_prob` returns `-inf` for masked classes, and `Categorical.kl_divergence`
   returns `+inf` when `other` masks a class active in `self` (#161).
 
+### Fixed
+
+- `tests/artifex/generative_models/models/autoregressive/test_transformer.py`: replaced picked
+  `atol=1e-6` logit checks in `test_model_reproducibility` and `test_deterministic_mode` with
+  bitwise `nnx.Param` equality (plus a distinct-seed negative control) and `float64`-referenced
+  `substrax.testing.accuracy.assert_forward_error` under `mixed_condition_number` (#205).
+
 ### Breaking
 
 - `artifex.generative_models.core.layers.{attention_backend,flash_attention}`: defaulted
