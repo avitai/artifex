@@ -100,6 +100,28 @@ trainer.train(train_data=data, num_epochs=2, batch_size=32)
 - Treat `JAXProfiler` and `MemoryProfiler` as separate tools; they solve
   different problems.
 
+## API Reference
+
+::: artifex.generative_models.training.callbacks.profiling.ProfilingConfig
+    options:
+      show_root_heading: true
+      members_order: source
+
+::: artifex.generative_models.training.callbacks.profiling.JAXProfiler
+    options:
+      show_root_heading: true
+      members_order: source
+
+::: artifex.generative_models.training.callbacks.profiling.MemoryProfileConfig
+    options:
+      show_root_heading: true
+      members_order: source
+
+::: artifex.generative_models.training.callbacks.profiling.MemoryProfiler
+    options:
+      show_root_heading: true
+      members_order: source
+
 ## Related Documentation
 
 - [Training Systems](index.md)

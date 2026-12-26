@@ -149,6 +149,18 @@ loss, metrics = trainer.train_step(grouped)
       show_root_heading: true
       members_order: source
 
+## API Reference
+
+::: artifex.generative_models.training.rl.grpo.GRPOTrainer
+    options:
+      show_root_heading: true
+      members_order: source
+
+::: artifex.generative_models.training.rl.types.GroupRolloutBatch
+    options:
+      show_root_heading: true
+      members_order: source
+
 ## References
 
 - Shao, Z., Wang, P., Zhu, Q., Xu, R., Song, J., Bi, X., Zhang, H., Zhang, M., Li, Y. K., Wu, Y., & Guo, D. (2024). DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models. `arXiv:2402.03300`.

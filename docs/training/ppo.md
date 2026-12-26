@@ -59,6 +59,13 @@ generic `GeneratedBatch`.
       show_root_heading: true
       members_order: source
 
+## API Reference
+
+::: artifex.generative_models.training.rl.ppo.PPOTrainer
+    options:
+      show_root_heading: true
+      members_order: source
+
 ## Related Documentation
 
 - [REINFORCE Trainer](reinforce.md)

@@ -92,6 +92,13 @@ chains in the model's sample buffer.
 EnergyTrainingConfig(training_method="score_matching")
 ```
 
+## API Reference
+
+::: artifex.generative_models.training.trainers.energy_trainer.EnergyTrainer
+    options:
+      show_root_heading: true
+      members_order: source
+
 ## Related Documentation
 
 - [Training Systems](index.md)

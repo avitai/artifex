@@ -14,28 +14,17 @@ at the trainer's global step, with the monitored metric in the record's
 `metrics` and the epoch in its `epoch`. Retention and best-checkpoint selection
 are the store's, over the monitored metric.
 
-## CheckpointConfig
+## API Reference
 
-| Field | Default | Meaning |
-| --- | --- | --- |
-| `dirpath` | required | directory of the checkpoints |
-| `monitor` | `"val_loss"` | name of the metric that decides |
-| `mode` | `"min"` | `"min"` when lower is better, `"max"` when higher is better |
-| `save_top_k` | `3` | how many checkpoints to keep, `-1` for all and `0` for none |
-| `every_n_epochs` | `1` | look at the metric every n epochs |
+::: artifex.generative_models.training.callbacks.checkpoint.CheckpointConfig
+    options:
+      show_root_heading: true
+      members_order: source
 
-The configuration is frozen and takes keyword arguments only.
-
-## ModelCheckpoint
-
-`ModelCheckpoint(config)` is a `BaseCallback`. The trainer it runs in must have an integer global
-`step`, as the `SteppedTrainer` protocol says. Any other trainer raises a `TypeError`.
-
-| Property | Type | Meaning |
-| --- | --- | --- |
-| `best_score` | `float \| None` | best value of the metric so far |
-| `best_checkpoint_step` | `int \| None` | global step of the best checkpoint that is kept |
-| `saved_checkpoint_steps` | `list[int]` | steps of the checkpoints that are kept |
+::: artifex.generative_models.training.callbacks.checkpoint.ModelCheckpoint
+    options:
+      show_root_heading: true
+      members_order: source
 
 ## Usage
 
