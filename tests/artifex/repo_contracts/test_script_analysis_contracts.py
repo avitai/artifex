@@ -104,7 +104,9 @@ def test_check_jax_nnx_compatibility_guidance_tracks_pyproject() -> None:
 
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     requirements = {
-        requirement.split(">=", 1)[0].split("[", 1)[0]: requirement.split(">=", 1)[1]
+        requirement.split(">=", 1)[0].split("[", 1)[0]: requirement.split(">=", 1)[1].split(",", 1)[
+            0
+        ]
         for requirement in pyproject["project"]["dependencies"]
         if requirement.startswith(("jax>=", "flax>=", "optax>=", "orbax-checkpoint>="))
     }

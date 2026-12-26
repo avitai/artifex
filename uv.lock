@@ -390,6 +390,7 @@ dependencies = [
     { name = "flax" },
     { name = "grain" },
     { name = "jax" },
+    { name = "jaxlib" },
     { name = "jaxtyping" },
     { name = "matplotlib" },
     { name = "numpy" },
@@ -792,11 +793,11 @@ requires-dist = [
     { name = "beartype", marker = "extra == 'test'", specifier = ">=0.14.1" },
     { name = "blackjax", specifier = ">=1.6.2" },
     { name = "build", marker = "extra == 'dev'", specifier = ">=1.0.3" },
-    { name = "calibrax", specifier = ">=0.1.40,<0.1.41" },
+    { name = "calibrax", specifier = ">=0.1.41,<0.1.42" },
     { name = "coverage", marker = "extra == 'dev'", specifier = ">=7" },
     { name = "coverage", marker = "extra == 'test'", specifier = ">=7" },
     { name = "dacite", specifier = ">=1.8.0" },
-    { name = "datarax", specifier = ">=0.1.28,<0.1.29" },
+    { name = "datarax", specifier = ">=0.1.29,<0.1.30" },
     { name = "datasets", marker = "extra == 'benchmarks'", specifier = ">=2.14.0" },
     { name = "deadcode", marker = "extra == 'dev'", specifier = ">=2.4" },
     { name = "deptry", marker = "extra == 'dev'", specifier = ">=0.23" },
@@ -813,10 +814,11 @@ requires-dist = [
     { name = "import-linter", marker = "extra == 'dev'", specifier = ">=2.0" },
     { name = "interrogate", marker = "extra == 'dev'", specifier = ">=1.5" },
     { name = "ipykernel", marker = "extra == 'dev'", specifier = ">=6.29.5" },
-    { name = "jax", specifier = ">=0.12.1" },
-    { name = "jax", extras = ["cuda12"], marker = "sys_platform == 'linux' and extra == 'cuda12'", specifier = ">=0.12.1" },
+    { name = "jax", specifier = ">=0.12.1,<0.12.2" },
+    { name = "jax", extras = ["cuda12"], marker = "sys_platform == 'linux' and extra == 'cuda12'", specifier = ">=0.12.1,<0.12.2" },
     { name = "jax-metal", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'metal'", specifier = ">=0.1.0" },
-    { name = "jaxlib", marker = "sys_platform == 'linux' and extra == 'cuda12'", specifier = ">=0.12.1" },
+    { name = "jaxlib", specifier = ">=0.12.1,<0.12.2" },
+    { name = "jaxlib", marker = "sys_platform == 'linux' and extra == 'cuda12'", specifier = ">=0.12.1,<0.12.2" },
     { name = "jaxtyping", specifier = ">=0.2.20" },
     { name = "jupyter", marker = "extra == 'dev'", specifier = ">=1.1.1" },
     { name = "jupytext", marker = "extra == 'dev'", specifier = ">=1.16.6" },
@@ -880,8 +882,8 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.1.5" },
     { name = "scikit-learn", specifier = ">=1.6.1" },
     { name = "scipy", specifier = ">=1.12.1" },
-    { name = "substrax", specifier = ">=0.1.54,<0.1.55" },
-    { name = "substrax", extras = ["notebooks", "testing"], marker = "extra == 'test'", specifier = ">=0.1.54,<0.1.55" },
+    { name = "substrax", specifier = ">=0.1.55,<0.1.56" },
+    { name = "substrax", extras = ["notebooks", "testing"], marker = "extra == 'test'", specifier = ">=0.1.55,<0.1.56" },
     { name = "tensorboard", marker = "extra == 'dev'", specifier = ">=2.16" },
     { name = "tensorboard", marker = "extra == 'logging'", specifier = ">=2.16" },
     { name = "tqdm", specifier = ">=4.67" },
@@ -1032,7 +1034,7 @@ wheels = [
 
 [[package]]
 name = "calibrax"
-version = "0.1.40"
+version = "0.1.41"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
@@ -1047,9 +1049,9 @@ dependencies = [
     { name = "scipy" },
     { name = "substrax" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/94/92/5a250daae26acac62c81e134852e44422dc89f611d4650449193992f1285/calibrax-0.1.40.tar.gz", hash = "sha256:46456918a69b3b442eddd9f078916e066f0489268701aecd61c52b95465a4ec2", size = 363518, upload-time = "2026-12-25T00:29:31.289Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8f/c8/023641b06a6abc5dbc0b51232dce575495c1468134ad5c9875582310c4ca/calibrax-0.1.41.tar.gz", hash = "sha256:44477e5e093f81afb78a70aea613e92d09f3dd89d3e38a5d3c803f94a4403461", size = 380631, upload-time = "2026-12-26T21:08:25.532Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8f/73/11bb1609575a98300146b7ba1209ac4a4262162915b6853e99ce081c3aa3/calibrax-0.1.40-py3-none-any.whl", hash = "sha256:f16eb6634d5c7c2e07ebb21d1ff79bbc06383c92d33c2beb8ed4a66e892d899a", size = 438595, upload-time = "2026-12-25T00:29:29.669Z" },
+    { url = "https://files.pythonhosted.org/packages/76/ca/8d27d13bc46dca13408c165f102fc169f6ff41309e6c362cf5643a8a9fff/calibrax-0.1.41-py3-none-any.whl", hash = "sha256:069ed663c58b9300494084d99c32aa9be0ecbb20e67a96e5e247a8a3ea04e67f", size = 456497, upload-time = "2026-12-26T21:08:23.938Z" },
 ]
 
 [[package]]
@@ -1474,7 +1476,7 @@ wheels = [
 
 [[package]]
 name = "datarax"
-version = "0.1.28"
+version = "0.1.29"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "array-record" },
@@ -1492,9 +1494,9 @@ dependencies = [
     { name = "substrax" },
     { name = "tomli-w" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/85/8b/a123fe08513ea06fc0efb576f5149a2ada499064cc69276d968a72e0640f/datarax-0.1.28.tar.gz", hash = "sha256:d987200b0c9fb67f8880ddfbdf7b9fd8ec34601f2bed0f40317bebf14117df63", size = 366564, upload-time = "2026-12-25T01:41:31.446Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c9/d9/6d99f2e23d779b7179694f85e8f6105663f2b07c33bc2762dae4bf670818/datarax-0.1.29.tar.gz", hash = "sha256:3e758c3e0e94e622ddcd353b5fd285aeccb9a01276fe7dfe79893f0c5e599025", size = 367030, upload-time = "2026-12-26T22:22:26.04Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a0/dc/81586d29f75e26ca905b9e14c5b181d7cd0c3cf2b2c096a4fc8ed56f1ba8/datarax-0.1.28-py3-none-any.whl", hash = "sha256:53a9200cfd4d7a0fa63449290cbde2e397278f44c09185e6dae2c1b96a3d1ee7", size = 430907, upload-time = "2026-12-25T01:41:29.492Z" },
+    { url = "https://files.pythonhosted.org/packages/bf/ee/1230ef53efd805f774d56ee43d9a4b2521cd34dcab8e95d880230095b4a2/datarax-0.1.29-py3-none-any.whl", hash = "sha256:7a6b6a9dbe4a9dc1144e1d11d2cd6333e1f04faa58cde664735352e889962bad", size = 431624, upload-time = "2026-12-26T22:22:23.933Z" },
 ]
 
 [[package]]
@@ -6413,7 +6415,7 @@ wheels = [
 
 [[package]]
 name = "substrax"
-version = "0.1.54"
+version = "0.1.55"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "chex" },
@@ -6425,9 +6427,9 @@ dependencies = [
     { name = "orbax-checkpoint" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/7e/e7/bc08b8a13af3729fd2ee3110cb9c5c6e1d25d3ab8c892fa8779dc91e0a78/substrax-0.1.54.tar.gz", hash = "sha256:9e421110cac84c8b3e0869d08343c96a4999ada155139ea54f18f92f23c36c6c", size = 336456, upload-time = "2026-12-24T23:11:50.492Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/43/b2/d85d32a1c3fdb59a355202f3563c60f57e573923644058235cd4fbe600c2/substrax-0.1.55.tar.gz", hash = "sha256:b5d1d345716834b7c709bcf2e2a3b974af81e67393c443ef566d1fd3fd210016", size = 336767, upload-time = "2026-12-26T09:08:04.093Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4e/12/630d80911bb49d6bb891df5974ff6ffaad04554d0f9017f6e5e131f21c45/substrax-0.1.54-py3-none-any.whl", hash = "sha256:9e8961284902654b82a8b0c48dad0d82b3f9a4ad9620c6417958617e6f4349e8", size = 397182, upload-time = "2026-12-24T23:11:48.842Z" },
+    { url = "https://files.pythonhosted.org/packages/d9/90/212c23d1436d838af2622372f83bc0ba097672fd5fcb7e58b3ec54c48174/substrax-0.1.55-py3-none-any.whl", hash = "sha256:43030c319486d688b5e0d1d61594b7b812488150bc68ba388204d7673dd91df2", size = 397386, upload-time = "2026-12-26T09:08:02.412Z" },
 ]
 
 [package.optional-dependencies]
