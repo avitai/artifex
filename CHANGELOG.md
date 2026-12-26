@@ -259,6 +259,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `examples/generative_models/geometric/geometric_benchmark_demo.{py,ipynb}`: ported the
+  geometric benchmark demo from removed `trainer.train_step_fn`, `trainer.validate_step_fn`, and
+  `trainer.state` attributes onto `Trainer.train_step`, `Trainer.evaluate`,
+  `Trainer.save_checkpoint`, `nnx.state(trainer.model, nnx.Param)`, typed `EvaluationConfig`, and
+  the non-interactive `Agg` matplotlib backend (#192).
 - `artifex.generative_models.models.diffusion.stable_diffusion` and
   `artifex.generative_models.models.backbones.unet`: replaced `StableDiffusionModel`'s inline
   `float32` schedule arithmetic with `create_noise_schedule(config.noise_schedule)` and

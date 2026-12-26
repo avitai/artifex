@@ -138,6 +138,7 @@ We import complete components for geometric model training:
 """
 
 # %%
+import json
 import time
 from pathlib import Path
 from typing import Any
@@ -145,10 +146,14 @@ from typing import Any
 import flax.nnx as nnx
 import jax
 import jax.numpy as jnp
-import matplotlib.pyplot as plt
+import matplotlib
 import numpy as np
 import optax
 from substrax.artifacts import resolve_output_dir
+
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 
 from artifex.benchmarks.datasets.geometric import (
     ShapeNetDataset,
@@ -161,6 +166,7 @@ from artifex.benchmarks.suites.geometric_suite import (
 )
 from artifex.generative_models.core.configuration import (
     DataConfig,
+    EvaluationConfig,
     OptimizerConfig,
     PointCloudConfig,
     PointCloudNetworkConfig,
@@ -401,10 +407,11 @@ class GeometricDemoTrainer:
         print("   🔧 Creating trainer...")
 
         # Create custom loss function for point clouds
-        def point_cloud_loss_fn(params, batch, rng):
+        def point_cloud_loss_fn(model, batch, rng, step):
             """Custom loss function for point cloud generation."""
+            del step
             # Forward pass
-            predictions = self.model(batch["point_clouds"], rngs=nnx.Rngs(dropout=rng))
+            predictions = model(batch["point_clouds"], rngs=nnx.Rngs(dropout=rng))
 
             # Chamfer distance loss
             pred_points = predictions["positions"]
@@ -477,6 +484,8 @@ class GeometricDemoTrainer:
         else:
             lr_schedule = optimizer_config.learning_rate
 
+        self.lr_schedule = lr_schedule
+
         # Create optimizer (rest unchanged)
         if optimizer_config.optimizer_type == "adamw":
             optimizer = optax.adamw(
@@ -498,17 +507,19 @@ class GeometricDemoTrainer:
 
     def _train_epoch(self, trainer, epoch):
         """Train for one epoch."""
+        del epoch
         print("   🏃 Training...")
 
         epoch_losses = []
         epoch_metrics = []
 
-        steps_per_epoch = self.dataset_info["train_size"] // self.training_config.batch_size
+        steps_per_epoch = max(1, self.dataset_info["train_size"] // self.training_config.batch_size)
+        train_iter = self.train_dataloader()
 
         for step in range(steps_per_epoch):
             # Get batch and run training step
-            batch = next(trainer.train_data_loader())
-            trainer.state, metrics = trainer.train_step_fn(trainer.state, batch)
+            batch = next(train_iter)
+            metrics = trainer.train_step(batch)
 
             epoch_losses.append(float(metrics["loss"]))
             epoch_metrics.append(metrics)
@@ -521,49 +532,34 @@ class GeometricDemoTrainer:
         # Compute epoch averages
         avg_metrics = {}
         for key in epoch_metrics[0].keys():
-            avg_metrics[f"train_{key}"] = np.mean([m[key] for m in epoch_metrics])
+            if key == "step":
+                continue
+            avg_metrics[f"train_{key}"] = float(np.mean([float(m[key]) for m in epoch_metrics]))
 
         return avg_metrics
 
     def _validate_epoch(self, trainer, epoch):
         """Validate for one epoch."""
+        del epoch
         print("   🧪 Validating...")
 
-        val_losses = []
-        val_metrics_list = []
+        val_size = self.dataset_info["val_size"]
+        if val_size <= 0:
+            return {"val_loss": 0.0}
 
-        val_steps = min(
-            50, max(1, self.dataset_info["val_size"] // self.training_config.batch_size)
-        )
+        val_batch_size = min(self.training_config.batch_size, val_size)
+        val_data = self.dataset.get_batch(batch_size=val_size, split="val", rngs=self.rngs)
+        eval_metrics = trainer.evaluate(val_data, batch_size=val_batch_size)
 
-        for step in range(val_steps):
-            batch = next(self.val_dataloader())
-            metrics = trainer.validate_step_fn(trainer.state, batch)
-
-            val_losses.append(float(metrics["loss"]))
-            val_metrics_list.append(metrics)
-
-        # Compute validation averages
-        avg_metrics = {}
-        if val_metrics_list:  # Check if we have any validation metrics
-            for key in val_metrics_list[0].keys():
-                avg_metrics[f"val_{key}"] = np.mean([m[key] for m in val_metrics_list])
-        else:
-            # Fallback if no validation data available
-            avg_metrics = {"val_loss": 0.0}
-
-        return avg_metrics
+        return {f"val_{key}": float(value) for key, value in eval_metrics.items()}
 
     def _update_learning_rate(self, trainer, epoch):
         """Update and return current learning rate."""
-        # Get current learning rate from optimizer state
-        if hasattr(trainer.optimizer, "learning_rate"):
-            if callable(trainer.optimizer.learning_rate):
-                current_lr = trainer.optimizer.learning_rate(trainer.state["step"])
-            else:
-                current_lr = trainer.optimizer.learning_rate
+        del epoch
+        if callable(self.lr_schedule):
+            current_lr = self.lr_schedule(trainer.step)
         else:
-            current_lr = self.training_config.optimizer.learning_rate
+            current_lr = self.lr_schedule
 
         return float(current_lr)
 
@@ -591,14 +587,8 @@ class GeometricDemoTrainer:
 
     def _save_checkpoint(self, trainer, epoch):
         """Save model checkpoint."""
-        checkpoint_path = f"{self.workdir}/checkpoints/epoch_{epoch + 1}.pkl"
-        print(f"   💾 Saving checkpoint: {checkpoint_path}")
-
-        # Save training state (simplified)
-
-        # In a real implementation, you'd use proper JAX checkpoint saving
-        # For demo purposes, we'll just indicate the save
-        print("   ✅ Checkpoint saved")
+        checkpoint_path = trainer.save_checkpoint()
+        print(f"   💾 Saved Orbax checkpoint for epoch {epoch + 1}: {checkpoint_path}")
 
     def _visualize_progress(self, trainer, epoch):
         """Visualize training progress and generate samples."""
@@ -715,27 +705,23 @@ class GeometricDemoTrainer:
 
     def _final_evaluation(self, trainer):
         """Complete final evaluation."""
+        del trainer
         print("\n🧪 Running Final Complete Evaluation")
         print("=" * 50)
 
         # Initialize metrics
-        metrics_config = {
-            "name": "final_evaluation",
-            "modality": "geometric",
-            "higher_is_better": True,
-        }
+        metrics_config = EvaluationConfig(
+            name="final_evaluation",
+            metrics=("1nn_accuracy", "coverage", "chamfer_distance", "geometric_fidelity"),
+            metric_params={"point_cloud": {"higher_is_better": True}},
+            eval_batch_size=8,
+        )
         point_cloud_metrics = PointCloudMetrics(rngs=self.rngs, config=metrics_config)
 
         # Generate samples for evaluation
         print("   🎲 Generating evaluation samples...")
-        n_eval_samples = 100
-        generated_samples = []
-
-        for i in range(0, n_eval_samples, 10):
-            batch_samples = self.model.sample(n_samples=10, rngs=self.rngs)
-            generated_samples.extend(batch_samples)
-
-        generated_samples = jnp.array(generated_samples[:n_eval_samples])
+        n_eval_samples = max(4, min(16, self.dataset_info["test_size"]))
+        generated_samples = self.model.sample(n_samples=n_eval_samples, rngs=self.rngs)
 
         # Get real test samples
         print("   📊 Evaluating against test set...")
@@ -857,8 +843,6 @@ class GeometricDemoTrainer:
         self._create_final_visualizations(final_metrics)
 
         # Save report
-        import json
-
         with open(f"{self.workdir}/training_report.json", "w") as f:
             # Convert JAX arrays to lists for JSON serialization
             json_report = self._convert_to_json_serializable(report)
@@ -1073,8 +1057,6 @@ def main():
     print("-" * 50)
 
     # Run benchmark for comparison
-    from artifex.generative_models.core.configuration import DataConfig, EvaluationConfig
-
     benchmark_config = {
         "dataset_path": demo_config["dataset"]["data_path"],
         "dataset_config": DataConfig(
@@ -1132,7 +1114,7 @@ def main():
     print("-" * 50)
 
     # Training efficiency analysis
-    total_params = sum(x.size for x in jax.tree_util.tree_leaves(trainer.state["params"]))
+    total_params = sum(x.size for x in jax.tree.leaves(nnx.state(trainer.model, nnx.Param)))
     print("📊 Model Analysis:")
     print(f"   - Total parameters: {total_params:,}")
     print(f"   - Parameters per layer: {total_params // demo_config['model']['num_layers']:,}")
