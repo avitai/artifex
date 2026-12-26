@@ -236,7 +236,6 @@ def _guarded_stochastic_agreement(
 ) -> tuple[int, int]:
     """Assert exact prefix agreement for Gumbel-max draws where perturbed margin exceeds ``2e / T``."""
     batch, length, vocab = ref64_logits.shape
-    bound = 2.0 * _forward_error_bound(ref64_logits, condition, dtype) / temperature
     perturbed_steps = []
     for pos in range(start, length):
         gumbel = np.asarray(
@@ -249,6 +248,8 @@ def _guarded_stochastic_agreement(
         )
         perturbed_steps.append(ref64_logits[:, pos - 1, :] / temperature + gumbel)
     perturbed = np.stack(perturbed_steps, axis=1)
+    u_add = unit_roundoff(dtype) * float(np.max(np.abs(perturbed)))
+    bound = 2.0 * (_forward_error_bound(ref64_logits, condition, dtype) / temperature + u_add)
     margins = _top2_margin(perturbed)
     prefix_safe = np.cumprod((margins > bound).astype(np.int32), axis=1).astype(np.bool_)
     checked = int(np.sum(prefix_safe))
@@ -448,46 +449,68 @@ def test_transformer_generate_with_cache_sampling_options_and_transforms() -> No
                 condition=v_cond,
             )
 
-        # 5. Parameter gradients through cached step logits match float64 uncached gradients.
-        # Use rotary attention so RoPE breaks softmax shift-invariance on attention.key.bias
-        # (non-rotary key.bias has an identically zero gradient, whose float64 value is ~1e-15).
-        eval_model = _make_transformer(positional_encoding="rotary", sequence_length=8)
-        eval_model.eval()
-        tokens = jax.random.randint(jax.random.key(19), (2, 6), 0, eval_model.vocab_size)
-        uncached_grad = nnx.grad(lambda m: jnp.sum(m(tokens)["logits"] ** 2))(eval_model)
-        cached_grad = nnx.grad(lambda m: jnp.sum(_transformer_cached_logits(m, tokens) ** 2))(
-            eval_model
-        )
-        with jax.enable_x64(True), jax.numpy_dtype_promotion("standard"):
-            model64 = _make_transformer(positional_encoding="rotary", sequence_length=8)
-            model64.eval()
-            _copy_state_as_float64(eval_model, model64)
-            graphdef64, params64, rest64 = nnx.split(model64, nnx.Param, ...)
-
-            def _grad_map64(params: nnx.State) -> nnx.State:
-                return jax.grad(
-                    lambda p: jnp.sum(nnx.merge(graphdef64, p, rest64)(tokens)["logits"] ** 2)
-                )(params)
-
-            ref_grad64 = _grad_map64(params64)
-            grad_cond = mixed_condition_number(_grad_map64, params64, batch_size=64)
-
-        assert_forward_error(
-            cached_grad,
-            ref_grad64,
-            condition=grad_cond,
-            what="transformer cached parameter gradients f32 vs f64",
-        )
-        assert_forward_error(
-            uncached_grad,
-            ref_grad64,
-            condition=grad_cond,
-            what="transformer uncached parameter gradients f32 vs f64",
-        )
-
-    # 6. Explicit rngs required (None refused).
+    # 5. Explicit rngs required (None refused).
     with pytest.raises(TypeError, match="rngs"):
         model.generate_with_cache(n_samples=1, max_length=6, rngs=None)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("positional_encoding", ["sinusoidal", "learned", "rotary"])
+def test_transformer_cached_parameter_gradients_match_float64_uncached(
+    positional_encoding: str,
+) -> None:
+    """Cached step-logit gradients match float64 uncached gradients across all encodings."""
+
+    # For non-rotary attention, softmax(q . (k + b_k) / sqrt(d)) is shift-invariant in b_k
+    # because q . b_k adds the same scalar to every key score of a query, so dL/d(key.bias) == 0
+    # identically (a float64 evaluation gives ~1e-15 roundoff, which a per-leaf relative ratio
+    # cannot score). Exclude only those shift-invariant key.bias leaves so all other parameters,
+    # including LearnedPositionalEncoding.pe scattered via dynamic_slice_in_dim, are verified.
+    def _non_invariant_param(path: tuple[object, ...], val: object) -> bool:
+        if not isinstance(val, nnx.Param):
+            return False
+        if positional_encoding != "rotary" and len(path) >= 2 and path[-2:] == ("key", "bias"):
+            return False
+        return True
+
+    eval_model = _make_transformer(positional_encoding=positional_encoding, sequence_length=8)
+    eval_model.eval()
+    tokens = jax.random.randint(jax.random.key(19), (2, 6), 0, eval_model.vocab_size)
+
+    with jax.numpy_dtype_promotion("strict"), jax.debug_nans(True), jax.debug_infs(True):
+        gd32, p32, rest32 = nnx.split(eval_model, _non_invariant_param, ...)
+        uncached_grad = jax.grad(
+            lambda p: jnp.sum(nnx.merge(gd32, p, rest32)(tokens)["logits"] ** 2)
+        )(p32)
+        cached_grad = jax.grad(
+            lambda p: jnp.sum(_transformer_cached_logits(nnx.merge(gd32, p, rest32), tokens) ** 2)
+        )(p32)
+
+    with jax.enable_x64(True), jax.numpy_dtype_promotion("standard"):
+        model64 = _make_transformer(positional_encoding=positional_encoding, sequence_length=8)
+        model64.eval()
+        _copy_state_as_float64(eval_model, model64)
+        gd64, p64, rest64 = nnx.split(model64, _non_invariant_param, ...)
+
+        def _grad_map64(params: nnx.State) -> nnx.State:
+            return jax.grad(lambda p: jnp.sum(nnx.merge(gd64, p, rest64)(tokens)["logits"] ** 2))(
+                params
+            )
+
+        ref_grad64 = _grad_map64(p64)
+        grad_cond = mixed_condition_number(_grad_map64, p64, batch_size=64)
+
+    assert_forward_error(
+        cached_grad,
+        ref_grad64,
+        condition=grad_cond,
+        what=f"transformer ({positional_encoding}) cached parameter gradients f32 vs f64",
+    )
+    assert_forward_error(
+        uncached_grad,
+        ref_grad64,
+        condition=grad_cond,
+        what=f"transformer ({positional_encoding}) uncached parameter gradients f32 vs f64",
+    )
 
 
 @pytest.mark.parametrize(
