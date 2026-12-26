@@ -1586,8 +1586,9 @@ class TestNumericalPrecisionAndEdgeContracts:
     def test_stochastic_transitions_raise_value_error_when_step_key_is_none(self) -> None:
         """Every stochastic stepper transition rejects StepInfo(key=None) with ValueError."""
         schedule = _linear_schedule(20)
-        x = jnp.ones((2, 4), dtype=jnp.float32)
-        pred = jnp.zeros_like(x)
+        x = jax.random.normal(jax.random.key(775), (2, 4), dtype=jnp.float32)
+        pred = jax.random.normal(jax.random.key(776), (2, 4), dtype=jnp.float32)
+        assert float(jnp.min(jnp.abs(pred))) > 0.0
 
         disc_info = StepInfo(step=jnp.int32(0), time=jnp.int32(5), next_time=jnp.int32(2), key=None)
         disc_next = StepInfo(
@@ -1600,7 +1601,8 @@ class TestNumericalPrecisionAndEdgeContracts:
             DDPMStep(noise_schedule=schedule).update(pred, disc_step, disc_next)
 
         # DDIM update requires key when eta > 0; when eta == 0, key=None equals the closed-form
-        # deterministic DDIM formula and matches the same step with a real key bitwise.
+        # deterministic DDIM formula built in float64 from the linear beta definition and
+        # matches the same step with a real key bitwise.
         with pytest.raises(ValueError, match="DDIMStep"):
             DDIMStep(noise_schedule=schedule, eta=0.5).update(pred, disc_step, disc_next)
         real_key = jax.random.key(777)
@@ -1612,17 +1614,24 @@ class TestNumericalPrecisionAndEdgeContracts:
         det_ddim = ddim_det.update(pred, disc_step, disc_next)
         det_ddim_keyed = ddim_det.update(pred, disc_step_keyed, disc_next)
         assert bool(jnp.array_equal(det_ddim.xt, det_ddim_keyed.xt))
-        pred_x0, pred_eps = schedule.convert_predictions(
-            pred, x, jnp.int32(5), prediction_type="epsilon"
-        )
-        alpha_prev = schedule.alphas_cumprod[2]
-        expected_ddim = (
-            jnp.sqrt(alpha_prev) * pred_x0 + jnp.sqrt(jnp.float32(1.0) - alpha_prev) * pred_eps
-        )
+
+        betas_64 = np.linspace(1e-4, 2e-2, 20, dtype=np.float64)
+        abar_64 = np.cumprod(1.0 - betas_64)
+        at, ap = float(abar_64[5]), float(abar_64[2])
+        with jax.enable_x64(True):
+
+            def _ddim_det_ref(x_in: jax.Array, e_in: jax.Array) -> jax.Array:
+                x0 = (x_in - math.sqrt(1.0 - at) * e_in) / math.sqrt(at)
+                return math.sqrt(ap) * x0 + math.sqrt(1.0 - ap) * e_in
+
+            args_64 = (x.astype(jnp.float64), pred.astype(jnp.float64))
+            expected_ddim = _ddim_det_ref(*args_64)
+            kappa = mixed_condition_number(_ddim_det_ref, *args_64)
+
         assert_forward_error(
             det_ddim.xt,
-            np.asarray(expected_ddim, dtype=np.float64),
-            condition=2.0,
+            expected_ddim,
+            condition=kappa,
             what="DDIMStep(eta=0.0, key=None) vs closed-form deterministic DDIM update",
         )
 
