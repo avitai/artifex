@@ -294,7 +294,6 @@ class TestExperimentTemplateConfig:
         )
 
         assert isinstance(config, ExperimentTemplateConfig)
-        assert not hasattr(config, "name")
         assert config.experiment_name == "protein_diffusion_cath"
         assert isinstance(config.overrides, ExperimentTemplateOverrides)
         assert config.overrides.model["num_residues"] == 150

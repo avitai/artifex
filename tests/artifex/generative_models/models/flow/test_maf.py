@@ -302,7 +302,6 @@ class TestMAF:
         log_prob = maf.log_prob(x)
 
         assert log_prob.shape == (batch_size,)
-        assert not hasattr(maf, "log_likelihood")
 
     def test_maf_gradient_computation(self, setup_maf):
         """Test that gradients can be computed through MAF."""

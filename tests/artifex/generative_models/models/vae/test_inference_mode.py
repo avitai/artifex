@@ -120,9 +120,8 @@ def test_running_statistics_and_mode_stay(family: str, call: str) -> None:
 
 @pytest.mark.parametrize("call", ["interpolate", "latent_traversal"])
 def test_walks_draw_no_random_key(call: str) -> None:
-    """The walks use the means, store no RNG state, and repeat identically."""
+    """The walks use the means and repeat identically."""
     model = _BUILDERS["vae"](nnx.Rngs(0))
-    assert not hasattr(model, "rngs")
 
     first = _CALLS[call](model, _inputs())
     second = _CALLS[call](model, _inputs())

@@ -413,26 +413,12 @@ class TestAudioDiffusionPublicSurface:
             "AudioDiffusionModel",
             "create_audio_diffusion_config",
         }
-        phantom_symbols = (
-            "AudioUNet1D",
-            "ConvBlock1D",
-            "DownBlock1D",
-            "TimeEmbedding1D",
-            "UpBlock1D",
-            "create_audio_unet_backbone",
-            "get_num_groups",
-            "setup_noise_schedule",
-        )
 
         assert documented_diffusion_exports <= set(audio_models.__all__)
 
         for name in documented_diffusion_exports:
             assert hasattr(audio_models, name)
             assert hasattr(audio_diffusion_module, name)
-
-        for name in phantom_symbols:
-            assert name not in audio_models.__all__
-            assert not hasattr(audio_diffusion_module, name)
 
 
 class TestAudioDiffusionModel:

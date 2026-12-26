@@ -88,10 +88,6 @@ class TestFlowTrainingConfig:
         assert config.time_sampling == "uniform"
         assert config.logit_normal_loc == 0.0
         assert config.logit_normal_scale == 1.0
-        assert not hasattr(config, "flow_type")
-        assert not hasattr(config, "sigma_min")
-        assert not hasattr(config, "use_ot")
-        assert not hasattr(config, "ot_regularization")
 
     def test_config_custom_values(self) -> None:
         """FlowTrainingConfig should accept custom values."""

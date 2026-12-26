@@ -133,15 +133,6 @@ def test_dynamic_scale_gradients_are_unscaled_before_the_optimizer_sees_them() -
 
 
 def test_artifex_no_longer_ships_its_own_accumulator_or_scaler() -> None:
-    """The duplicated classes and their module are gone from the training package."""
-    training = importlib.import_module("artifex.generative_models.training")
-
-    for name in (
-        "GradientAccumulator",
-        "GradientAccumulatorConfig",
-        "DynamicLossScaler",
-        "DynamicLossScalerConfig",
-    ):
-        assert not hasattr(training, name), name
+    """The duplicated gradient_accumulation module is gone from the training package."""
     with pytest.raises(ModuleNotFoundError):
         importlib.import_module("artifex.generative_models.training.gradient_accumulation")

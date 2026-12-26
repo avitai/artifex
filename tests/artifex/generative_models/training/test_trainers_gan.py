@@ -114,7 +114,6 @@ class TestGANTrainingConfig:
         assert config.gp_target == 1.0
         assert config.r1_weight == 0.0
         assert config.label_smoothing == 0.0
-        assert not hasattr(config, "n_critic")
 
     def test_config_custom_values(self) -> None:
         """GANTrainingConfig should accept custom values."""

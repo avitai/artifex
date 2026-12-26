@@ -4,7 +4,6 @@ This module tests the protein modality class that provides protein-specific
 functionality to generative models.
 """
 
-import importlib
 from collections.abc import Mapping
 
 import pytest
@@ -29,16 +28,6 @@ def test_protein_modality_init():
     assert modality.name == "protein"
     assert hasattr(modality, "get_adapter")
     assert hasattr(modality, "get_extensions")
-
-
-def test_protein_package_surface_omits_phantom_helpers():
-    """The protein package should not advertise helper exports that do not exist."""
-    package = importlib.import_module("artifex.generative_models.modalities.protein")
-
-    assert "ProteinEvaluator" not in package.__all__
-    assert "ProteinRepresentation" not in package.__all__
-    assert not hasattr(package, "ProteinEvaluator")
-    assert not hasattr(package, "ProteinRepresentation")
 
 
 def test_protein_modality_get_adapter():

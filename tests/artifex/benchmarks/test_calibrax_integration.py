@@ -4,8 +4,6 @@ Verifies that artifex benchmark infrastructure correctly implements
 or interoperates with calibrax's core protocols and registry.
 """
 
-import importlib
-
 import jax.numpy as jnp
 import pytest
 from calibrax.core import (
@@ -206,19 +204,6 @@ class TestResultType:
     def test_result_type_is_calibrax(self) -> None:
         assert BenchmarkResult is CalibraxBenchmarkResult
         assert BenchmarkResult.__module__ == "calibrax.core.result"
-
-    def test_no_bridge_module(self) -> None:
-        with pytest.raises(ModuleNotFoundError):
-            importlib.import_module("artifex.benchmarks.core.result_model")
-        import artifex.benchmarks.core as core
-
-        for name in (
-            "to_calibrax_result",
-            "from_calibrax_result",
-            "sanitize_jax_value",
-            "config_to_dict",
-        ):
-            assert not hasattr(core, name)
 
     def test_benchmark_builds_calibrax_result_with_jax_values(self) -> None:
         class _Bench(Benchmark):

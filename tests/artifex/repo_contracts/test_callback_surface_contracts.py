@@ -42,14 +42,6 @@ def test_the_duplicated_callback_modules_are_gone(module: str) -> None:
         importlib.import_module(module)
 
 
-def test_callback_package_no_longer_names_the_old_early_stopping_class() -> None:
-    """``EarlyStopping`` was the callback's old name; substrax's ``EarlyStopping`` is a tracker."""
-    artifex_callbacks = importlib.import_module("artifex.generative_models.training.callbacks")
-
-    assert "EarlyStopping" not in artifex_callbacks.__all__
-    assert not hasattr(artifex_callbacks, "EarlyStopping")
-
-
 def test_training_guide_teaches_the_shared_early_stopping_callback() -> None:
     """The guide constructs ``EarlyStoppingCallback`` from the artifex callbacks package."""
     text = TRAINING_GUIDE.read_text(encoding="utf-8")

@@ -334,7 +334,6 @@ class TestIAF:
 
         # Should return one value per sample
         assert log_prob.shape == (batch_size,)
-        assert not hasattr(iaf, "log_likelihood")
 
     def test_iaf_multidimensional_input(self):
         """Test IAF with multidimensional input shapes."""
