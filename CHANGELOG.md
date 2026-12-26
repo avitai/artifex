@@ -169,6 +169,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `artifex.generative_models.core.layers.flash_attention` and `tests/artifex/generative_models/core/layers/test_flash_attention.py`: documented per-path eager `jax.debug_nans(True)` behavior on masked non-finite biases in `flash_dot_product_attention`, `chunked_dot_product_attention`, and `_run_strict_narrow_attention_leaf`, pinned 15 explicit caller-parameterized CPU rows across `float32`, `bfloat16`, and `float16` under `standard` and `strict` promotion, and pinned the GPU cuDNN quiet path in `TestFusedBackendOnGpu`.
 - `tests/artifex/generative_models/core/layers/test_flash_attention.py`: added cross-path masked non-finite bias contract tests comparing masked `NaN` biases against random finite biases for outputs, Q/K/V gradients, live bias-gradient entries, and exact `0.0` masked bias gradients under `jax.jit`, `jax.grad`, `jax.vmap`, and `jit` `jax.debug_nans(True)` (extending #151).
 - `tests/artifex/generative_models/models/flow/test_coupling_gradients.py`: added `float64`
   first- and second-order `jax.test_util.check_grads` (`modes=("fwd", "rev")`) and transform
