@@ -214,5 +214,5 @@ def test_geometric_benchmark_demo_runs_with_current_trainer_api(tmp_path: Path) 
         np.testing.assert_array_equal(np.asarray(actual_leaf), expected_leaf)
 
     # Empty validation split returns no synthetic 0.0 val_loss.
-    demo_trainer.dataset_info["val_size"] = 0
+    demo_trainer.dataset.data["val"]["point_clouds"] = val_clouds[:0]
     assert demo_trainer._validate_epoch(trainer) == {}
