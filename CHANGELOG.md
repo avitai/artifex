@@ -13,8 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `artifex.generative_models.core.layers.{positional,transformers}`, and
   `artifex.generative_models.core.sampling.tokens`: implemented incremental cached autoregressive
   decoding in `TransformerAutoregressiveModel.generate_with_cache` (backed by
-  `flax.nnx.MultiHeadAttention(..., decode=True)` + `init_cache`, position-offset sinusoidal and
-  learned positional encodings, and `input_positions`-aware RoPE attention) and
+  `flax.nnx.MultiHeadAttention(..., decode=True)` + `init_cache`, bounds-checked position-offset
+  sinusoidal and learned positional encodings, and `input_positions`-aware RoPE attention via
+  `precompute_rope_freqs(..., positions=...)`) and
   `WaveNet.generate_fast` (queue-based circular buffers per dilated causal convolution, Paine et
   al. 2016, arXiv:1611.09482), sharing `decode_tokens_cached` over `jax.lax.scan` inside
   `run_in_inference_mode` (#202).

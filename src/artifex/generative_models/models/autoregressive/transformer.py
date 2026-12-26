@@ -369,10 +369,18 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
 
         Returns:
             Generated sequences of shape ``[n_samples, max_length]``.
+
+        Raises:
+            ValueError: If ``max_length`` exceeds the positional encoding table length.
         """
         del kwargs
         key = self._get_rng_key(rngs, self.rng_collection)
         sequences, prompt_len = self._prepare_sequences(n_samples, prompt, max_length)
+        if self.pos_encoding is not None and sequences.shape[1] > self.pos_encoding.max_len:
+            raise ValueError(
+                f"Sequence length {sequences.shape[1]} exceeds maximum length "
+                f"{self.pos_encoding.max_len}"
+            )
         return run_in_inference_mode(
             _decode_with_cache,
             self,

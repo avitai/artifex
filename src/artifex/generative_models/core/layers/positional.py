@@ -19,6 +19,29 @@ from artifex.generative_models.core.layers.flash_attention import flash_dot_prod
 ROTARY_BASE = 10000
 
 
+def _slice_positional_table(
+    table: jax.Array,
+    seq_len: int,
+    max_len: int,
+    position_offset: jax.Array | int | None,
+) -> jax.Array:
+    """Return ``table[offset : offset + seq_len]``, rejecting out-of-bounds concrete offsets."""
+    if seq_len > max_len:
+        raise ValueError(f"Sequence length {seq_len} exceeds maximum length {max_len}")
+    if position_offset is None:
+        return table[:seq_len, :]
+    try:
+        offset = int(position_offset)
+    except jax.errors.ConcretizationTypeError:
+        offset = None
+    if offset is not None:
+        if offset < 0:
+            raise ValueError(f"position_offset must be non-negative, got {offset}")
+        if offset + seq_len > max_len:
+            raise ValueError(f"Sequence length {offset + seq_len} exceeds maximum length {max_len}")
+    return jax.lax.dynamic_slice_in_dim(table, position_offset, seq_len, axis=0)
+
+
 class PositionalEncoding(nnx.Module):
     """Base class for positional encodings.
 
@@ -151,16 +174,12 @@ class SinusoidalPositionalEncoding(PositionalEncoding):
 
         Returns:
             Output tensor with positional encoding added.
+
+        Raises:
+            RuntimeError: If dropout is enabled without an initialized dropout layer.
         """
         seq_len = x.shape[1]
-
-        if seq_len > self.max_len:
-            raise ValueError(f"Sequence length {seq_len} exceeds maximum length {self.max_len}")
-
-        if position_offset is None:
-            pe_slice = self.pe[:seq_len, :]
-        else:
-            pe_slice = jax.lax.dynamic_slice_in_dim(self.pe[...], position_offset, seq_len, axis=0)
+        pe_slice = _slice_positional_table(self.pe[...], seq_len, self.max_len, position_offset)
         x = x + pe_slice.astype(x.dtype)
 
         # The dropout layer follows the mode .train() and .eval() set.
@@ -231,16 +250,12 @@ class LearnedPositionalEncoding(PositionalEncoding):
 
         Returns:
             Output tensor with positional encoding added.
+
+        Raises:
+            RuntimeError: If dropout is enabled without an initialized dropout layer.
         """
         seq_len = x.shape[1]
-
-        if seq_len > self.max_len:
-            raise ValueError(f"Sequence length {seq_len} exceeds maximum length {self.max_len}")
-
-        if position_offset is None:
-            pe_slice = self.pe[:seq_len, :]
-        else:
-            pe_slice = jax.lax.dynamic_slice_in_dim(self.pe[...], position_offset, seq_len, axis=0)
+        pe_slice = _slice_positional_table(self.pe[...], seq_len, self.max_len, position_offset)
         x = x + pe_slice.astype(x.dtype)
 
         # The dropout layer follows the mode .train() and .eval() set.
@@ -254,31 +269,46 @@ class LearnedPositionalEncoding(PositionalEncoding):
 
 def precompute_rope_freqs(
     dim: int,
-    max_seq_len: int,
+    max_seq_len: int | None = None,
     base: float = ROTARY_BASE,
     dtype: DTypeLike = jnp.float32,
+    *,
+    positions: jax.Array | None = None,
 ) -> tuple[jax.Array, jax.Array]:
     """Compute the rotation angle of each position and feature pair.
 
     Args:
         dim: Dimension of the features, an even number.
-        max_seq_len: Number of positions.
+        max_seq_len: Number of contiguous positions ``0 .. max_seq_len - 1``. Mutually
+            exclusive with ``positions``.
         base: Base for the exponential frequency scaling.
         dtype: Data type of the angles.
+        positions: Explicit position indices of arbitrary leading shape ``[...]``.
 
     Returns:
-        Sine and cosine of the angles, each [max_seq_len, dim // 2].
+        Sine and cosine of the angles, shape ``[max_seq_len, dim // 2]`` when
+        ``max_seq_len`` is given or ``[*positions.shape, dim // 2]`` when ``positions``
+        is given.
 
     Raises:
-        ValueError: If ``dim`` is odd.
+        ValueError: If ``dim`` is odd, or if neither or both of ``max_seq_len`` and
+            ``positions`` are provided.
     """
     if dim % 2 != 0:
         raise ValueError(f"dim must be even for RoPE, got {dim}")
+    if positions is None:
+        if max_seq_len is None:
+            raise ValueError("Provide exactly one of max_seq_len or positions")
+        pos = jnp.arange(max_seq_len, dtype=dtype)
+    else:
+        if max_seq_len is not None:
+            raise ValueError("Provide exactly one of max_seq_len or positions")
+        pos = jnp.asarray(positions, dtype=dtype)
     one = jnp.asarray(1.0, dtype=dtype)
     base_arr = jnp.asarray(base, dtype=dtype)
     dim_arr = jnp.asarray(dim, dtype=dtype)
     inverse_frequencies = one / (base_arr ** (jnp.arange(0, dim, 2, dtype=dtype) / dim_arr))
-    angles = jnp.outer(jnp.arange(max_seq_len, dtype=dtype), inverse_frequencies)
+    angles = pos[..., None] * inverse_frequencies
     return jnp.sin(angles), jnp.cos(angles)
 
 
@@ -287,14 +317,14 @@ def apply_rope(x: jax.Array, freqs_sin: jax.Array, freqs_cos: jax.Array) -> jax.
 
     Args:
         x: Features [..., seq_len, dim].
-        freqs_sin: Sine of the angles, [at least seq_len, dim // 2].
-        freqs_cos: Cosine of the angles, [at least seq_len, dim // 2].
+        freqs_sin: Sine of the angles, [..., at least seq_len, dim // 2].
+        freqs_cos: Cosine of the angles, [..., at least seq_len, dim // 2].
 
     Returns:
         The rotated features, with the shape of ``x``.
     """
     seq_len = x.shape[-2]
-    sin, cos = freqs_sin[:seq_len], freqs_cos[:seq_len]
+    sin, cos = freqs_sin[..., :seq_len, :], freqs_cos[..., :seq_len, :]
     first, second = jnp.split(x, 2, axis=-1)
     return jnp.concatenate([first * cos - second * sin, first * sin + second * cos], axis=-1)
 
@@ -312,6 +342,11 @@ def rotary_dot_product_attention(
     Each query and key is rotated by an angle proportional to its position (Su et al. 2021,
     "RoFormer", https://arxiv.org/abs/2104.09864). It is an ``attention_fn`` for
     ``nnx.MultiHeadAttention`` over both whole sequences and single-token cached decoding.
+
+    Because ``flax.nnx.MultiHeadAttention`` exposes no hook prior to its KV cache write
+    (unlike implementations that rotate keys before caching them), cached decoding stores
+    unrotated keys and re-rotates the full cache every step at ``O(max_length * head_dim)``
+    work per layer per step, the same asymptotic order as ``Q K^T``.
 
     Args:
         query: Queries [batch..., length, heads, depth], with an even depth.
@@ -339,19 +374,12 @@ def rotary_dot_product_attention(
 
 
 def _rotate_heads(x: jax.Array, positions: jax.Array | None = None) -> jax.Array:
-    """Rotate the features [batch..., length, heads, depth] by position, alike for all heads."""
+    """Rotate features ``[batch..., length, heads, depth]`` by position, alike for all heads."""
     length, _, depth = x.shape[-3:]
     if positions is None:
         angles = precompute_rope_freqs(depth, length, dtype=x.dtype)
-        return jnp.swapaxes(apply_rope(jnp.swapaxes(x, -3, -2), *angles), -3, -2)
-    if depth % 2 != 0:
-        raise ValueError(f"dim must be even for RoPE, got {depth}")
-    one = jnp.asarray(1.0, dtype=x.dtype)
-    base_arr = jnp.asarray(ROTARY_BASE, dtype=x.dtype)
-    depth_arr = jnp.asarray(depth, dtype=x.dtype)
-    inv_freq = one / (base_arr ** (jnp.arange(0, depth, 2, dtype=x.dtype) / depth_arr))
-    theta = positions.astype(x.dtype)[..., None] * inv_freq
-    sin = jnp.expand_dims(jnp.sin(theta), axis=-2)
-    cos = jnp.expand_dims(jnp.cos(theta), axis=-2)
-    first, second = jnp.split(x, 2, axis=-1)
-    return jnp.concatenate([first * cos - second * sin, first * sin + second * cos], axis=-1)
+    else:
+        angles = precompute_rope_freqs(
+            depth, dtype=x.dtype, positions=jnp.expand_dims(positions, axis=-2)
+        )
+    return jnp.swapaxes(apply_rope(jnp.swapaxes(x, -3, -2), *angles), -3, -2)

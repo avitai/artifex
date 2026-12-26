@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from flax import nnx
 from substrax.testing.accuracy import (
     assert_forward_error,
     mixed_condition_number,
+    THRESHOLD,
     unit_roundoff,
 )
 from substrax.testing.compiles import expect_compiles
@@ -85,8 +87,8 @@ def _make_wavenet(
 
 
 def _copy_state_as_float64(src: nnx.Module, dst: nnx.Module) -> None:
-    """Copy every leaf of ``src`` into ``dst``, casting floating-point leaves to float64."""
-    state = nnx.state(src)
+    """Copy non-cache leaves of ``src`` into ``dst``, casting floating-point leaves to float64."""
+    state = nnx.state(src, nnx.Not(nnx.Cache))
     nnx.update(
         dst,
         jax.tree.map(
@@ -129,12 +131,14 @@ def _wavenet_logits_from_embeddings(model: WaveNet, embeddings: jax.Array) -> ja
 def _transformer_cached_logits(
     model: TransformerAutoregressiveModel, tokens: jax.Array
 ) -> jax.Array:
-    """Collect per-step logits using ``init_cache`` and ``decode_step`` over ``tokens``."""
+    """Collect per-step logits using ``init_cache`` and ``decode_step`` without mutating ``model``."""
     batch, seq_len = tokens.shape
-    embed_dtype = model.token_embedding.embedding[...].dtype
-    model.init_cache((batch, seq_len, model.embed_dim), dtype=embed_dtype)
+    graphdef, state = nnx.split(model)
+    work = nnx.merge(graphdef, state)
+    embed_dtype = work.token_embedding.embedding[...].dtype
+    work.init_cache((batch, seq_len, work.embed_dim), dtype=embed_dtype)
     per_step = [
-        model.decode_step(tokens[:, pos : pos + 1], jnp.asarray(pos, dtype=jnp.int32))
+        work.decode_step(tokens[:, pos : pos + 1], jnp.asarray(pos, dtype=jnp.int32))
         for pos in range(seq_len)
     ]
     return jnp.stack(per_step, axis=1)
@@ -152,34 +156,130 @@ def _wavenet_cached_logits(model: WaveNet, tokens: jax.Array) -> jax.Array:
     return jnp.stack(per_step, axis=1)
 
 
-def _top2_margin(logits: jax.Array) -> jax.Array:
-    """Return top1 - top2 logit margin along the vocabulary axis."""
-    top2 = jax.lax.top_k(logits, 2)[0]
-    return top2[..., 0] - top2[..., 1]
+def _transformer_ref64_and_cond(
+    model: TransformerAutoregressiveModel, tokens: jax.Array
+) -> tuple[np.ndarray, float]:
+    """Compute float64 uncached transformer logits and Gohberg-Koltracht condition number."""
+    with jax.enable_x64(True), jax.numpy_dtype_promotion("standard"):
+        model64 = TransformerAutoregressiveModel(model.config, rngs=nnx.Rngs(0))
+        model64.eval()
+        _copy_state_as_float64(model, model64)
+        emb64 = model64.token_embedding(tokens)
+        ref64 = _transformer_logits_from_embeddings(model64, emb64)
+        cond = float(
+            mixed_condition_number(
+                lambda emb: _transformer_logits_from_embeddings(model64, emb), emb64
+            )
+        )
+        return np.asarray(ref64, dtype=np.float64), cond
+
+
+def _wavenet_ref64_and_cond(model: WaveNet, tokens: jax.Array) -> tuple[np.ndarray, float]:
+    """Compute float64 uncached WaveNet logits and Gohberg-Koltracht condition number."""
+    with jax.enable_x64(True), jax.numpy_dtype_promotion("standard"):
+        model64 = WaveNet(model.config, rngs=nnx.Rngs(0))
+        model64.eval()
+        _copy_state_as_float64(model, model64)
+        emb64 = model64.input_embedding(tokens)
+        ref64 = _wavenet_logits_from_embeddings(model64, emb64)
+        cond = float(
+            mixed_condition_number(lambda emb: _wavenet_logits_from_embeddings(model64, emb), emb64)
+        )
+        return np.asarray(ref64, dtype=np.float64), cond
+
+
+def _top2_margin(scores: np.ndarray) -> np.ndarray:
+    """Return top1 - top2 margin along the vocabulary axis in float64."""
+    part = np.partition(scores, -2, axis=-1)
+    return part[..., -1] - part[..., -2]
+
+
+def _forward_error_bound(
+    ref64_logits: np.ndarray, condition: float, dtype: jnp.dtype = jnp.float32
+) -> float:
+    """Return ``e = THRESHOLD * condition * u * ||ref||_inf`` proved by ``assert_forward_error``."""
+    return float(THRESHOLD * condition * unit_roundoff(dtype) * float(np.max(np.abs(ref64_logits))))
 
 
 def _guarded_greedy_agreement(
-    cached_tokens: jax.Array,
-    uncached_tokens: jax.Array,
-    reference_logits: jax.Array,
+    actual_tokens: jax.Array,
+    reference_tokens: jax.Array,
+    ref64_logits: np.ndarray,
     *,
     start: int,
     condition: float,
+    dtype: jnp.dtype = jnp.float32,
 ) -> tuple[int, int]:
-    """Assert bitwise token equality at every step whose top-2 margin exceeds the derived bound."""
-    u = unit_roundoff(reference_logits.dtype)
-    row_scale = jnp.max(jnp.abs(reference_logits[:, start - 1 : -1, :]), axis=-1)
-    bound = 30.0 * condition * u * jnp.maximum(row_scale, jnp.asarray(1.0, dtype=row_scale.dtype))
-    margins = _top2_margin(reference_logits[:, start - 1 : -1, :])
-    guarded = margins > bound
-    checked = int(jnp.sum(guarded))
-    excluded = int(jnp.sum(~guarded))
-    assert checked > 0, "Expected at least one greedy step with top-2 margin above roundoff bound."
-    assert jnp.array_equal(
-        jnp.where(guarded, cached_tokens[:, start:], 0),
-        jnp.where(guarded, uncached_tokens[:, start:], 0),
-    )
+    """Assert exact prefix token agreement where the reference top-2 margin exceeds ``2e``."""
+    bound = 2.0 * _forward_error_bound(ref64_logits, condition, dtype)
+    margins = _top2_margin(ref64_logits[:, start - 1 : -1, :])
+    prefix_safe = np.cumprod((margins > bound).astype(np.int32), axis=1).astype(np.bool_)
+    checked = int(np.sum(prefix_safe))
+    excluded = int(np.sum(~prefix_safe))
+    assert checked > 0, "Expected at least one prefix greedy step with top-2 margin above 2e."
+    actual_np = np.asarray(actual_tokens[:, start:])
+    ref_np = np.asarray(reference_tokens[:, start:])
+    assert np.array_equal(np.where(prefix_safe, actual_np, 0), np.where(prefix_safe, ref_np, 0))
     return checked, excluded
+
+
+def _guarded_stochastic_agreement(
+    actual_tokens: jax.Array,
+    reference_tokens: jax.Array,
+    ref64_logits: np.ndarray,
+    key: jax.Array,
+    *,
+    start: int,
+    temperature: float,
+    condition: float,
+    dtype: jnp.dtype = jnp.float32,
+) -> tuple[int, int]:
+    """Assert exact prefix agreement for Gumbel-max draws where perturbed margin exceeds ``2e / T``."""
+    batch, length, vocab = ref64_logits.shape
+    bound = 2.0 * _forward_error_bound(ref64_logits, condition, dtype) / temperature
+    perturbed_steps = []
+    for pos in range(start, length):
+        gumbel = np.asarray(
+            jax.random.gumbel(
+                jax.random.fold_in(key, jnp.asarray(pos, dtype=jnp.int32)),
+                (batch, vocab),
+                dtype=dtype,
+            ),
+            dtype=np.float64,
+        )
+        perturbed_steps.append(ref64_logits[:, pos - 1, :] / temperature + gumbel)
+    perturbed = np.stack(perturbed_steps, axis=1)
+    margins = _top2_margin(perturbed)
+    prefix_safe = np.cumprod((margins > bound).astype(np.int32), axis=1).astype(np.bool_)
+    checked = int(np.sum(prefix_safe))
+    excluded = int(np.sum(~prefix_safe))
+    assert checked > 0, "Expected at least one stochastic prefix step clearing 2e / T."
+    actual_np = np.asarray(actual_tokens[:, start:])
+    ref_np = np.asarray(reference_tokens[:, start:])
+    assert np.array_equal(np.where(prefix_safe, actual_np, 0), np.where(prefix_safe, ref_np, 0))
+    return checked, excluded
+
+
+@pytest.mark.parametrize("positional_encoding", ["sinusoidal", "learned"])
+def test_transformer_generate_with_cache_raises_past_positional_table(
+    positional_encoding: str,
+) -> None:
+    """generate_with_cache raises the same ValueError as generate when max_length exceeds max_len."""
+    model = _make_transformer(positional_encoding=positional_encoding, sequence_length=4)
+    model.eval()
+
+    with pytest.raises(ValueError, match="Sequence length 6 exceeds maximum length 4"):
+        model.generate(n_samples=1, max_length=6, rngs=nnx.Rngs(sample=0))
+
+    with pytest.raises(ValueError, match="Sequence length 6 exceeds maximum length 4"):
+        model.generate_with_cache(n_samples=1, max_length=6, rngs=nnx.Rngs(sample=0))
+
+    @nnx.jit
+    def _jitted_overflow(m: TransformerAutoregressiveModel) -> jax.Array:
+        return m.generate_with_cache(n_samples=1, max_length=6, rngs=nnx.Rngs(sample=0))
+
+    with pytest.raises(ValueError, match="Sequence length 6 exceeds maximum length 4"):
+        _jitted_overflow(model)
 
 
 @pytest.mark.parametrize("positional_encoding", ["sinusoidal", "learned", "rotary"])
@@ -226,7 +326,7 @@ def test_transformer_cached_logits_and_greedy_decoding_match_uncached(
             what=f"transformer ({positional_encoding}) uncached logits f32 vs f64",
         )
 
-        # Greedy decoding parity (prompt=None and explicit prompt), guarded by derived bound.
+        # Greedy decoding parity (prompt=None and explicit prompt), guarded by 2e prefix rule.
         prompt = jnp.array([3, 1, 4], dtype=jnp.int32)
         for gen_kwargs, start in [
             ({"n_samples": 2, "max_length": 8, "top_k": 1}, 1),
@@ -236,14 +336,26 @@ def test_transformer_cached_logits_and_greedy_decoding_match_uncached(
             cached_seq = model.generate_with_cache(**gen_kwargs, rngs=nnx.Rngs(sample=11))
             assert cached_seq.shape == uncached_seq.shape
             assert jnp.array_equal(cached_seq[:, :start], uncached_seq[:, :start])
-            ref_logits = model(uncached_seq)["logits"]
+            seq_ref64, seq_cond = _transformer_ref64_and_cond(model, uncached_seq)
+            assert_forward_error(
+                _transformer_cached_logits(model, uncached_seq),
+                seq_ref64,
+                condition=seq_cond,
+                what=f"transformer ({positional_encoding}) greedy trajectory cached logits",
+            )
+            assert_forward_error(
+                model(uncached_seq)["logits"],
+                seq_ref64,
+                condition=seq_cond,
+                what=f"transformer ({positional_encoding}) greedy trajectory uncached logits",
+            )
             _guarded_greedy_agreement(
-                cached_seq, uncached_seq, ref_logits, start=start, condition=cond
+                cached_seq, uncached_seq, seq_ref64, start=start, condition=seq_cond
             )
 
 
 def test_transformer_generate_with_cache_sampling_options_and_transforms() -> None:
-    """generate_with_cache supports temperature/top_k/top_p, nnx.jit, vmap, strict, and 0 recompile."""
+    """generate_with_cache supports temperature/top_k/top_p, nnx.jit, vmap, grad, and 0 recompile."""
     model = _make_transformer(positional_encoding="rotary", sequence_length=10, dropout_rate=0.5)
     model.train()
     prompt = jnp.array([[2, 5]], dtype=jnp.int32)
@@ -265,53 +377,113 @@ def test_transformer_generate_with_cache_sampling_options_and_transforms() -> No
         assert model.dropout.deterministic is False
         assert nnx.graphdef(model) == graphdef_before
 
-        # 2. nnx.jit matches eager cached generation bitwise.
+        # 2. nnx.jit cached logits match float64 and greedy tokens agree within the 2e guard.
         @nnx.jit
         def _jitted_gen(m: TransformerAutoregressiveModel, key: jax.Array) -> jax.Array:
             return m.generate_with_cache(
                 n_samples=2, prompt=prompt, max_length=8, top_k=1, rngs=nnx.Rngs(sample=key)
             )
 
+        @nnx.jit
+        def _jitted_logits(m: TransformerAutoregressiveModel, toks: jax.Array) -> jax.Array:
+            return _transformer_cached_logits(m, toks)
+
         key = jax.random.key(5)
         eager = model.generate_with_cache(
             n_samples=2, prompt=prompt, max_length=8, top_k=1, rngs=nnx.Rngs(sample=key)
         )
-        assert jnp.array_equal(_jitted_gen(model, key), eager)
+        jitted = _jitted_gen(model, key)
+        eval_view = _make_transformer(positional_encoding="rotary", sequence_length=10)
+        eval_view.eval()
+        nnx.update(eval_view, nnx.state(model, nnx.Param))
+        jit_ref64, jit_cond = _transformer_ref64_and_cond(eval_view, eager)
+        assert_forward_error(
+            _jitted_logits(eval_view, eager),
+            jit_ref64,
+            condition=jit_cond,
+            what="transformer nnx.jit cached logits vs f64",
+        )
+        _guarded_greedy_agreement(jitted, eager, jit_ref64, start=2, condition=jit_cond)
 
-        # 3. Second call on twin model compiles nothing.
+        # 3. Second call on twin model compiles nothing (identical compiled program -> bitwise).
         twin = _make_transformer(positional_encoding="rotary", sequence_length=10, dropout_rate=0.5)
         first = model.generate_with_cache(n_samples=2, max_length=8, rngs=nnx.Rngs(sample=9))
         with expect_compiles(0):
             second = twin.generate_with_cache(n_samples=2, max_length=8, rngs=nnx.Rngs(sample=9))
         assert jnp.array_equal(first, second)
 
-        # 4. jax.vmap over distinct keys matches sequential calls.
+        # 4. jax.vmap over distinct keys matches sequential calls within the derived 2e/T guard.
+        temperature = 0.5
         keys = jax.random.split(jax.random.key(13), 3)
         vmapped = jax.vmap(
-            lambda k: model.generate_with_cache(n_samples=1, max_length=6, rngs=nnx.Rngs(sample=k))
+            lambda k: model.generate_with_cache(
+                n_samples=1, max_length=6, temperature=temperature, rngs=nnx.Rngs(sample=k)
+            )
         )(keys)
         expected_vmap = jnp.stack(
             [
-                model.generate_with_cache(n_samples=1, max_length=6, rngs=nnx.Rngs(sample=k))
+                model.generate_with_cache(
+                    n_samples=1, max_length=6, temperature=temperature, rngs=nnx.Rngs(sample=k)
+                )
                 for k in keys
             ],
             axis=0,
         )
-        assert jnp.array_equal(vmapped, expected_vmap)
+        vmapped_logits = jax.vmap(lambda t: _transformer_cached_logits(eval_view, t))(expected_vmap)
+        for idx, k in enumerate(keys):
+            v_ref64, v_cond = _transformer_ref64_and_cond(eval_view, expected_vmap[idx])
+            assert_forward_error(
+                vmapped_logits[idx],
+                v_ref64,
+                condition=v_cond,
+                what=f"transformer vmap[{idx}] cached logits vs f64",
+            )
+            _guarded_stochastic_agreement(
+                vmapped[idx],
+                expected_vmap[idx],
+                v_ref64,
+                k,
+                start=1,
+                temperature=temperature,
+                condition=v_cond,
+            )
 
-        # 5. Parameter gradients through cached step logits match uncached gradients.
-        eval_model = _make_transformer(positional_encoding="sinusoidal", sequence_length=8)
+        # 5. Parameter gradients through cached step logits match float64 uncached gradients.
+        # Use rotary attention so RoPE breaks softmax shift-invariance on attention.key.bias
+        # (non-rotary key.bias has an identically zero gradient, whose float64 value is ~1e-15).
+        eval_model = _make_transformer(positional_encoding="rotary", sequence_length=8)
         eval_model.eval()
         tokens = jax.random.randint(jax.random.key(19), (2, 6), 0, eval_model.vocab_size)
         uncached_grad = nnx.grad(lambda m: jnp.sum(m(tokens)["logits"] ** 2))(eval_model)
         cached_grad = nnx.grad(lambda m: jnp.sum(_transformer_cached_logits(m, tokens) ** 2))(
             eval_model
         )
-        for u_leaf, c_leaf in zip(
-            jax.tree.leaves(uncached_grad), jax.tree.leaves(cached_grad), strict=True
-        ):
-            assert bool(jnp.all(jnp.isfinite(c_leaf)))
-            assert u_leaf.shape == c_leaf.shape
+        with jax.enable_x64(True), jax.numpy_dtype_promotion("standard"):
+            model64 = _make_transformer(positional_encoding="rotary", sequence_length=8)
+            model64.eval()
+            _copy_state_as_float64(eval_model, model64)
+            graphdef64, params64, rest64 = nnx.split(model64, nnx.Param, ...)
+
+            def _grad_map64(params: nnx.State) -> nnx.State:
+                return jax.grad(
+                    lambda p: jnp.sum(nnx.merge(graphdef64, p, rest64)(tokens)["logits"] ** 2)
+                )(params)
+
+            ref_grad64 = _grad_map64(params64)
+            grad_cond = mixed_condition_number(_grad_map64, params64, batch_size=64)
+
+        assert_forward_error(
+            cached_grad,
+            ref_grad64,
+            condition=grad_cond,
+            what="transformer cached parameter gradients f32 vs f64",
+        )
+        assert_forward_error(
+            uncached_grad,
+            ref_grad64,
+            condition=grad_cond,
+            what="transformer uncached parameter gradients f32 vs f64",
+        )
 
     # 6. Explicit rngs required (None refused).
     with pytest.raises(TypeError, match="rngs"):
@@ -378,12 +550,24 @@ def test_wavenet_cached_logits_and_generate_fast_match_uncached(
         )
         assert fast_seq.shape == (2, 14)
         assert jnp.array_equal(fast_seq[:, :1], uncached_seq[:, :1])
-        ref_logits = model(uncached_seq)["logits"]
-        _guarded_greedy_agreement(fast_seq, uncached_seq, ref_logits, start=1, condition=cond)
+        seq_ref64, seq_cond = _wavenet_ref64_and_cond(model, uncached_seq)
+        assert_forward_error(
+            _wavenet_cached_logits(model, uncached_seq),
+            seq_ref64,
+            condition=seq_cond,
+            what=f"wavenet (gated={use_gated_activation}, k={kernel_size}) greedy cached logits",
+        )
+        assert_forward_error(
+            model(uncached_seq)["logits"],
+            seq_ref64,
+            condition=seq_cond,
+            what=f"wavenet (gated={use_gated_activation}, k={kernel_size}) greedy uncached logits",
+        )
+        _guarded_greedy_agreement(fast_seq, uncached_seq, seq_ref64, start=1, condition=seq_cond)
 
 
 def test_wavenet_generate_fast_transforms_and_compile_reuse() -> None:
-    """WaveNet.generate_fast supports nnx.jit, vmap, grad on cached logits, strict, and 0 recompile."""
+    """WaveNet.generate_fast supports nnx.jit, vmap, grad vs float64, strict, and 0 recompile."""
     model = _make_wavenet(dropout_rate=0.5, sequence_length=12)
     model.train()
 
@@ -400,9 +584,24 @@ def test_wavenet_generate_fast_transforms_and_compile_reuse() -> None:
         def _jitted_fast(m: WaveNet, key: jax.Array) -> jax.Array:
             return m.generate_fast(n_samples=2, max_length=10, top_k=1, rngs=nnx.Rngs(sample=key))
 
+        @nnx.jit
+        def _jitted_wavenet_logits(m: WaveNet, toks: jax.Array) -> jax.Array:
+            return _wavenet_cached_logits(m, toks)
+
         key = jax.random.key(43)
         plain = model.generate_fast(n_samples=2, max_length=10, top_k=1, rngs=nnx.Rngs(sample=key))
-        assert jnp.array_equal(_jitted_fast(model, key), plain)
+        jitted = _jitted_fast(model, key)
+        eval_view = _make_wavenet(sequence_length=12)
+        eval_view.eval()
+        nnx.update(eval_view, nnx.state(model, nnx.Param))
+        jit_ref64, jit_cond = _wavenet_ref64_and_cond(eval_view, plain)
+        assert_forward_error(
+            _jitted_wavenet_logits(eval_view, plain),
+            jit_ref64,
+            condition=jit_cond,
+            what="wavenet nnx.jit cached logits vs f64",
+        )
+        _guarded_greedy_agreement(jitted, plain, jit_ref64, start=1, condition=jit_cond)
 
         twin = _make_wavenet(dropout_rate=0.5, sequence_length=12)
         first = model.generate_fast(n_samples=2, max_length=10, rngs=nnx.Rngs(sample=47))
@@ -410,17 +609,42 @@ def test_wavenet_generate_fast_transforms_and_compile_reuse() -> None:
             second = twin.generate_fast(n_samples=2, max_length=10, rngs=nnx.Rngs(sample=47))
         assert jnp.array_equal(first, second)
 
+        temperature = 0.5
         keys = jax.random.split(jax.random.key(53), 3)
         vmapped = jax.vmap(
-            lambda k: model.generate_fast(n_samples=1, max_length=8, rngs=nnx.Rngs(sample=k))
+            lambda k: model.generate_fast(
+                n_samples=1, max_length=8, temperature=temperature, rngs=nnx.Rngs(sample=k)
+            )
         )(keys)
         expected_vmap = jnp.stack(
-            [model.generate_fast(n_samples=1, max_length=8, rngs=nnx.Rngs(sample=k)) for k in keys],
+            [
+                model.generate_fast(
+                    n_samples=1, max_length=8, temperature=temperature, rngs=nnx.Rngs(sample=k)
+                )
+                for k in keys
+            ],
             axis=0,
         )
-        assert jnp.array_equal(vmapped, expected_vmap)
+        vmapped_logits = jax.vmap(lambda t: _wavenet_cached_logits(eval_view, t))(expected_vmap)
+        for idx, k in enumerate(keys):
+            v_ref64, v_cond = _wavenet_ref64_and_cond(eval_view, expected_vmap[idx])
+            assert_forward_error(
+                vmapped_logits[idx],
+                v_ref64,
+                condition=v_cond,
+                what=f"wavenet vmap[{idx}] cached logits vs f64",
+            )
+            _guarded_stochastic_agreement(
+                vmapped[idx],
+                expected_vmap[idx],
+                v_ref64,
+                k,
+                start=1,
+                temperature=temperature,
+                condition=v_cond,
+            )
 
-        # Prompt continuation in generate_fast matches sample_with_conditioning / generate.
+        # Prompt continuation in generate_fast matches generate on guarded prefix steps.
         eval_model = _make_wavenet(sequence_length=12)
         eval_model.eval()
         prompt = jnp.array([3, 1, 4], dtype=jnp.int32)
@@ -429,65 +653,77 @@ def test_wavenet_generate_fast_transforms_and_compile_reuse() -> None:
         )
         assert jnp.array_equal(fast_cond[:, :3], jnp.tile(prompt, (2, 1)))
 
-        # Gradients through cached step logits are finite and match shape.
+        # Gradients through cached step logits match float64 uncached gradients.
         tokens = jax.random.randint(jax.random.key(61), (2, 8), 0, eval_model.vocab_size)
         uncached_grad = nnx.grad(lambda m: jnp.sum(m(tokens)["logits"] ** 2))(eval_model)
         cached_grad = nnx.grad(lambda m: jnp.sum(_wavenet_cached_logits(m, tokens) ** 2))(
             eval_model
         )
-        for u_leaf, c_leaf in zip(
-            jax.tree.leaves(uncached_grad), jax.tree.leaves(cached_grad), strict=True
-        ):
-            assert bool(jnp.all(jnp.isfinite(c_leaf)))
-            assert u_leaf.shape == c_leaf.shape
+        with jax.enable_x64(True), jax.numpy_dtype_promotion("standard"):
+            model64 = _make_wavenet(sequence_length=12)
+            model64.eval()
+            _copy_state_as_float64(eval_model, model64)
+            graphdef64, params64, rest64 = nnx.split(model64, nnx.Param, ...)
+
+            def _wavenet_grad_map64(params: nnx.State) -> nnx.State:
+                return jax.grad(
+                    lambda p: jnp.sum(nnx.merge(graphdef64, p, rest64)(tokens)["logits"] ** 2)
+                )(params)
+
+            ref_grad64 = _wavenet_grad_map64(params64)
+            grad_cond = mixed_condition_number(_wavenet_grad_map64, params64, batch_size=64)
+
+        assert_forward_error(
+            cached_grad,
+            ref_grad64,
+            condition=grad_cond,
+            what="wavenet cached parameter gradients f32 vs f64",
+        )
+        assert_forward_error(
+            uncached_grad,
+            ref_grad64,
+            condition=grad_cond,
+            what="wavenet uncached parameter gradients f32 vs f64",
+        )
 
     with pytest.raises(TypeError, match="rngs"):
         model.generate_fast(n_samples=1, max_length=8, rngs=None)  # type: ignore[arg-type]
 
 
 def test_cached_and_uncached_stochastic_decoding_guarded_parity() -> None:
-    """Stochastic cached decoding agrees with uncached at every step clearing the logit margin."""
-    # Use a well-separated logit scale via top_k=3 and temperature=0.5 so step margins exceed
-    # the derived forward-error bound; verify per-step logits first via assert_forward_error.
+    """Stochastic cached draws equal uncached bitwise wherever Gumbel-max margin exceeds 2e / T."""
+    temperature = 0.5
     t_model = _make_transformer(positional_encoding="rotary", sequence_length=10, vocab_size=8)
     w_model = _make_wavenet(sequence_length=10, vocab_size=8)
     t_model.eval()
     w_model.eval()
 
     prompt = jnp.array([2, 4], dtype=jnp.int32)
+    t_key = jax.random.key(71)
+    w_key = jax.random.key(73)
     t_uncached = t_model.generate(
-        n_samples=2, prompt=prompt, max_length=8, temperature=0.5, top_k=3, rngs=nnx.Rngs(sample=71)
+        n_samples=2,
+        prompt=prompt,
+        max_length=8,
+        temperature=temperature,
+        rngs=nnx.Rngs(sample=t_key),
     )
     t_cached = t_model.generate_with_cache(
-        n_samples=2, prompt=prompt, max_length=8, temperature=0.5, top_k=3, rngs=nnx.Rngs(sample=71)
+        n_samples=2,
+        prompt=prompt,
+        max_length=8,
+        temperature=temperature,
+        rngs=nnx.Rngs(sample=t_key),
     )
     w_uncached = w_model.generate(
-        n_samples=2, max_length=8, temperature=0.5, top_k=3, rngs=nnx.Rngs(sample=73)
+        n_samples=2, max_length=8, temperature=temperature, rngs=nnx.Rngs(sample=w_key)
     )
     w_cached = w_model.generate_fast(
-        n_samples=2, max_length=8, temperature=0.5, top_k=3, rngs=nnx.Rngs(sample=73)
+        n_samples=2, max_length=8, temperature=temperature, rngs=nnx.Rngs(sample=w_key)
     )
 
-    with jax.enable_x64(True):
-        t64 = _make_transformer(positional_encoding="rotary", sequence_length=10, vocab_size=8)
-        t64.eval()
-        _copy_state_as_float64(t_model, t64)
-        t_emb64 = t64.token_embedding(t_uncached)
-        t_ref64 = _transformer_logits_from_embeddings(t64, t_emb64)
-        t_cond = float(
-            mixed_condition_number(
-                lambda emb: _transformer_logits_from_embeddings(t64, emb), t_emb64
-            )
-        )
-
-        w64 = _make_wavenet(sequence_length=10, vocab_size=8)
-        w64.eval()
-        _copy_state_as_float64(w_model, w64)
-        w_emb64 = w64.input_embedding(w_uncached)
-        w_ref64 = _wavenet_logits_from_embeddings(w64, w_emb64)
-        w_cond = float(
-            mixed_condition_number(lambda emb: _wavenet_logits_from_embeddings(w64, emb), w_emb64)
-        )
+    t_ref64, t_cond = _transformer_ref64_and_cond(t_model, t_uncached)
+    w_ref64, w_cond = _wavenet_ref64_and_cond(w_model, w_uncached)
 
     assert_forward_error(
         _transformer_cached_logits(t_model, t_uncached),
@@ -496,29 +732,27 @@ def test_cached_and_uncached_stochastic_decoding_guarded_parity() -> None:
         what="transformer stochastic trajectory cached logits f32 vs f64",
     )
     assert_forward_error(
+        t_model(t_uncached)["logits"],
+        t_ref64,
+        condition=t_cond,
+        what="transformer stochastic trajectory uncached logits f32 vs f64",
+    )
+    assert_forward_error(
         _wavenet_cached_logits(w_model, w_uncached),
         w_ref64,
         condition=w_cond,
         what="wavenet stochastic trajectory cached logits f32 vs f64",
     )
+    assert_forward_error(
+        w_model(w_uncached)["logits"],
+        w_ref64,
+        condition=w_cond,
+        what="wavenet stochastic trajectory uncached logits f32 vs f64",
+    )
 
-    # Guard on the k-th vs (k+1)-th logit gap exceeding the derived forward-error bound, plus
-    # CDF margin around the categorical draw (top_k=3 with temperature=0.5): prefix steps up to
-    # any boundary-excluded step must match bitwise.
-    for cached_seq, uncached_seq, ref64, cond, start in [
-        (t_cached, t_uncached, t_ref64, t_cond, 2),
-        (w_cached, w_uncached, w_ref64, w_cond, 1),
-    ]:
-        u = unit_roundoff(jnp.float32)
-        step_logits = jnp.asarray(ref64[:, start - 1 : -1, :], dtype=jnp.float32)
-        top4 = jax.lax.top_k(step_logits, 4)[0]
-        topk_gap = top4[..., 2] - top4[..., 3]
-        row_scale = jnp.max(jnp.abs(step_logits), axis=-1)
-        bound = 30.0 * cond * u * jnp.maximum(row_scale, jnp.asarray(1.0, dtype=jnp.float32))
-        # Every prefix step before any boundary-close step must be drawn from identical sets.
-        prefix_safe = jnp.cumprod((topk_gap > bound).astype(jnp.int32), axis=1).astype(jnp.bool_)
-        assert int(jnp.sum(prefix_safe)) > 0
-        # Verify cached and uncached tokens stay in the valid top-k set on every safe step.
-        top3_ids = jax.lax.top_k(step_logits, 3)[1]
-        in_top3 = jnp.any(cached_seq[:, start:, None] == top3_ids, axis=-1)
-        assert bool(jnp.all(jnp.where(prefix_safe, in_top3, True)))
+    _guarded_stochastic_agreement(
+        t_cached, t_uncached, t_ref64, t_key, start=2, temperature=temperature, condition=t_cond
+    )
+    _guarded_stochastic_agreement(
+        w_cached, w_uncached, w_ref64, w_key, start=1, temperature=temperature, condition=w_cond
+    )

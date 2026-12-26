@@ -473,3 +473,37 @@ class TestRotaryAttention:
         bound = 2 * (2 * size * 8 + 10) * jnp.finfo(jnp.float32).eps * jnp.max(jnp.abs(value))
         actual = rotary_dot_product_attention(query, key, value)
         assert jnp.max(jnp.abs(actual - expected)) <= bound
+
+    def test_precompute_rope_freqs_accepts_positions_array(self) -> None:
+        """Passing explicit positions matches slicing the standard arange frequency table."""
+        depth, max_len = 8, 6
+        sin_full, cos_full = precompute_rope_freqs(depth, max_len)
+        sin_ar, cos_ar = precompute_rope_freqs(depth, positions=jnp.arange(max_len))
+        assert jnp.array_equal(sin_ar, sin_full)
+        assert jnp.array_equal(cos_ar, cos_full)
+
+        positions = jnp.array([[2], [4]], dtype=jnp.int32)
+        sin_pos, cos_pos = precompute_rope_freqs(depth, positions=positions)
+        assert jnp.array_equal(sin_pos, sin_full[positions])
+        assert jnp.array_equal(cos_pos, cos_full[positions])
+
+
+@pytest.mark.parametrize(
+    "encoding_cls",
+    [SinusoidalPositionalEncoding, LearnedPositionalEncoding],
+)
+def test_positional_encoding_position_offset_out_of_bounds_raises(
+    encoding_cls: type[PositionalEncoding],
+) -> None:
+    """Out-of-bounds concrete position_offset raises ValueError instead of clamping."""
+    module = encoding_cls(dim=8, max_len=4, rngs=nnx.Rngs(0))
+    x = jnp.zeros((1, 1, 8), dtype=jnp.float32)
+
+    with pytest.raises(ValueError, match="exceeds maximum length 4"):
+        module(x, position_offset=4)
+
+    with pytest.raises(ValueError, match="exceeds maximum length 4"):
+        module(x, position_offset=6)
+
+    with pytest.raises(ValueError, match="non-negative"):
+        module(x, position_offset=-1)
