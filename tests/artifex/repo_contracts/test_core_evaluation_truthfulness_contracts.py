@@ -65,8 +65,13 @@ def test_benchmark_foundation_lives_only_under_artifex_benchmarks_core() -> None
     assert payload["runner_module"] == "artifex.benchmarks.core.runner"
     assert payload["suite_module"] == "artifex.benchmarks.core.foundation"
     assert payload["tracker_module"] == "artifex.benchmarks.core.runner"
-    assert "BenchmarkBase" not in payload["protocol_exports"]
-    assert "BenchmarkWithValidation" not in payload["protocol_exports"]
+    assert sorted(payload["protocol_exports"]) == [
+        "BatchableDatasetProtocol",
+        "BenchmarkModelProtocol",
+        "DatasetProtocol",
+        "MetricBase",
+        "NoiseScheduleProtocol",
+    ]
 
 
 def test_core_docs_route_benchmark_readers_to_artifex_benchmarks_core() -> None:

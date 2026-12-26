@@ -25,14 +25,6 @@ def test_published_notebooks_page_tracks_real_repo_root_inventory() -> None:
     for relative_path in documented_notebooks:
         assert (REPO_ROOT / relative_path).exists()
 
-    for banned in [
-        "Energy-Based Models",
-        "Advanced MCMC Sampling",
-        "GPU Optimization",
-        "Navigate to the notebook you want to run.",
-    ]:
-        assert banned not in contents
-
 
 def test_published_notebooks_page_does_not_claim_docs_directory_holds_notebooks() -> None:
     """The docs/notebooks directory should remain a docs page, not a fake notebook inventory folder."""

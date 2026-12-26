@@ -41,8 +41,20 @@ def test_models_index_uses_live_supported_model_owners() -> None:
     ]:
         assert required in docs
 
-    assert "DiTModel" in payload["diffusion_exports"]
-    assert "StableDiffusionModel" not in payload["diffusion_exports"]
+    assert payload["diffusion_exports"] == [
+        "CLIPTextEncoder",
+        "ClassifierPotential",
+        "ConsistencyConfig",
+        "ConsistencyModel",
+        "DDIMModel",
+        "DDPMModel",
+        "DiTModel",
+        "DiffusionModel",
+        "LDMModel",
+        "ScoreDiffusionModel",
+        "consistency_preconditioning",
+        "consistency_scalings",
+    ]
     assert payload["common_unet_exists"] is False
     assert payload["common_conditioning_exists"] is False
     assert payload["stylegan_exists"] is False

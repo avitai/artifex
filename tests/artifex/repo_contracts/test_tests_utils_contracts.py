@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
+
+from tests.jax_test_environment import TEST_VARIABLE_PREFIX
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+_TEST_ENV_VAR_PATTERN = re.compile(r"\b(?:ARTIFEX_TEST|RUN|SKIP)_[A-Z0-9_]+\b")
+_SCRIPT_PATH_PATTERN = re.compile(r"scripts/[A-Za-z0-9_./-]+\.(?:py|sh)")
 
 
 def test_integration_modules_use_marker_contract_not_env_toggles() -> None:
@@ -13,33 +18,28 @@ def test_integration_modules_use_marker_contract_not_env_toggles() -> None:
         "tests/artifex/generative_models/integration/test_gan_integration.py",
     ):
         contents = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
-        assert "tests.utils.test_helpers" not in contents
-        assert "should_run_" not in contents
-        assert "get_mock_reason" not in contents
+        assert _TEST_ENV_VAR_PATTERN.findall(contents) == []
         assert "pytest.mark.integration" in contents
 
 
-def test_testing_guidance_does_not_advertise_dead_runner_or_env_selection() -> None:
-    """Contributor testing docs should stay on the direct pytest and marker contract."""
-    docs_to_check = [
-        "TESTING.md",
-        "docs/development/testing.md",
-        "README.md",
-    ]
+def test_testing_guidance_matches_live_test_env_variables_and_scripts() -> None:
+    """Testing guides must document the exact test environment variables and live scripts."""
+    live_test_env_vars = {
+        f"{TEST_VARIABLE_PREFIX}JAX_PLATFORMS",
+        f"{TEST_VARIABLE_PREFIX}DEVICE_COUNT",
+    }
+    testing_md = (REPO_ROOT / "TESTING.md").read_text(encoding="utf-8")
+    assert set(_TEST_ENV_VAR_PATTERN.findall(testing_md)) == live_test_env_vars
+    assert "uv run pytest" in testing_md
 
-    banned_references = [
-        "./scripts/run_tests.py",
-        "RUN_INTEGRATION_TESTS",
-        "SKIP_INTEGRATION_TESTS",
-        "RUN_GAN_TESTS",
-        "SKIP_GAN_TESTS",
-        "RUN_FLOW_TESTS",
-        "SKIP_FLOW_TESTS",
-    ]
-
-    for relative_path in docs_to_check:
+    for relative_path in ("TESTING.md", "docs/development/testing.md", "README.md"):
         contents = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
-        for banned_reference in banned_references:
-            assert banned_reference not in contents
-
-    assert "uv run pytest" in (REPO_ROOT / "TESTING.md").read_text(encoding="utf-8")
+        documented_vars = set(_TEST_ENV_VAR_PATTERN.findall(contents))
+        assert documented_vars <= live_test_env_vars, (
+            f"{relative_path} documents unknown test env vars: "
+            f"{sorted(documented_vars - live_test_env_vars)}"
+        )
+        for script_rel in set(_SCRIPT_PATH_PATTERN.findall(contents)):
+            assert (REPO_ROOT / script_rel).is_file(), (
+                f"{relative_path} references missing script {script_rel}"
+            )

@@ -2,11 +2,8 @@
 
 This directory contains repo-maintenance helpers. Supported contributor
 workflows should use `uv run python ...` for Python entrypoints or checked-in
-shell wrappers such as `./scripts/serve_docs_fast.sh`.
-
-Some local one-off maintenance scripts remain intentionally undocumented here
-until their safety contracts are repaired. This catalog only covers retained
-surfaces with reviewed behavior.
+shell wrappers such as `./scripts/serve_docs_fast.sh`. Every executable script
+under `scripts/` is cataloged below.
 
 ## 📋 Table of Contents
 
@@ -130,6 +127,53 @@ uv run python scripts/find_circular_imports.py
 uv run python scripts/find_circular_imports.py --source-dir src/artifex --fail-on-cycles
 ```
 
+### check_complexity_baseline.py
+
+**Purpose:** Check Radon cyclomatic complexity against the checked-in baseline.
+
+```bash
+uv run python scripts/check_complexity_baseline.py
+```
+
+### check_ruff_baseline.py
+
+**Purpose:** Verify that baselined Ruff per-file ignores match measured counts
+and only shrink over time.
+
+```bash
+uv run python scripts/check_ruff_baseline.py
+```
+
+### check_conformance_ratchet.py
+
+**Purpose:** Enforce a monotonic PR-diff ratchet on NNX conformance expected
+failures, skips, and exemptions.
+
+```bash
+PYTHONPATH=. uv run python scripts/check_conformance_ratchet.py --base origin/main
+```
+
+### derive_status.py
+
+**Purpose:** Derive the model-family matrix from the live package tree and check
+`docs/models/index.md` for drift.
+
+```bash
+uv run python scripts/derive_status.py --check
+```
+
+### generate_diffusion_sampler_goldens.py
+
+**Purpose:** Regenerate diffusion sampler reference goldens from pinned
+`diffusers` and `k-diffusion` checkouts into an explicit output JSON file.
+
+```bash
+uv run python scripts/generate_diffusion_sampler_goldens.py \
+  --diffusers-repo /path/to/diffusers \
+  --k-diffusion-repo /path/to/k-diffusion \
+  --output tests/artifex/generative_models/core/sampling/fixtures/goldens.json
+```
+
 ## 📚 Documentation
 
 ### build_docs.py
@@ -164,6 +208,16 @@ reload.
 
 ```bash
 ./scripts/serve_docs_fast.sh
+```
+
+### jupytext_converter.py
+
+**Purpose:** Convert, pair, synchronize, and validate paired `.py` and `.ipynb`
+example files using Jupytext's `py:percent` format.
+
+```bash
+uv run python scripts/jupytext_converter.py sync examples/path/to/example.py
+uv run python scripts/jupytext_converter.py validate examples/
 ```
 
 ## 🧹 Maintenance

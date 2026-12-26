@@ -98,7 +98,29 @@ def test_sampling_guide_uses_live_family_sampling_exports_only() -> None:
     ]:
         assert required in sampling_docs
 
-    assert "FlowModel" not in payload["flow_exports"]
-    assert "NormalizingFlow" in payload["flow_exports"]
+    assert payload["flow_exports"] == [
+        "ActNormLayer",
+        "AffineCouplingLayer",
+        "ConditionalCouplingLayer",
+        "ConditionalNormalizingFlow",
+        "ConditionalRealNVP",
+        "CouplingLayer",
+        "FlowLayer",
+        "FlowLogProbConfig",
+        "FlowMatchingModel",
+        "Glow",
+        "GlowBlock",
+        "IAF",
+        "IAFLayer",
+        "InvertibleConv1x1",
+        "MADE",
+        "MAF",
+        "MAFLayer",
+        "NeuralSplineFlow",
+        "NormalizingFlow",
+        "RealNVP",
+        "SplineCouplingLayer",
+        "prediction_to_velocity",
+    ]
     assert "DDPMModel" in payload["diffusion_exports"]
     assert "GAN" in payload["gan_exports"]

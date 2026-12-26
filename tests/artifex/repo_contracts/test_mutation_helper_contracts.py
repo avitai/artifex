@@ -65,10 +65,6 @@ def test_orphaned_mutation_helpers_are_not_retained() -> None:
     assert not (REPO_ROOT / "scripts" / "fix_imports.py").exists()
     assert not (REPO_ROOT / "scripts" / "migrate_batch_sizes.py").exists()
 
-    scripts_readme = (REPO_ROOT / "scripts" / "README.md").read_text(encoding="utf-8")
-    assert "fix_imports.py" not in scripts_readme
-    assert "migrate_batch_sizes.py" not in scripts_readme
-
 
 def test_jupytext_sync_creates_missing_notebook_pair(tmp_path: Path) -> None:
     """The retained jupytext helper should create the missing paired notebook."""

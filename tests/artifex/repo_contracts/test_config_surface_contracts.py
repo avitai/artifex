@@ -209,19 +209,52 @@ def test_top_level_config_package_exports_its_names_without_jax() -> None:
     assert payload["missing"] == []
     assert payload["replaces_attribute_access"] is False
     assert payload["jax_loaded"] is False
-    assert "TrainingConfig" in payload["all"]
-    assert "get_training_config" in payload["all"]
-    assert "load_experiment_config" in payload["all"]
-    assert "template_manager" in payload["all"]
-    assert "ConfigDocument" not in payload["all"]
-    assert "ConfigTemplate" not in payload["all"]
-    assert "apply_env_overrides" not in payload["all"]
-    assert "get_env_name" not in payload["all"]
-    assert "get_env_config_path" not in payload["all"]
-    assert "load_env_config" not in payload["all"]
-    assert "load_yaml_config" not in payload["all"]
-    assert "create_config_from_yaml" not in payload["all"]
-    assert "get_model_config" not in payload["all"]
+    assert sorted(payload["all"]) == [
+        "ArchitectureExtensionConfig",
+        "BaseConfig",
+        "BoxConstraintConfig",
+        "CategoricalDistribution",
+        "ChoiceDistribution",
+        "ConfigTemplateManager",
+        "ConfigVersion",
+        "ConfigVersionRegistry",
+        "ConstraintExtensionConfig",
+        "DISTRIBUTED_TEMPLATE",
+        "DataConfig",
+        "DiffusionInferenceConfig",
+        "DistributedBackend",
+        "DistributedConfig",
+        "EvaluationExtensionConfig",
+        "ExperimentConfig",
+        "ExperimentTemplateConfig",
+        "ExperimentTemplateOverrides",
+        "ExtensionConfig",
+        "FlatBottomConstraintConfig",
+        "HyperparamSearchConfig",
+        "InferenceConfig",
+        "ModalityExtensionConfig",
+        "OptimizerConfig",
+        "ParameterDistribution",
+        "PotentialGuidanceConfig",
+        "ProteinDiffusionInferenceConfig",
+        "ProteinExtensionConfig",
+        "ProteinExtensionsConfig",
+        "ProteinMixinConfig",
+        "SIMPLE_TRAINING_TEMPLATE",
+        "SamplingExtensionConfig",
+        "SchedulerConfig",
+        "SearchType",
+        "TrainingConfig",
+        "UniformDistribution",
+        "compute_config_hash",
+        "get_config_path",
+        "get_data_config",
+        "get_inference_config",
+        "get_protein_extensions_config",
+        "get_training_config",
+        "load_experiment_config",
+        "template_manager",
+    ]
 
 
 def test_core_protocols_package_does_not_export_concrete_template_helpers() -> None:
@@ -238,7 +271,13 @@ def test_core_protocols_package_does_not_export_concrete_template_helpers() -> N
     )
 
     assert payload["has_config_template"] is False
-    assert "ConfigTemplate" not in payload["all"]
+    assert sorted(payload["all"]) == [
+        "BatchableDatasetProtocol",
+        "BenchmarkModelProtocol",
+        "DatasetProtocol",
+        "MetricBase",
+        "NoiseScheduleProtocol",
+    ]
     assert payload["config_template_module"] == (
         "artifex.generative_models.core.configuration.management.templates"
     )
@@ -264,11 +303,123 @@ def test_core_configuration_package_exports_its_classes_without_jax() -> None:
     assert payload["jax_loaded"] is False
     assert payload["config_document_visible"] is False
     assert payload["validate_positive_float_visible"] is False
-    assert "TrainingConfig" in payload["all"]
-    assert "BaseConfig" in payload["all"]
-    assert "ParameterDistribution" in payload["all"]
-    assert "ConfigDocument" not in payload["all"]
-    assert "validate_positive_float" not in payload["all"]
+    assert sorted(payload["all"]) == [
+        "ArchitectureExtensionConfig",
+        "AudioModalityConfig",
+        "AudioRepresentation",
+        "AudioSpectralConfig",
+        "AudioTemporalConfig",
+        "AugmentationExtensionConfig",
+        "AutoregressiveConfig",
+        "BackboneConfig",
+        "BackboneTypeLiteral",
+        "BaseConfig",
+        "BaseModalityConfig",
+        "BaseNetworkConfig",
+        "BetaVAEConfig",
+        "BetaVAEWithCapacityConfig",
+        "BoxConstraintConfig",
+        "CallbackExtensionConfig",
+        "CategoricalDistribution",
+        "ChoiceDistribution",
+        "CleanEstimateProjection",
+        "ConditionalDiscriminatorConfig",
+        "ConditionalFlowConfig",
+        "ConditionalGANConfig",
+        "ConditionalGeneratorConfig",
+        "ConditionalParams",
+        "ConditionalVAEConfig",
+        "ConstraintExtensionConfig",
+        "ConvDiscriminatorConfig",
+        "ConvGeneratorConfig",
+        "CouplingNetworkConfig",
+        "CycleGANConfig",
+        "CycleGANGeneratorConfig",
+        "DCGANConfig",
+        "DDIMConfig",
+        "DDPMConfig",
+        "DataConfig",
+        "DecoderConfig",
+        "DeepEBMConfig",
+        "DiTBackboneConfig",
+        "DiTConfig",
+        "DiffusionConfig",
+        "DiffusionInferenceConfig",
+        "DiscriminatorConfig",
+        "DistributedBackend",
+        "DistributedConfig",
+        "DynamicThresholdConfig",
+        "EBMConfig",
+        "EncoderConfig",
+        "EnergyNetworkConfig",
+        "EvaluationConfig",
+        "EvaluationExtensionConfig",
+        "ExperimentConfig",
+        "ExperimentTemplateConfig",
+        "ExperimentTemplateOverrides",
+        "ExtensionConfig",
+        "ExtensionPipelineConfig",
+        "FlatBottomConstraintConfig",
+        "FlowConfig",
+        "FlowMatchingConfig",
+        "GANConfig",
+        "GeneratorConfig",
+        "GeometricConfig",
+        "GlowConfig",
+        "GraphConfig",
+        "GraphNetworkConfig",
+        "HyperparamSearchConfig",
+        "IAFConfig",
+        "ImageAugmentationConfig",
+        "InferenceConfig",
+        "LSGANConfig",
+        "LatentDiffusionConfig",
+        "LogUniformDistribution",
+        "MAFConfig",
+        "MCMCConfig",
+        "MeshConfig",
+        "MeshNetworkConfig",
+        "ModalityConfig",
+        "ModalityExtensionConfig",
+        "NeuralSplineConfig",
+        "NoiseScheduleConfig",
+        "OptimizerConfig",
+        "ParameterDistribution",
+        "PatchGANDiscriminatorConfig",
+        "PixelCNNConfig",
+        "PointCloudConfig",
+        "PointCloudNetworkConfig",
+        "PotentialGuidanceConfig",
+        "ProteinDiffusionInferenceConfig",
+        "ProteinDihedralConfig",
+        "ProteinExtensionConfig",
+        "ProteinExtensionsConfig",
+        "ProteinGraphConfig",
+        "ProteinMixinConfig",
+        "ProteinPointCloudConfig",
+        "RealNVPConfig",
+        "SampleBufferConfig",
+        "SamplingExtensionConfig",
+        "SchedulerConfig",
+        "ScoreDiffusionConfig",
+        "SearchType",
+        "StableDiffusionConfig",
+        "StaticThresholdConfig",
+        "TextEmbeddingConfig",
+        "TrainingConfig",
+        "TransformerConfig",
+        "TransformerNetworkConfig",
+        "UNet1DBackboneConfig",
+        "UNet2DConditionBackboneConfig",
+        "UNetBackboneConfig",
+        "UniformDistribution",
+        "VAEConfig",
+        "VQVAEConfig",
+        "VoxelConfig",
+        "VoxelNetworkConfig",
+        "WGANConfig",
+        "WaveNetConfig",
+    ]
 
 
 def test_experiment_templates_stay_distinct_from_named_runtime_configs() -> None:
