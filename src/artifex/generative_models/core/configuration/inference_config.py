@@ -59,26 +59,22 @@ class InferenceConfig(BaseConfig):
 class DiffusionInferenceConfig(InferenceConfig):
     """Configuration for diffusion model inference.
 
-    Extends InferenceConfig with diffusion-specific sampling parameters
-    such as sampler type, timesteps, temperature, and the guidance scale.
+    Extends InferenceConfig with diffusion-specific sampling parameters wired by
+    :func:`~artifex.generative_models.core.sampling.build_diffusion_sampler`:
+    sampler algorithm, step count, temperature, and trajectory recording.
 
     Attributes:
-        sampler: Sampling algorithm (ddpm, ddim, etc.)
-        timesteps: Number of timesteps for sampling (must be positive)
-        temperature: Temperature for sampling / noise scale (must be non-negative)
-        guidance_scale: Scale for classifier-free guidance (must be non-negative)
-        save_intermediate_steps: Whether to save intermediate denoising steps
-        intermediate_step_interval: Interval for saving intermediate steps (must be positive)
-        seed: Random seed for reproducibility (None for no fixed seed)
+        sampler: Sampling algorithm (ddpm, ddim, dpmpp_2m, euler, heun, euler_ancestral,
+            flow_euler).
+        timesteps: Number of sampling steps (must be positive).
+        temperature: Temperature / noise scale for stochastic sampling (must be non-negative).
+        save_intermediate_steps: Whether to record the full denoising trajectory.
     """
 
     sampler: str = "ddpm"
     timesteps: int = 1000
     temperature: float = 1.0
-    guidance_scale: float = 7.5
     save_intermediate_steps: bool = False
-    intermediate_step_interval: int = 50
-    seed: int | None = 42
 
     def __post_init__(self) -> None:
         """Validate all fields."""
@@ -86,8 +82,6 @@ class DiffusionInferenceConfig(InferenceConfig):
 
         normalize_fields(self, validate_positive_int, "timesteps")
         validate_non_negative_float(self.temperature, "temperature")
-        validate_non_negative_float(self.guidance_scale, "guidance_scale")
-        normalize_fields(self, validate_positive_int, "intermediate_step_interval")
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)

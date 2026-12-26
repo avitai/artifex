@@ -131,57 +131,6 @@ def consistency_preconditioning(  # noqa: DOC502  # TypeError raised by _promote
     return c_skip, c_out, c_in, c_noise
 
 
-def karras_sigmas(  # noqa: DOC503  # TypeError raised by _validate_floating_dtype
-    num_steps: int,
-    *,
-    sigma_min: float = 0.002,
-    sigma_max: float = 80.0,
-    rho: float = 7.0,
-    dtype: jnp.dtype | None = None,
-) -> jax.Array:
-    """Build a descending Karras et al. (2022) noise schedule from ``sigma_max`` to ``sigma_min``.
-
-    Pins exact endpoints so ``sigmas[0] == sigma_max`` and ``sigmas[-1] == sigma_min``
-    in the output dtype without power-roundtrip drift below ``sigma_min``.
-
-    Args:
-        num_steps: Number of discrete noise levels (``>= 2``).
-        sigma_min: Smallest noise level.
-        sigma_max: Largest noise level.
-        rho: Schedule curvature exponent.
-        dtype: Optional floating output dtype; defaults to ``float64`` when
-            ``jax.enable_x64`` is active and ``float32`` otherwise.
-
-    Returns:
-        Descending 1D array of shape ``(num_steps,)`` in ``dtype``.
-
-    Raises:
-        TypeError: If ``dtype`` is not a floating-point dtype.
-        ValueError: If ``num_steps < 2``, ``sigma_min <= 0``, ``sigma_max <= sigma_min``,
-            or ``rho <= 0``.
-    """
-    if num_steps < 2:
-        msg = f"num_steps must be >= 2, got {num_steps}"
-        raise ValueError(msg)
-    if sigma_min <= 0.0 or sigma_max <= sigma_min:
-        msg = f"Expected 0 < sigma_min < sigma_max, got {sigma_min}, {sigma_max}"
-        raise ValueError(msg)
-    validate_positive_float(rho, "rho")
-
-    out_dtype = _validate_floating_dtype(dtype)
-    ramp = jnp.linspace(0.0, 1.0, num_steps, dtype=out_dtype)
-    inv_rho = 1.0 / rho
-    max_inv = jnp.asarray(sigma_max**inv_rho, dtype=out_dtype)
-    min_inv = jnp.asarray(sigma_min**inv_rho, dtype=out_dtype)
-    sigmas = (max_inv + ramp * (min_inv - max_inv)) ** rho
-    return (
-        sigmas.at[0]
-        .set(jnp.asarray(sigma_max, dtype=out_dtype))
-        .at[-1]
-        .set(jnp.asarray(sigma_min, dtype=out_dtype))
-    )
-
-
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class ConsistencyConfig(ConfigDocument):
     """Typed configuration for :class:`ConsistencyModel`.

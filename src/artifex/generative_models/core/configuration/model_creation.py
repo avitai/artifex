@@ -15,6 +15,7 @@ from artifex.generative_models.core.configuration.diffusion_config import (
     DDIMConfig,
     DDPMConfig,
     DiffusionConfig,
+    DiTConfig,
     LatentDiffusionConfig,
     ScoreDiffusionConfig,
     StableDiffusionConfig,
@@ -73,6 +74,7 @@ ModelCreationConfig: TypeAlias = (
     | DiffusionConfig
     | DDPMConfig
     | DDIMConfig
+    | DiTConfig
     | ScoreDiffusionConfig
     | LatentDiffusionConfig
     | StableDiffusionConfig

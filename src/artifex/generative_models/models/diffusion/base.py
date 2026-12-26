@@ -32,12 +32,18 @@ from artifex.generative_models.core.noise_schedule import (
     NoiseSchedule,
     weight_for_prediction_type,
 )
+from artifex.generative_models.core.sampling.diffusion import (
+    convert_discrete_prediction,
+    DDPMStep,
+    DiffusionSampler,
+    DiffusionStep,
+    DiscreteTimeSchedule,
+    sample_batch_normal,
+    StepInfo,
+)
 from artifex.generative_models.core.sampling.guidance import ClassifierFreeGuidance
 from artifex.generative_models.core.sampling.inference import run_in_inference_mode
-from artifex.generative_models.core.sampling.projection import (
-    CleanEstimateProjector,
-    project_clean_estimate,
-)
+from artifex.generative_models.core.sampling.projection import CleanEstimateProjector
 from artifex.generative_models.extensions.base.constraints import PotentialGuidanceExtension
 from artifex.generative_models.models.backbones.builder import create_backbone
 
@@ -58,6 +64,32 @@ if set(DIFFUSION_LOSSES) != set(VALID_DIFFUSION_LOSS_TYPES):
         f"configuration accepts {sorted(VALID_DIFFUSION_LOSS_TYPES)}, "
         f"models implement {sorted(DIFFUSION_LOSSES)}"
     )
+
+
+def _validate_diffusion_config_fields(
+    config: DiffusionConfig,
+) -> tuple[str, DiffusionPredictionType]:
+    """Validate diffusion loss_type, prediction_type, and zero-SNR compatibility."""
+    loss_type = getattr(config, "loss_type", "mse")
+    if loss_type not in DIFFUSION_LOSSES:
+        raise ValueError(
+            f"Unsupported diffusion loss_type '{loss_type}'. "
+            f"Valid options are: {sorted(DIFFUSION_LOSSES)}"
+        )
+    prediction_type: DiffusionPredictionType = config.prediction_type
+    if prediction_type not in VALID_DIFFUSION_PREDICTION_TYPES:
+        raise ValueError(
+            f"Unsupported diffusion prediction_type '{prediction_type}'. "
+            f"Valid options are: {sorted(VALID_DIFFUSION_PREDICTION_TYPES)}"
+        )
+    if config.noise_schedule.rescale_betas_zero_snr and prediction_type == "epsilon":
+        raise ValueError(
+            "Zero terminal SNR (rescale_betas_zero_snr=True) is incompatible with "
+            "prediction_type='epsilon' because sqrt(alphas_cumprod[-1]) == 0 causes "
+            "division by zero at t = T - 1; use prediction_type='v' or 'x0' "
+            "(Lin et al., WACV 2024)."
+        )
+    return loss_type, prediction_type
 
 
 class DiffusionModel(GenerativeModel):
@@ -148,22 +180,8 @@ class DiffusionModel(GenerativeModel):
         self.posterior_mean_coef1 = self.noise_schedule.posterior_mean_coef1
         self.posterior_mean_coef2 = self.noise_schedule.posterior_mean_coef2
 
-        # Reconstruction loss used by loss_fn. Only the DDPM family of configs
-        # declares one; score-based configs have no epsilon objective, so the
-        # base falls back to the DDPM default.
-        self.loss_type = getattr(config, "loss_type", "mse")
-        if self.loss_type not in DIFFUSION_LOSSES:
-            raise ValueError(
-                f"Unsupported diffusion loss_type '{self.loss_type}'. "
-                f"Valid options are: {sorted(DIFFUSION_LOSSES)}"
-            )
-
-        self.prediction_type: DiffusionPredictionType = config.prediction_type
-        if self.prediction_type not in VALID_DIFFUSION_PREDICTION_TYPES:
-            raise ValueError(
-                f"Unsupported diffusion prediction_type '{self.prediction_type}'. "
-                f"Valid options are: {sorted(VALID_DIFFUSION_PREDICTION_TYPES)}"
-            )
+        self.loss_type, pred_type = _validate_diffusion_config_fields(config)
+        self.prediction_type: DiffusionPredictionType = pred_type
         self.snr_gamma: float | None = config.snr_gamma
 
     def __call__(
@@ -288,7 +306,9 @@ class DiffusionModel(GenerativeModel):
                 prediction = model._model_prediction(
                     state, timesteps, conditioning=conditioning, guidance=guidance
                 )
-                clean, _ = model._predictions_from_model_output(prediction, state, timesteps)
+                clean, _ = model.noise_schedule.convert_predictions(
+                    prediction, state, timesteps, prediction_type=model.prediction_type
+                )
                 return clean, prediction
 
             # One forward pass gives the prediction and the clean estimate; the pullback
@@ -355,24 +375,8 @@ class DiffusionModel(GenerativeModel):
         return extract_timesteps_into_tensor(arr, timesteps, broadcast_shape)
 
     def predict_start_from_noise(self, x_t: jax.Array, t: jax.Array, noise: jax.Array) -> jax.Array:
-        """Predict x_0 from noise model output.
-
-        Args:
-            x_t: Noisy input at timestep t
-            t: Timesteps
-            noise: Predicted noise
-
-        Returns:
-            Predicted x_0
-        """
-        sqrt_recip_alphas_cumprod_t = self._extract_into_tensor(
-            self.sqrt_recip_alphas_cumprod, t, x_t.shape
-        )
-        sqrt_recipm1_alphas_cumprod_t = self._extract_into_tensor(
-            self.sqrt_recipm1_alphas_cumprod, t, x_t.shape
-        )
-
-        return sqrt_recip_alphas_cumprod_t * x_t - sqrt_recipm1_alphas_cumprod_t * noise
+        """Predict x_0 from noise model output."""
+        return self.noise_schedule.predict_start_from_noise(x_t, t, noise)
 
     def predict_noise_from_start(
         self,
@@ -410,87 +414,11 @@ class DiffusionModel(GenerativeModel):
         """Recover epsilon from noisy input x_t and velocity prediction v_t."""
         return self.noise_schedule.predict_noise_from_v(x_t, t, v)
 
-    def _predictions_from_model_output(
-        self,
-        model_output: jax.Array,
-        x_t: jax.Array,
-        t: jax.Array,
-    ) -> tuple[jax.Array, jax.Array]:
-        """Map raw backbone output to ``(pred_x_start, pred_noise)``."""
-        if self.prediction_type == "epsilon":
-            pred_noise = model_output
-            pred_x_start = self.predict_start_from_noise(x_t, t, pred_noise)
-        elif self.prediction_type == "x0":
-            pred_x_start = model_output
-            pred_noise = self.predict_noise_from_start(x_t, t, pred_x_start)
-        elif self.prediction_type == "v":
-            pred_x_start = self.predict_start_from_v(x_t, t, model_output)
-            pred_noise = self.predict_noise_from_v(x_t, t, model_output)
-        else:
-            raise ValueError(f"Unsupported prediction_type: {self.prediction_type}")
-        return pred_x_start, pred_noise
-
-    def _sampling_predictions(
-        self,
-        model_output: jax.Array,
-        x_t: jax.Array,
-        t: jax.Array,
-        *,
-        x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
-    ) -> tuple[jax.Array, jax.Array]:
-        """Map backbone output to the ``(pred_x_start, pred_noise)`` a sampling step uses.
-
-        An optional call-time ``x0_projection`` overrides ``self.config.x0_projection`` to
-        project the clean-signal estimate (passing ``t``, ``alpha = sqrt_alphas_cumprod[t]`` and
-        ``sigma = sqrt_one_minus_alphas_cumprod[t]`` to runtime
-        :class:`CleanEstimateProjector` callables), and the noise is re-derived from the
-        projected estimate so the pair satisfies
-        ``x_t = sqrt(alpha_bar) x_0 + sqrt(1 - alpha_bar) eps``.
-        """
-        pred_x_start, pred_noise = self._predictions_from_model_output(model_output, x_t, t)
-        active_projection = self.config.x0_projection if x0_projection is None else x0_projection
-        if active_projection is None:
-            return pred_x_start, pred_noise
-        index = jnp.asarray(t, dtype=jnp.int32)
-        projected = project_clean_estimate(
-            pred_x_start,
-            active_projection,
-            t=t,
-            alpha=self.sqrt_alphas_cumprod[index],
-            sigma=self.sqrt_one_minus_alphas_cumprod[index],
-        )
-        return projected, self.predict_noise_from_start(x_t, t, projected)
-
     def q_posterior_mean_variance(
         self, x_start: jax.Array, x_t: jax.Array, t: jax.Array
     ) -> tuple[jax.Array, jax.Array, jax.Array]:
-        """Compute the mean and variance of the diffusion posterior q(x_{t-1} | x_t, x_0).
-
-        Args:
-            x_start: Clean data (x_0)
-            x_t: Noisy data (x_t)
-            t: Timesteps
-
-        Returns:
-            Tuple of (posterior_mean, posterior_variance, posterior_log_variance_clipped)
-        """
-        posterior_mean_coef1_t = self._extract_into_tensor(
-            self.posterior_mean_coef1, t, x_start.shape
-        )
-        posterior_mean_coef2_t = self._extract_into_tensor(
-            self.posterior_mean_coef2, t, x_start.shape
-        )
-
-        # Compute posterior mean
-        posterior_mean = posterior_mean_coef1_t * x_start + posterior_mean_coef2_t * x_t
-
-        # Extract and broadcast posterior variance and log variance
-        posterior_variance_t = self._extract_into_tensor(self.posterior_variance, t, x_start.shape)
-        posterior_log_variance_clipped_t = self._extract_into_tensor(
-            self.posterior_log_variance_clipped, t, x_start.shape
-        )
-
-        return posterior_mean, posterior_variance_t, posterior_log_variance_clipped_t
+        """Compute the mean and variance of the diffusion posterior q(x_{t-1} | x_t, x_0)."""
+        return self.noise_schedule.q_posterior_mean_variance(x_start, x_t, t)
 
     def p_mean_variance(
         self,
@@ -513,8 +441,14 @@ class DiffusionModel(GenerativeModel):
             dictionary with predicted mean and variance, and the clean-signal estimate after
             the active ``x0_projection``
         """
-        pred_x_start, _ = self._sampling_predictions(
-            model_output, x_t, t, x0_projection=x0_projection
+        active_projection = self.config.x0_projection if x0_projection is None else x0_projection
+        pred_x_start, _ = convert_discrete_prediction(
+            model_output,
+            x_t,
+            t,
+            self.noise_schedule,
+            prediction_type=self.prediction_type,
+            x0_projection=active_projection,
         )
 
         # Get the parameters for q(x_{t-1} | x_t, x_0)
@@ -551,19 +485,18 @@ class DiffusionModel(GenerativeModel):
         Returns:
             Denoised x_{t-1}
         """
-        # Get predicted mean and variance
-        out = self.p_mean_variance(model_output, x_t, t, x0_projection=x0_projection)
-
         sample_key = stream_key(rngs, self.rng_collection)
-        noise = jax.random.normal(sample_key, x_t.shape)
-
-        # Don't add noise for the last step (t=0)
-        nonzero_mask = expand_dims_to_match(t != 0, x_t.ndim)
-
-        # Compute x_{t-1} = mean + sigma * z where z is random noise
-        pred_prev_sample = out["mean"] + nonzero_mask * jnp.exp(0.5 * out["log_variance"]) * noise
-
-        return pred_prev_sample
+        t_idx = jnp.asarray(t, dtype=jnp.int32)
+        t_prev = t_idx - jnp.int32(1)
+        active_projection = self.config.x0_projection if x0_projection is None else x0_projection
+        stepper = DDPMStep(
+            noise_schedule=self.noise_schedule,
+            prediction_type=self.prediction_type,
+            x0_projection=active_projection,
+        )
+        info = StepInfo(step=jnp.int32(0), time=t_idx, next_time=t_prev, key=sample_key)
+        next_info = StepInfo(step=jnp.int32(1), time=t_prev, next_time=t_prev, key=sample_key)
+        return stepper.update(model_output, DiffusionStep(xt=x_t, step_info=info), next_info).xt
 
     def sample(  # noqa: PLR0913  # diffusion sampling kwargs, guidance and x0_projection
         self,
@@ -602,7 +535,9 @@ class DiffusionModel(GenerativeModel):
         sample_shape = self.config.input_shape if shape is None else shape
 
         key, init_key = jax.random.split(stream_key(rngs, self.rng_collection))
-        noise = jax.random.normal(init_key, (n_samples, *sample_shape))
+        noise = sample_batch_normal(
+            init_key, (n_samples, *sample_shape), dtype=self.alphas_cumprod.dtype
+        )
         prediction_arguments = {"conditioning": conditioning, "guidance": guidance}
         return run_in_inference_mode(
             _draw_ancestrally,
@@ -610,6 +545,7 @@ class DiffusionModel(GenerativeModel):
             noise,
             key,
             prediction_arguments,
+            num_steps=self.noise_schedule.num_timesteps,
             potential_guidance=potential_guidance,
             x0_projection=x0_projection,
         )
@@ -721,32 +657,45 @@ def _draw_ancestrally(  # noqa: PLR0913  # the traced arrays of sample, then its
     key: jax.Array,
     prediction_arguments: dict[str, Any],
     *,
+    num_steps: int | None = None,
     potential_guidance: PotentialGuidanceExtension | None = None,
     x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
 ) -> jax.Array:
-    """Take ``x`` from the last noise level to the clean sample, one level per step.
+    """Take ``x`` through the ancestral DDPM chain using :class:`DiffusionSampler`."""
+    steps = model.noise_schedule.num_timesteps if num_steps is None else num_steps
+    active_projection = model.config.x0_projection if x0_projection is None else x0_projection
+    guidance = prediction_arguments["guidance"]
+    conditioning = prediction_arguments["conditioning"]
+    spacing = "leading" if steps == model.noise_schedule.num_timesteps else "linspace"
 
-    ``potential_guidance`` steers every step and then post-processes the samples once.
-    """
-    n_samples = x.shape[0]
-    levels = jnp.arange(model.noise_schedule.num_timesteps - 1, -1, -1, dtype=jnp.int32)
-
-    @nnx.scan(in_axes=(nnx.Carry, 0), out_axes=nnx.Carry)
-    def denoise(
-        carry: tuple[DiffusionModel, jax.Array, jax.Array], level: jax.Array
-    ) -> tuple[DiffusionModel, jax.Array, jax.Array]:
-        model, x, key = carry
-        key, step_key = jax.random.split(key)
-        timesteps = jnp.full((n_samples,), level, dtype=jnp.int32)
-        prediction = model.prediction(
-            x, timesteps, potential_guidance=potential_guidance, **prediction_arguments
+    def inference_fn(
+        xt: jax.Array,
+        timesteps: jax.Array,
+        *,
+        conditioning: Any | None = None,
+    ) -> jax.Array:
+        return model.prediction(
+            xt,
+            timesteps,
+            conditioning=conditioning,
+            guidance=guidance,
+            potential_guidance=potential_guidance,
         )
-        out = model.p_mean_variance(prediction, x, timesteps, x0_projection=x0_projection)
-        noise = jax.random.normal(step_key, x.shape, dtype=x.dtype)
-        is_noisy = expand_dims_to_match(timesteps != 0, x.ndim)
-        return model, out["mean"] + is_noisy * jnp.exp(0.5 * out["log_variance"]) * noise, key
 
-    samples = denoise((model, x, key), levels)[1]
+    sampler = DiffusionSampler(
+        time_schedule=DiscreteTimeSchedule(
+            num_train_timesteps=model.noise_schedule.num_timesteps,
+            spacing=spacing,
+        ),
+        stepper=DDPMStep(
+            noise_schedule=model.noise_schedule,
+            prediction_type=model.prediction_type,
+            x0_projection=active_projection,
+        ),
+        num_steps=steps,
+    )
+    final_step, _ = sampler(inference_fn, x, key=key, conditioning=conditioning)
+    samples = final_step.xt
     if potential_guidance is None:
         return samples
     return potential_guidance.post_process_sample(samples, {})

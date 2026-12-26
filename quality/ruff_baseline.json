@@ -368,9 +368,6 @@
     "src/artifex/generative_models/factory/builders/autoregressive.py": {
       "RET505": 1
     },
-    "src/artifex/generative_models/factory/builders/diffusion.py": {
-      "RET505": 1
-    },
     "src/artifex/generative_models/factory/builders/ebm.py": {
       "RET505": 1
     },
@@ -643,7 +640,6 @@
     },
     "src/artifex/generative_models/models/diffusion/base.py": {
       "ANN204": 1,
-      "RET504": 1,
       "RET505": 1
     },
     "src/artifex/generative_models/models/diffusion/clip_text_encoder.py": {
@@ -678,10 +674,8 @@
       "RET504": 1
     },
     "src/artifex/generative_models/models/diffusion/stable_diffusion_pipeline.py": {
-      "ANN201": 6,
-      "ANN204": 2,
-      "PLR0913": 1,
-      "RET504": 5
+      "ANN201": 4,
+      "ANN204": 1
     },
     "src/artifex/generative_models/models/energy/base.py": {
       "ANN003": 2,

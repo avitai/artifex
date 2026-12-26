@@ -498,6 +498,8 @@ class DiTConfig(BaseConfig):
         )
     """
 
+    model_type: Literal["dit"] = dataclasses.field(default="dit", init=False)
+
     noise_schedule: NoiseScheduleConfig
 
     # DiT architecture parameters

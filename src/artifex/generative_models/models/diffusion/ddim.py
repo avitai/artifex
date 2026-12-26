@@ -10,6 +10,11 @@ from artifex.generative_models.core.configuration import DDIMConfig
 from artifex.generative_models.core.configuration.projection_config import (
     CleanEstimateProjection,
 )
+from artifex.generative_models.core.sampling.diffusion import (
+    convert_discrete_prediction,
+    discrete_timesteps,
+    TimestepSpacing,
+)
 from artifex.generative_models.core.sampling.guidance import ClassifierFreeGuidance
 from artifex.generative_models.core.sampling.inference import run_in_inference_mode
 from artifex.generative_models.core.sampling.projection import CleanEstimateProjector
@@ -57,8 +62,16 @@ class DDIMModel(DDPMModel):
         self.ddim_steps: int = int(config.num_inference_steps)
         self.skip_type = config.skip_type  # "uniform" or "quadratic"
 
+    def _ddim_spacing(self) -> TimestepSpacing:
+        """Map ``skip_type`` to the shared :func:`discrete_timesteps` spacing rule."""
+        if self.skip_type == "uniform":
+            return "linspace"
+        if self.skip_type == "quadratic":
+            return "quadratic"
+        raise ValueError(f"Unknown skip_type: {self.skip_type}")
+
     def get_ddim_timesteps(self, ddim_steps: int) -> jax.Array:
-        """Get timesteps for DDIM sampling.
+        """Get timesteps for DDIM sampling via :func:`discrete_timesteps`.
 
         Args:
             ddim_steps: Number of DDIM sampling steps
@@ -66,17 +79,7 @@ class DDIMModel(DDPMModel):
         Returns:
             Array of timesteps for DDIM sampling
         """
-        if self.skip_type == "uniform":
-            # Uniform spacing
-            timesteps = jnp.linspace(0, self.noise_steps - 1, ddim_steps, dtype=jnp.int32)
-        elif self.skip_type == "quadratic":
-            # Quadratic spacing (more steps near the end)
-            seq = jnp.linspace(0, jnp.sqrt(self.noise_steps * 0.8), ddim_steps) ** 2
-            timesteps = jnp.asarray(seq, dtype=jnp.int32)
-        else:
-            raise ValueError(f"Unknown skip_type: {self.skip_type}")
-
-        return jnp.flip(timesteps)  # Reverse order for sampling
+        return discrete_timesteps(self.noise_steps, ddim_steps, spacing=self._ddim_spacing())
 
     def ddim_step(
         self,
@@ -138,8 +141,8 @@ class DDIMModel(DDPMModel):
             shape: Shape of one sample (the configured input shape if None)
             scheduler: ``"ddim"`` for DDIM over the configured ``skip_type`` levels, or
                 ``"ddpm"`` for the ancestral sampler, one step per timestep
-            steps: Number of DDIM steps (the configured number if None); the ancestral
-                sampler does not read it
+            steps: Number of sampling steps (defaults to ``self.ddim_steps`` for ``"ddim"``
+                or ``self.noise_steps`` for ``"ddpm"`` when ``None``)
             eta: DDIM stochasticity (the configured ``eta`` if None); the ancestral sampler
                 does not read it
             conditioning: Optional conditioning of every step, one entry per sample
@@ -159,17 +162,13 @@ class DDIMModel(DDPMModel):
             rngs=rngs,
             shape=shape,
             scheduler=scheduler,
-            steps=self.ddim_steps if steps is None else steps,
+            steps=self.ddim_steps if (steps is None and scheduler == "ddim") else steps,
             eta=self.eta if eta is None else eta,
             conditioning=conditioning,
             guidance=guidance,
             potential_guidance=potential_guidance,
             x0_projection=x0_projection,
         )
-
-    def _ddim_levels(self, steps: int) -> jax.Array:
-        """The ``steps`` noise levels of a DDIM draw, spaced by the configured ``skip_type``."""
-        return self.get_ddim_timesteps(steps)
 
     def ddim_reverse(self, x0: jax.Array, ddim_steps: int) -> jax.Array:
         """DDIM reverse process (encoding) from x_0 to noise.
@@ -202,7 +201,14 @@ class DDIMModel(DDPMModel):
         sqrt_one_minus_alpha_t_next = self._extract_into_tensor(
             self.sqrt_one_minus_alphas_cumprod, t_next, x_t.shape
         )
-        pred_x0, pred_eps = self._sampling_predictions(predicted_noise, x_t, t)
+        pred_x0, pred_eps = convert_discrete_prediction(
+            predicted_noise,
+            x_t,
+            t,
+            self.noise_schedule,
+            prediction_type=self.prediction_type,
+            x0_projection=self.config.x0_projection,
+        )
         return sqrt_alpha_t_next * pred_x0 + sqrt_one_minus_alpha_t_next * pred_eps
 
 

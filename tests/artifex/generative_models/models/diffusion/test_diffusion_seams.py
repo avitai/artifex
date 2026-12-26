@@ -17,6 +17,7 @@ from artifex.generative_models.core.configuration import (
     DDPMConfig,
     DecoderConfig,
     DiffusionConfig,
+    DiTConfig,
     DynamicThresholdConfig,
     EncoderConfig,
     LatentDiffusionConfig,
@@ -30,6 +31,13 @@ from artifex.generative_models.core.configuration import (
     UNetBackboneConfig,
 )
 from artifex.generative_models.core.noise_schedule import create_noise_schedule
+from artifex.generative_models.core.sampling.diffusion import (
+    convert_discrete_prediction,
+    DDIMStep,
+    DDPMStep,
+    DiffusionStep,
+    StepInfo,
+)
 from artifex.generative_models.extensions import PotentialGuidanceExtension
 from artifex.generative_models.models.diffusion.base import DiffusionModel
 from artifex.generative_models.models.diffusion.consistency import (
@@ -38,12 +46,12 @@ from artifex.generative_models.models.diffusion.consistency import (
 )
 from artifex.generative_models.models.diffusion.ddim import DDIMModel
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel
+from artifex.generative_models.models.diffusion.dit import DiTModel
 from artifex.generative_models.models.diffusion.guidance import ClassifierPotential
 from artifex.generative_models.models.diffusion.latent import LDMModel
 from artifex.generative_models.models.diffusion.score import ScoreDiffusionModel
 from artifex.generative_models.models.diffusion.stable_diffusion import StableDiffusionModel
 from artifex.generative_models.models.diffusion.stable_diffusion_pipeline import (
-    DDPMScheduler,
     StableDiffusionPipeline,
 )
 
@@ -998,8 +1006,17 @@ class TestCleanEstimateProjection:
         model = _projected_ddpm(prediction_type, _UNIT_INTERVAL)
         model_output, x_t, t = _step_inputs()
 
-        raw_x0, _ = model._predictions_from_model_output(model_output, x_t, t)
-        x0, eps = model._sampling_predictions(model_output, x_t, t)
+        raw_x0, _ = model.noise_schedule.convert_predictions(
+            model_output, x_t, t, prediction_type=model.prediction_type
+        )
+        x0, eps = convert_discrete_prediction(
+            model_output,
+            x_t,
+            t,
+            model.noise_schedule,
+            prediction_type=model.prediction_type,
+            x0_projection=model.config.x0_projection,
+        )
 
         assert bool(jnp.any(jnp.abs(raw_x0) > 1.0))
         np.testing.assert_array_equal(x0, jnp.clip(raw_x0, -1.0, 1.0))
@@ -1030,8 +1047,17 @@ class TestCleanEstimateProjection:
         model = _projected_ddpm(prediction_type, None)
         model_output, x_t, t = _step_inputs()
 
-        raw = model._predictions_from_model_output(model_output, x_t, t)
-        sampled = model._sampling_predictions(model_output, x_t, t)
+        raw = model.noise_schedule.convert_predictions(
+            model_output, x_t, t, prediction_type=model.prediction_type
+        )
+        sampled = convert_discrete_prediction(
+            model_output,
+            x_t,
+            t,
+            model.noise_schedule,
+            prediction_type=model.prediction_type,
+            x0_projection=model.config.x0_projection,
+        )
 
         np.testing.assert_array_equal(sampled[0], raw[0])
         np.testing.assert_array_equal(sampled[1], raw[1])
@@ -1089,13 +1115,20 @@ class TestCleanEstimateProjection:
         """
         model = _projected_ddpm("epsilon", projection)
         model_output, x_t, t = _step_inputs()
-        step_pair = (t, jnp.array([-1, 0, 33, 79], dtype=jnp.int32))
+        t_prev = jnp.array([-1, 0, 33, 79], dtype=jnp.int32)
         graphdef, state = nnx.split(model)
 
         def ddim_step(state_in: nnx.State, output: jax.Array, noisy: jax.Array) -> jax.Array:
-            return nnx.merge(graphdef, state_in)._ddim_step_from_key(
-                noisy, step_pair, output, eta=eta, step_key=None
+            merged = nnx.merge(graphdef, state_in)
+            stepper = DDIMStep(
+                noise_schedule=merged.noise_schedule,
+                eta=eta,
+                prediction_type=merged.prediction_type,
+                x0_projection=merged.config.x0_projection,
             )
+            info = StepInfo(step=jnp.int32(0), time=t, next_time=t_prev, key=None)
+            next_info = StepInfo(step=jnp.int32(1), time=t_prev, next_time=t_prev, key=None)
+            return stepper.finalize(output, DiffusionStep(xt=noisy, step_info=info), next_info).xt
 
         _assert_transformed_step_is_accurate(
             ddim_step, state, model_output, x_t, f"DDIM step (eta={eta})"
@@ -1137,22 +1170,34 @@ class TestCleanEstimateProjection:
 
         assert float(jnp.min(stepped)) > 1.0
 
-    def test_the_stable_diffusion_scheduler_projects_only_when_configured(self) -> None:
-        """At t = 0 the step is coeff * x0 (the sample's coefficient is 0), so a projection bounds it.
-
-        With a zero sample and |P(x0)| <= 1, rounding is monotone, so no value exceeds ``coeff``.
-        """
+    def test_the_ddpm_stepper_projects_only_when_configured(self) -> None:
+        """At t = 0 with t_prev = -1 the step returns x0 (or P(x0)), so projection bounds it."""
         sample = jnp.zeros((2, 4))
-        unprojected = DDPMScheduler(num_train_timesteps=10)
-        projected = DDPMScheduler(num_train_timesteps=10, x0_projection=_UNIT_INTERVAL)
-        model_output = (sample - jnp.sqrt(unprojected.alphas_cumprod[0]) * 25.0) / jnp.sqrt(
-            1.0 - unprojected.alphas_cumprod[0]
+        schedule = create_noise_schedule(_schedule_config(num_timesteps=10))
+        unprojected = DDPMStep(noise_schedule=schedule, x0_projection=None)
+        projected = DDPMStep(noise_schedule=schedule, x0_projection=_UNIT_INTERVAL)
+        model_output = (sample - schedule.sqrt_alphas_cumprod[0] * 25.0) / (
+            schedule.sqrt_one_minus_alphas_cumprod[0]
         )
-        beta_prod = 1 - projected.alphas_cumprod[0]
-        x0_coeff = (jnp.sqrt(jnp.array(1.0)) * projected.betas[0]) / beta_prod
+        info = StepInfo(
+            step=jnp.int32(0),
+            time=jnp.int32(0),
+            next_time=jnp.int32(-1),
+            key=jax.random.key(0),
+        )
+        next_info = StepInfo(
+            step=jnp.int32(1),
+            time=jnp.int32(-1),
+            next_time=jnp.int32(-1),
+            key=jax.random.key(0),
+        )
+        step_state = DiffusionStep(xt=sample, step_info=info)
 
-        assert float(jnp.min(unprojected.step(model_output, 0, sample))) > 1.0
-        assert float(jnp.max(jnp.abs(projected.step(model_output, 0, sample)))) <= float(x0_coeff)
+        assert float(jnp.min(unprojected.finalize(model_output, step_state, next_info).xt)) > 1.0
+        assert (
+            float(jnp.max(jnp.abs(projected.finalize(model_output, step_state, next_info).xt)))
+            <= 1.0
+        )
 
     def test_the_score_sampler_projects_the_tweedie_estimate(self) -> None:
         """With a projection, x + sigma**2 score is the clipped estimate, to float32 accuracy."""
@@ -1266,10 +1311,27 @@ class TestCleanEstimateProjection:
             np.testing.assert_array_equal(alpha, np.ones_like(sigma))
 
         seen.clear()
-        scheduler = DDPMScheduler(num_train_timesteps=10)
-        scheduler.step(jnp.zeros((2, 4, 3)), 3, jnp.zeros((2, 4, 3)), x0_projection=recorder)
+        schedule = create_noise_schedule(_schedule_config(num_timesteps=10))
+        stepper = DDPMStep(noise_schedule=schedule, x0_projection=recorder)
+        info = StepInfo(
+            step=jnp.int32(0),
+            time=jnp.int32(3),
+            next_time=jnp.int32(2),
+            key=jax.random.key(0),
+        )
+        next_info = StepInfo(
+            step=jnp.int32(1),
+            time=jnp.int32(2),
+            next_time=jnp.int32(1),
+            key=jax.random.key(0),
+        )
+        stepper.update(
+            jnp.zeros((2, 4, 3)),
+            DiffusionStep(xt=jnp.zeros((2, 4, 3)), step_info=info),
+            next_info,
+        )
         [(_, alpha, _)] = seen
-        np.testing.assert_array_equal(alpha, jnp.sqrt(scheduler.alphas_cumprod[3]))
+        np.testing.assert_array_equal(alpha, schedule.sqrt_alphas_cumprod[3])
 
     def test_call_time_clean_estimate_projector_receives_t_and_sigma_across_samplers(self) -> None:
         """Call-time CleanEstimateProjector overrides config and receives matching-shape (t, sigma)."""
@@ -1375,15 +1437,30 @@ class TestCleanEstimateProjection:
         assert cons_samples.shape == (2, 4, 3)
         assert float(jnp.max(jnp.abs(cons_samples))) <= 0.5 + 1e-6
 
-        scheduler = DDPMScheduler(num_train_timesteps=10)
+        schedule = create_noise_schedule(_schedule_config(num_timesteps=10))
+        stepper = DDPMStep(noise_schedule=schedule, x0_projection=_schedule_aware_projector)
         sample = jnp.zeros((2, 4, 3))
-        model_output = (sample - jnp.sqrt(scheduler.alphas_cumprod[0]) * 25.0) / jnp.sqrt(
-            1.0 - scheduler.alphas_cumprod[0]
+        model_output = (sample - schedule.sqrt_alphas_cumprod[0] * 25.0) / (
+            schedule.sqrt_one_minus_alphas_cumprod[0]
         )
-        stepped = scheduler.step(model_output, 0, sample, x0_projection=_schedule_aware_projector)
-        beta_prod = 1.0 - scheduler.alphas_cumprod[0]
-        x0_coeff = float(scheduler.betas[0] / beta_prod)
-        assert float(jnp.max(jnp.abs(stepped))) <= 0.5 * x0_coeff + 1e-6
+        info = StepInfo(
+            step=jnp.int32(0),
+            time=jnp.int32(0),
+            next_time=jnp.int32(-1),
+            key=jax.random.key(0),
+        )
+        next_info = StepInfo(
+            step=jnp.int32(1),
+            time=jnp.int32(-1),
+            next_time=jnp.int32(-1),
+            key=jax.random.key(0),
+        )
+        stepped = stepper.finalize(
+            model_output,
+            DiffusionStep(xt=sample, step_info=info),
+            next_info,
+        ).xt
+        assert float(jnp.max(jnp.abs(stepped))) <= 0.5 + 1e-6
 
         sd_cfg = StableDiffusionConfig(
             name="sd_call_proj",
@@ -1431,7 +1508,7 @@ class TestCleanEstimateProjection:
             sigma: jax.Array | None = None,
         ) -> jax.Array:
             assert t is not None and alpha is not None and sigma is not None
-            assert t.shape == alpha.shape == sigma.shape == ()
+            assert t.shape == alpha.shape == sigma.shape == (1,)
             pipe_seen.append((tuple(t.shape), tuple(sigma.shape)))
             return jnp.clip(x0, -0.5, 0.5)
 
@@ -1448,3 +1525,155 @@ class TestCleanEstimateProjection:
         assert bool(jnp.all(jnp.isfinite(images)))
         assert len(pipe_seen) == 2
         assert seen_shapes
+
+
+class TestDiffusionModelSamplerIntegration:
+    """Diffusion models route sampling through the shared DiffusionSampler."""
+
+    def test_ddpm_model_honors_steps_and_ddim_model_honors_ddpm_scheduler(self) -> None:
+        recorded_t: list[int] = []
+
+        class _CountingBackbone(nnx.Module):
+            def __call__(self, x: jax.Array, timesteps: jax.Array, **kwargs: Any) -> jax.Array:
+                del kwargs
+                jax.debug.callback(lambda t_val: recorded_t.append(int(t_val[0])), timesteps)
+                return jnp.zeros_like(x)
+
+        cfg = DDPMConfig(
+            name="ddpm_steps",
+            backbone=None,
+            noise_schedule=NoiseScheduleConfig(name="sched", num_timesteps=20),
+            input_shape=(5,),
+        )
+        model = DDPMModel(cfg, rngs=nnx.Rngs(0), backbone=_CountingBackbone())
+        # steps=4 with scheduler="ddpm" executes 4 backbone evaluations vs 20 for full schedule.
+        recorded_t.clear()
+        s_full = model.sample(2, scheduler="ddpm", rngs=nnx.Rngs(sample=5))
+        jax.effects_barrier()
+        assert len(recorded_t) == 20
+        recorded_t.clear()
+        s_strided = model.sample(2, scheduler="ddpm", steps=4, rngs=nnx.Rngs(sample=5))
+        jax.effects_barrier()
+        assert len(recorded_t) == 4
+        assert s_full.shape == s_strided.shape == (2, 5)
+        assert not bool(jnp.array_equal(s_full, s_strided))
+
+        ddim_cfg = DDIMConfig(
+            name="ddim_sched",
+            backbone=None,
+            noise_schedule=NoiseScheduleConfig(name="sched", num_timesteps=20),
+            input_shape=(5,),
+            eta=0.0,
+            num_inference_steps=4,
+        )
+        ddim_model = DDIMModel(ddim_cfg, rngs=nnx.Rngs(0), backbone=_CountingBackbone())
+        recorded_t.clear()
+        out_ddim = ddim_model.sample(2, scheduler="ddim", steps=4, rngs=nnx.Rngs(sample=7))
+        jax.effects_barrier()
+        assert len(recorded_t) == 4
+        recorded_t.clear()
+        out_ddpm = ddim_model.sample(2, scheduler="ddpm", steps=4, rngs=nnx.Rngs(sample=7))
+        jax.effects_barrier()
+        assert len(recorded_t) == 4
+        # DDIM eta=0 is deterministic while DDPM is stochastic -> distinct outputs.
+        assert not bool(jnp.array_equal(out_ddim, out_ddpm))
+
+    def test_score_diffusion_model_uses_sample_stream_and_batch_invariant_init(self) -> None:
+        """ScoreDiffusionModel.sample runs through DiffusionSampler with SAMPLE_STREAM only."""
+
+        class _LinearScore(nnx.Module):
+            def __call__(self, x: jax.Array, t: jax.Array, **kwargs: Any) -> jax.Array:
+                del t, kwargs
+                return -0.25 * x
+
+        cfg = ScoreDiffusionConfig(
+            name="score_sampler_test",
+            backbone=None,
+            noise_schedule=NoiseScheduleConfig(name="sched", num_timesteps=20),
+            input_shape=(5,),
+            sigma_min=0.05,
+            sigma_max=2.0,
+        )
+        model = ScoreDiffusionModel(cfg, rngs=nnx.Rngs(0), backbone=_LinearScore())
+        # Must NOT require a "noise" stream; only "sample" stream is needed.
+        s1 = model.sample(1, rngs=nnx.Rngs(sample=42), num_steps=6)
+        s4 = model.sample(4, rngs=nnx.Rngs(sample=42), num_steps=6)
+        assert s1.shape == (1, 5)
+        assert s4.shape == (4, 5)
+        assert bool(jnp.array_equal(s1[0], s4[0]))
+
+    def test_dit_learn_sigma_cfg_runs_single_2b_backbone_pass(self) -> None:
+        """DiT with learn_sigma=True and CFG calls the backbone once per step with batch 2B."""
+        seen_batches: list[int] = []
+
+        class _SpyDiTBackbone(nnx.Module):
+            def __call__(
+                self,
+                x: jax.Array,
+                t: jax.Array,
+                y: jax.Array | None = None,
+                *,
+                deterministic: bool = False,
+            ) -> jax.Array:
+                del t, deterministic
+                seen_batches.append(int(x.shape[0]))
+                label_bias = (
+                    jnp.zeros_like(x)
+                    if y is None
+                    else (y.astype(x.dtype)[:, None, None, None] * 0.1)
+                )
+                eps = 0.2 * x + label_bias
+                log_var = jnp.full_like(x, -2.0)
+                return jnp.concatenate([eps, log_var], axis=-1)
+
+        cfg = DiTConfig(
+            name="dit_cfg_2b",
+            noise_schedule=NoiseScheduleConfig(name="sched", num_timesteps=10),
+            input_shape=(2, 4, 4),
+            num_classes=5,
+            cfg_scale=3.0,
+            learn_sigma=True,
+        )
+        model = DiTModel(cfg, backbone_fn=lambda _c, _r: _SpyDiTBackbone(), rngs=nnx.Rngs(0))
+        labels = jnp.array([1, 2], dtype=jnp.int32)
+        out = model.sample(2, rngs=nnx.Rngs(sample=7), num_steps=3, y=labels, cfg_scale=3.0)
+        assert out.shape == (2, 4, 4, 2)
+        # Every traced backbone call must be a single doubled 2B=4 batch, never [2, 4].
+        assert seen_batches and all(b == 4 for b in seen_batches), f"seen_batches={seen_batches}"
+
+    def test_ldm_sample_is_stochastic_and_honors_steps_and_ddim(self) -> None:
+        """LDMModel.sample reuses stochastic DDPM and strided DDIM with steps support."""
+        cfg = LatentDiffusionConfig(
+            name="ldm_sampler",
+            backbone=UNetBackboneConfig(
+                name="ldm_unet",
+                hidden_dims=(8,),
+                activation="relu",
+                in_channels=2,
+                out_channels=2,
+            ),
+            noise_schedule=NoiseScheduleConfig(name="sched", num_timesteps=20),
+            encoder=EncoderConfig(
+                name="enc",
+                input_shape=(8, 8, 2),
+                latent_dim=8,
+                hidden_dims=(8,),
+                activation="relu",
+            ),
+            decoder=DecoderConfig(
+                name="dec",
+                output_shape=(8, 8, 2),
+                latent_dim=8,
+                hidden_dims=(8,),
+                activation="relu",
+            ),
+            input_shape=(8, 8, 2),
+            latent_scale_factor=0.5,
+        )
+        model = LDMModel(cfg, rngs=nnx.Rngs(0))
+        s_ddpm = model.sample(2, rngs=nnx.Rngs(sample=11), scheduler="ddpm", steps=4)
+        s_ddim = model.sample(2, rngs=nnx.Rngs(sample=11), scheduler="ddim", steps=4, eta=0.0)
+        assert s_ddpm.shape == (2, 8, 8, 2)
+        assert s_ddim.shape == (2, 8, 8, 2)
+        # Stochastic DDPM and deterministic DDIM at identical initial noise must differ.
+        assert not bool(jnp.array_equal(s_ddpm, s_ddim))

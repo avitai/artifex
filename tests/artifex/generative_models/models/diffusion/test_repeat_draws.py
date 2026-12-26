@@ -14,11 +14,11 @@ from artifex.generative_models.core.configuration import (
     NoiseScheduleConfig,
     ScoreDiffusionConfig,
 )
+from artifex.generative_models.core.noise_schedule import karras_sigmas
 from artifex.generative_models.core.sampling import ClassifierFreeGuidance
 from artifex.generative_models.models.diffusion.consistency import (
     ConsistencyConfig,
     ConsistencyModel,
-    karras_sigmas,
 )
 from artifex.generative_models.models.diffusion.ddim import DDIMModel
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel

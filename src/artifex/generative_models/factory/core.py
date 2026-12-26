@@ -18,9 +18,13 @@ from artifex.generative_models.core.configuration.autoregressive_config import (
     WaveNetConfig,
 )
 from artifex.generative_models.core.configuration.diffusion_config import (
+    DDIMConfig,
     DDPMConfig,
     DiffusionConfig,
+    DiTConfig,
+    LatentDiffusionConfig,
     ScoreDiffusionConfig,
+    StableDiffusionConfig,
 )
 from artifex.generative_models.core.configuration.energy_config import (
     DeepEBMConfig,
@@ -72,7 +76,15 @@ T = TypeVar("T")
 # Type aliases for all supported dataclass configs
 VAEConfigs = VAEConfig | BetaVAEConfig | ConditionalVAEConfig | VQVAEConfig
 GANConfigs = GANConfig | DCGANConfig | WGANConfig | LSGANConfig
-DiffusionConfigs = DiffusionConfig | DDPMConfig | ScoreDiffusionConfig
+DiffusionConfigs = (
+    DiffusionConfig
+    | DDPMConfig
+    | DDIMConfig
+    | LatentDiffusionConfig
+    | StableDiffusionConfig
+    | ScoreDiffusionConfig
+    | DiTConfig
+)
 EBMConfigs = EBMConfig | DeepEBMConfig
 AutoregressiveConfigs = AutoregressiveConfig | TransformerConfig | PixelCNNConfig | WaveNetConfig
 GeometricConfigs = GeometricConfig | PointCloudConfig | MeshConfig | VoxelConfig | GraphConfig
@@ -177,7 +189,18 @@ class ModelFactory:
             return "gan"
 
         # Diffusion configs
-        if isinstance(config, (DiffusionConfig, DDPMConfig, ScoreDiffusionConfig)):
+        if isinstance(
+            config,
+            (
+                DiffusionConfig,
+                DDPMConfig,
+                DDIMConfig,
+                LatentDiffusionConfig,
+                StableDiffusionConfig,
+                ScoreDiffusionConfig,
+                DiTConfig,
+            ),
+        ):
             return "diffusion"
 
         # EBM configs

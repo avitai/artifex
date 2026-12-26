@@ -13,13 +13,13 @@ from artifex.generative_models.core.configuration import (
     DynamicThresholdConfig,
     StaticThresholdConfig,
 )
+from artifex.generative_models.core.noise_schedule import karras_sigmas
 from artifex.generative_models.models.diffusion.consistency import (
     consistency_preconditioning,
     consistency_scalings,
     ConsistencyConfig,
     ConsistencyLossType,
     ConsistencyModel,
-    karras_sigmas,
 )
 
 

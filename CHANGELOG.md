@@ -45,6 +45,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- `artifex.generative_models.models.diffusion`, `artifex.generative_models.core.noise_schedule`,
+  `artifex.generative_models.core.configuration.inference_config`, and
+  `artifex.generative_models.factory.builders.diffusion`: deleted the duplicate `DDPMScheduler`
+  class from `stable_diffusion_pipeline.py` (switching its RNG lookup to `SAMPLE_STREAM`) and
+  routed `DiffusionModel`, `DDPMModel`, `DDIMModel`, `LDMModel` (now stochastic by default with
+  `scheduler`/`steps`/`eta` support), `DiTModel` (defaulting `sample(num_steps)` to
+  `noise_schedule.num_timesteps` instead of `1000`, running `learn_sigma` CFG in a single doubled
+  `2B` pass via `ClassifierFreeGuidance.double_call`, and deleting unjittable `DiTModel.sample_step`),
+  `ScoreDiffusionModel` (via `VESDEStep` and `SAMPLE_STREAM` instead of a separate `"noise"`
+  stream), and `StableDiffusionPipeline` through the shared `DiffusionSampler` and `NoiseSchedule`
+  (`jax.lax.scan`, removing unrolled Python sampling loops and inline linear beta recomputation in
+  `DiTModel`); consolidated discrete prediction conversion onto `NoiseSchedule.convert_predictions`
+  and deleted `_predictions_from_model_output`, `_sampling_predictions`, `_ddim_step_from_key`, and
+  `_ddim_levels`; switched DDIM `"linspace"` levels from truncating `linspace` to `np.round`;
+  deleted unread `guidance_scale`, `intermediate_step_interval`, and fixed-seed `seed` fields from
+  `DiffusionInferenceConfig`; moved `karras_sigmas` from `models.diffusion.consistency` (and
+  `models.diffusion`) to `core.noise_schedule`; added `DiTConfig.model_type = "dit"` and
+  most-specific-first `DiffusionBuilder` dispatch across all seven diffusion config types
+  (`StableDiffusionConfig`, `LatentDiffusionConfig`, `DDIMConfig`, `DiTConfig`, `DDPMConfig`,
+  `ScoreDiffusionConfig`, `DiffusionConfig`); honored explicit `steps` in
+  `DDPMModel.sample(scheduler="ddpm", steps=...)`; and switched model sampling initial noise to
+  batch-size-independent `sample_batch_normal` (per-sample `jax.random.fold_in`) (#71).
 - `artifex.benchmarks`, `artifex.data.protein`, `artifex.generative_models.core.layers.kan`,
   `artifex.generative_models.extensions.protein`, `artifex.generative_models.modalities`,
   `artifex.generative_models.models`, and `artifex.generative_models.training`: removed all
