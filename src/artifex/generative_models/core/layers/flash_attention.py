@@ -944,6 +944,14 @@ def chunked_dot_product_attention(
         qkv: Tuple ``(query, key, value)`` with shapes ``(*B, T, H_q, D)``,
             ``(*B, S, H_kv, D)``, and ``(*B, S, H_kv, D_v)``.
         bias: Optional additive logit bias broadcastable to ``(*B, H_q, T, S)``.
+            Masked entries do not affect outputs or gradients under ``jax.jit``,
+            ``jax.grad``, or ``jax.vmap`` (including ``jit`` with ``jax.debug_nans(True)``).
+            Under eager ``jax.debug_nans(True)`` (without ``jax.jit``), pre-scan tiling and
+            dtype conversion raise ``FloatingPointError`` on caller-supplied masked ``NaN``s
+            in both ``float32`` and narrow dtypes under standard and strict promotion
+            (pinned by ``test_eager_debug_nans_behavior_matches_documented_attention_paths``).
+            Callers needing clean eager ``debug_nans`` or differentiating through a non-finite
+            bias producer should zero masked entries at the producer.
         mask: Optional boolean attention mask broadcastable to ``(*B, H_q, T, S)``
             where ``True`` marks valid positions.
         config: Optional :class:`ChunkedAttentionConfig` controlling scale, causality,
@@ -1142,6 +1150,9 @@ def _run_strict_narrow_attention_leaf(
     explicit_mask = None if mask is None else as_bool_mask(mask)
     active_mask = _combine_active_masks(causal_mask, explicit_mask)
     if bias is not None:
+        # Kept so eager jax.debug_nans(True) stays quiet on caller-supplied masked NaN bias
+        # (pinned by test_strict_narrow_gqa_stateful_and_masked_bias); under jit/grad the
+        # post-addition masking where already discards masked entries.
         b_safe = (
             jnp.where(
                 _bias_live_mask(active_mask, bias.shape),
@@ -1300,6 +1311,20 @@ def flash_dot_product_attention(
         key: Keys, shape ``[batch..., length, heads, depth]``.
         value: Values, shape ``[batch..., length, heads, depth]``.
         bias: Additive bias broadcastable to ``[batch..., heads, q_len, kv_len]``.
+            Masked entries do not affect outputs or gradients under ``jax.jit``,
+            ``jax.grad``, or ``jax.vmap`` on any path (including ``jit`` with
+            ``jax.debug_nans(True)``). Under eager ``jax.debug_nans(True)`` (without
+            ``jax.jit``), behavior depends on the dispatched path (pinned by
+            ``test_eager_debug_nans_behavior_matches_documented_attention_paths``):
+            the chunked path (``query_chunk_size``/``key_chunk_size``) and the standard XLA
+            path (``float32``, or narrow dtypes on CPU/non-cuDNN with ``precision=None`` under
+            ``"standard"`` promotion) raise ``FloatingPointError`` eagerly; the guarded dense
+            narrow-dtype leaf (``float16``/``bfloat16`` when ``precision`` is explicit or
+            ``jax_numpy_dtype_promotion="strict"``, also pinned by
+            ``test_strict_narrow_gqa_stateful_and_masked_bias``) and the GPU cuDNN leaf
+            pre-zero masked bias entries and stay quiet. Callers needing clean eager
+            ``debug_nans`` across every path or differentiating through a non-finite bias
+            producer should zero masked entries at the producer.
         mask: Boolean mask broadcastable to ``[batch..., heads, q_len, kv_len]``,
             where ``True`` means the position takes part in attention.
         broadcast_dropout: Share the dropout mask across batch and head axes.

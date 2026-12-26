@@ -902,6 +902,30 @@ class TestFusedBackendOnGpu:
         flash, _ = make_pair()
         assert flash.resolve_backend() is AttentionBackend.XLA
 
+    @pytest.mark.parametrize("dtype", [jnp.bfloat16, jnp.float16])
+    def test_cudnn_eager_debug_nans_stays_quiet_on_masked_nonfinite_bias(
+        self, dtype: jnp.dtype
+    ) -> None:
+        """On GPU, the fused cuDNN leaf pre-zeros masked NaN bias and stays quiet eagerly."""
+        k1, k2, k3, k4 = jax.random.split(jax.random.key(59), 4)
+        q = jax.random.normal(k1, (2, 8, 2, 16), dtype=dtype)
+        k = jax.random.normal(k2, (2, 8, 2, 16), dtype=dtype)
+        v = jax.random.normal(k3, (2, 8, 2, 16), dtype=dtype)
+        mask = jnp.ones((2, 1, 8, 8), dtype=bool).at[:, :, :, -2:].set(False)
+        clean_bias = jax.random.normal(k4, (2, 2, 8, 8), dtype=dtype)
+        poisoned_bias = clean_bias.at[:, :, :, -2:].set(jnp.nan)
+
+        with jax.numpy_dtype_promotion("standard"):
+            expected = flash_dot_product_attention(
+                q, k, v, bias=clean_bias, mask=mask, deterministic=True
+            )
+            with jax.debug_nans(True):
+                actual = flash_dot_product_attention(
+                    q, k, v, bias=poisoned_bias, mask=mask, deterministic=True
+                )
+            assert bool(jnp.isfinite(actual).all())
+            assert jnp.array_equal(actual, expected)
+
 
 class TestPairBiasedCudnnPrepAndChunkedAttention:
     """Tests for cuDNN pair-bias preparation guards and online-softmax chunked XLA attention."""
@@ -2111,3 +2135,73 @@ def test_partially_live_broadcast_bias_isolates_masked_batch_slice() -> None:
         assert jnp.array_equal(gq[0], ref_gq[0])
         assert jnp.array_equal(gk[0], ref_gk[0])
         assert jnp.array_equal(gv[0], ref_gv[0])
+
+
+@pytest.mark.parametrize(
+    ("route", "promotion", "dtype", "precision", "expected"),
+    [
+        ("chunked", "standard", jnp.float32, None, "flagged"),
+        ("chunked", "strict", jnp.float32, None, "flagged"),
+        ("chunked", "standard", jnp.bfloat16, None, "flagged"),
+        ("chunked", "strict", jnp.bfloat16, None, "flagged"),
+        ("chunked", "standard", jnp.float16, None, "flagged"),
+        ("chunked", "strict", jnp.float16, None, "flagged"),
+        ("flash", "standard", jnp.float32, None, "flagged"),
+        ("flash", "strict", jnp.float32, None, "flagged"),
+        ("flash", "standard", jnp.float32, jax.lax.Precision.HIGHEST, "flagged"),
+        ("flash", "standard", jnp.bfloat16, None, "flagged"),
+        ("flash", "strict", jnp.bfloat16, None, "quiet"),
+        ("flash", "standard", jnp.bfloat16, jax.lax.Precision.HIGHEST, "quiet"),
+        ("flash", "standard", jnp.float16, None, "flagged"),
+        ("flash", "strict", jnp.float16, None, "quiet"),
+        ("flash", "standard", jnp.float16, jax.lax.Precision.HIGHEST, "quiet"),
+    ],
+)
+def test_eager_debug_nans_behavior_matches_documented_attention_paths(
+    route: str,
+    promotion: str,
+    dtype: jnp.dtype,
+    precision: jax.lax.Precision | None,
+    expected: str,
+) -> None:
+    """Pin documented CPU eager ``jax.debug_nans(True)`` outcomes on masked NaN bias.
+
+    Outcomes are stated explicitly in caller terms (route, promotion, dtype, precision)
+    without querying ``select_attention_backend``. The GPU cuDNN quiet outcome is pinned
+    separately in ``TestFusedBackendOnGpu.test_cudnn_eager_debug_nans_stays_quiet_on_masked_nonfinite_bias``.
+    """
+    with jax.default_device(jax.devices("cpu")[0]):
+        k1, k2, k3, k4 = jax.random.split(jax.random.key(53), 4)
+        q = jax.random.normal(k1, (2, 8, 2, 16), dtype=dtype)
+        k = jax.random.normal(k2, (2, 8, 2, 16), dtype=dtype)
+        v = jax.random.normal(k3, (2, 8, 2, 16), dtype=dtype)
+        mask = jnp.ones((2, 1, 8, 8), dtype=bool).at[:, :, :, -2:].set(False)
+        clean_bias = jax.random.normal(k4, (2, 2, 8, 8), dtype=dtype)
+        poisoned_bias = clean_bias.at[:, :, :, -2:].set(jnp.nan)
+
+        def _run(bb: jax.Array) -> jax.Array:
+            if route == "chunked":
+                return chunked_dot_product_attention(
+                    (q, k, v),
+                    bias=bb,
+                    mask=mask,
+                    config=ChunkedAttentionConfig(
+                        precision=precision,
+                        query_chunk_size=4,
+                        key_chunk_size=4,
+                    ),
+                )
+            return flash_dot_product_attention(
+                q, k, v, bias=bb, mask=mask, deterministic=True, precision=precision
+            )
+
+        with jax.numpy_dtype_promotion(promotion):
+            clean_out = _run(clean_bias)
+            with jax.debug_nans(True):
+                if expected == "quiet":
+                    actual = _run(poisoned_bias)
+                    assert bool(jnp.isfinite(actual).all())
+                    assert jnp.array_equal(actual, clean_out)
+                else:
+                    with pytest.raises(FloatingPointError):
+                        _run(poisoned_bias)
