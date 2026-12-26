@@ -15,8 +15,8 @@ import jax.numpy as jnp
 from flax import nnx
 from substrax.rng import stream_key
 
-from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import StableDiffusionConfig
+from artifex.generative_models.core.noise_schedule import create_noise_schedule, NoiseSchedule
 from artifex.generative_models.models.backbones.unet_cross_attention import UNet2DCondition
 from artifex.generative_models.models.diffusion.clip_text_encoder import CLIPTextEncoder
 from artifex.generative_models.models.vae.spatial_autoencoder import (
@@ -89,16 +89,13 @@ class StableDiffusionModel(nnx.Module):
         latent_channels = config.encoder.latent_dim
         self.latent_channels = latent_channels
 
-        # Build noise schedule
-        betas = jnp.linspace(
-            config.noise_schedule.beta_start,
-            config.noise_schedule.beta_end,
-            self.noise_steps,
-        )
-        alphas = 1.0 - betas
-        self.alphas_cumprod = jnp.cumprod(alphas)
-        self.sqrt_alphas_cumprod = jnp.sqrt(self.alphas_cumprod)
-        self.sqrt_one_minus_alphas_cumprod = jnp.sqrt(1.0 - self.alphas_cumprod)
+        # Build noise schedule through the shared float64-derived schedule factory
+        self.noise_schedule: NoiseSchedule = create_noise_schedule(config.noise_schedule)
+        self.betas = self.noise_schedule.betas
+        self.alphas = self.noise_schedule.alphas
+        self.alphas_cumprod = self.noise_schedule.alphas_cumprod
+        self.sqrt_alphas_cumprod = self.noise_schedule.sqrt_alphas_cumprod
+        self.sqrt_one_minus_alphas_cumprod = self.noise_schedule.sqrt_one_minus_alphas_cumprod
 
         # Initialize Text Encoder (CLIP-style)
         text_encoder_num_heads = _preferred_text_encoder_heads(self.text_embedding_dim)
@@ -229,11 +226,7 @@ class StableDiffusionModel(nnx.Module):
         Returns:
             Tuple of (noisy_samples, noise)
         """
-        # Get schedule values
-        sqrt_alpha = expand_dims_to_match(self.sqrt_alphas_cumprod[t], x.ndim)
-        sqrt_one_minus_alpha = expand_dims_to_match(self.sqrt_one_minus_alphas_cumprod[t], x.ndim)
-
-        noisy = sqrt_alpha * x + sqrt_one_minus_alpha * noise
+        noisy = self.noise_schedule.q_sample(x, t, noise)
         return noisy, noise
 
     def compute_text_similarity(

@@ -46,21 +46,28 @@ class TimeEmbedding(GenerativeModule):
         Returns:
             Time embeddings [batch_size, embedding_dim]
         """
-        # Ensure t is a jax array
-        t = jnp.asarray(t)
+        # Compute sinusoidal frequencies and trig values in float32 (matching MaxDiffusion
+        # embeddings_flax.py) so bf16 parameters do not collapse distinct timesteps, then
+        # cast once to the dense layer parameter dtype for strict promotion.
+        param_dtype = self.dense1.kernel[...].dtype
+        t_f32 = jnp.asarray(t, dtype=jnp.float32)
 
         # Create sinusoidal position embeddings
         half_dim = self.embedding_dim // 2
-        emb = jnp.log(10000.0) / (half_dim - 1)
-        emb = jnp.exp(jnp.arange(half_dim) * -emb)
+        emb = jnp.log(jnp.asarray(10000.0, dtype=jnp.float32)) / jnp.asarray(
+            half_dim - 1, dtype=jnp.float32
+        )
+        emb = jnp.exp(jnp.arange(half_dim, dtype=jnp.float32) * -emb)
 
         # Calculate embeddings
-        emb = t[:, None] * emb[None, :]
+        emb = t_f32[:, None] * emb[None, :]
         emb = jnp.concatenate([jnp.sin(emb), jnp.cos(emb)], axis=1)
 
         # If odd embedding dimension, add padding
         if self.embedding_dim % 2 == 1:
             emb = jnp.pad(emb, ((0, 0), (0, 1)))
+
+        emb = emb.astype(param_dtype)
 
         # Pass through MLP
         emb = self.dense1(emb)

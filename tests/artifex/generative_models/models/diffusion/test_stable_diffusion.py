@@ -6,8 +6,10 @@ which uses proper components: UNet2DCondition, CLIPTextEncoder, SpatialEncoder/D
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from flax import nnx
+from substrax.testing.accuracy import assert_forward_error
 
 from artifex.generative_models.core.configuration import (
     DecoderConfig,
@@ -515,6 +517,68 @@ class TestStableDiffusionForwardDiffusion:
             + model.sqrt_one_minus_alphas_cumprod[t].reshape(shape) * noise
         )
         assert bool(jnp.array_equal(noisy, expected))
+
+    def test_schedule_sqrt_one_minus_alphas_cumprod_matches_float64_reference(self) -> None:
+        """StableDiffusionModel schedule matches float64 sqrt(-expm1(cumsum(log1p(-beta)))) within LAPACK bounds."""
+        config = create_sd_config(noise_steps=1000)
+        model = StableDiffusionModel(config, rngs=nnx.Rngs(0))
+        betas_f64 = np.linspace(1e-4, 2e-2, 1000, dtype=np.float64)
+        log_abar = np.cumsum(np.log1p(-betas_f64))
+        ref_sqrt_one_minus_abar = np.sqrt(-np.expm1(log_abar))
+        # Check t=0 individually because normwise error across 0..999 is dominated by
+        # ref[999] ~= 1.0, masking the 8.30e-5 (~1390 u) relative cancellation at t=0.
+        assert_forward_error(
+            model.sqrt_one_minus_alphas_cumprod[0],
+            ref_sqrt_one_minus_abar[0],
+            condition=1.0,
+            what="StableDiffusionModel sqrt_one_minus_alphas_cumprod[0]",
+        )
+        assert_forward_error(
+            model.sqrt_one_minus_alphas_cumprod,
+            ref_sqrt_one_minus_abar,
+            condition=1.0,
+            what="StableDiffusionModel sqrt_one_minus_alphas_cumprod",
+        )
+
+    def test_forward_diffusion_and_train_step_transforms_under_strict_promotion(self) -> None:
+        """forward_diffusion and train_step work under nnx.jit, jax.vmap, jax.grad, and strict promotion."""
+        config = create_sd_config(
+            input_shape=(8, 8, 3),
+            hidden_dims=(8, 16),
+            noise_steps=16,
+            text_embedding_dim=16,
+            text_max_length=4,
+            vocab_size=32,
+        )
+        model = StableDiffusionModel(config, rngs=nnx.Rngs(0))
+        x = jax.random.normal(jax.random.key(1), (2, 1, 1, 4), dtype=jnp.float32)
+        noise = jax.random.normal(jax.random.key(2), (2, 1, 1, 4), dtype=jnp.float32)
+        t = jnp.array([0, 7], dtype=jnp.int32)
+        images = jax.random.normal(jax.random.key(3), (2, 8, 8, 3), dtype=jnp.float32)
+        tokens = jax.random.randint(jax.random.key(4), (2, 4), 0, 32, dtype=jnp.int32)
+
+        with jax.numpy_dtype_promotion("strict"):
+            jitted_noisy, _ = nnx.jit(lambda m, a, ts, n: m.forward_diffusion(a, ts, n))(
+                model, x, t, noise
+            )
+            eager_noisy, _ = model.forward_diffusion(x, t, noise)
+            assert bool(jnp.allclose(jitted_noisy, eager_noisy))
+
+            vmapped_noisy, _ = jax.vmap(
+                lambda a, ts, n: model.forward_diffusion(a[None], ts[None], n[None])
+            )(x, t, noise)
+            assert vmapped_noisy.shape == (2, 1, 1, 1, 4)
+
+            grad_x = jax.grad(lambda a: jnp.sum(model.forward_diffusion(a, t, noise)[0] ** 2))(x)
+            assert bool(jnp.all(jnp.isfinite(grad_x)))
+
+            def train_loss(m: StableDiffusionModel) -> jax.Array:
+                return m.train_step(images, tokens, rngs=nnx.Rngs(9))["total_loss"]
+
+            loss_val, grads = nnx.jit(nnx.value_and_grad(train_loss))(model)
+            assert bool(jnp.isfinite(loss_val))
+            for leaf in jax.tree.leaves(nnx.state(grads, nnx.Param)):
+                assert bool(jnp.all(jnp.isfinite(leaf)))
 
 
 class TestStableDiffusionTrainStep:
