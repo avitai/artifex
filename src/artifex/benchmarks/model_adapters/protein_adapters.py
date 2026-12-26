@@ -1,8 +1,6 @@
 """Retained protein model adapter for the benchmark layer.
 
-This module owns the single protein benchmark adapter implementation. The
-legacy `artifex.benchmarks.protein_model_adapters` module is now only a thin
-compatibility re-export of this class.
+This module owns the single protein benchmark adapter implementation.
 """
 
 from typing import Any, TypeGuard

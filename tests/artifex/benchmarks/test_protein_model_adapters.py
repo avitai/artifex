@@ -9,7 +9,7 @@ from artifex.benchmarks.core import metric_values
 from artifex.benchmarks.metrics.precision_recall import (
     PrecisionRecallBenchmark,
 )
-from artifex.benchmarks.protein_model_adapters import (
+from artifex.benchmarks.model_adapters.protein_adapters import (
     ProteinPointCloudAdapter,
 )
 

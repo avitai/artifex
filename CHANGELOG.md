@@ -52,6 +52,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- `artifex.benchmarks`: deleted the compatibility re-export module
+  `artifex.benchmarks.protein_model_adapters` and its documentation page
+  `docs/benchmarks/protein_model_adapters.md`; import `ProteinPointCloudAdapter` directly from
+  `artifex.benchmarks.model_adapters.protein_adapters` (#198).
 - `artifex.generative_models.models.diffusion`, `artifex.generative_models.core.noise_schedule`,
   `artifex.generative_models.core.configuration.inference_config`, and
   `artifex.generative_models.factory.builders.diffusion`: deleted the duplicate `DDPMScheduler`
