@@ -322,7 +322,6 @@ nav:
           - benchmarks/protein_adapters.md
           - benchmarks/protein_benchmarks.md
           - benchmarks/protein_dataset.md
-          - benchmarks/protein_model_adapters.md
           - benchmarks/registry.md
           - benchmarks/reporting.md
           - benchmarks/sample_quality.md

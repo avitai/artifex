@@ -95,21 +95,25 @@ def test_benchmark_protocol_exports_narrow_to_calibrax_protocols() -> None:
     assert payload["metric_protocol_module"] == "calibrax.core.protocols"
 
 
-def test_legacy_protein_adapter_module_reexports_the_retained_adapter_only() -> None:
-    """The legacy protein adapter module should be a compatibility re-export only."""
-    payload = run_repo_json(
-        "from substrax.testing import report; "
-        "from artifex.benchmarks import protein_model_adapters as legacy; "
-        "from artifex.benchmarks.model_adapters import protein_adapters as retained; "
-        "report({"
-        "'same_object': legacy.ProteinPointCloudAdapter is retained.ProteinPointCloudAdapter, "
-        "'legacy_exports': list(getattr(legacy, '__all__', []))"
-        "})"
-    )
-
-    assert payload["same_object"] is True
-    assert payload["legacy_exports"] == ["ProteinPointCloudAdapter"]
-
-    legacy_source = (REPO_ROOT / "src/artifex/benchmarks/protein_model_adapters.py").read_text()
-    assert "class ProteinPointCloudAdapter" not in legacy_source
-    assert "register_adapter(" not in legacy_source
+def test_benchmarks_package_modules_match_expected_set() -> None:
+    """Direct modules and subpackages under src/artifex/benchmarks match the retained set."""
+    benchmarks_dir = REPO_ROOT / "src/artifex/benchmarks"
+    direct_entries = {
+        path.stem if path.is_file() else path.name
+        for path in benchmarks_dir.iterdir()
+        if path.name != "__pycache__" and (path.is_dir() or path.suffix == ".py")
+    }
+    assert direct_entries == {
+        "__init__",
+        "cli",
+        "core",
+        "datasets",
+        "metrics",
+        "model_adapters",
+        "performance",
+        "protocols",
+        "registry",
+        "runtime_guards",
+        "suites",
+        "visualization",
+    }

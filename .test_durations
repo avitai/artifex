@@ -6306,7 +6306,7 @@
   "tests/artifex/repo_contracts/test_benchmark_foundation_contracts.py::test_benchmark_registry_surface_reuses_calibrax_singleton": 2.634,
   "tests/artifex/repo_contracts/test_benchmark_foundation_contracts.py::test_dataset_loader_registry_reuses_the_shared_dataset_registry": 2.583,
   "tests/artifex/repo_contracts/test_benchmark_foundation_contracts.py::test_dataset_registry_surface_uses_calibrax_singleton_without_items_escape_hatch": 2.698,
-  "tests/artifex/repo_contracts/test_benchmark_foundation_contracts.py::test_legacy_protein_adapter_module_reexports_the_retained_adapter_only": 2.529,
+  "tests/artifex/repo_contracts/test_benchmark_foundation_contracts.py::test_benchmarks_package_modules_match_expected_set": 0.005,
   "tests/artifex/repo_contracts/test_benchmark_runtime_truthfulness_contracts.py::test_benchmark_cli_modules_are_status_helpers_only": 0.001,
   "tests/artifex/repo_contracts/test_benchmark_runtime_truthfulness_contracts.py::test_benchmark_docs_are_explicitly_demo_only": 0.001,
   "tests/artifex/repo_contracts/test_benchmark_runtime_truthfulness_contracts.py::test_benchmark_examples_opt_into_demo_mode_in_code": 0.001,
