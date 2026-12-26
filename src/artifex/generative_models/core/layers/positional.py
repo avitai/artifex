@@ -341,20 +341,15 @@ def rotary_dot_product_attention(
 
     Each query and key is rotated by an angle proportional to its position (Su et al. 2021,
     "RoFormer", https://arxiv.org/abs/2104.09864). It is an ``attention_fn`` for
-    ``nnx.MultiHeadAttention`` over both whole sequences and single-token cached decoding.
-
-    Because ``flax.nnx.MultiHeadAttention`` exposes no hook prior to its KV cache write
-    (unlike implementations that rotate keys before caching them), cached decoding stores
-    unrotated keys and re-rotates the full cache every step at ``O(max_length * head_dim)``
-    work per layer per step, the same asymptotic order as ``Q K^T``.
+    ``nnx.MultiHeadAttention`` over full sequences. Cached autoregressive decoding rotates
+    keys once via :func:`rotate_heads` before writing them to the KV cache.
 
     Args:
         query: Queries [batch..., length, heads, depth], with an even depth.
         key: Keys [batch..., length, heads, depth].
         value: Values [batch..., length, heads, depth].
         input_positions: Optional position indices ``[batch..., q_length]`` for ``query``
-            during incremental cached decoding. When ``key`` holds a full cache whose length
-            differs from ``query``, ``key`` is rotated at positions ``0 .. k_length - 1``.
+            and matching-length ``key``.
         **kwargs: Further arguments of ``flash_dot_product_attention``.
 
     Returns:
@@ -366,15 +361,24 @@ def rotary_dot_product_attention(
         else None
     )
     return flash_dot_product_attention(
-        _rotate_heads(query, input_positions),
-        _rotate_heads(key, key_positions),
+        rotate_heads(query, input_positions),
+        rotate_heads(key, key_positions),
         value,
         **kwargs,
     )
 
 
-def _rotate_heads(x: jax.Array, positions: jax.Array | None = None) -> jax.Array:
-    """Rotate features ``[batch..., length, heads, depth]`` by position, alike for all heads."""
+def rotate_heads(x: jax.Array, positions: jax.Array | None = None) -> jax.Array:
+    """Rotate features ``[batch..., length, heads, depth]`` by position, alike for all heads.
+
+    Args:
+        x: Projected query or key heads of shape ``[batch..., length, heads, depth]``.
+        positions: Optional explicit position indices of shape ``[batch..., length]``. When
+            ``None``, contiguous positions ``0 .. length - 1`` are used.
+
+    Returns:
+        Rotary-embedded features with the same shape and dtype as ``x``.
+    """
     length, _, depth = x.shape[-3:]
     if positions is None:
         angles = precompute_rope_freqs(depth, length, dtype=x.dtype)
