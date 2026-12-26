@@ -62,5 +62,23 @@ x = jnp.zeros((4, 28, 28, 1))
 
 model = VAE(config=config, rngs=nnx.Rngs(0))
 outputs = model(x, rngs=nnx.Rngs(1))
-losses = model.loss_fn({'x': x}, outputs)
+losses = model.loss_fn({"x": x}, outputs)
 ```
+
+## API Reference
+
+::: artifex.generative_models.models.vae.VAE
+    options:
+      show_root_heading: true
+
+::: artifex.generative_models.models.vae.BetaVAE
+    options:
+      show_root_heading: true
+
+::: artifex.generative_models.models.vae.ConditionalVAE
+    options:
+      show_root_heading: true
+
+::: artifex.generative_models.models.vae.VQVAE
+    options:
+      show_root_heading: true

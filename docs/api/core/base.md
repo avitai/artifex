@@ -47,6 +47,7 @@ of shared protocol requirements.
 
 ```python
 import jax
+import jax.numpy as jnp
 from flax import nnx
 from artifex.generative_models.core.base import GenerativeModule
 
@@ -58,4 +59,19 @@ class CustomLayer(GenerativeModule):
 
     def __call__(self, x: jax.Array) -> jax.Array:
         return self.dense(x)
+
+
+layer = CustomLayer(16, rngs=nnx.Rngs(0))
+y = layer(jnp.zeros((2, 64)))
+assert y.shape == (2, 16)
 ```
+
+## API Reference
+
+::: artifex.generative_models.core.base.GenerativeModule
+    options:
+      show_root_heading: true
+
+::: artifex.generative_models.core.base.GenerativeModel
+    options:
+      show_root_heading: true

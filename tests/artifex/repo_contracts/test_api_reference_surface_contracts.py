@@ -9,16 +9,12 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def test_core_base_api_docs_use_live_shared_interface_contract() -> None:
-    """Shared API docs should reflect the live narrow base-model interface."""
+    """Shared API docs should render live base classes via mkdocstrings."""
     docs = (REPO_ROOT / "docs/api/core/base.md").read_text(encoding="utf-8")
 
-    banned_terms = [
-        "rngs: nnx.Rngs | None = None,\n    training: bool = False,",
-        "outputs = model(batch, timesteps, training=True, rngs=rngs)",
-        "stored module RNG state",
-        "latent = model.encode(batch, rngs=rngs)",
-    ]
     required_terms = [
+        "::: artifex.generative_models.core.base.GenerativeModule",
+        "::: artifex.generative_models.core.base.GenerativeModel",
         "model.train()",
         "model.eval()",
         "call-time `rngs`",
@@ -27,16 +23,12 @@ def test_core_base_api_docs_use_live_shared_interface_contract() -> None:
         "generator_objective",
         "discriminator_objective",
     ]
-
-    for banned in banned_terms:
-        assert banned not in docs
-
     for required in required_terms:
         assert required in docs
 
 
 def test_diffusion_api_docs_match_live_exports_and_signatures() -> None:
-    """Diffusion API docs should use live exports and signatures only."""
+    """Diffusion API docs should render live exports via mkdocstrings."""
     docs = (REPO_ROOT / "docs/api/models/diffusion.md").read_text(encoding="utf-8")
     payload = run_repo_json(
         "from substrax.testing import report; import artifex.generative_models.models.diffusion as m; "
@@ -52,43 +44,20 @@ def test_diffusion_api_docs_match_live_exports_and_signatures() -> None:
         "ClassifierPotential",
     ]:
         assert expected in payload["exports"]
-        assert expected in docs
+        assert f"::: artifex.generative_models.models.diffusion.{expected}" in docs
 
-    banned_terms = [
-        "__call__(x, timesteps, *, rngs=None, training=False, **kwargs)",
-        "q_sample(x_start, t, noise=None, *, rngs=None)",
-        "q_sample(x_start, t, noise=None)",
-        "loss_fn(batch, model_outputs, *, rngs=None, **kwargs)",
-        "stored module RNG state",
-        "DDIMModel",
-        "StableDiffusionModel",
-        "TextEncoder",
-        "apply_guidance",
-    ]
     required_terms = [
-        "DiffusionModel.__call__(x, timesteps, *, conditioning=None, **kwargs)",
-        "DiffusionModel.q_sample(x_start, t, noise)",
-        "DiffusionModel.prediction(x, timesteps, *, conditioning=None, guidance=None, "
-        "potential_guidance=None)",
-        "DiffusionModel.sample(n_samples=1, *, rngs, shape=None, conditioning=None, "
-        "guidance=None, potential_guidance=None, x0_projection=None)",
-        'DDPMModel.sample(n_samples=1, *, rngs, shape=None, scheduler="ddpm", steps=None, '
-        "eta=0.0, conditioning=None, guidance=None, potential_guidance=None, x0_projection=None)",
         "from artifex.generative_models.extensions import PotentialGuidanceExtension",
         "from artifex.generative_models.core.sampling import ClassifierFreeGuidance",
         "model.train()",
         "model.eval()",
     ]
-
-    for banned in banned_terms:
-        assert banned not in docs
-
     for required in required_terms:
         assert required in docs
 
 
 def test_vae_api_docs_match_live_constructor_and_method_signatures() -> None:
-    """VAE API docs should use the config-based constructor and call-time RNG story."""
+    """VAE API docs should render live VAE exports via mkdocstrings."""
     docs = (REPO_ROOT / "docs/api/models/vae.md").read_text(encoding="utf-8")
     payload = run_repo_json(
         "from substrax.testing import report; import artifex.generative_models.models.vae as m; "
@@ -97,34 +66,13 @@ def test_vae_api_docs_match_live_constructor_and_method_signatures() -> None:
 
     for expected in ["VAE", "BetaVAE", "ConditionalVAE", "VQVAE"]:
         assert expected in payload["exports"]
-        assert expected in docs
+        assert f"::: artifex.generative_models.models.vae.{expected}" in docs
 
-    banned_terms = [
-        "encoder: nnx.Module",
-        "decoder: nnx.Module",
-        "latent_dim: int",
-        "vae.encode(x, rngs=rngs)",
-        "vae.decode(z, rngs=rngs)",
-        "uses stored RNG state",
-    ]
-    required_terms = [
-        "VAE(config: VAEConfig, *, rngs: nnx.Rngs, precision=None)",
-        "encode(x)",
-        "decode(z)",
-        "reparameterize(mean, log_var, *, rngs)",
-        "loss_fn(batch, model_outputs, *, beta=None, reconstruction_loss_fn=None)",
-        "call-time `rngs: nnx.Rngs`",
-    ]
-
-    for banned in banned_terms:
-        assert banned not in docs
-
-    for required in required_terms:
-        assert required in docs
+    assert "call-time `rngs: nnx.Rngs`" in docs
 
 
 def test_sampling_and_energy_api_docs_use_live_top_level_surfaces() -> None:
-    """Sampling and energy API docs should not publish dead helper paths."""
+    """Sampling and energy API docs should render live top-level exports via mkdocstrings."""
     sampling_docs = (REPO_ROOT / "docs/api/sampling.md").read_text(encoding="utf-8")
     ebm_docs = (REPO_ROOT / "docs/api/models/ebm.md").read_text(encoding="utf-8")
     payload = run_repo_json(
@@ -137,6 +85,7 @@ def test_sampling_and_energy_api_docs_use_live_top_level_surfaces() -> None:
 
     for expected in [
         "ClassifierFreeGuidance",
+        "DiffusionSampler",
         "hmc_sampling",
         "mala_sampling",
         "nuts_sampling",
@@ -144,9 +93,7 @@ def test_sampling_and_energy_api_docs_use_live_top_level_surfaces() -> None:
         "sde_sampling",
     ]:
         assert expected in payload["sampling_exports"]
-        assert expected in sampling_docs
+        assert f"::: artifex.generative_models.core.sampling.{expected}" in sampling_docs
 
-    assert "sample_from_model" not in sampling_docs
-    assert "temperature_sample" not in sampling_docs
-    assert "models.ebm.base" not in ebm_docs
+    assert "::: artifex.generative_models.models.energy.EnergyBasedModel" in ebm_docs
     assert "from artifex.generative_models.models.energy import EnergyBasedModel" in ebm_docs
