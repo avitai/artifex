@@ -262,8 +262,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `artifex.generative_models.training.{objective,trainer}`: switched `evaluate_objective` onto
   `core.sampling.inference.inference_view` over its cloned `(model, objective)` pair so evaluation
   disables dropout and uses stored running statistics for normalization layers without mutating
-  model, objective, or RNG state, and compiled `Trainer.evaluate` once per batch shape through a
-  lazy per-trainer `@nnx.jit` step (#191).
+  model, objective, or RNG state, compiled `Trainer.evaluate` once per batch shape through a lazy
+  per-trainer `@nnx.jit` step, and deferred host metric transfer to a single `jax.device_get` call
+  after the batch loop (#191).
 - `examples/generative_models/geometric/geometric_benchmark_demo.{py,ipynb}`: ported the
   geometric benchmark demo from removed `trainer.train_step_fn`, `trainer.validate_step_fn`, and
   `trainer.state` attributes onto `Trainer.train_step`, `Trainer.evaluate`,

@@ -11,6 +11,7 @@ from typing import Any, cast, NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import optax
 from datarax.pipeline import Pipeline
 from datarax.sources import MemorySource, MemorySourceConfig
@@ -50,14 +51,24 @@ _PRODUCER = Producer(name="artifex", version=version("avitai-artifex"))
 _OBJECTIVE_ENTRY = "objective"
 
 
-def _host_metrics(loss: jax.Array, metrics: dict[str, Any]) -> dict[str, Any]:
-    """Convert scalar JAX array metrics and loss to Python floats on host."""
-    converted = {
-        key: float(value) if isinstance(value, jax.Array) and value.ndim == 0 else value
-        for key, value in metrics.items()
+def _host_scalar(value: Any) -> Any:
+    """Convert 0-d host NumPy arrays from ``jax.device_get`` to Python floats."""
+    return float(value) if isinstance(value, np.ndarray) and value.ndim == 0 else value
+
+
+def _host_weighted_average(weighted: list[tuple[dict[str, Any], int]]) -> dict[str, Any]:
+    """Read device metric scalars once via ``jax.device_get`` and compute weighted means."""
+    host_batches = jax.device_get([metrics for metrics, _ in weighted])
+    counts = [records for _, records in weighted]
+    total = sum(counts)
+    return {
+        key: sum(
+            _host_scalar(batch[key]) * records
+            for batch, records in zip(host_batches, counts, strict=True)
+        )
+        / total
+        for key in host_batches[0]
     }
-    converted["loss"] = float(loss)
-    return converted
 
 
 class _EpochContext(NamedTuple):
@@ -717,16 +728,12 @@ class Trainer:
             loss, metrics = self._compiled_eval_step(
                 self.model, objective, batch.data, (eval_rng, step_index)
             )
-            weighted.append((_host_metrics(loss, metrics), records))
+            weighted.append(({**metrics, "loss": loss}, records))
 
         if not weighted:
             return {}
 
-        total = sum(records for _, records in weighted)
-        return {
-            key: sum(metrics[key] * records for metrics, records in weighted) / total
-            for key in weighted[0][0]
-        }
+        return _host_weighted_average(weighted)
 
     def checkpoint_state(self) -> dict[str, Any]:
         """Return the checkpoint items, for storing trainer state beside application state.
