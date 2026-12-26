@@ -20,6 +20,7 @@ from typing import Any, Concatenate, ParamSpec
 import jax
 from flax import nnx
 
+from artifex.generative_models.core.sampling.inference import inference_view
 from artifex.generative_models.extensions.base import Extension
 
 
@@ -148,9 +149,10 @@ def evaluate_objective(
     *args: _P.args,
     **kwargs: _P.kwargs,
 ) -> tuple[jax.Array, dict[str, Any]]:
-    """Evaluate the objective without changing the model or the objective.
+    """Evaluate the objective in inference mode without changing the model or the objective.
 
-    The call runs on a clone, which shares the array buffers of the original.
+    The call runs on an inference-mode view of a clone, which shares the array buffers of the
+    original, disables dropout, and uses stored running statistics for normalization layers.
 
     Args:
         model: The model.
@@ -161,7 +163,7 @@ def evaluate_objective(
     Returns:
         The loss and the metrics.
     """
-    pair = nnx.clone(_ModelAndObjective(model, objective_module(loss_fn)))
+    pair = inference_view(nnx.clone(_ModelAndObjective(model, objective_module(loss_fn))))
     objective = loss_fn if pair.objective is None else pair.objective
     return objective(pair.model, *args, **kwargs)
 

@@ -419,6 +419,7 @@ def test_deleted_trainer_releases_loss_closure() -> None:
         model = _TinyMLP(rngs=nnx.Rngs(seed))
         trainer = Trainer(model, train_cfg, loss_fn=_closure_loss, rng=jax.random.key(seed))
         trainer.train_step(batch)
+        trainer.evaluate(batch, batch_size=4)
 
     for seed in range(3):
         _run_and_drop(seed)
