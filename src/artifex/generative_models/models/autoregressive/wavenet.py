@@ -5,11 +5,98 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from jax.typing import DTypeLike
 
 from artifex.generative_models.core.configuration.autoregressive_config import WaveNetConfig
 from artifex.generative_models.core.layers import Conv1DResidualBlock
 from artifex.generative_models.core.layers._utils import get_activation_function
+from artifex.generative_models.core.sampling.inference import run_in_inference_mode
+from artifex.generative_models.core.sampling.tokens import decode_tokens_cached
 from artifex.generative_models.models.autoregressive.base import AutoregressiveModel
+
+
+WaveNetCache = tuple[jax.Array, tuple[jax.Array, ...], jax.Array]
+
+
+def _step_causal_conv_queue(
+    x_t: jax.Array,
+    buf: jax.Array,
+    step: jax.Array,
+    *,
+    kernel_size: int,
+    dilation: int,
+) -> tuple[jax.Array, jax.Array]:
+    """Read dilated causal taps from a circular queue and enqueue ``x_t`` (Paine et al. 2016)."""
+    buf_len = (kernel_size - 1) * dilation
+    if buf_len == 0:
+        return x_t[:, None, :], buf
+    offsets = jnp.arange(kernel_size - 1, dtype=jnp.int32) * jnp.asarray(dilation, dtype=jnp.int32)
+    tap_indices = (step + offsets) % jnp.asarray(buf_len, dtype=jnp.int32)
+    delayed = buf[:, tap_indices, :]
+    window = jnp.concatenate([delayed, x_t[:, None, :]], axis=1)
+    write_idx = step % jnp.asarray(buf_len, dtype=jnp.int32)
+    return window, buf.at[:, write_idx, :].set(x_t)
+
+
+def _apply_conv_window(window: jax.Array, conv: nnx.Conv) -> jax.Array:
+    """Apply a 1D ``nnx.Conv`` kernel (and optional bias) to a single-step tap window."""
+    out = jnp.einsum("bki,kio->bo", window, conv.kernel[...])
+    if conv.bias is not None:
+        out = out + conv.bias[...]
+    return out
+
+
+def _apply_pointwise_conv(x_t: jax.Array, conv: nnx.Conv) -> jax.Array:
+    """Apply a 1x1 ``nnx.Conv`` to a single time step ``[batch, channels]``."""
+    out = jnp.einsum("bi,io->bo", x_t, conv.kernel[...][0])
+    if conv.bias is not None:
+        out = out + conv.bias[...]
+    return out
+
+
+def _tail_conv_queue(x: jax.Array, *, kernel_size: int, dilation: int) -> jax.Array:
+    """Slice the last ``(kernel_size - 1) * dilation`` frames of ``x``, left-padded with zeros."""
+    buf_len = (kernel_size - 1) * dilation
+    if buf_len == 0:
+        return jnp.zeros((x.shape[0], 0, x.shape[2]), dtype=x.dtype)
+    seq_len = x.shape[1]
+    if seq_len >= buf_len:
+        return x[:, seq_len - buf_len :, :]
+    return jnp.pad(x, ((0, 0), (buf_len - seq_len, 0), (0, 0)))
+
+
+def _decode_wavenet_fast(  # noqa: PLR0913  # mirrors decode_tokens options for run_in_inference_mode
+    model: "WaveNet",
+    sequences: jax.Array,
+    key: jax.Array,
+    *,
+    start: int,
+    temperature: float,
+    top_k: int | None,
+    top_p: float | None,
+) -> jax.Array:
+    """Prefill in one conv pass and decode via O(1)-per-step queues (Paine et al. 2016)."""
+
+    def _run_prefill(prompt: jax.Array) -> tuple[WaveNetCache, jax.Array]:
+        logits_last, cache = model.prefill_cache(prompt)
+        return cache, logits_last
+
+    def _run_step(
+        cur_cache: WaveNetCache, token_col: jax.Array, _position: jax.Array
+    ) -> tuple[WaveNetCache, jax.Array]:
+        logits_t, next_cache = model.decode_step(token_col[:, 0], cur_cache)
+        return next_cache, logits_t
+
+    return decode_tokens_cached(
+        _run_prefill,
+        _run_step,
+        sequences,
+        start,
+        key,
+        temperature=temperature,
+        top_k=top_k,
+        top_p=top_p,
+    )
 
 
 class CausalConv1D(nnx.Module):
@@ -239,32 +326,161 @@ class WaveNet(AutoregressiveModel):
             "embedded": outputs["embedded"],
         }
 
-    def generate_fast(
+    def init_cache(self, batch_size: int, dtype: DTypeLike = jnp.float32) -> WaveNetCache:
+        """Allocate zero-initialized per-layer causal convolution queues (Paine et al. 2016).
+
+        Args:
+            batch_size: Number of sequences decoded in parallel.
+            dtype: Floating-point dtype of the queued activations.
+
+        Returns:
+            Tuple ``(initial_queue, block_queues, step)`` for :meth:`decode_step`.
+        """
+        init_len = (self.initial_conv.kernel_size - 1) * self.initial_conv.dilation
+        init_buf = jnp.zeros((batch_size, init_len, self.residual_channels), dtype=dtype)
+        block_bufs = tuple(
+            jnp.zeros(
+                (batch_size, (block.kernel_size - 1) * block.dilation, self.residual_channels),
+                dtype=dtype,
+            )
+            for block in self.residual_blocks
+        )
+        return (init_buf, block_bufs, jnp.asarray(0, dtype=jnp.int32))
+
+    def prefill_cache(self, prompt: jax.Array) -> tuple[jax.Array, WaveNetCache]:
+        """Run one parallel causal-conv pass over ``prompt`` and fill per-layer queues.
+
+        Each layer's queue holds its last ``(kernel_size - 1) * dilation`` inputs (left-padded
+        with zeros when ``prompt`` is shorter than the queue) with write offset ``0``, and only
+        the final prompt position's skip sum is projected to vocabulary logits.
+
+        Args:
+            prompt: Prompt token ids of shape ``[batch, prompt_len]`` with ``prompt_len >= 1``.
+
+        Returns:
+            Tuple ``(last_logits, cache)`` with ``last_logits`` of shape ``[batch, vocab_size]``.
+
+        Raises:
+            ValueError: If ``prompt`` is empty.
+        """
+        if prompt.shape[1] < 1:
+            raise ValueError("prefill_cache requires at least one prompt token")
+        embedded = self.input_embedding(prompt)
+        init_buf = _tail_conv_queue(
+            embedded,
+            kernel_size=self.initial_conv.kernel_size,
+            dilation=self.initial_conv.dilation,
+        )
+        residual = self.initial_conv(embedded)
+
+        block_bufs: list[jax.Array] = []
+        last_skips: list[jax.Array] = []
+        for block in self.residual_blocks:
+            block_bufs.append(
+                _tail_conv_queue(
+                    residual,
+                    kernel_size=block.kernel_size,
+                    dilation=block.dilation,
+                )
+            )
+            residual, skip = block(residual)
+            last_skips.append(skip[:, -1, :])
+
+        skip_sum = jnp.sum(jnp.stack(last_skips, axis=0), axis=0)
+        post1 = _apply_pointwise_conv(self.activation_fn(skip_sum), self.post_conv1)
+        logits = _apply_pointwise_conv(self.activation_fn(post1), self.post_conv2)
+        cache: WaveNetCache = (init_buf, tuple(block_bufs), jnp.asarray(0, dtype=jnp.int32))
+        return logits, cache
+
+    def decode_step(self, token: jax.Array, cache: WaveNetCache) -> tuple[jax.Array, WaveNetCache]:
+        """Advance all dilated convolution queues by one token and return next-token logits.
+
+        Args:
+            token: Token ids for the current time step, shape ``[batch]``.
+            cache: Queue state returned by :meth:`init_cache` or the previous step.
+
+        Returns:
+            Tuple ``(logits, next_cache)`` with ``logits`` of shape ``[batch, vocab_size]``.
+        """
+        init_buf, block_bufs, step = cache
+        embedded = self.input_embedding(token)
+        init_win, next_init_buf = _step_causal_conv_queue(
+            embedded,
+            init_buf,
+            step,
+            kernel_size=self.initial_conv.kernel_size,
+            dilation=self.initial_conv.dilation,
+        )
+        residual = _apply_conv_window(init_win, self.initial_conv.conv)
+
+        next_block_bufs: list[jax.Array] = []
+        skip_outputs: list[jax.Array] = []
+        for block, buf in zip(self.residual_blocks, block_bufs, strict=True):
+            win, next_buf = _step_causal_conv_queue(
+                residual,
+                buf,
+                step,
+                kernel_size=block.kernel_size,
+                dilation=block.dilation,
+            )
+            next_block_bufs.append(next_buf)
+            if block.use_gated_activation:
+                activated = jnp.tanh(_apply_conv_window(win, block.tanh_conv)) * nnx.sigmoid(
+                    _apply_conv_window(win, block.sigmoid_conv)
+                )
+            else:
+                activated = nnx.relu(_apply_conv_window(win, block.conv))
+            residual = residual + _apply_pointwise_conv(activated, block.residual_conv)
+            skip_outputs.append(_apply_pointwise_conv(activated, block.skip_conv))
+
+        skip_sum = jnp.sum(jnp.stack(skip_outputs, axis=0), axis=0)
+        post1 = _apply_pointwise_conv(self.activation_fn(skip_sum), self.post_conv1)
+        logits = _apply_pointwise_conv(self.activation_fn(post1), self.post_conv2)
+        next_step = step + jnp.asarray(1, dtype=jnp.int32)
+        return logits, (next_init_buf, tuple(next_block_bufs), next_step)
+
+    def generate_fast(  # noqa: PLR0913  # matches AutoregressiveModel.generate sampling options
         self,
         n_samples: int = 1,
         max_length: int | None = None,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
         temperature: float = 1.0,
-        **kwargs,
+        top_k: int | None = None,
+        top_p: float | None = None,
+        prompt: jax.Array | None = None,
+        **kwargs: Any,
     ) -> jax.Array:
-        """Fast generation using incremental convolution.
+        """Fast O(L) autoregressive generation using per-layer causal convolution queues.
 
-        This is more efficient than the base class implementation
-        as it caches intermediate convolution results.
+        Implements the queue-based incremental generation algorithm of Paine et al. 2016
+        ("Fast Wavenet Generation Algorithm", arXiv:1611.09482) inside ``jax.lax.scan``.
 
         Args:
-            n_samples: Number of samples to generate
-            max_length: Maximum generation length
-            rngs: Random number generators
-            temperature: Sampling temperature
-            **kwargs: Additional keyword arguments
+            n_samples: Number of samples to generate.
+            max_length: Maximum generation length (defaults to ``self.sequence_length``).
+            rngs: Call-time random number generators.
+            temperature: Sampling temperature.
+            top_k: Optional top-k sampling limit.
+            top_p: Optional nucleus (top-p) sampling threshold.
+            prompt: Optional prefix tokens ``[prompt_len]`` or ``[batch, prompt_len]``.
+            **kwargs: Unused additional keyword arguments.
 
         Returns:
-            Generated sequences [n_samples, max_length]
+            Generated sequences of shape ``[n_samples, max_length]``.
         """
-        raise NotImplementedError(
-            "Incremental cached WaveNet generation is not implemented; use generate(...) instead."
+        del kwargs
+        key = self._get_rng_key(rngs, self.rng_collection)
+        sequences, prompt_len = self._prepare_sequences(n_samples, prompt, max_length)
+        return run_in_inference_mode(
+            _decode_wavenet_fast,
+            self,
+            sequences,
+            key,
+            start=prompt_len,
+            temperature=temperature,
+            top_k=top_k,
+            top_p=top_p,
         )
 
     def compute_receptive_field(self) -> int:

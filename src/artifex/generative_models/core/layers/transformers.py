@@ -20,6 +20,7 @@ from artifex.generative_models.core.layers.flash_attention import flash_dot_prod
 # Import positional encodings
 from artifex.generative_models.core.layers.positional import (
     LearnedPositionalEncoding,
+    rotate_heads,
     SinusoidalPositionalEncoding,
 )
 
@@ -257,6 +258,21 @@ def _prepare_boolean_attention_mask(
     raise ValueError(f"mask must have rank 2, 3, or 4, got shape {valid.shape}")
 
 
+def _project_qkv(
+    attn: nnx.MultiHeadAttention, x: jax.Array
+) -> tuple[jax.Array, jax.Array, jax.Array]:
+    """Project self-attention query, key, and value heads (with optional QK norm)."""
+    query = attn.query(x)
+    key = attn.key(x)
+    value = attn.value(x)
+    if attn.normalize_qk:
+        if attn.query_ln is None or attn.key_ln is None:
+            raise RuntimeError("normalize_qk=True requires initialized query_ln and key_ln")
+        query = attn.query_ln(query)
+        key = attn.key_ln(key)
+    return query, key, value
+
+
 class TransformerEncoderBlock(nnx.Module):
     """Transformer encoder block.
 
@@ -358,12 +374,155 @@ class TransformerEncoderBlock(nnx.Module):
         else:
             self.dropout: nnx.Dropout | None = None
 
+    def init_cache(self, input_shape: tuple[int, ...], dtype: DTypeLike = jnp.float32) -> None:
+        """Allocate the self-attention KV cache used by incremental decoding.
+
+        Args:
+            input_shape: Shape of the complete decoded sequence,
+                ``[batch, max_length, hidden_dim]``.
+            dtype: Data type of the cached keys and values.
+        """
+        self.attention.init_cache(input_shape, dtype=dtype)
+
+    def _require_initialized_cache(
+        self,
+    ) -> tuple[nnx.Cache[jax.Array], nnx.Cache[jax.Array], nnx.Cache[jax.Array]]:
+        """Return ``(cached_key, cached_value, cache_index)`` or raise if uninitialized."""
+        attn = self.attention
+        if attn.cached_key is None or attn.cached_value is None or attn.cache_index is None:
+            raise ValueError("Autoregressive cache not initialized, call init_cache first.")
+        return attn.cached_key, attn.cached_value, attn.cache_index
+
+    def _finish_block(self, residual: jax.Array, attn_out: jax.Array) -> jax.Array:
+        """Apply attention output projection, residual addition, and pre-norm MLP block."""
+        x = residual + self.attention.out(attn_out)
+        return x + self.mlp(self.norm2(x))
+
+    def prefill_cache(
+        self,
+        x: jax.Array,
+        *,
+        mask: jax.Array | None = None,
+        rotary: bool = False,
+    ) -> jax.Array:
+        """Populate the KV cache for positions ``[0, P)`` in one parallel causal pass.
+
+        Follows the pre-cache RoPE layout used by MaxText (``inference/kvcache.py``) and
+        Hugging Face Transformers (``cache_utils.py``): rotary keys are rotated before writing
+        to ``cached_key`` so subsequent decode steps never re-rotate the cache.
+
+        Args:
+            x: Prompt hidden states of shape ``[batch, prompt_len, hidden_dim]``.
+            mask: Optional causal attention mask for the prompt.
+            rotary: Whether to apply RoPE to queries and keys before caching keys.
+
+        Returns:
+            Block output of shape ``[batch, prompt_len, hidden_dim]``.
+
+        Raises:
+            ValueError: If the KV cache is uninitialized or ``prompt_len`` exceeds cache capacity.
+        """
+        cached_key, cached_value, cache_index = self._require_initialized_cache()
+        *batch_dims, max_length, _num_kv_heads, _head_dim = cached_key.shape
+        prompt_len = x.shape[-2]
+        if prompt_len > max_length:
+            raise ValueError(
+                f"Prompt length {prompt_len} exceeds cache maximum length {max_length}"
+            )
+        prepared_mask = (
+            _prepare_boolean_attention_mask(mask, is_decoder=False) if mask is not None else None
+        )
+        query, key, value = _project_qkv(self.attention, self.norm1(x))
+        if rotary:
+            query = rotate_heads(query)
+            key = rotate_heads(key)
+            attn_fn = flash_dot_product_attention
+        else:
+            attn_fn = self.attention.attention_fn
+        zero = jnp.asarray(0, dtype=jnp.int32)
+        indices = (zero,) * len(batch_dims) + (zero, zero, zero)
+        cached_key[...] = jax.lax.dynamic_update_slice(cached_key[...], key, indices)
+        cached_value[...] = jax.lax.dynamic_update_slice(cached_value[...], value, indices)
+        cache_index[...] = jnp.asarray(prompt_len, dtype=cache_index[...].dtype)
+        attn_out = attn_fn(
+            query,
+            key,
+            value,
+            mask=prepared_mask,
+            deterministic=True,
+            dtype=self.attention.dtype,
+            precision=self.attention.precision,
+        )
+        return self._finish_block(x, attn_out)
+
+    def decode_step(
+        self,
+        x: jax.Array,
+        *,
+        position: jax.Array,
+        rotary: bool = False,
+    ) -> jax.Array:
+        """Advance the KV cache by one token at ``position`` in deterministic inference mode.
+
+        For rotary attention, rotates only the single incoming query and key at ``position``
+        before writing the rotated key to ``cached_key`` and attending against the cached keys.
+        For non-rotary attention, delegates directly to ``MultiHeadAttention(..., decode=True)``.
+
+        Args:
+            x: Single-step hidden states of shape ``[batch, 1, hidden_dim]``.
+            position: Scalar integer position index in ``[0, max_length)``.
+            rotary: Whether rotary positional encoding is active.
+
+        Returns:
+            Block output of shape ``[batch, 1, hidden_dim]``.
+
+        Raises:
+            ValueError: If the KV cache is uninitialized or ``x`` does not have length 1.
+        """
+        if not rotary:
+            return self(x, decode=True)
+        cached_key, cached_value, cache_index = self._require_initialized_cache()
+        *batch_dims, max_length, num_kv_heads, head_dim = cached_key.shape
+        query, key, value = _project_qkv(self.attention, self.norm1(x))
+        expected_shape = (*batch_dims, 1, num_kv_heads, head_dim)
+        if key.shape != expected_shape:
+            raise ValueError(
+                f"Autoregressive cache shape error, expected key shape {expected_shape} "
+                f"instead got {key.shape}."
+            )
+        input_positions = jnp.broadcast_to(position, (*batch_dims, 1))
+        query = rotate_heads(query, input_positions)
+        key = rotate_heads(key, input_positions)
+        cur_index = cache_index[...]
+        zero = jnp.asarray(0, dtype=cur_index.dtype)
+        indices = (zero,) * len(batch_dims) + (cur_index, zero, zero)
+        updated_key = jax.lax.dynamic_update_slice(cached_key[...], key, indices)
+        updated_value = jax.lax.dynamic_update_slice(cached_value[...], value, indices)
+        cached_key[...] = updated_key
+        cached_value[...] = updated_value
+        cache_index[...] = cur_index + jnp.asarray(1, dtype=cur_index.dtype)
+        cache_mask = jnp.broadcast_to(
+            jnp.arange(max_length) <= cur_index,
+            (*batch_dims, 1, 1, max_length),
+        )
+        attn_out = flash_dot_product_attention(
+            query,
+            updated_key,
+            updated_value,
+            mask=cache_mask,
+            deterministic=True,
+            dtype=self.attention.dtype,
+            precision=self.attention.precision,
+        )
+        return self._finish_block(x, attn_out)
+
     def __call__(
         self,
         x: jax.Array,
         mask: jax.Array | None = None,
         *,
         rngs: nnx.Rngs | None = None,
+        decode: bool = False,
     ) -> jax.Array:
         """Apply transformer encoder block to input.
 
@@ -371,6 +530,7 @@ class TransformerEncoderBlock(nnx.Module):
             x: Input tensor of shape [batch, length, hidden_dim].
             mask: Attention mask.
             rngs: Random number generators.
+            decode: Whether to use the incremental KV cache allocated by ``init_cache``.
 
         Returns:
             Output tensor of shape [batch, length, hidden_dim].
@@ -386,6 +546,7 @@ class TransformerEncoderBlock(nnx.Module):
             inputs_q=x,  # Explicit parameter name
             mask=mask,
             rngs=attention_dropout_rngs(self.attention, rngs),
+            decode=decode,
         )
 
         # Apply dropout if needed

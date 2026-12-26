@@ -7,6 +7,7 @@ from typing import Any, cast
 import jax
 import jax.numpy as jnp
 from flax import nnx
+from jax.typing import DTypeLike
 from substrax.math import as_bool_mask
 
 from artifex.generative_models.core.configuration import TransformerConfig
@@ -18,6 +19,7 @@ from artifex.generative_models.core.layers import (
 from artifex.generative_models.core.layers.flash_attention import flash_dot_product_attention
 from artifex.generative_models.core.layers.positional import rotary_dot_product_attention
 from artifex.generative_models.core.sampling.inference import run_in_inference_mode
+from artifex.generative_models.core.sampling.tokens import decode_tokens_cached
 from artifex.generative_models.models.autoregressive.base import AutoregressiveModel
 
 
@@ -51,6 +53,46 @@ def _search_beams(
     # The beams begin as copies of one prefix: only the first may be extended at first.
     scores = jnp.full(beam_size, -jnp.inf).at[0].set(0.0)
     return jax.lax.scan(extend, (sequences, scores), jnp.arange(start, length))[0]
+
+
+def _decode_with_cache(  # noqa: PLR0913  # mirrors decode_tokens options for run_in_inference_mode
+    model: TransformerAutoregressiveModel,
+    sequences: jax.Array,
+    key: jax.Array,
+    *,
+    start: int,
+    temperature: float,
+    top_k: int | None,
+    top_p: float | None,
+) -> jax.Array:
+    """Prefill the prompt in one pass and decode ``sequences[:, start:]`` with KV caches."""
+    batch, length = sequences.shape
+    embed_dtype = model.token_embedding.embedding[...].dtype
+    model.init_cache((batch, length, model.embed_dim), dtype=embed_dtype)
+    graphdef, cache_state, static_state = nnx.split(model, nnx.Cache, ...)
+
+    def _run_prefill(prompt: jax.Array) -> tuple[nnx.State, jax.Array]:
+        prefill_model = nnx.merge(graphdef, cache_state, static_state)
+        logits = prefill_model.prefill_cache(prompt)
+        return nnx.state(prefill_model, nnx.Cache), logits
+
+    def _run_step(
+        cache: nnx.State, token_col: jax.Array, position: jax.Array
+    ) -> tuple[nnx.State, jax.Array]:
+        step_model = nnx.merge(graphdef, cache, static_state)
+        logits = step_model.decode_step(token_col, position)
+        return nnx.state(step_model, nnx.Cache), logits
+
+    return decode_tokens_cached(
+        _run_prefill,
+        _run_step,
+        sequences,
+        start,
+        key,
+        temperature=temperature,
+        top_k=top_k,
+        top_p=top_p,
+    )
 
 
 class TransformerAutoregressiveModel(AutoregressiveModel):
@@ -228,6 +270,76 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         outputs = self(x, rngs=rngs, **kwargs)
         return outputs["hidden_states"]
 
+    def init_cache(self, input_shape: tuple[int, ...], dtype: DTypeLike = jnp.float32) -> None:
+        """Allocate per-layer KV caches via ``flax.nnx.MultiHeadAttention.init_cache``.
+
+        Args:
+            input_shape: Full decoded sequence embedding shape ``[batch, max_length, embed_dim]``.
+            dtype: Data type of the cached keys and values.
+        """
+        for layer in self.transformer_layers:
+            layer.init_cache(input_shape, dtype=dtype)
+
+    def prefill_cache(self, prompt: jax.Array) -> jax.Array:
+        """Populate layer KV caches for ``prompt`` in one parallel causal pass.
+
+        Writes keys (rotated before caching for rotary encoding) and values for positions
+        ``[0, prompt_len)``, sets each layer's ``cache_index`` to ``prompt_len``, and projects
+        only the final prompt position to vocabulary logits.
+
+        Args:
+            prompt: Prompt token ids of shape ``[batch, prompt_len]`` with ``prompt_len >= 1``.
+
+        Returns:
+            Next-token logits for the final prompt position, shape ``[batch, vocab_size]``.
+
+        Raises:
+            ValueError: If ``prompt`` is empty or exceeds the positional table or cache capacity.
+        """
+        prompt_len = prompt.shape[1]
+        if prompt_len < 1:
+            raise ValueError("prefill_cache requires at least one prompt token")
+        embeddings = self.token_embedding(prompt)
+        if self.pos_encoding is not None:
+            embeddings = self.pos_encoding(embeddings)
+        causal_mask = nnx.make_causal_mask(
+            jnp.ones((1, prompt_len), dtype=jnp.bool_), dtype=jnp.bool_
+        )
+        is_rotary = self.config.network.positional_encoding == "rotary"
+        hidden_states = embeddings
+        for layer in self.transformer_layers:
+            hidden_states = layer.prefill_cache(
+                hidden_states,
+                mask=causal_mask,
+                rotary=is_rotary,
+            )
+        last_hidden = self.layer_norm(hidden_states[:, -1:, :])
+        return self.output_projection(last_hidden)[:, 0, :]
+
+    def decode_step(self, token: jax.Array, position: jax.Array) -> jax.Array:
+        """Score a single token at ``position`` against the initialized layer KV caches.
+
+        Args:
+            token: Single-step token ids of shape ``[batch, 1]``.
+            position: Scalar integer position index in ``[0, max_length)``.
+
+        Returns:
+            Next-token logits of shape ``[batch, vocab_size]``.
+        """
+        embeddings = self.token_embedding(token)
+        if self.pos_encoding is not None:
+            embeddings = self.pos_encoding(embeddings, position_offset=position)
+        is_rotary = self.config.network.positional_encoding == "rotary"
+        hidden_states = embeddings
+        for layer in self.transformer_layers:
+            hidden_states = layer.decode_step(
+                hidden_states,
+                position=position,
+                rotary=is_rotary,
+            )
+        hidden_states = self.layer_norm(hidden_states)
+        return self.output_projection(hidden_states)[:, 0, :]
+
     def generate(
         self,
         n_samples: int = 1,
@@ -256,38 +368,7 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         Returns:
             Generated sequences [n_samples, max_length]
         """
-        if max_length is None:
-            max_length = self.sequence_length
-
-        # Handle prompt
-        if prompt is not None:
-            # Ensure prompt has batch dimension
-            if prompt.ndim == 1:
-                prompt = prompt[None, :]  # Add batch dimension
-
-            prompt_len = prompt.shape[1]
-            batch_size = prompt.shape[0]
-
-            # If n_samples > batch_size, repeat prompt
-            if n_samples > batch_size:
-                repeats = n_samples // batch_size
-                extra = n_samples % batch_size
-                if extra > 0:
-                    prompt = jnp.concatenate(
-                        [jnp.tile(prompt, (repeats, 1)), prompt[:extra]], axis=0
-                    )
-                else:
-                    prompt = jnp.tile(prompt, (repeats, 1))
-            elif n_samples < batch_size:
-                prompt = prompt[:n_samples]
-
-        else:
-            prompt = jnp.full((n_samples, 1), self.START_TOKEN, dtype=jnp.int32)
-            prompt_len = 1
-
-        sequences = jnp.zeros((n_samples, max_length), dtype=jnp.int32)
-        sequences = sequences.at[:, :prompt_len].set(prompt)
-
+        sequences, prompt_len = self._prepare_sequences(n_samples, prompt, max_length)
         return self._continue(
             sequences,
             prompt_len,
@@ -304,29 +385,51 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         prompt: jax.Array | None = None,
         max_length: int | None = None,
         *,
-        rngs: nnx.Rngs | None = None,
+        rngs: nnx.Rngs,
         temperature: float = 1.0,
         top_k: int | None = None,
         top_p: float | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> jax.Array:
-        """Generate sequences with KV caching for efficiency.
+        """Generate sequences using Flax NNX ``MultiHeadAttention`` KV caching.
+
+        Allocates per-layer caches inside an inference-mode view, prefills the prompt in
+        one parallel causal forward pass, and scans autoregressive decoding in ``O(L^2)``
+        total work instead of re-evaluating full causal attention (``O(L^3)``) at every token.
 
         Args:
-            n_samples: Number of sequences to generate
-            prompt: Optional prompt tokens [prompt_len]
-            max_length: Maximum generation length
-            rngs: Random number generators
-            temperature: Sampling temperature
-            top_k: Top-k sampling
-            top_p: Top-p (nucleus) sampling
-            **kwargs: Additional keyword arguments
+            n_samples: Number of sequences to generate.
+            prompt: Optional prompt tokens ``[prompt_len]`` or ``[batch, prompt_len]``.
+            max_length: Maximum generation length (defaults to ``self.sequence_length``).
+            rngs: Call-time random number generators.
+            temperature: Sampling temperature.
+            top_k: Top-k sampling.
+            top_p: Top-p (nucleus) sampling.
+            **kwargs: Unused additional keyword arguments.
 
         Returns:
-            Generated sequences [n_samples, max_length]
+            Generated sequences of shape ``[n_samples, max_length]``.
+
+        Raises:
+            ValueError: If ``max_length`` exceeds the positional encoding table length.
         """
-        raise NotImplementedError(
-            "KV-cached transformer generation is not implemented; use generate(...) instead."
+        del kwargs
+        key = self._get_rng_key(rngs, self.rng_collection)
+        sequences, prompt_len = self._prepare_sequences(n_samples, prompt, max_length)
+        if self.pos_encoding is not None and sequences.shape[1] > self.pos_encoding.max_len:
+            raise ValueError(
+                f"Sequence length {sequences.shape[1]} exceeds maximum length "
+                f"{self.pos_encoding.max_len}"
+            )
+        return run_in_inference_mode(
+            _decode_with_cache,
+            self,
+            sequences,
+            key,
+            start=prompt_len,
+            temperature=temperature,
+            top_k=top_k,
+            top_p=top_p,
         )
 
     def compute_perplexity(

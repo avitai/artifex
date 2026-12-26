@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `artifex.generative_models.models.autoregressive.{transformer,wavenet}`,
+  `artifex.generative_models.core.layers.{positional,transformers}`, and
+  `artifex.generative_models.core.sampling.tokens`: implemented incremental cached autoregressive
+  decoding with one-pass parallel prompt prefill in `TransformerAutoregressiveModel.generate_with_cache`
+  (backed by `flax.nnx.MultiHeadAttention` KV caches via `init_cache`/`prefill_cache`/`decode_step`,
+  bounds-checked position-offset sinusoidal and learned positional encodings, and pre-cache RoPE
+  rotation via `rotate_heads` and `precompute_rope_freqs(..., positions=...)`) and
+  `WaveNet.generate_fast` (one-pass causal-conv prefill plus queue-based circular buffers per
+  dilated causal convolution, Paine et al. 2016, arXiv:1611.09482), projecting only the final
+  prompt position's logits and sharing `decode_tokens_cached` over `jax.lax.scan` inside
+  `run_in_inference_mode` (#202).
 - `docs/user-guide/inference/sampling.md`, `docs/api/sampling.md`, `README.md`, `mkdocs.yml`,
   `examples/generative_models/diffusion/{compare_diffusion_samplers,cfg_inference_wrapper,caller_owned_sampling_loop}.{py,ipynb}`,
   and `docs/examples/generative_models/diffusion/*.md`: documented `DiffusionSampler`,
