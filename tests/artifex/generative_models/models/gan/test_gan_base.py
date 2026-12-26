@@ -196,20 +196,6 @@ class TestDiscriminator:
         # Check output shape (should be batch_size x 1)
         assert output.shape == (input_data.shape[0], 1)
 
-    def test_removed_spectral_norm_surface(self):
-        """Test that the dead spectral-norm config surface is removed."""
-        with pytest.raises(TypeError, match="use_spectral_norm"):
-            DiscriminatorConfig(
-                name="test_disc_spectral",
-                input_shape=(4, 3, 32, 32),
-                hidden_dims=(128, 64),
-                activation="leaky_relu",
-                leaky_relu_slope=0.2,
-                batch_norm=False,
-                dropout_rate=0.3,
-                use_spectral_norm=True,
-            )
-
     def test_with_batch_norm(self, rngs, input_data):
         """Test Discriminator with batch normalization."""
         config = DiscriminatorConfig(

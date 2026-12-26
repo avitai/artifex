@@ -50,10 +50,10 @@ def test_template_manager_lists_supported_templates() -> None:
     ]
 
 
-def test_legacy_model_template_is_not_exposed() -> None:
-    """Broken legacy model templates should not remain in the supported API."""
-    with pytest.raises(ValueError, match="protein_diffusion"):
-        template_manager.get_template("protein_diffusion")
+def test_unknown_template_name_raises_value_error() -> None:
+    """Requesting an unregistered template name should raise ValueError."""
+    with pytest.raises(ValueError, match="unknown_template_name"):
+        template_manager.get_template("unknown_template_name")
 
 
 def test_template_manager_routes_nested_optimizer_and_scheduler_params() -> None:

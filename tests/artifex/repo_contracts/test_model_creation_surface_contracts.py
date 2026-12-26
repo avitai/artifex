@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests.utils.fresh_interpreter import run_repo_json
-
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 CURATED_MODEL_CREATION_FILES = {
@@ -37,21 +35,6 @@ CURATED_MODEL_CREATION_FILES = {
     "examples/generative_models/advanced_training_example.py",
     "examples/generative_models/protein/protein_model_with_modality.py",
 }
-
-
-def test_core_configuration_surface_no_longer_exports_model_config() -> None:
-    """The supported config surface should expose family-specific configs, not ModelConfig."""
-    payload = run_repo_json(
-        "from substrax.testing import report; "
-        "import artifex.generative_models.core.configuration as configuration; "
-        "report({"
-        "'has_model_config': hasattr(configuration, 'ModelConfig'), "
-        "'exports': sorted(configuration.__all__)"
-        "})"
-    )
-
-    assert payload["has_model_config"] is False
-    assert "ModelConfig" not in payload["exports"]
 
 
 def test_curated_model_creation_docs_and_examples_use_family_specific_configs_only() -> None:

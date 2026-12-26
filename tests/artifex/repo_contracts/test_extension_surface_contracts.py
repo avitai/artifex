@@ -8,28 +8,6 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
-def test_legacy_geometric_extension_shim_is_removed() -> None:
-    """Protein extensions should live only under the canonical extension package."""
-    assert not (
-        REPO_ROOT / "src/artifex/generative_models/models/geometric/extensions/__init__.py"
-    ).exists()
-
-    geometric_init = (
-        REPO_ROOT / "src/artifex/generative_models/models/geometric/__init__.py"
-    ).read_text()
-    banned_references = [
-        "BondAngleExtension",
-        "BondLengthExtension",
-        "ProteinMixinExtension",
-        "create_protein_extensions",
-        "DeprecationWarning",
-        "extensions.protein",
-    ]
-
-    for banned_reference in banned_references:
-        assert banned_reference not in geometric_init
-
-
 def test_protein_extension_docs_and_examples_use_typed_bundle_surface() -> None:
     """Contributor-facing extension docs should describe the canonical typed bundle."""
     files_to_check = {

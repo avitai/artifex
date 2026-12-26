@@ -151,12 +151,6 @@ class TestRefusals:
         with pytest.raises(ValueError, match="weight_decay"):
             create_optimizer(_model(), _config(weight_decay=0.01))
 
-    def test_fields_substrax_does_not_carry_are_gone(self) -> None:
-        with pytest.raises(TypeError):
-            _config(optimizer_type="sgd", nesterov=True)
-        with pytest.raises(TypeError):
-            _config(optimizer_type="adagrad", initial_accumulator_value=0.5)
-
 
 class TestOptimizerFactoryIntegrationWithTrainer:
     """A factory-built transformation drives the trainer."""

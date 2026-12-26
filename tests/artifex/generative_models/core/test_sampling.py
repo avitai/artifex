@@ -138,9 +138,16 @@ class TestSDESampling:
         final_norm = jnp.linalg.norm(samples, axis=1)
         assert jnp.mean(final_norm) < jnp.mean(init_norm)
 
-    def test_ode_sampling_signature_has_no_dead_adjoint_flag(self):
-        """ODE sampling should not expose inert adjoint controls."""
-        assert "use_adjoint" not in inspect.signature(ode_sampling).parameters
+    def test_ode_sampling_exposes_expected_parameters(self):
+        """ODE sampling should expose its live parameter set."""
+        assert set(inspect.signature(ode_sampling).parameters) == {
+            "vector_field_fn",
+            "init_state",
+            "t_span",
+            "method",
+            "n_steps",
+            "return_trajectory",
+        }
 
 
 class TestSamplingJAXTransformCompatibility:

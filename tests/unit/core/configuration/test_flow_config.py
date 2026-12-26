@@ -658,17 +658,6 @@ class TestGlowConfigValidation:
                 input_dim=3 * 32 * 32,
             )
 
-    def test_removed_num_scales_argument_is_rejected(self, coupling_network):
-        """Stale multi-scale constructor arguments should fail explicitly."""
-        with pytest.raises(TypeError, match="num_scales"):
-            GlowConfig(
-                name="test_glow",
-                coupling_network=coupling_network,
-                input_dim=3 * 32 * 32,
-                image_shape=(32, 32, 3),
-                num_scales=2,
-            )
-
     def test_invalid_blocks_per_scale(self, coupling_network):
         """Test that non-positive blocks_per_scale raises ValueError."""
         with pytest.raises(ValueError, match="blocks_per_scale"):

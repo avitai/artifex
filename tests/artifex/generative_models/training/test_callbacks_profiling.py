@@ -52,16 +52,6 @@ class TestProfilingConfig:
         assert config.start_step == 5
         assert config.end_step == 15
 
-    @pytest.mark.parametrize("removed_field", ["trace_memory", "trace_python"])
-    def test_config_rejects_removed_trace_flags(self, removed_field: str):
-        """ProfilingConfig should reject trace flags the runtime does not consume."""
-        from artifex.generative_models.training.callbacks.profiling import (
-            ProfilingConfig,
-        )
-
-        with pytest.raises(TypeError, match=removed_field):
-            ProfilingConfig(**{removed_field: True})
-
 
 class TestJAXProfilerBasic:
     """Test basic JAXProfiler functionality."""

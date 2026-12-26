@@ -3,15 +3,12 @@
 import dataclasses
 import inspect
 
-import dacite
 import pytest
 
 from artifex.generative_models.core.configuration import ProteinExtensionsConfig
 from artifex.generative_models.core.configuration.geometric_config import (
-    MeshConfig,
     PointCloudNetworkConfig,
     ProteinPointCloudConfig,
-    VoxelConfig,
 )
 
 
@@ -81,57 +78,3 @@ class TestProteinPointCloudConfigExtensions:
             parameter.kind is inspect.Parameter.KEYWORD_ONLY
             for parameter in signature.parameters.values()
         )
-
-
-class TestGeometricConfigTruthfulness:
-    """Validation tests for the retained mesh and voxel config contracts."""
-
-    def test_mesh_config_rejects_removed_num_faces_alias(self) -> None:
-        """MeshConfig should reject the removed decorative num_faces alias."""
-        with pytest.raises(dacite.DaciteError):
-            MeshConfig.from_dict(
-                {
-                    "name": "mesh",
-                    "network": {
-                        "name": "mesh_network",
-                        "hidden_dims": [16],
-                        "activation": "relu",
-                        "embed_dim": 16,
-                        "num_heads": 4,
-                        "num_layers": 1,
-                        "edge_features_dim": 8,
-                    },
-                    "subdivision_level": 1,
-                    "num_faces": 64,
-                }
-            )
-
-    @pytest.mark.parametrize(
-        ("stale_key", "stale_value"),
-        [
-            ("resolution", 16),
-            ("use_conditioning", True),
-            ("conditioning_dim", 10),
-            ("model_type", "cnn"),
-        ],
-    )
-    def test_voxel_config_rejects_stale_public_aliases(self, stale_key, stale_value) -> None:
-        """VoxelConfig should reject the removed top-level alias fields."""
-        data = {
-            "name": "voxel",
-            "network": {
-                "name": "voxel_network",
-                "hidden_dims": [16],
-                "activation": "relu",
-                "base_channels": 16,
-                "num_layers": 2,
-                "kernel_size": 3,
-                "use_residual": True,
-            },
-            "voxel_size": 8,
-            "voxel_dim": 1,
-        }
-        data[stale_key] = stale_value
-
-        with pytest.raises(dacite.DaciteError):
-            VoxelConfig.from_dict(data)

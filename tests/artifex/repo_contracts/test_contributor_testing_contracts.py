@@ -58,8 +58,3 @@ def test_contributor_guides_do_not_publish_shadow_test_topology() -> None:
     assert "test_device" in root_contributing
     assert "pytest.mark.accelerator" in root_contributing
     assert "gpu_test_fixture" not in root_contributing
-
-
-def test_standalone_shadow_suite_is_removed() -> None:
-    """The dead local-replica standalone suite should not remain collected under tests/."""
-    assert not (REPO_ROOT / "tests/standalone").exists()

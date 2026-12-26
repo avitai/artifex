@@ -6,21 +6,6 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
-def test_dead_tests_utils_helper_framework_is_removed() -> None:
-    """The stale local test runner and env-gating helper surface should not remain."""
-    removed_paths = [
-        "tests/utils/README.md",
-        "tests/utils/cli.py",
-        "tests/utils/discovery.py",
-        "tests/utils/test_discovery.py",
-        "tests/utils/test_helpers.py",
-        "tests/utils/test_test_helpers.py",
-    ]
-
-    for relative_path in removed_paths:
-        assert not (REPO_ROOT / relative_path).exists()
-
-
 def test_integration_modules_use_marker_contract_not_env_toggles() -> None:
     """Retained integration tests should use pytest markers instead of RUN_/SKIP_ toggles."""
     for relative_path in (

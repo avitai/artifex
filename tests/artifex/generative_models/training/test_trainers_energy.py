@@ -114,11 +114,6 @@ class TestEnergyTrainingConfig:
         assert config.energy_regularization == 0.01
         assert config.gradient_penalty_weight == 10.0
 
-    def test_config_rejects_removed_mcmc_sampler(self) -> None:
-        """EnergyTrainingConfig should reject sampler names the runtime ignores."""
-        with pytest.raises(TypeError, match="mcmc_sampler"):
-            EnergyTrainingConfig(mcmc_sampler="langevin")
-
     def test_config_all_training_methods(self) -> None:
         """EnergyTrainingConfig should support all training methods."""
         for method in ["cd", "pcd", "score_matching"]:

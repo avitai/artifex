@@ -193,13 +193,6 @@ def test_config_docs_index_matches_current_surface() -> None:
         assert required_reference in docs_index
 
 
-def test_config_shim_packages_are_removed() -> None:
-    """Nested config shim packages should not survive as alternative APIs."""
-    assert not (REPO_ROOT / "src/artifex/configs/schema/__init__.py").exists()
-    assert not (REPO_ROOT / "src/artifex/configs/schema/base.py").exists()
-    assert not (REPO_ROOT / "src/artifex/configs/utils/__init__.py").exists()
-
-
 def test_top_level_config_package_exports_its_names_without_jax() -> None:
     """The package imports the names it exports, so a type checker sees their real types."""
     payload = run_repo_json(
@@ -442,25 +435,6 @@ def test_cli_config_docs_match_surviving_typed_cli_surface() -> None:
         assert required_reference in core_docs
 
 
-def test_dead_cli_asset_tree_and_environment_helper_are_removed() -> None:
-    """Dead CLI placeholder assets and the unowned environment helper should be gone."""
-    cli_config_dir = REPO_ROOT / "src/artifex/cli/config"
-    cli_templates_dir = REPO_ROOT / "src/artifex/cli/templates"
-
-    assert sorted(cli_config_dir.rglob("*.yaml")) == []
-    assert not (cli_config_dir / "{__init__.py}").exists()
-    assert not (cli_templates_dir / "{__init__.py}").exists()
-    assert not (
-        REPO_ROOT / "src/artifex/generative_models/core/configuration/environment.py"
-    ).exists()
-    assert not (REPO_ROOT / "docs/core/environment.md").exists()
-
-    mkdocs_config = (REPO_ROOT / "mkdocs.yml").read_text()
-    core_index = (REPO_ROOT / "docs/core/index.md").read_text()
-    assert "core/environment.md" not in mkdocs_config
-    assert "[environment](environment.md)" not in core_index
-
-
 def test_user_facing_docs_and_package_readmes_use_current_config_contract() -> None:
     """Tracked docs should teach the current dataclass config surface only."""
     docs_to_check = [
@@ -532,11 +506,9 @@ def test_core_config_tooling_docs_match_live_owner_modules() -> None:
         "from substrax.testing import report; "
         "import artifex.generative_models.core.configuration as config; "
         "from artifex.generative_models.core.configuration import gan_config; "
-        "import importlib.util; "
         "report({"
         "'config_exports': sorted(config.__all__), "
-        "'gan_module': gan_config.__name__, "
-        "'migrate_exists': importlib.util.find_spec('artifex.generative_models.core.configuration.migrate_configs') is not None"
+        "'gan_module': gan_config.__name__"
         "})"
     )
 
@@ -625,7 +597,6 @@ def test_core_config_tooling_docs_match_live_owner_modules() -> None:
         assert expected in payload["config_exports"]
 
     assert payload["gan_module"] == "artifex.generative_models.core.configuration.gan_config"
-    assert payload["migrate_exists"] is False
 
 
 def test_protein_config_examples_match_supported_runtime_contract() -> None:

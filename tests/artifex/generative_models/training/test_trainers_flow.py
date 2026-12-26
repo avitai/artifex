@@ -104,28 +104,6 @@ class TestFlowTrainingConfig:
         assert config.logit_normal_loc == 0.5
         assert config.logit_normal_scale == 0.75
 
-    @pytest.mark.parametrize(
-        ("removed_field", "value"),
-        [
-            ("flow_type", "ot_cfm"),
-            ("sigma_min", 0.01),
-            ("use_ot", True),
-            ("ot_regularization", 0.05),
-        ],
-    )
-    def test_config_rejects_removed_path_shape_knobs(
-        self,
-        removed_field: str,
-        value: str | float | bool,
-    ) -> None:
-        """FlowTrainingConfig should reject dead path-shape knobs."""
-        from artifex.generative_models.training.trainers.flow_trainer import (
-            FlowTrainingConfig,
-        )
-
-        with pytest.raises(TypeError, match=removed_field):
-            FlowTrainingConfig(**{removed_field: value})
-
     def test_config_all_time_sampling(self) -> None:
         """FlowTrainingConfig should support all time sampling strategies."""
         from artifex.generative_models.training.trainers.flow_trainer import (

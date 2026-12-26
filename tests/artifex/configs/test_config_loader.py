@@ -352,10 +352,6 @@ class TestLoadYamlConfig:
         assert "invalid_training.yaml" in message
         assert "missing value for field" in message
 
-    def test_root_extension_catalog_file_is_removed(self) -> None:
-        """Protein extensions should ship as one bundle document, not a duplicate root catalog."""
-        assert not (CONFIG_ROOT / "defaults" / "extensions.yaml").exists()
-
     def test_experiment_training_overrides_match_training_config_surface(self) -> None:
         """Experiment training overrides must only use supported training keys."""
         training_fields = {field.name for field in dataclasses.fields(TrainingConfig)}

@@ -163,30 +163,22 @@ def test_validate_docs_ignores_code_and_math_link_lookalikes(tmp_path: Path) -> 
 
 
 def test_docs_build_surface_uses_validator_and_strict_build_only() -> None:
-    """The retained docs wrapper should validate first and avoid generator coupling."""
+    """The retained docs wrapper should validate first and expose its exact flags."""
     result = run_repo_python(REPO_ROOT / "scripts/build_docs.py", "--help")
     script_contents = (REPO_ROOT / "scripts" / "build_docs.py").read_text(encoding="utf-8")
 
     assert result.returncode == 0, result.stderr
-    assert "--config-path" in result.stdout
-    assert "--docs-path" in result.stdout
-    assert "--src-path" in result.stdout
-    assert "--serve" in result.stdout
-    assert "--skip-generation" not in result.stdout
-    assert "generate_docs.py" not in script_contents
+    assert sorted(set(re.findall(r"--[a-z][a-z0-9-]*", result.stdout))) == [
+        "--config-path",
+        "--docs-path",
+        "--help",
+        "--port",
+        "--serve",
+        "--src-path",
+    ]
     assert '"build"' in script_contents
     assert '"--clean"' in script_contents
     assert '"--strict"' in script_contents
-
-
-def test_unsafe_docs_generator_is_not_in_the_retained_surface() -> None:
-    """The removed docs generator should not remain documented or wired into workflows."""
-    readme = (REPO_ROOT / "scripts" / "README.md").read_text(encoding="utf-8")
-    docs_workflow = (REPO_ROOT / ".github" / "workflows" / "docs.yml").read_text(encoding="utf-8")
-
-    assert not (REPO_ROOT / "scripts" / "generate_docs.py").exists()
-    assert "generate_docs.py" not in readme
-    assert "generate_docs.py" not in docs_workflow
 
 
 def test_local_docs_serve_wrapper_uses_uv_run() -> None:

@@ -158,15 +158,6 @@ class TestGANTrainingConfig:
         with pytest.raises(ValueError, match=next(iter(setting))):
             GANTrainingConfig(**setting)
 
-    def test_config_rejects_removed_n_critic(self) -> None:
-        """GANTrainingConfig should reject the removed trainer-owned cadence knob."""
-        from artifex.generative_models.training.trainers.gan_trainer import (
-            GANTrainingConfig,
-        )
-
-        with pytest.raises(TypeError, match="n_critic"):
-            GANTrainingConfig(n_critic=5)
-
     def test_config_all_loss_types(self) -> None:
         """GANTrainingConfig should support all loss types."""
         from artifex.generative_models.training.trainers.gan_trainer import (

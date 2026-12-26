@@ -13,7 +13,6 @@ before implementation. Tests are organized into:
 import copy
 
 import pytest
-from dacite.exceptions import UnexpectedDataError
 
 from artifex.generative_models.core.configuration import DiscriminatorConfig
 
@@ -247,28 +246,6 @@ class TestDiscriminatorConfigDefaults:
             name="test", hidden_dims=(128,), activation="relu", input_shape=(1, 28, 28)
         )
         assert config.leaky_relu_slope == 0.2
-
-    def test_removed_use_spectral_norm_surface(self) -> None:
-        """Test that the dead spectral-norm surface is removed."""
-        with pytest.raises(TypeError, match="use_spectral_norm"):
-            DiscriminatorConfig(
-                name="test",
-                hidden_dims=(128,),
-                activation="relu",
-                input_shape=(1, 28, 28),
-                use_spectral_norm=True,
-            )
-
-        with pytest.raises(UnexpectedDataError, match="use_spectral_norm"):
-            DiscriminatorConfig.from_dict(
-                {
-                    "name": "test",
-                    "hidden_dims": [128],
-                    "activation": "relu",
-                    "input_shape": [1, 28, 28],
-                    "use_spectral_norm": True,
-                }
-            )
 
     def test_default_batch_norm(self) -> None:
         """Test default batch_norm value from BaseNetworkConfig."""

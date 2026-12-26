@@ -149,11 +149,23 @@ class TestTimeseriesModality:
         with pytest.raises(TypeError, match="unexpected keyword argument"):
             TimeseriesModality(seq_length=100, num_features=5, rngs=rngs)
 
-    def test_legacy_facade_names_are_not_exposed(self):
-        """The package should keep the surviving Timeseries* names only."""
-        assert hasattr(timeseries_pkg, "TimeseriesModality")
-        assert hasattr(timeseries_pkg, "TimeseriesEvaluationSuite")
-        assert hasattr(timeseries_pkg, "compute_timeseries_metrics")
+    def test_public_package_exports_match_expected_surface(self):
+        """The timeseries package should export its exact live surface."""
+        assert set(timeseries_pkg.__all__) == {
+            "DecompositionMethod",
+            "FourierProcessor",
+            "MultiScaleProcessor",
+            "TimeseriesEvaluationSuite",
+            "TimeseriesModality",
+            "TimeseriesModalityConfig",
+            "TimeseriesProcessor",
+            "TimeseriesRepresentation",
+            "TrendDecompositionProcessor",
+            "compute_timeseries_metrics",
+            "create_simple_timeseries_dataset",
+            "create_synthetic_timeseries_dataset",
+            "generate_synthetic_timeseries",
+        }
 
     def test_preprocess_data(self, rngs):
         """Test data preprocessing."""
