@@ -9,18 +9,43 @@ package exports.
 from artifex.generative_models.core.sampling import (
     ClassifierFreeGuidance,
     CleanEstimateProjector,
+    ContinuousTimeSchedule,
+    DDIMStep,
+    DDPMStep,
+    DPMSolver2MStep,
+    DiffusionSampler,
+    DiffusionSamplerWithEarlyStopping,
+    DiffusionStep,
+    DiscreteTimeSchedule,
+    EDMEulerStep,
+    EDMHeunStep,
+    EulerAncestralStep,
+    FlowEulerStep,
+    KarrasTimeSchedule,
+    SamplerStep,
+    StepInfo,
+    TimeSchedule,
+    VESDEStep,
+    build_diffusion_sampler,
+    convert_discrete_prediction,
+    convert_sigma_prediction,
     decode_tokens,
+    discrete_timesteps,
     effective_sample_size,
     euler_maruyama_step,
     hmc_sampling,
     inference_view,
+    make_cfg_inference_fn,
+    make_scaled_sigma_inference_fn,
     mala_sampling,
     mcmc_sampling,
     milstein_step,
     nuts_sampling,
     project_clean_estimate,
     run_in_inference_mode,
+    sample_batch_normal,
     sample_token,
+    scale_sigma_model_input,
     sde_sampling,
 )
 ```
@@ -80,6 +105,23 @@ divergent_steps = int(info.is_divergent.sum())
 
 The chains run BlackJAX's kernels. For another kernel, an adaptation scheme or
 the diagnostics of burn-in steps, use BlackJAX directly.
+
+### Diffusion sampling
+
+- `DiffusionSampler(time_schedule, stepper, num_steps, store_trajectory=False, update_conditioning_fn=None)`
+  runs a model-independent reverse diffusion chain inside a single `jax.lax.scan` with a
+  wide PRNG split (`jax.random.split(key, num_steps)`).
+- `DiffusionSamplerWithEarlyStopping(...)` runs the same stepper protocol inside
+  `jax.lax.while_loop` with per-sample convergence freezing.
+- Time schedules: `DiscreteTimeSchedule` (`leading`, `linspace`, `trailing`, `quadratic`),
+  `KarrasTimeSchedule`, `ContinuousTimeSchedule`, and `discrete_timesteps`.
+- Swappable steppers (`SamplerStep`): `DDPMStep` (`fixed_small`, `fixed_large`, `learned`,
+  `learned_range`), `DDIMStep`, `EDMEulerStep`, `EDMHeunStep`, `EulerAncestralStep`,
+  `DPMSolver2MStep` (`midpoint` and `heun`), `VESDEStep`, and `FlowEulerStep`.
+- Helpers: `convert_discrete_prediction`, `convert_sigma_prediction`,
+  `scale_sigma_model_input`, `make_scaled_sigma_inference_fn`, `make_cfg_inference_fn` (with
+  optional limited-interval guidance), `sample_batch_normal`, and
+  `build_diffusion_sampler(config, noise_schedule)`.
 
 ### Stochastic differential equations
 

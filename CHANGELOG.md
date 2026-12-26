@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `docs/user-guide/inference/sampling.md`, `docs/api/sampling.md`, `README.md`, `mkdocs.yml`,
+  `examples/generative_models/diffusion/{compare_diffusion_samplers,cfg_inference_wrapper,caller_owned_sampling_loop}.{py,ipynb}`,
+  and `docs/examples/generative_models/diffusion/*.md`: documented `DiffusionSampler`,
+  `SamplerStep`, `VESDEStep`, `make_cfg_inference_fn`, and `make_scaled_sigma_inference_fn`, and
+  added three runnable examples with rendered documentation pages covering fixed-NFE stepper
+  swapping, classifier-free guidance as an inference wrapper, and a caller-owned
+  `initialize`/`update`/`finalize` scan loop (#71).
 - `artifex.generative_models.core.sampling.diffusion`, `artifex.generative_models.core.sampling.guidance`,
   and `artifex.generative_models.core.noise_schedule`: added a model-independent reverse-diffusion
   sampling architecture (`DiffusionSampler`, `DiffusionSamplerWithEarlyStopping`, `StepInfo`,
