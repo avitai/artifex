@@ -150,12 +150,19 @@ class TestTransformerAutoregressiveModel:
         assert jnp.all(generated >= 0)
         assert jnp.all(generated < transformer_config.vocab_size)
 
-    def test_generate_with_cache_is_not_supported(self, transformer_config, rngs: nnx.Rngs):
-        """The retained transformer surface should fail explicitly on dead cache helpers."""
+    def test_generate_with_cache_basic(self, transformer_config, rngs: nnx.Rngs):
+        """Test KV-cached generation preserves prompt and produces valid token ids."""
         model = TransformerAutoregressiveModel(transformer_config, rngs=rngs)
+        prompt = jnp.array([[1, 2, 3]], dtype=jnp.int32)
 
-        with pytest.raises(NotImplementedError, match="KV-cached"):
-            model.generate_with_cache(n_samples=1, max_length=8, rngs=rngs)
+        generated = model.generate_with_cache(
+            n_samples=1, prompt=prompt, max_length=8, top_k=1, rngs=rngs
+        )
+
+        assert generated.shape == (1, 8)
+        assert jnp.array_equal(generated[:, :3], prompt)
+        assert jnp.all(generated >= 0)
+        assert jnp.all(generated < transformer_config.vocab_size)
 
     def test_attention_weight_extraction_is_not_supported(self, transformer_config, rngs: nnx.Rngs):
         """Attention-weight extraction should fail explicitly until it is implemented for real."""

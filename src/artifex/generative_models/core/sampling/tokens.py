@@ -133,3 +133,93 @@ def decode_tokens(  # noqa: PLR0913  # the options of sample_token, by the same 
         jnp.zeros(batch, bool),
     )
     return jax.lax.while_loop(is_unfinished, fill_position, state)[1]
+
+
+def decode_tokens_cached[CacheT](  # noqa: PLR0913  # mirrors decode_tokens options
+    step_fn: Callable[[CacheT, jax.Array, jax.Array], tuple[CacheT, jax.Array]],
+    initial_cache: CacheT,
+    sequences: jax.Array,
+    start: int,
+    key: jax.Array,
+    *,
+    temperature: float = 1.0,
+    top_k: int | None = None,
+    top_p: float | None = None,
+) -> jax.Array:
+    """Prefill ``sequences[:, :start]`` and generate ``sequences[:, start:]`` via ``jax.lax.scan``.
+
+    Uses the exact same per-position key folding ``jax.random.fold_in(key, position)`` as
+    :func:`decode_tokens` so cached and uncached decoding share identical random draws.
+
+    Args:
+        step_fn: Pure step ``(cache, token_col, position) -> (next_cache, logits)`` where
+            ``token_col`` has shape ``(batch, 1)``, ``position`` is a scalar ``int32`` index,
+            and ``logits`` has shape ``(batch, vocabulary)``.
+        initial_cache: Initial cache pytree allocated for ``sequences.shape``.
+        sequences: Token buffer ``(batch, length)`` whose first ``start`` tokens are given.
+        start: First position to fill, at least 1.
+        key: Random key; position ``t`` uses ``fold_in(key, t)``.
+        temperature: See :func:`sample_token`.
+        top_k: See :func:`sample_token`.
+        top_p: See :func:`sample_token`.
+
+    Returns:
+        Filled token buffer of shape ``(batch, length)``.
+
+    Raises:
+        ValueError: If ``start < 1``.
+    """
+    if start < 1:
+        raise ValueError("decoding needs at least one given token")
+    _require_valid_options(temperature, top_k, top_p)
+    _batch, length = sequences.shape
+    if start >= length:
+        return sequences
+
+    def _prefill_body(cache: CacheT, position: jax.Array) -> tuple[CacheT, jax.Array]:
+        token_col = jax.lax.dynamic_slice_in_dim(sequences, position, 1, axis=1)
+        return step_fn(cache, token_col, position)
+
+    cache, prefill_logits = jax.lax.scan(
+        _prefill_body, initial_cache, jnp.arange(start, dtype=jnp.int32)
+    )
+    last_logits = prefill_logits[-1]
+
+    if start == length - 1:
+        final_token = sample_token(
+            last_logits,
+            jax.random.fold_in(key, jnp.asarray(start, dtype=jnp.int32)),
+            temperature=temperature,
+            top_k=top_k,
+            top_p=top_p,
+        ).astype(sequences.dtype)
+        return sequences.at[:, start].set(final_token)
+
+    def _gen_body(
+        carry: tuple[CacheT, jax.Array], position: jax.Array
+    ) -> tuple[tuple[CacheT, jax.Array], jax.Array]:
+        cur_cache, prev_logits = carry
+        drawn = sample_token(
+            prev_logits,
+            jax.random.fold_in(key, position),
+            temperature=temperature,
+            top_k=top_k,
+            top_p=top_p,
+        ).astype(sequences.dtype)
+        next_cache, next_logits = step_fn(cur_cache, drawn[:, None], position)
+        return (next_cache, next_logits), drawn
+
+    (_cache, final_logits), generated = jax.lax.scan(
+        _gen_body,
+        (cache, last_logits),
+        jnp.arange(start, length - 1, dtype=jnp.int32),
+    )
+    final_token = sample_token(
+        final_logits,
+        jax.random.fold_in(key, jnp.asarray(length - 1, dtype=jnp.int32)),
+        temperature=temperature,
+        top_k=top_k,
+        top_p=top_p,
+    ).astype(sequences.dtype)
+    all_generated = jnp.concatenate([jnp.swapaxes(generated, 0, 1), final_token[:, None]], axis=1)
+    return jnp.concatenate([sequences[:, :start], all_generated], axis=1)
