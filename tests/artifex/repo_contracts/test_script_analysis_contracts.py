@@ -1,4 +1,5 @@
 import json
+import re
 import tomllib
 from pathlib import Path
 
@@ -118,14 +119,16 @@ def test_check_jax_nnx_compatibility_guidance_tracks_pyproject() -> None:
 
 
 def test_gpu_utils_help_uses_live_supported_surface_only() -> None:
-    """GPU diagnostics help should stay import-safe and avoid dead commands."""
+    """GPU diagnostics help should expose its exact supported flag set."""
     result = run_repo_python(REPO_ROOT / "scripts/gpu_utils.py", "--help")
 
     assert result.returncode == 0, result.stderr
-    assert "--configure-generative" not in result.stdout
-    assert "--detailed" in result.stdout
-    assert "--test" in result.stdout
-    assert "--test-critical" in result.stdout
+    assert sorted(set(re.findall(r"--[a-z][a-z0-9-]*", result.stdout))) == [
+        "--detailed",
+        "--help",
+        "--test",
+        "--test-critical",
+    ]
     assert "sys.path.insert" not in (REPO_ROOT / "scripts" / "gpu_utils.py").read_text(
         encoding="utf-8"
     )

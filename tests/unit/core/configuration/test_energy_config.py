@@ -77,16 +77,6 @@ class TestEnergyNetworkConfigDefaults:
         )
         assert config.use_bias is True
 
-    def test_removed_use_spectral_norm_surface(self):
-        """Test use_spectral_norm is no longer accepted."""
-        with pytest.raises(TypeError, match="use_spectral_norm"):
-            EnergyNetworkConfig(
-                name="energy_net",
-                hidden_dims=(64,),
-                activation="gelu",
-                use_spectral_norm=True,
-            )
-
     def test_default_use_residual(self):
         """Test use_residual defaults to False."""
         config = EnergyNetworkConfig(

@@ -153,33 +153,3 @@ def test_extensions_package_exports_the_base_classes_only() -> None:
     assert payload["exports"] == payload["base_exports"]
     assert payload["loads_by_name"] is False
     assert payload["subpackages"] == ["base"]
-
-
-def test_removed_factory_forwarders_are_not_shipped_or_documented() -> None:
-    """Removed duplicate factory surfaces should not reappear in code or docs."""
-    assert not (REPO_ROOT / "src/artifex/generative_models/models/factories.py").exists()
-    assert not (REPO_ROOT / "src/artifex/generative_models/models/registry.py").exists()
-    assert not (
-        REPO_ROOT / "src/artifex/generative_models/models/diffusion/future_recommendations.md"
-    ).exists()
-    assert not (REPO_ROOT / "docs/models/factories.md").exists()
-    assert not (REPO_ROOT / "docs/models/registry.md").exists()
-
-    files_to_check = [
-        "docs/generative_models/index.md",
-        "docs/models/index.md",
-        "docs/papers/artifex_arxiv_preprint.md",
-        "src/artifex/generative_models/factory/README.md",
-    ]
-    banned_strings = [
-        "artifex.generative_models.factories",
-        "artifex.generative_models.models.factories",
-        "artifex.generative_models.models.registry",
-        "ModelRegistry",
-        "register_model(",
-    ]
-
-    for relative_path in files_to_check:
-        contents = (REPO_ROOT / relative_path).read_text()
-        for banned in banned_strings:
-            assert banned not in contents

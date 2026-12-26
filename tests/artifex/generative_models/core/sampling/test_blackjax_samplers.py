@@ -476,12 +476,31 @@ class TestPyTreeStateHandling:
 
 
 class TestPublicSamplerSignatures:
-    """Public BlackJAX helper signatures should only expose live controls."""
+    """Public BlackJAX helper signatures should match the live control set."""
 
-    def test_hmc_sampling_drops_dead_adaptation_flag(self):
-        assert "adapt_step_size" not in inspect.signature(hmc_sampling).parameters
+    def test_hmc_sampling_exposes_expected_parameters(self):
+        assert set(inspect.signature(hmc_sampling).parameters) == {
+            "log_density_fn",
+            "init_state",
+            "n_samples",
+            "key",
+            "n_burnin",
+            "step_size",
+            "num_integration_steps",
+            "inverse_mass_matrix",
+            "thinning",
+            "return_info",
+        }
 
-    def test_nuts_sampling_drops_dead_tree_controls(self):
-        params = inspect.signature(nuts_sampling).parameters
-        assert "max_num_doublings" not in params
-        assert "divergence_threshold" not in params
+    def test_nuts_sampling_exposes_expected_parameters(self):
+        assert set(inspect.signature(nuts_sampling).parameters) == {
+            "log_density_fn",
+            "init_state",
+            "n_samples",
+            "key",
+            "step_size",
+            "n_burnin",
+            "inverse_mass_matrix",
+            "thinning",
+            "return_info",
+        }

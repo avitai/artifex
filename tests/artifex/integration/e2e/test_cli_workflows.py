@@ -7,6 +7,8 @@ import sys
 
 import pytest
 
+from artifex.cli.__main__ import app
+
 
 def _run_cli(*args: str, timeout: int = 30) -> subprocess.CompletedProcess[str]:
     """Run the Artifex CLI and capture the result."""
@@ -22,26 +24,15 @@ def _run_cli(*args: str, timeout: int = 30) -> subprocess.CompletedProcess[str]:
 class TestCLIWorkflows:
     """End-to-end tests for the surviving CLI workflows."""
 
-    def test_top_level_help_lists_only_config_command(self):
-        """Top-level help should publish the retained config-only catalog."""
+    def test_top_level_cli_exposes_only_config_group(self):
+        """Top-level CLI should register the config command group only."""
+        assert [group.name for group in app.registered_groups] == ["config"]
+        assert app.registered_commands == []
+
         result = _run_cli("--help")
 
         assert result.returncode == 0
         assert "config" in result.stdout
-
-        for removed_command in (
-            "train",
-            "generate",
-            "evaluate",
-            "serve",
-            "benchmark",
-            "convert",
-            "list-models",
-            "validate-config",
-            "generate-config",
-            "run-benchmark",
-        ):
-            assert removed_command not in result.stdout
 
     def test_config_help_lists_retained_subcommands(self):
         """The config sub-app should expose the real supported workflows."""
@@ -75,24 +66,9 @@ class TestCLIWorkflows:
         assert "Configuration is valid" in validate_result.stdout
         assert "Typed document: TrainingConfig" in validate_result.stdout
 
-    @pytest.mark.parametrize(
-        "command",
-        [
-            "train",
-            "generate",
-            "evaluate",
-            "serve",
-            "benchmark",
-            "convert",
-            "list-models",
-            "validate-config",
-            "generate-config",
-            "run-benchmark",
-        ],
-    )
-    def test_removed_legacy_top_level_commands_fail_explicitly(self, command):
-        """Removed top-level commands should fail instead of being silently skipped."""
-        result = _run_cli(command)
+    def test_unknown_top_level_command_fails_explicitly(self):
+        """An unknown top-level command should exit non-zero with a clear error."""
+        result = _run_cli("nonexistent-command")
 
         assert result.returncode != 0
         combined_output = result.stdout + result.stderr

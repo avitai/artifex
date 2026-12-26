@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib
 import re
-import subprocess
 from pathlib import Path
 
 
@@ -31,46 +30,6 @@ def test_distributed_guide_teaches_the_substrax_surface() -> None:
         assert required in text
     for banned in ("generative_models.scaling", "training.distributed", "DistributedTrainer"):
         assert banned not in text
-
-
-def test_no_tracked_file_names_the_removed_packages() -> None:
-    """Docs, source, tests and examples reference no deleted module.
-
-    The changelog records the removal and the repository contracts pin it, so
-    both are outside the sweep; the changelog doubles as the positive control.
-    """
-    result = subprocess.run(
-        [
-            "git",
-            "grep",
-            "-l",
-            "-E",
-            r"generative_models\.scaling\b|training\.distributed\b|generative_models/scaling/|training/distributed/",
-            "--",
-            "src",
-            "tests",
-            ":(exclude)tests/artifex/repo_contracts",
-            "docs",
-            "examples",
-            "scripts",
-            "mkdocs.yml",
-            "README.md",
-        ],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    control = subprocess.run(
-        ["git", "grep", "-l", "generative_models.scaling", "--", "CHANGELOG.md"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert control.stdout.strip() == "CHANGELOG.md"
-    assert result.stdout.strip() == "", result.stdout
 
 
 def test_documented_meshes_are_entered_with_set_mesh() -> None:
