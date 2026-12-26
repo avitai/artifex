@@ -157,7 +157,7 @@
     },
     "src/artifex/generative_models/core/base.py": {
       "ANN002": 1,
-      "ANN003": 9,
+      "ANN003": 1,
       "ANN204": 3,
       "PLR0913": 1
     },
@@ -678,7 +678,7 @@
       "ANN204": 1
     },
     "src/artifex/generative_models/models/energy/base.py": {
-      "ANN003": 2,
+      "ANN003": 1,
       "ANN204": 4,
       "ARG002": 3,
       "PLR0913": 2

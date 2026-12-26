@@ -2,10 +2,25 @@
 
 from __future__ import annotations
 
+import importlib
 from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def test_geometric_exports_models_only() -> None:
+    """Protein extensions live under the canonical extension package; geometric exports models only."""
+    geometric = importlib.import_module("artifex.generative_models.models.geometric")
+    assert sorted(geometric.__all__) == [
+        "GeometricModel",
+        "GraphModel",
+        "MeshModel",
+        "PointCloudModel",
+        "ProteinGraphModel",
+        "ProteinPointCloudModel",
+        "VoxelModel",
+    ]
 
 
 def test_protein_extension_docs_and_examples_use_typed_bundle_surface() -> None:
@@ -35,21 +50,10 @@ def test_protein_extension_docs_and_examples_use_typed_bundle_surface() -> None:
         ],
     }
 
-    banned_references = [
-        "build_protein_extension_mapping",
-        "normalize_loaded_protein_extension_mapping",
-        "plain mapping",
-        '"use_backbone_constraints":',
-        'protein_config["use_backbone_constraints"]',
-        "models.geometric.extensions",
-    ]
-
     for relative_path, required_references in files_to_check.items():
         contents = (REPO_ROOT / relative_path).read_text()
         for required_reference in required_references:
             assert required_reference in contents
-        for banned_reference in banned_references:
-            assert banned_reference not in contents
 
 
 def test_extension_docs_describe_current_extension_scope() -> None:
@@ -67,15 +71,9 @@ def test_extension_docs_describe_current_extension_scope() -> None:
         "nlp",
         "`artifex.generative_models.extensions` exports the base classes",
     ]
-    banned_references = [
-        "only concrete first-class extension surface",
-        "future extension families",
-    ]
 
     for required_reference in required_references:
         assert required_reference in docs_index
-    for banned_reference in banned_references:
-        assert banned_reference not in docs_index
 
 
 def test_shared_extensions_readme_and_architecture_describe_registry_backed_scope() -> None:

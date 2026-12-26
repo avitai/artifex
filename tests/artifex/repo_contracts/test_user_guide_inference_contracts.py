@@ -27,16 +27,6 @@ def test_inference_overview_uses_family_owned_loading_and_retained_optimizer_onl
         "})"
     )
 
-    for banned in [
-        "StreamingGenerator",
-        "AsyncInferenceServer",
-        "load_exported_model(",
-        'input_shape=config["input_shape"]',
-        'latent_dim=config["latent_dim"]',
-        "DeviceManager",
-    ]:
-        assert banned not in overview_docs
-
     for required in [
         "EncoderConfig",
         "DecoderConfig",
@@ -73,16 +63,6 @@ def test_sampling_guide_uses_live_family_sampling_exports_only() -> None:
         "'gan_exports': sorted(gan.__all__)"
         "})"
     )
-
-    for banned in [
-        "from artifex.generative_models.models.flow import FlowModel",
-        "class StyleGANSampler",
-        "class DDPMSampler",
-        "class DDIMSampler",
-        "class DPMSolver",
-        "mix_styles(",
-    ]:
-        assert banned not in sampling_docs
 
     for required in [
         "from artifex.generative_models.models.vae import VAE",

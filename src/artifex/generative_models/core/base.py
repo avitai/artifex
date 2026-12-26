@@ -120,7 +120,7 @@ class GenerativeModel(GenerativeModule):
         """
         raise NotImplementedError("Subclasses must implement __call__ method")
 
-    def generate(self, n_samples: int = 1, **kwargs) -> PyTree:
+    def generate(self, n_samples: int = 1, **kwargs: Any) -> PyTree:
         """Generate samples from the model.
 
         Note: Pass call-time ``rngs`` for sampling.
@@ -143,7 +143,7 @@ class GenerativeModel(GenerativeModule):
         self,
         batch: PyTree,
         model_outputs: dict[str, Any],
-        **kwargs,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         """Compute a model-owned objective when the family has one.
 
@@ -170,7 +170,7 @@ class GenerativeModel(GenerativeModule):
 
     # Additional utility methods that can be overridden by specific model types
 
-    def encode(self, x: PyTree, **kwargs) -> PyTree:
+    def encode(self, x: PyTree, **kwargs: Any) -> PyTree:
         """Encode input to latent representation (for VAEs, flow models).
 
         Note: Pass call-time ``rngs`` for any stochastic operations.
@@ -187,7 +187,7 @@ class GenerativeModel(GenerativeModule):
         """
         raise NotImplementedError(f"{self.__class__.__name__} does not support encoding")
 
-    def decode(self, z: PyTree, **kwargs) -> PyTree:
+    def decode(self, z: PyTree, **kwargs: Any) -> PyTree:
         """Decode latent representation to data space (for VAEs, flow models).
 
         Note: Pass call-time ``rngs`` for any stochastic operations.
@@ -204,7 +204,7 @@ class GenerativeModel(GenerativeModule):
         """
         raise NotImplementedError(f"{self.__class__.__name__} does not support decoding")
 
-    def log_prob(self, x: PyTree, **kwargs) -> jax.Array:
+    def log_prob(self, x: PyTree, **kwargs: Any) -> jax.Array:
         """Compute log probability of data (for flow models, VAEs).
 
         Note: Pass call-time ``rngs`` for any stochastic operations.
@@ -223,7 +223,7 @@ class GenerativeModel(GenerativeModule):
             f"{self.__class__.__name__} does not support log probability computation"
         )
 
-    def sample(self, n_samples: int = 1, **kwargs) -> PyTree:
+    def sample(self, n_samples: int = 1, **kwargs: Any) -> PyTree:
         """Default sampling entrypoint that forwards to `generate(...)`.
 
         Families with richer sampling semantics should override this method
@@ -239,7 +239,7 @@ class GenerativeModel(GenerativeModule):
         """
         return self.generate(n_samples, **kwargs)
 
-    def interpolate(self, x1: PyTree, x2: PyTree, alpha: float, **kwargs) -> PyTree:
+    def interpolate(self, x1: PyTree, x2: PyTree, alpha: float, **kwargs: Any) -> PyTree:
         """Interpolate between two data points (when supported).
 
         Note: Pass call-time ``rngs`` for any stochastic operations.
@@ -258,7 +258,7 @@ class GenerativeModel(GenerativeModule):
         """
         raise NotImplementedError(f"{self.__class__.__name__} does not support interpolation")
 
-    def reconstruct(self, x: PyTree, **kwargs) -> PyTree:
+    def reconstruct(self, x: PyTree, **kwargs: Any) -> PyTree:
         """Reconstruct input through encode-decode cycle (for VAEs, autoencoders).
 
         Note: Pass call-time ``rngs`` for any stochastic operations.

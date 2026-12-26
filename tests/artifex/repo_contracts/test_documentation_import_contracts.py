@@ -89,3 +89,25 @@ def test_documented_imports_work() -> None:
         wrong += (f"{place}: {statement}" for place in sorted(places[statement]))
 
     assert not wrong, "\n".join(wrong)
+
+
+def test_example_script_imports_work() -> None:
+    """Every import in every Python script under examples/ resolves against live packages."""
+    example_scripts = sorted((REPO_ROOT / "examples").rglob("*.py"))
+    assert example_scripts, "expected Python example scripts under examples/"
+
+    places: dict[str, set[str]] = {}
+    wrong: list[str] = []
+    for script in example_scripts:
+        place = script.relative_to(REPO_ROOT).as_posix()
+        try:
+            for statement in imports(script.read_text(encoding="utf-8")):
+                places.setdefault(statement, set()).add(place)
+        except SyntaxError as error:
+            wrong.append(f"{place}: {error}")
+    assert places, "example scripts have no imports"
+
+    for statement in failed_imports(places):
+        wrong += (f"{place}: {statement}" for place in sorted(places[statement]))
+
+    assert not wrong, "\n".join(wrong)

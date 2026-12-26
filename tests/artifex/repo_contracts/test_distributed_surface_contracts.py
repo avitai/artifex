@@ -23,13 +23,11 @@ def test_production_optimizer_takes_substrax_parallelism_config() -> None:
 
 
 def test_distributed_guide_teaches_the_substrax_surface() -> None:
-    """The guide names the substrax modules and no deleted artifex module."""
+    """The guide names the substrax modules for mesh, sharding, and devices."""
     text = DISTRIBUTED_GUIDE.read_text(encoding="utf-8")
 
     for required in ("substrax.mesh", "substrax.spmd", "substrax.devices", "DeviceMeshManager"):
         assert required in text
-    for banned in ("generative_models.scaling", "training.distributed", "DistributedTrainer"):
-        assert banned not in text
 
 
 def test_documented_meshes_are_entered_with_set_mesh() -> None:

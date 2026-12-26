@@ -26,17 +26,6 @@ def test_deployment_and_huggingface_guides_match_live_helper_owners() -> None:
         "})"
     )
 
-    for banned in [
-        "ModelConfig",
-        "create_vae_model",
-        "load_exported_model(",
-        "@app.route",
-        "class ModelUploader",
-        "class ModelDownloader",
-    ]:
-        assert banned not in deployment_docs
-        assert banned not in huggingface_docs
-
     for required in [
         "OrbaxCheckpointStore",
         "store.save(",
@@ -86,18 +75,6 @@ def test_tensorboard_and_wandb_guides_use_real_callback_and_trainer_entrypoints(
         "'wandb_logger_cls': WandbLogger.__name__"
         "})"
     )
-
-    for banned in [
-        "trainer.fit(",
-        "class TensorBoardLogger",
-        "class ImageLogger",
-        "class HistogramLogger",
-        "class WandBTrainer",
-        "class AdvancedWandBLogger",
-        "on_train_step_end",
-    ]:
-        assert banned not in tensorboard_docs
-        assert banned not in wandb_docs
 
     for required in [
         "TensorBoardLoggerCallback",

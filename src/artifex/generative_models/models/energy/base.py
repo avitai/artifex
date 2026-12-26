@@ -236,7 +236,7 @@ class EnergyBasedModel(GenerativeModel):
         rngs: nnx.Rngs | None = None,
         fake_samples: jax.Array | None = None,
         alpha: float = 0.01,
-        **kwargs,
+        **kwargs: Any,
     ) -> dict[str, jax.Array]:
         """Compute loss for energy-based model training.
 

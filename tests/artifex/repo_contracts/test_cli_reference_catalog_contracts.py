@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import re
 from pathlib import Path
 
 
@@ -29,21 +30,18 @@ RETIRED_COMMAND_PAGES = {
     "train.md",
 }
 
-DEAD_INTERNAL_PAGES = {
-    "formatting.md": "artifex.cli.utils.formatting",
-    "logging.md": "artifex.cli.utils.logging",
-    "main.md": "artifex.cli.main",
-    "progress.md": "artifex.cli.utils.progress",
+EXPECTED_CLI_PAGES = {
+    "index.md",
+    "config_commands.md",
+    *CURRENT_RUNTIME_PAGES,
+    *RETIRED_COMMAND_PAGES,
 }
 
 
 def test_cli_reference_catalog_keeps_only_runtime_pages_and_retired_command_notices() -> None:
-    """The CLI docs should keep only real runtime owners plus truthful command retirements."""
-    assert (DOCS_ROOT / "index.md").exists()
-
-    for page_name, expected_module in DEAD_INTERNAL_PAGES.items():
-        assert not (DOCS_ROOT / page_name).exists()
-        assert expected_module not in (DOCS_ROOT / "index.md").read_text(encoding="utf-8")
+    """The CLI docs directory matches the exact set of runtime and retired command pages."""
+    actual_pages = {path.name for path in DOCS_ROOT.glob("*.md")}
+    assert actual_pages == EXPECTED_CLI_PAGES
 
     for page_name, expected in CURRENT_RUNTIME_PAGES.items():
         contents = (DOCS_ROOT / page_name).read_text(encoding="utf-8")
@@ -56,7 +54,6 @@ def test_cli_reference_catalog_keeps_only_runtime_pages_and_retired_command_noti
     for page_name in RETIRED_COMMAND_PAGES:
         contents = (DOCS_ROOT / page_name).read_text(encoding="utf-8")
         assert "not currently shipped in the runtime CLI" in contents
-        assert "cli.commands." not in contents
 
 
 def test_cli_reference_modules_are_importable_and_documented_callables_exist() -> None:
@@ -73,33 +70,16 @@ def test_cli_reference_modules_are_importable_and_documented_callables_exist() -
 
 
 def test_cli_nav_and_index_drop_dead_internal_module_pages() -> None:
-    """MkDocs nav and the CLI index should not publish the dead internal module catalog."""
+    """MkDocs nav and the CLI index publish the exact retained CLI page set."""
     index_contents = (DOCS_ROOT / "index.md").read_text(encoding="utf-8")
     mkdocs_contents = (REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
 
     cli_reference_block = mkdocs_contents.split("      - CLI Reference:\n", 1)[1].split(
-        "      - Config Reference:\n", 1
+        "      - Config Reference:\n",
+        1,
     )[0]
-
-    for page_name in DEAD_INTERNAL_PAGES:
-        assert f"cli/{page_name}" not in cli_reference_block
-
-    for page_name in CURRENT_RUNTIME_PAGES:
-        assert f"cli/{page_name}" in cli_reference_block
-
-    for page_name in RETIRED_COMMAND_PAGES:
-        assert f"cli/{page_name}" in cli_reference_block
-
-    for banned in [
-        "artifex.cli.main",
-        "artifex.cli.utils.formatting",
-        "artifex.cli.utils.logging",
-        "artifex.cli.utils.progress",
-        "print_help",
-    ]:
-        assert banned not in (
-            index_contents + (DOCS_ROOT / "__main__.md").read_text(encoding="utf-8")
-        )
+    nav_pages = set(re.findall(r"cli/([A-Za-z0-9_]+\.md)", cli_reference_block))
+    assert nav_pages == EXPECTED_CLI_PAGES - {"index.md"}
 
     for required in [
         "artifex.cli.__main__",

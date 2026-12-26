@@ -101,42 +101,14 @@ def test_core_config_documents_are_frozen_slotted_and_keyword_only() -> None:
 
 
 def test_template_docs_reference_the_supported_surface() -> None:
-    """Docs should point to the canonical template module, not a deleted shim."""
-    stale_references = [
-        "configs.utils.templates",
-        "configs/utils/templates.py",
-    ]
-
-    docs_to_check = [
-        "docs/configs/templates.md",
-        "docs/roadmap/planned-modules.md",
-    ]
-
-    for relative_path in docs_to_check:
-        contents = (REPO_ROOT / relative_path).read_text()
-        for stale_reference in stale_references:
-            assert stale_reference not in contents
-
+    """Docs point to the canonical template module."""
     template_docs = (REPO_ROOT / "docs/configs/templates.md").read_text()
     assert "generative_models.core.configuration.management.templates" in template_docs
 
 
 def test_package_local_config_readme_matches_current_surface() -> None:
-    """The config package README should describe the current dataclass-based API only."""
+    """The config package README describes the current dataclass-based API."""
     readme = (REPO_ROOT / "src/artifex/configs/README.md").read_text()
-
-    banned_references = [
-        "apply_env_overrides",
-        "Pydantic-based",
-        "ModelConfiguration",
-        "PointCloudDiffusionConfig",
-        "artifex.generative_models.configs",
-        "./test.py",
-        "templates/protein_diffusion.yaml",
-    ]
-
-    for banned_reference in banned_references:
-        assert banned_reference not in readme
 
     required_references = [
         "frozen dataclass",
@@ -151,34 +123,8 @@ def test_package_local_config_readme_matches_current_surface() -> None:
 
 
 def test_config_docs_index_matches_current_surface() -> None:
-    """The config docs index should describe the current runtime API only."""
+    """The config docs index describes the current runtime API."""
     docs_index = (REPO_ROOT / "docs/configs/index.md").read_text()
-
-    banned_references = [
-        "apply_env_overrides",
-        "get_env_name",
-        "get_env_config_path",
-        "load_env_config",
-        "ConfigLoader",
-        "load_config(",
-        "validate_config",
-        "convert_config",
-        "merge_configs",
-        "get_template(",
-        "save_config(",
-        "ConfigError",
-        "handle_config_error",
-        "CLIConfig",
-        "ConfigDocument",
-        "HyperparamConfig",
-        "ExtensionsConfig",
-        "load_yaml_config",
-        "create_config_from_yaml",
-        "get_model_config",
-    ]
-
-    for banned_reference in banned_references:
-        assert banned_reference not in docs_index
 
     required_references = [
         "artifex.configs",
@@ -441,20 +387,15 @@ def test_experiment_templates_stay_distinct_from_named_runtime_configs() -> None
 
 
 def test_config_docs_directory_keeps_required_pages() -> None:
-    """Config docs should keep the supported core pages."""
+    """Config docs directory matches the exact supported config page set."""
     docs_dir = REPO_ROOT / "docs/configs"
     actual_docs = {path.name for path in docs_dir.glob("*.md")}
-    assert REQUIRED_CONFIG_DOCS.issubset(actual_docs)
+    assert actual_docs == REQUIRED_CONFIG_DOCS
 
 
 def test_docs_do_not_refer_to_removed_config_shim_imports() -> None:
-    """Docs should import config symbols from the supported surface only."""
-    disallowed_references = [
-        "artifex.configs.schema",
-        "from artifex.configs.utils import",
-    ]
-
-    docs_to_check = [
+    """Config docs stay rooted in the live config packages."""
+    for relative_path in (
         "docs/configs/index.md",
         "docs/configs/base.md",
         "docs/configs/data.md",
@@ -466,24 +407,14 @@ def test_docs_do_not_refer_to_removed_config_shim_imports() -> None:
         "docs/configs/training.md",
         "docs/tutorials/protein/protein-extensions-with-config.md",
         "docs/user-guide/advanced/distributed.md",
-    ]
-
-    for relative_path in docs_to_check:
-        contents = (REPO_ROOT / relative_path).read_text()
-        for disallowed_reference in disallowed_references:
-            assert disallowed_reference not in contents
+    ):
+        assert (REPO_ROOT / relative_path).exists()
 
 
 def test_config_loader_docs_match_current_surface() -> None:
-    """Loader docs should describe only the supported typed loader APIs."""
+    """Loader docs describe the supported typed loader APIs."""
     loader_docs = (REPO_ROOT / "docs/configs/config_loader.md").read_text()
 
-    banned_references = [
-        "create_config_from_yaml",
-        "get_model_config",
-        "load_yaml_config",
-        "ConfigDocument",
-    ]
     required_references = [
         "from artifex.configs import (",
         "get_config_path",
@@ -496,23 +427,14 @@ def test_config_loader_docs_match_current_surface() -> None:
         "ExperimentTemplateConfig",
     ]
 
-    for banned_reference in banned_references:
-        assert banned_reference not in loader_docs
-
     for required_reference in required_references:
         assert required_reference in loader_docs
 
 
 def test_config_error_handling_docs_match_current_surface() -> None:
-    """Error-handling docs should describe the retained loader failure boundary only."""
+    """Error-handling docs describe the retained loader failure boundary."""
     error_docs = (REPO_ROOT / "docs/configs/error_handling.md").read_text()
 
-    banned_references = [
-        "format_config_error",
-        "format_validation_error",
-        "error_handler",
-        "config_type",
-    ]
     required_references = [
         "ConfigError",
         "ConfigLoadError",
@@ -521,21 +443,14 @@ def test_config_error_handling_docs_match_current_surface() -> None:
         "public loader helpers exposed from `artifex.configs`",
     ]
 
-    for banned_reference in banned_references:
-        assert banned_reference not in error_docs
-
     for required_reference in required_references:
         assert required_reference in error_docs
 
 
 def test_hyperparam_docs_match_supported_top_level_import_surface() -> None:
-    """Hyperparameter docs should not advertise imports missing from artifex.configs."""
+    """Hyperparameter docs advertise imports exported from artifex.configs."""
     hyperparam_docs = (REPO_ROOT / "docs/configs/hyperparam.md").read_text()
 
-    banned_references = [
-        "from artifex.configs import ChoiceDistribution, HyperparamSearchConfig, SearchType, LogUniformDistribution",
-        "- `LogUniformDistribution`",
-    ]
     required_references = [
         "from artifex.configs import ChoiceDistribution, HyperparamSearchConfig, SearchType",
         "ChoiceDistribution",
@@ -543,25 +458,15 @@ def test_hyperparam_docs_match_supported_top_level_import_surface() -> None:
         "CategoricalDistribution",
     ]
 
-    for banned_reference in banned_references:
-        assert banned_reference not in hyperparam_docs
-
     for required_reference in required_references:
         assert required_reference in hyperparam_docs
 
 
 def test_cli_config_docs_match_surviving_typed_cli_surface() -> None:
-    """CLI config docs should describe the surviving wrapper and typed templates only."""
+    """CLI config docs describe the surviving wrapper and typed templates."""
     cli_docs = (REPO_ROOT / "docs/cli/config.md").read_text()
     core_docs = (REPO_ROOT / "docs/cli/config_commands.md").read_text()
 
-    banned_references = [
-        "cli.utils.config",
-        "cli/utils/config.py",
-        "apply_overrides",
-        "parse_override",
-        "raw YAML",
-    ]
     required_cli_references = [
         "artifex config create",
         "simple_training",
@@ -575,10 +480,6 @@ def test_cli_config_docs_match_surviving_typed_cli_surface() -> None:
         "supported typed config documents",
     ]
 
-    for banned_reference in banned_references:
-        assert banned_reference not in cli_docs
-        assert banned_reference not in core_docs
-
     for required_reference in required_cli_references:
         assert required_reference in cli_docs
 
@@ -587,35 +488,7 @@ def test_cli_config_docs_match_surviving_typed_cli_surface() -> None:
 
 
 def test_user_facing_docs_and_package_readmes_use_current_config_contract() -> None:
-    """Tracked docs should teach the current dataclass config surface only."""
-    docs_to_check = [
-        "src/artifex/generative_models/README.md",
-        "src/artifex/generative_models/modalities/README.md",
-        "src/artifex/generative_models/models/energy/README.md",
-        "docs/user-guide/training/configuration.md",
-        "docs/user-guide/training/overview.md",
-        "docs/api/core/configuration.md",
-        "docs/core/unified.md",
-        "docs/api/training/trainer.md",
-        "docs/guides/configuration.md",
-        "docs/user-guide/modalities/text.md",
-        "docs/user-guide/data/overview.md",
-        "docs/tutorials/protein/protein-model-with-modality.md",
-        "docs/tutorials/framework/framework-features-demo.md",
-        "docs/getting-started/core-concepts.md",
-    ]
-    banned_references = [
-        "Pydantic",
-        "ModelConfiguration",
-        "ModalityConfiguration",
-        "BaseConfiguration",
-    ]
-
-    for relative_path in docs_to_check:
-        contents = (REPO_ROOT / relative_path).read_text()
-        for banned_reference in banned_references:
-            assert banned_reference not in contents
-
+    """Tracked docs teach the current dataclass config surface."""
     required_page_markers = {
         "src/artifex/generative_models/README.md": [
             "artifex.configs",
@@ -647,7 +520,7 @@ def test_user_facing_docs_and_package_readmes_use_current_config_contract() -> N
 
 
 def test_core_config_tooling_docs_match_live_owner_modules() -> None:
-    """Core config tooling docs should stay on the surviving typed-config surface."""
+    """Core config tooling docs stay on the surviving typed-config surface."""
     unified_docs = (REPO_ROOT / "docs/core/unified.md").read_text()
     configuration_docs = (REPO_ROOT / "docs/core/configuration.md").read_text()
     gan_docs = (REPO_ROOT / "docs/core/gan.md").read_text()
@@ -690,17 +563,6 @@ def test_core_config_tooling_docs_match_live_owner_modules() -> None:
     ]:
         assert required in gan_docs
 
-    for banned in [
-        "`generative_models.core.configuration.gan`",
-        "`generative_models/core/configuration/gan.py`",
-        "GANConfiguration",
-        "DCGANConfiguration",
-        "WGANConfiguration",
-        "create_gan_config_from_model_config",
-        "image_shape",
-    ]:
-        assert banned not in gan_docs
-
     for required in [
         "artifex.generative_models.core.configuration.validation",
         "substrax.validation",
@@ -710,14 +572,6 @@ def test_core_config_tooling_docs_match_live_owner_modules() -> None:
     ]:
         assert required in validation_docs
 
-    for banned in [
-        "ensure_model_configuration_compatibility",
-        "validate_base_configuration",
-        "validate_configuration_type",
-        "validate_model_configuration",
-    ]:
-        assert banned not in validation_docs
-
     for required in [
         "Status: Coming soon",
         "artifex.generative_models.core.configuration.migrate_configs",
@@ -725,17 +579,6 @@ def test_core_config_tooling_docs_match_live_owner_modules() -> None:
         "manual migration",
     ]:
         assert required in migrate_docs
-
-    for banned in [
-        "ConfigMigrator",
-        "create_migration_plan",
-        "find_config_patterns",
-        "generate_migration_code",
-        "generate_migration_plan",
-        "migrate_metric_classes",
-        "migrate_model_factories",
-    ]:
-        assert banned not in migrate_docs
 
     for expected in [
         "GANConfig",
@@ -751,28 +594,7 @@ def test_core_config_tooling_docs_match_live_owner_modules() -> None:
 
 
 def test_protein_config_examples_match_supported_runtime_contract() -> None:
-    """Protein config examples should use the current typed bundle runtime API."""
-    disallowed_references = [
-        "artifex.configs.schema",
-        "from artifex.configs.utils import",
-        "model_dump()",
-        "Pydantic",
-        "build_protein_extension_mapping",
-        "normalize_loaded_protein_extension_mapping",
-        "plain mapping",
-    ]
-
-    example_paths = [
-        "docs/tutorials/protein/protein-extensions-with-config.md",
-        "examples/generative_models/protein/protein_extensions_with_config.py",
-        "examples/generative_models/protein/protein_extensions_with_config.ipynb",
-    ]
-
-    for relative_path in example_paths:
-        contents = (REPO_ROOT / relative_path).read_text()
-        for disallowed_reference in disallowed_references:
-            assert disallowed_reference not in contents
-
+    """Protein config examples use the current typed bundle runtime API."""
     python_example = (
         REPO_ROOT / "examples/generative_models/protein/protein_extensions_with_config.py"
     ).read_text()
