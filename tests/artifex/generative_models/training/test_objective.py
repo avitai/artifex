@@ -666,7 +666,7 @@ def test_evaluate_uses_inference_mode_for_dropout_and_batchnorm() -> None:
     )
     assert_forward_error(
         jnp.asarray(metrics["loss"], dtype=jnp.float32),
-        jnp.asarray(ref_loss, dtype=jnp.float64),
+        np.float64(ref_loss),
         condition=kappa,
         what="Trainer.evaluate inference MSE",
     )
@@ -678,7 +678,7 @@ def test_evaluate_uses_inference_mode_for_dropout_and_batchnorm() -> None:
     with pytest.raises(AssertionError):
         assert_forward_error(
             jnp.asarray(train_ref_loss, dtype=jnp.float32),
-            jnp.asarray(ref_loss, dtype=jnp.float64),
+            np.float64(ref_loss),
             condition=kappa,
             what="training-mode reference vs inference MSE",
         )
@@ -820,7 +820,7 @@ def test_evaluate_supports_vmap_inside_objective() -> None:
     )
     assert_forward_error(
         jnp.asarray(metrics["loss"], dtype=jnp.float32),
-        jnp.asarray(ref_loss, dtype=jnp.float64),
+        np.float64(ref_loss),
         condition=kappa,
         what="Trainer.evaluate vmap inference MSE",
     )
