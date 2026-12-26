@@ -269,8 +269,17 @@ def test_docs_build_workflow_uses_shared_setup_and_validator() -> None:
 
 
 def test_scripts_readme_tracks_retained_script_contracts() -> None:
-    """The scripts catalog should only advertise retained, truthful script surfaces."""
-    contents = (REPO_ROOT / "scripts" / "README.md").read_text(encoding="utf-8")
+    """The scripts catalog must list every script in scripts/ and no removed scripts."""
+    scripts_dir = REPO_ROOT / "scripts"
+    contents = (scripts_dir / "README.md").read_text(encoding="utf-8")
+
+    repo_scripts = {
+        path.relative_to(scripts_dir).as_posix()
+        for path in scripts_dir.rglob("*")
+        if path.is_file() and path.suffix in {".py", ".sh"} and "__pycache__" not in path.parts
+    }
+    documented_scripts = set(re.findall(r"scripts/([A-Za-z0-9_./-]+\.(?:py|sh))", contents))
+    assert documented_scripts == repo_scripts
 
     required_references = [
         "uv run python scripts/setup_env.py show",
@@ -284,15 +293,3 @@ def test_scripts_readme_tracks_retained_script_contracts() -> None:
     ]
     for reference in required_references:
         assert reference in contents
-
-    banned_references = [
-        "python scripts/build_docs.py --skip-generation",
-        "python scripts/generate_docs.py",
-        ".venv/bin/mkdocs",
-        "--configure-generative",
-        "--critical-only",
-        "Recommended version reporting",
-        "python scripts/fix_imports.py",
-    ]
-    for reference in banned_references:
-        assert reference not in contents

@@ -249,6 +249,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exports, CLI groups, script flags, `nnx.Param` paths, and `__slots__` tuples), pruning stale
   `.test_durations` entries, and adding an AST guard with positive controls in
   `tests/artifex/repo_contracts/test_no_removed_symbol_absence_contracts.py` (#184).
+- `scripts/README.md` and `tests/artifex/repo_contracts`: documented all retained scripts under
+  `scripts/` and replaced removed-name doc ban lists and negative export-absence assertions with
+  exact inventory/environment-variable/`__all__` equality checks, `mkdocstrings` `:::` directives,
+  and executable documentation code blocks (#197).
 - `docs/api/training/trainer.md`, `docs/training/{checkpoint,logging,profiling,flow_trainer,gan_trainer,energy_trainer,dpo,grpo,ppo,reinforce}.md`, `docs/user-guide/training/rl-training.md`, and `tests/artifex/repo_contracts/test_{training,rl}_surface_contracts.py`, `test_page_code_blocks.py`: migrated hand-written training and RL API reference pages onto `mkdocstrings` `:::` directives validated by `mkdocs build --strict`, replaced the 11 `forbidden_tokens` string lists with live `mkdocstrings` directive contracts, made the training and RL markdown Python blocks self-contained and runnable, and added all 9 pages to `test_page_code_blocks.py` running in isolated `tmp_path` working directories (#193).
 - `tests/artifex/generative_models/core/layers/test_flash_attention.py`: split the retained
   non-jaxpr checks from
