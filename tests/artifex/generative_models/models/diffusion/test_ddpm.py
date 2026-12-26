@@ -447,6 +447,25 @@ class TestDDPMForwardDiffusion:
         # This is a statistical test, so we're lenient
         assert diff_high > diff_low * 0.5 or diff_high > 0.01
 
+    def test_forward_diffusion_draws_from_noise_stream_and_advances_count(self, ddpm_model):
+        """forward_diffusion draws from NOISE_STREAM (count advances) and leaves timestep alone."""
+        x = jnp.ones((2, 16, 16, 1), dtype=jnp.float32)
+        t = jnp.array([10, 20], dtype=jnp.int32)
+        rngs = nnx.Rngs(noise=7, timestep=11)
+
+        assert int(rngs.noise.count[...]) == 0
+        assert int(rngs.timestep.count[...]) == 0
+        _, noise0 = ddpm_model.forward_diffusion(x, t, rngs=rngs)
+        assert int(rngs.noise.count[...]) == 1
+        assert int(rngs.timestep.count[...]) == 0
+        expected0 = jax.random.normal(jax.random.fold_in(jax.random.key(7), 0), x.shape)
+        assert jnp.array_equal(noise0, expected0)
+
+        _, noise1 = ddpm_model.forward_diffusion(x, t, rngs=rngs)
+        assert int(rngs.noise.count[...]) == 2
+        expected1 = jax.random.normal(jax.random.fold_in(jax.random.key(7), 1), x.shape)
+        assert jnp.array_equal(noise1, expected1)
+
 
 class TestDDPMDenoiseStep:
     """Tests for DDPM denoising step."""

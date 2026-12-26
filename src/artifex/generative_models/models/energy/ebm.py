@@ -15,7 +15,7 @@ from typing import Any, TypedDict, Unpack
 import jax
 import jax.numpy as jnp
 from flax import nnx
-from substrax.rng import stream_key
+from substrax.rng import NOISE_STREAM, stream_key
 
 from artifex.generative_models.core.configuration.energy_config import (
     DeepEBMConfig,
@@ -132,7 +132,7 @@ class EBM(EnergyBasedModel):
         real_data = self._extract_data_from_batch(batch)
 
         # Extract raw JAX keys from call-time rngs BEFORE any traced operations
-        noise_key = stream_key(rngs, "noise")
+        noise_key = stream_key(rngs, NOISE_STREAM)
         sample_key = stream_key(rngs, self.rng_collection)
 
         # Add small amount of noise to real data (training trick)

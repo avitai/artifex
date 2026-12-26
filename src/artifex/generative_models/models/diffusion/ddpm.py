@@ -5,7 +5,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
-from substrax.rng import stream_key
+from substrax.rng import NOISE_STREAM, stream_key
 
 from artifex.generative_models.core.configuration import DDPMConfig
 from artifex.generative_models.core.configuration.projection_config import (
@@ -111,7 +111,7 @@ class DDPMModel(DiffusionModel):
         Returns:
             Tuple of (noisy_x, noise)
         """
-        noise_key = stream_key(rngs, "noise")
+        noise_key = stream_key(rngs, NOISE_STREAM)
         noise = jax.random.normal(noise_key, x.shape)
 
         # Apply noise according to schedule

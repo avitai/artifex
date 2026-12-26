@@ -13,7 +13,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from flax import nnx
-from substrax.rng import stream_key
+from substrax.rng import NOISE_STREAM, stream_key, TIMESTEP_STREAM
 
 from artifex.generative_models.core.configuration import StableDiffusionConfig
 from artifex.generative_models.core.noise_schedule import create_noise_schedule, NoiseSchedule
@@ -284,9 +284,9 @@ class StableDiffusionModel(nnx.Module):
         latents = mean * self.latent_scale_factor
 
         # Sample noise and timesteps
-        noise = jax.random.normal(stream_key(rngs, "noise"), latents.shape)
+        noise = jax.random.normal(stream_key(rngs, NOISE_STREAM), latents.shape)
         timesteps = jax.random.randint(
-            stream_key(rngs, "timestep"),
+            stream_key(rngs, TIMESTEP_STREAM),
             (batch_size,),
             0,
             self.noise_steps,
