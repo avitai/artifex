@@ -439,6 +439,7 @@ cache_dir = ".pytest_cache"
 # Additional settings
 console_output_style = "progress"
 filterwarnings = [
+  "error:Explicitly requested dtype float64:UserWarning",
   "ignore::DeprecationWarning:pkg_resources.*",
   "ignore::DeprecationWarning:jax.*",
   "ignore:jax.interpreters.xla.pytype_aval_mappings is deprecated:DeprecationWarning",
