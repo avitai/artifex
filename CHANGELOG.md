@@ -178,6 +178,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `artifex.generative_models.core.layers.flash_attention._chunked_kv_step`: removed the redundant pre-addition `jnp.where(active_mask, b_qk, zero)` bias guard with no behavior change (the post-addition masking `where` already discards masked logits and zeroes bias, Q, and K cotangents, verified by `test_masked_nonfinite_bias_matches_clean_bias_under_jit_grad_and_vmap`).
 - `scripts/check_ruff_baseline.py`: fail whenever any recorded `(path, rule)` baseline entry has
   `found != allowed` (catching stale inflated ceilings `0 < found < allowed` as well as regressions
   `found > allowed`, following Betterer's exact-match CI baseline pattern) and instruct callers to

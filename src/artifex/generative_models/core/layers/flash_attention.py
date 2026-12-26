@@ -796,10 +796,7 @@ def _chunked_kv_step(
 
     zero = jnp.asarray(0.0, dtype=ctx.acc_dtype)
     if b_qk is not None:
-        # Inner pre-addition double-where keeps masked NaN/-inf bias entries from leaking
-        # into forward logits or backward gradients with respect to bias, Q, or K.
-        safe_b = jnp.where(active_mask, b_qk, zero) if active_mask is not None else b_qk
-        logits = logits + safe_b
+        logits = logits + b_qk
     if active_mask is not None:
         logits = jnp.where(active_mask, logits, ctx.neg_large)
 
