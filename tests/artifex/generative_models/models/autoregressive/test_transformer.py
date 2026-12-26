@@ -6,6 +6,7 @@ import jax
 import jax.numpy as jnp
 import pytest
 from flax import nnx
+from substrax.testing.accuracy import assert_forward_error
 
 from artifex.generative_models.core.configuration import (
     TransformerConfig,
@@ -13,6 +14,9 @@ from artifex.generative_models.core.configuration import (
 )
 from artifex.generative_models.factory import create_model
 from artifex.generative_models.models.autoregressive import TransformerAutoregressiveModel
+from tests.artifex.generative_models.models.autoregressive._reference64 import (
+    transformer_ref64_and_cond,
+)
 
 
 @pytest.fixture
@@ -192,13 +196,25 @@ class TestTransformerAutoregressiveModel:
 
         inputs = jax.random.randint(jax.random.key(0), (1, 16), 0, transformer_config.vocab_size)
 
-        # Deterministic mode (evaluation)
+        # Deterministic mode (evaluation): repeated calls match the float64 reference
+        # within the problem-conditioned forward-error bound (no picked atol).
         model.eval()
         output1_det = model(inputs)
         output2_det = model(inputs)
+        ref64, cond = transformer_ref64_and_cond(model, inputs)
 
-        # Should be identical in deterministic mode
-        assert jnp.allclose(output1_det["logits"], output2_det["logits"], atol=1e-6)
+        assert_forward_error(
+            output1_det["logits"],
+            ref64,
+            condition=cond,
+            what="transformer deterministic eval pass 1 vs float64",
+        )
+        assert_forward_error(
+            output2_det["logits"],
+            ref64,
+            condition=cond,
+            what="transformer deterministic eval pass 2 vs float64",
+        )
 
         # Non-deterministic mode (training) with dropout
         if transformer_config.dropout_rate > 0:
@@ -211,28 +227,52 @@ class TestTransformerAutoregressiveModel:
             assert jnp.isfinite(output2_nondet["logits"]).all()
 
     def test_model_reproducibility(self, transformer_config, rngs: nnx.Rngs):
-        """Test model reproducibility with same random seed."""
-        # Create two models with same seed
+        """Same seed yields bitwise identical parameters and float64-bounded eval logits."""
+        del rngs
         rngs1 = nnx.Rngs(
             params=jax.random.key(42), sample=jax.random.key(123), dropout=jax.random.key(456)
         )
         rngs2 = nnx.Rngs(
             params=jax.random.key(42), sample=jax.random.key(123), dropout=jax.random.key(456)
         )
+        rngs_other = nnx.Rngs(
+            params=jax.random.key(43), sample=jax.random.key(123), dropout=jax.random.key(456)
+        )
 
         model1 = TransformerAutoregressiveModel(transformer_config, rngs=rngs1)
         model2 = TransformerAutoregressiveModel(transformer_config, rngs=rngs2)
+        model_other = TransformerAutoregressiveModel(transformer_config, rngs=rngs_other)
 
-        # Same input
+        # Equal seeds initialize bitwise identical nnx.Param states; a different seed differs.
+        params1 = jax.tree.leaves(nnx.state(model1, nnx.Param))
+        params2 = jax.tree.leaves(nnx.state(model2, nnx.Param))
+        params_other = jax.tree.leaves(nnx.state(model_other, nnx.Param))
+        for leaf1, leaf2 in zip(params1, params2, strict=True):
+            assert jnp.array_equal(leaf1, leaf2)
+        assert any(
+            not bool(jnp.array_equal(leaf1, leaf_other))
+            for leaf1, leaf_other in zip(params1, params_other, strict=True)
+        )
+
         inputs = jnp.array([[1, 2, 3, 4, 5]])
-
-        # Outputs should be identical
         model1.eval()
         output1 = model1(inputs)
         model2.eval()
         output2 = model2(inputs)
 
-        assert jnp.allclose(output1["logits"], output2["logits"], atol=1e-6)
+        ref64, cond = transformer_ref64_and_cond(model1, inputs)
+        assert_forward_error(
+            output1["logits"],
+            ref64,
+            condition=cond,
+            what="transformer reproducibility model1 logits vs float64",
+        )
+        assert_forward_error(
+            output2["logits"],
+            ref64,
+            condition=cond,
+            what="transformer reproducibility model2 logits vs float64",
+        )
 
 
 class TestTransformerFactoryFunctions:
