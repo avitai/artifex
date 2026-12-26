@@ -112,10 +112,16 @@ class SinusoidalPositionalEncoding(PositionalEncoding):
         super().__init__(dim=dim, max_len=max_len, dropout_rate=dropout_rate, rngs=rngs)
 
         # Initialize the positional encoding matrix
-        position = jnp.arange(max_len)[:, None]  # max_len, 1
-        div_term = jnp.exp(jnp.arange(0, dim, 2) * (-jnp.log(10000.0) / dim))  # dim/2
+        position = jnp.arange(max_len, dtype=jnp.float32)[:, None]  # max_len, 1
+        div_term = jnp.exp(
+            jnp.arange(0, dim, 2, dtype=jnp.float32)
+            * (
+                -jnp.log(jnp.asarray(10000.0, dtype=jnp.float32))
+                / jnp.asarray(dim, dtype=jnp.float32)
+            )
+        )  # dim/2
 
-        pe = jnp.zeros((max_len, dim))
+        pe = jnp.zeros((max_len, dim), dtype=jnp.float32)
 
         # Apply sin to even indices in the array; 2i
         pe = pe.at[:, 0::2].set(jnp.sin(position * div_term))
@@ -134,28 +140,28 @@ class SinusoidalPositionalEncoding(PositionalEncoding):
         x: jax.Array,
         *,
         rngs: nnx.Rngs | None = None,
+        position_offset: jax.Array | int | None = None,
     ) -> jax.Array:
         """Apply sinusoidal positional encoding to input.
 
         Args:
             x: Input tensor of shape [batch, length, dim].
             rngs: Random number generators for dropout.
+            position_offset: Optional starting position index for incremental decoding.
 
         Returns:
             Output tensor with positional encoding added.
         """
-        # Add positional encoding
-        # Input x has shape [batch, length, dim]
-        # self.pe has shape [max_len, dim]
-        # We slice self.pe to the actual sequence length of x
         seq_len = x.shape[1]
 
         if seq_len > self.max_len:
             raise ValueError(f"Sequence length {seq_len} exceeds maximum length {self.max_len}")
 
-        # The positional encoding is added to the input embeddings.
-        # Broadcasting takes care of the batch dimension.
-        x = x + self.pe[:seq_len, :]
+        if position_offset is None:
+            pe_slice = self.pe[:seq_len, :]
+        else:
+            pe_slice = jax.lax.dynamic_slice_in_dim(self.pe[...], position_offset, seq_len, axis=0)
+        x = x + pe_slice.astype(x.dtype)
 
         # The dropout layer follows the mode .train() and .eval() set.
         if self.dropout_rate > 0:
@@ -214,25 +220,28 @@ class LearnedPositionalEncoding(PositionalEncoding):
         x: jax.Array,
         *,
         rngs: nnx.Rngs | None = None,
+        position_offset: jax.Array | int | None = None,
     ) -> jax.Array:
         """Apply learned positional encoding to input.
 
         Args:
             x: Input tensor of shape [batch, length, dim].
             rngs: Random number generators for dropout.
+            position_offset: Optional starting position index for incremental decoding.
 
         Returns:
             Output tensor with positional encoding added.
         """
-        # Add positional encoding
         seq_len = x.shape[1]
 
         if seq_len > self.max_len:
             raise ValueError(f"Sequence length {seq_len} exceeds maximum length {self.max_len}")
 
-        # Add the learned positional embeddings (sliced to the current sequence length)
-        # to the input embeddings.
-        x = x + self.pe[:seq_len, :]
+        if position_offset is None:
+            pe_slice = self.pe[:seq_len, :]
+        else:
+            pe_slice = jax.lax.dynamic_slice_in_dim(self.pe[...], position_offset, seq_len, axis=0)
+        x = x + pe_slice.astype(x.dtype)
 
         # The dropout layer follows the mode .train() and .eval() set.
         if self.dropout_rate > 0:
@@ -265,7 +274,10 @@ def precompute_rope_freqs(
     """
     if dim % 2 != 0:
         raise ValueError(f"dim must be even for RoPE, got {dim}")
-    inverse_frequencies = 1.0 / (base ** (jnp.arange(0, dim, 2, dtype=dtype) / dim))
+    one = jnp.asarray(1.0, dtype=dtype)
+    base_arr = jnp.asarray(base, dtype=dtype)
+    dim_arr = jnp.asarray(dim, dtype=dtype)
+    inverse_frequencies = one / (base_arr ** (jnp.arange(0, dim, 2, dtype=dtype) / dim_arr))
     angles = jnp.outer(jnp.arange(max_seq_len, dtype=dtype), inverse_frequencies)
     return jnp.sin(angles), jnp.cos(angles)
 
@@ -288,28 +300,58 @@ def apply_rope(x: jax.Array, freqs_sin: jax.Array, freqs_cos: jax.Array) -> jax.
 
 
 def rotary_dot_product_attention(
-    query: jax.Array, key: jax.Array, value: jax.Array, **kwargs: Any
+    query: jax.Array,
+    key: jax.Array,
+    value: jax.Array,
+    *,
+    input_positions: jax.Array | None = None,
+    **kwargs: Any,
 ) -> jax.Array:
     """Dot-product attention whose weights depend on the distance between two positions.
 
     Each query and key is rotated by an angle proportional to its position (Su et al. 2021,
     "RoFormer", https://arxiv.org/abs/2104.09864). It is an ``attention_fn`` for
-    ``nnx.MultiHeadAttention`` over whole sequences.
+    ``nnx.MultiHeadAttention`` over both whole sequences and single-token cached decoding.
 
     Args:
         query: Queries [batch..., length, heads, depth], with an even depth.
         key: Keys [batch..., length, heads, depth].
         value: Values [batch..., length, heads, depth].
+        input_positions: Optional position indices ``[batch..., q_length]`` for ``query``
+            during incremental cached decoding. When ``key`` holds a full cache whose length
+            differs from ``query``, ``key`` is rotated at positions ``0 .. k_length - 1``.
         **kwargs: Further arguments of ``flash_dot_product_attention``.
 
     Returns:
         Attention output with the shape of ``query``.
     """
-    return flash_dot_product_attention(_rotate_heads(query), _rotate_heads(key), value, **kwargs)
+    key_positions = (
+        input_positions
+        if (input_positions is not None and key.shape[-3] == query.shape[-3])
+        else None
+    )
+    return flash_dot_product_attention(
+        _rotate_heads(query, input_positions),
+        _rotate_heads(key, key_positions),
+        value,
+        **kwargs,
+    )
 
 
-def _rotate_heads(x: jax.Array) -> jax.Array:
+def _rotate_heads(x: jax.Array, positions: jax.Array | None = None) -> jax.Array:
     """Rotate the features [batch..., length, heads, depth] by position, alike for all heads."""
     length, _, depth = x.shape[-3:]
-    angles = precompute_rope_freqs(depth, length, dtype=x.dtype)
-    return jnp.swapaxes(apply_rope(jnp.swapaxes(x, -3, -2), *angles), -3, -2)
+    if positions is None:
+        angles = precompute_rope_freqs(depth, length, dtype=x.dtype)
+        return jnp.swapaxes(apply_rope(jnp.swapaxes(x, -3, -2), *angles), -3, -2)
+    if depth % 2 != 0:
+        raise ValueError(f"dim must be even for RoPE, got {depth}")
+    one = jnp.asarray(1.0, dtype=x.dtype)
+    base_arr = jnp.asarray(ROTARY_BASE, dtype=x.dtype)
+    depth_arr = jnp.asarray(depth, dtype=x.dtype)
+    inv_freq = one / (base_arr ** (jnp.arange(0, depth, 2, dtype=x.dtype) / depth_arr))
+    theta = positions.astype(x.dtype)[..., None] * inv_freq
+    sin = jnp.expand_dims(jnp.sin(theta), axis=-2)
+    cos = jnp.expand_dims(jnp.cos(theta), axis=-2)
+    first, second = jnp.split(x, 2, axis=-1)
+    return jnp.concatenate([first * cos - second * sin, first * sin + second * cos], axis=-1)
