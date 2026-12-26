@@ -65,11 +65,16 @@ def _decode_with_cache(  # noqa: PLR0913  # mirrors decode_tokens options for ru
     top_k: int | None,
     top_p: float | None,
 ) -> jax.Array:
-    """Fill ``sequences[:, start:]`` using Flax NNX KV caches inside ``jax.lax.scan``."""
+    """Prefill the prompt in one pass and decode ``sequences[:, start:]`` with KV caches."""
     batch, length = sequences.shape
     embed_dtype = model.token_embedding.embedding[...].dtype
     model.init_cache((batch, length, model.embed_dim), dtype=embed_dtype)
     graphdef, cache_state, static_state = nnx.split(model, nnx.Cache, ...)
+
+    def _run_prefill(prompt: jax.Array) -> tuple[nnx.State, jax.Array]:
+        prefill_model = nnx.merge(graphdef, cache_state, static_state)
+        logits = prefill_model.prefill_cache(prompt)
+        return nnx.state(prefill_model, nnx.Cache), logits
 
     def _run_step(
         cache: nnx.State, token_col: jax.Array, position: jax.Array
@@ -79,8 +84,8 @@ def _decode_with_cache(  # noqa: PLR0913  # mirrors decode_tokens options for ru
         return nnx.state(step_model, nnx.Cache), logits
 
     return decode_tokens_cached(
+        _run_prefill,
         _run_step,
-        cache_state,
         sequences,
         start,
         key,
@@ -275,6 +280,42 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         for layer in self.transformer_layers:
             layer.init_cache(input_shape, dtype=dtype)
 
+    def prefill_cache(self, prompt: jax.Array) -> jax.Array:
+        """Populate layer KV caches for ``prompt`` in one parallel causal pass.
+
+        Writes keys (rotated before caching for rotary encoding) and values for positions
+        ``[0, prompt_len)``, sets each layer's ``cache_index`` to ``prompt_len``, and projects
+        only the final prompt position to vocabulary logits.
+
+        Args:
+            prompt: Prompt token ids of shape ``[batch, prompt_len]`` with ``prompt_len >= 1``.
+
+        Returns:
+            Next-token logits for the final prompt position, shape ``[batch, vocab_size]``.
+
+        Raises:
+            ValueError: If ``prompt`` is empty or exceeds the positional table or cache capacity.
+        """
+        prompt_len = prompt.shape[1]
+        if prompt_len < 1:
+            raise ValueError("prefill_cache requires at least one prompt token")
+        embeddings = self.token_embedding(prompt)
+        if self.pos_encoding is not None:
+            embeddings = self.pos_encoding(embeddings)
+        causal_mask = nnx.make_causal_mask(
+            jnp.ones((1, prompt_len), dtype=jnp.bool_), dtype=jnp.bool_
+        )
+        is_rotary = self.config.network.positional_encoding == "rotary"
+        hidden_states = embeddings
+        for layer in self.transformer_layers:
+            hidden_states = layer.prefill_cache(
+                hidden_states,
+                mask=causal_mask,
+                rotary=is_rotary,
+            )
+        last_hidden = self.layer_norm(hidden_states[:, -1:, :])
+        return self.output_projection(last_hidden)[:, 0, :]
+
     def decode_step(self, token: jax.Array, position: jax.Array) -> jax.Array:
         """Score a single token at ``position`` against the initialized layer KV caches.
 
@@ -289,13 +330,12 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
         if self.pos_encoding is not None:
             embeddings = self.pos_encoding(embeddings, position_offset=position)
         is_rotary = self.config.network.positional_encoding == "rotary"
-        input_positions = jnp.broadcast_to(position, (token.shape[0], 1)) if is_rotary else None
         hidden_states = embeddings
         for layer in self.transformer_layers:
-            hidden_states = layer(
+            hidden_states = layer.decode_step(
                 hidden_states,
-                decode=True,
-                input_positions=input_positions,
+                position=position,
+                rotary=is_rotary,
             )
         hidden_states = self.layer_norm(hidden_states)
         return self.output_projection(hidden_states)[:, 0, :]
@@ -353,9 +393,9 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
     ) -> jax.Array:
         """Generate sequences using Flax NNX ``MultiHeadAttention`` KV caching.
 
-        Allocates per-layer caches inside an inference-mode view and scans prompt
-        prefill plus autoregressive decoding in ``O(L^2)`` total work instead of
-        re-evaluating full causal attention (``O(L^3)``) at every token.
+        Allocates per-layer caches inside an inference-mode view, prefills the prompt in
+        one parallel causal forward pass, and scans autoregressive decoding in ``O(L^2)``
+        total work instead of re-evaluating full causal attention (``O(L^3)``) at every token.
 
         Args:
             n_samples: Number of sequences to generate.
