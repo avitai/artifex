@@ -188,7 +188,7 @@ def test_geometric_benchmark_demo_runs_with_current_trainer_api(tmp_path: Path) 
     )
     assert_forward_error(
         jnp.asarray(demo_trainer.training_history["val_losses"][-1], dtype=jnp.float32),
-        jnp.asarray(ref_total, dtype=jnp.float64),
+        np.float64(ref_total),
         condition=kappa_total,
         what="geometric demo validation total loss",
     )
@@ -196,7 +196,7 @@ def test_geometric_benchmark_demo_runs_with_current_trainer_api(tmp_path: Path) 
         jnp.asarray(
             demo_trainer.training_history["val_metrics"][-1]["val_chamfer_loss"], dtype=jnp.float32
         ),
-        jnp.asarray(ref_chamfer, dtype=jnp.float64),
+        np.float64(ref_chamfer),
         condition=kappa_chamfer,
         what="geometric demo validation Chamfer distance",
     )
