@@ -14,6 +14,7 @@ the caller owns generator/discriminator state, optimizers, and update cadence.
 ```python
 from flax import nnx
 import jax
+import jax.numpy as jnp
 import optax
 
 from artifex.generative_models.training.trainers import (
@@ -21,8 +22,27 @@ from artifex.generative_models.training.trainers import (
     GANTrainingConfig,
 )
 
-generator = create_generator(rngs=nnx.Rngs(0))
-discriminator = create_discriminator(rngs=nnx.Rngs(1))
+
+class Generator(nnx.Module):
+    def __init__(self, latent_dim: int = 4, data_dim: int = 8, *, rngs: nnx.Rngs) -> None:
+        self.proj = nnx.Linear(latent_dim, data_dim, rngs=rngs)
+
+    def __call__(self, z: jax.Array) -> jax.Array:
+        return self.proj(z)
+
+
+class Discriminator(nnx.Module):
+    def __init__(self, data_dim: int = 8, *, rngs: nnx.Rngs) -> None:
+        self.head = nnx.Linear(data_dim, 1, rngs=rngs)
+
+    def __call__(self, x: jax.Array) -> jax.Array:
+        return self.head(x).squeeze(-1)
+
+
+latent_dim = 4
+batch = {"image": jnp.ones((4, 8), dtype=jnp.float32)}
+generator = Generator(latent_dim=latent_dim, rngs=nnx.Rngs(0))
+discriminator = Discriminator(rngs=nnx.Rngs(1))
 g_optimizer = nnx.Optimizer(generator, optax.adam(1e-4, b1=0.5), wrt=nnx.Param)
 d_optimizer = nnx.Optimizer(discriminator, optax.adam(1e-4, b1=0.5), wrt=nnx.Param)
 

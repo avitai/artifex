@@ -13,6 +13,7 @@ prompt-group structure to be explicit through `GroupRolloutBatch`.
 
 ```python
 from flax import nnx
+import jax.numpy as jnp
 import optax
 
 from artifex.generative_models.training import GRPOConfig, GRPOTrainer
@@ -22,6 +23,16 @@ from artifex.generative_models.training.rl import (
     GroupRolloutBatch,
     SequenceRolloutBatch,
 )
+
+
+class PolicyModel(nnx.Module):
+    def __init__(self, vocab_size: int = 16, hidden_dim: int = 8, *, rngs: nnx.Rngs) -> None:
+        self.embed = nnx.Embed(vocab_size, hidden_dim, rngs=rngs)
+        self.head = nnx.Linear(hidden_dim, vocab_size, rngs=rngs)
+
+    def __call__(self, tokens: jnp.ndarray) -> jnp.ndarray:
+        return self.head(self.embed(tokens))
+
 
 model = PolicyModel(rngs=nnx.Rngs(0))
 reference_model = PolicyModel(rngs=nnx.Rngs(1))
@@ -33,6 +44,11 @@ trainer = GRPOTrainer(
     GRPOConfig(num_generations=4, clip_param=0.2, beta=0.01),
     reference_model=reference_model,
 )
+
+token_sequences = jnp.arange(24, dtype=jnp.int32).reshape(4, 6) % 16
+sequence_rewards = jnp.array([1.0, 0.5, -0.5, -1.0], dtype=jnp.float32)
+response_mask = jnp.array([[0.0, 0.0, 1.0, 1.0, 1.0, 1.0]] * 4, dtype=jnp.float32)
+old_log_probs = jnp.full((4, 5), -1.0, dtype=jnp.float32)
 
 sequence_batch = GeneratedSequenceBatch(
     generation=GeneratedBatch(
@@ -98,6 +114,26 @@ from artifex.generative_models.training.rl import (
     IterativeGenerationBatch,
     rollout_flow_grpo_window,
 )
+
+
+class FlowModel(nnx.Module):
+    def __init__(self, dim: int = 4, *, rngs: nnx.Rngs) -> None:
+        self.x_proj = nnx.Linear(dim, 8, rngs=rngs)
+        self.t_proj = nnx.Linear(1, 8, rngs=rngs)
+        self.out_proj = nnx.Linear(8, dim, rngs=rngs)
+
+    def __call__(self, x: jax.Array, t: jax.Array) -> jax.Array:
+        return self.out_proj(nnx.silu(self.x_proj(x) + self.t_proj(t[:, None])))
+
+
+flow_model = FlowModel(rngs=nnx.Rngs(0))
+frozen_flow_model = FlowModel(rngs=nnx.Rngs(1))
+initial_noise = jax.random.normal(jax.random.key(2), (4, 4), dtype=jnp.float32)
+
+
+def reward_fn(outputs: jax.Array) -> jax.Array:
+    return -jnp.mean(outputs**2, axis=-1)
+
 
 policy_adapter = FlowGRPOPolicyAdapter(
     flow_model,

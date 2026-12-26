@@ -226,7 +226,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `docs/api/training/trainer.md`, `docs/training/{checkpoint,logging,profiling,flow_trainer,gan_trainer,energy_trainer,dpo,grpo,ppo,reinforce}.md`, and `tests/artifex/repo_contracts/test_{training,rl}_surface_contracts.py`: migrated hand-written training and RL API reference pages onto `mkdocstrings` `:::` directives validated by `mkdocs build --strict` and replaced the 11 `forbidden_tokens` string lists with live `mkdocstrings` directive contracts (#193).
+- `docs/api/training/trainer.md`, `docs/training/{checkpoint,logging,profiling,flow_trainer,gan_trainer,energy_trainer,dpo,grpo,ppo,reinforce}.md`, `docs/user-guide/training/rl-training.md`, and `tests/artifex/repo_contracts/test_{training,rl}_surface_contracts.py`, `test_page_code_blocks.py`: migrated hand-written training and RL API reference pages onto `mkdocstrings` `:::` directives validated by `mkdocs build --strict`, replaced the 11 `forbidden_tokens` string lists with live `mkdocstrings` directive contracts, made the training and RL markdown Python blocks self-contained and runnable, and added all 9 pages to `test_page_code_blocks.py` running in isolated `tmp_path` working directories (#193).
 - `tests/artifex/generative_models/core/layers/test_flash_attention.py`: split the retained
   non-jaxpr checks from
   `test_unit_and_nested_outer_batches_avoid_cubic_bias_broadcast_across_all_backends` into three

@@ -14,6 +14,7 @@ linear Gaussian-noise-to-data interpolation plus configurable time sampling.
 ```python
 from flax import nnx
 import jax
+import jax.numpy as jnp
 import optax
 
 from artifex.generative_models.training.trainers import (
@@ -21,7 +22,18 @@ from artifex.generative_models.training.trainers import (
     FlowTrainingConfig,
 )
 
-model = create_flow_model(rngs=nnx.Rngs(0))
+
+class FlowModel(nnx.Module):
+    def __init__(self, dim: int = 8, *, rngs: nnx.Rngs) -> None:
+        self.x_proj = nnx.Linear(dim, dim, rngs=rngs)
+        self.t_proj = nnx.Linear(1, dim, rngs=rngs)
+
+    def __call__(self, x_t: jax.Array, t: jax.Array) -> jax.Array:
+        return self.x_proj(x_t) + self.t_proj(t[:, None])
+
+
+model = FlowModel(rngs=nnx.Rngs(0))
+batch = {"image": jnp.ones((4, 8), dtype=jnp.float32)}
 optimizer = nnx.Optimizer(model, optax.adam(1e-4), wrt=nnx.Param)
 trainer = FlowTrainer(
     FlowTrainingConfig(
@@ -107,10 +119,17 @@ When `model` exposes a `prediction_type` attribute (such as `FlowMatchingModel`)
 `FlowTrainer` can also provide a step-aware objective for the shared `Trainer`:
 
 ```python
+from artifex.generative_models.core.configuration import OptimizerConfig, TrainingConfig
 from artifex.generative_models.training import Trainer
 from artifex.generative_models.training.callbacks import CallbackList
 
 flow_trainer = FlowTrainer(FlowTrainingConfig(time_sampling="logit_normal"))
+training_config = TrainingConfig(
+    name="flow",
+    batch_size=4,
+    num_epochs=1,
+    optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-4),
+)
 
 trainer = Trainer(
     model=model,

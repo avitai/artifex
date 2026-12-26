@@ -10,7 +10,7 @@ an explicit task or family objective.
 It does not invent an objective from the model. Callers must provide a
 step-aware objective with the signature:
 
-```python
+```text
 loss_fn(model, batch, rng, step) -> (loss, metrics)
 ```
 
@@ -21,8 +21,26 @@ trainer closures, callbacks, logging, and checkpointing.
 
 ```python
 import jax
+import jax.numpy as jnp
+from flax import nnx
 
+from artifex.generative_models.core.configuration import OptimizerConfig, TrainingConfig
 from artifex.generative_models.training import Trainer
+
+model = nnx.Linear(4, 2, rngs=nnx.Rngs(0))
+training_config = TrainingConfig(
+    name="example",
+    batch_size=2,
+    num_epochs=1,
+    optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-3),
+)
+
+
+def loss_fn(model, batch, rng, step):
+    del rng, step
+    loss = jnp.mean((model(batch["x"]) - batch["y"]) ** 2)
+    return loss, {"loss": loss}
+
 
 trainer = Trainer(
     model=model,
@@ -31,6 +49,8 @@ trainer = Trainer(
     loss_fn=loss_fn,
     workdir="./experiments/run-01",
 )
+batch = {"x": jnp.ones((2, 4)), "y": jnp.zeros((2, 2))}
+metrics = trainer.train_step(batch)
 ```
 
 ## Checkpointing Integration
@@ -41,13 +61,15 @@ cursor), combine `checkpoint_state()` and `apply_checkpoint_state()` so metadata
 validation happens before mutating live state:
 
 ```python
-with OrbaxCheckpointStore(directory) as store:
-    store.save(step, {**trainer.checkpoint_state(), "data_iterator": cursor})
-    ...
+from substrax.checkpoint import OrbaxCheckpointStore
+
+cursor = {"epoch": jnp.asarray(0, dtype=jnp.int32)}
+with OrbaxCheckpointStore("./experiments/run-01/combined") as store:
+    store.save(trainer.step, {**trainer.checkpoint_state(), "data_iterator": cursor})
     checkpoint = store.restore(
-        step, templates={**trainer.checkpoint_state(), "data_iterator": cursor}
+        trainer.step, templates={**trainer.checkpoint_state(), "data_iterator": cursor}
     )
-    validate(checkpoint.metadata)  # application-owned; raise before mutating anything
+    assert checkpoint.metadata.step == trainer.step
     trainer.apply_checkpoint_state(checkpoint.items, step=checkpoint.step)
 ```
 

@@ -23,9 +23,24 @@ from artifex.generative_models.training.rl import (
     SequenceRolloutBatch,
 )
 
+
+class PolicyModel(nnx.Module):
+    def __init__(self, vocab_size: int = 16, hidden_dim: int = 8, *, rngs: nnx.Rngs) -> None:
+        self.embed = nnx.Embed(vocab_size, hidden_dim, rngs=rngs)
+        self.head = nnx.Linear(hidden_dim, vocab_size, rngs=rngs)
+
+    def __call__(self, tokens: jnp.ndarray) -> jnp.ndarray:
+        return self.head(self.embed(tokens))
+
+
 model = PolicyModel(rngs=nnx.Rngs(0))
 optimizer = nnx.Optimizer(model, optax.adam(1e-4), wrt=nnx.Param)
 trainer = REINFORCETrainer(model, optimizer, REINFORCEConfig(entropy_coeff=0.01))
+
+token_sequences = jnp.arange(12, dtype=jnp.int32).reshape(2, 6) % 16
+sequence_rewards = jnp.array([1.0, -0.5], dtype=jnp.float32)
+response_mask = jnp.array([[0.0, 0.0, 1.0, 1.0, 1.0, 1.0]] * 2, dtype=jnp.float32)
+token_rewards = jnp.array([[0.0, 0.0, 0.25, 0.25, 0.5]] * 2, dtype=jnp.float32)
 
 sequence_batch = GeneratedSequenceBatch(
     generation=GeneratedBatch(
