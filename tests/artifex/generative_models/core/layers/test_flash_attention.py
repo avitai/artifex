@@ -23,7 +23,6 @@ from substrax.testing.accuracy import assert_forward_error, mixed_condition_numb
 
 from artifex.generative_models.core.layers.attention_backend import (
     AttentionBackend,
-    DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES,
     is_cudnn_eligible,
     select_attention_backend,
     xla_score_matrix_bytes,
@@ -751,23 +750,24 @@ class TestBackendSelection:
         assert decision is AttentionBackend.XLA
 
     def test_default_selection_stays_on_xla_like_jax(self) -> None:
-        """Without an above-budget score matrix, selection defaults to XLA like JAX."""
-        decision = select_attention_backend(
-            dtype=jnp.bfloat16,
-            head_dim=64,
-            device_kind="gpu",
-            compute_capability=(9, 0),
-            deterministic=True,
-            dropout_rate=0.0,
-            sow_weights=False,
-        )
-        assert decision is AttentionBackend.XLA
+        """Default score_matrix_budget_bytes=None keeps XLA for every shape like JAX and Flax."""
+        for score_bytes in (None, 262_144, 1_048_576, 128 * 1024 * 1024):
+            decision = select_attention_backend(
+                dtype=jnp.bfloat16,
+                head_dim=64,
+                device_kind="gpu",
+                compute_capability=(9, 0),
+                deterministic=True,
+                dropout_rate=0.0,
+                sow_weights=False,
+                score_matrix_bytes=score_bytes,
+            )
+            assert decision is AttentionBackend.XLA
 
     def test_select_attention_backend_switches_to_cudnn_above_score_matrix_budget(
         self,
     ) -> None:
-        """Eligible GPU calls stay on XLA within the score-matrix budget and switch above it."""
-        # Short-sequence workloads (Transolver G=32, G=64) stay well inside the 16 MiB budget.
+        """Eligible GPU calls stay on XLA within an explicit budget and switch strictly above it."""
         assert (
             xla_score_matrix_bytes(
                 batch_size=8, num_heads=8, query_length=32, key_length=32, dtype=jnp.bfloat16
@@ -802,20 +802,35 @@ class TestBackendSelection:
             dropout_rate=0.0,
             sow_weights=False,
         )
+        caller_budget = 16 * 1024 * 1024
+        # Without score_matrix_bytes, stays on XLA even with an explicit budget.
+        assert (
+            select_attention_backend(**common, score_matrix_budget_bytes=caller_budget)
+            is AttentionBackend.XLA
+        )
         # At and below budget -> XLA.
-        assert select_attention_backend(**common, score_matrix_bytes=1_048_576) is (
-            AttentionBackend.XLA
+        assert (
+            select_attention_backend(
+                **common,
+                score_matrix_bytes=1_048_576,
+                score_matrix_budget_bytes=caller_budget,
+            )
+            is AttentionBackend.XLA
         )
         assert (
             select_attention_backend(
-                **common, score_matrix_bytes=DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES
+                **common,
+                score_matrix_bytes=caller_budget,
+                score_matrix_budget_bytes=caller_budget,
             )
             is AttentionBackend.XLA
         )
         # Strictly above budget -> cuDNN.
         assert (
             select_attention_backend(
-                **common, score_matrix_bytes=DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES + 1
+                **common,
+                score_matrix_bytes=caller_budget + 1,
+                score_matrix_budget_bytes=caller_budget,
             )
             is AttentionBackend.CUDNN
         )
@@ -823,15 +838,20 @@ class TestBackendSelection:
             batch_size=4, num_heads=8, query_length=512, key_length=512, dtype=jnp.bfloat16
         )
         assert long_seq_bytes == 32 * 1024 * 1024
-        assert select_attention_backend(**common, score_matrix_bytes=long_seq_bytes) is (
-            AttentionBackend.CUDNN
+        assert (
+            select_attention_backend(
+                **common,
+                score_matrix_bytes=long_seq_bytes,
+                score_matrix_budget_bytes=caller_budget,
+            )
+            is AttentionBackend.CUDNN
         )
         # Zero budget selects cuDNN for any positive score matrix on eligible hardware.
         assert (
             select_attention_backend(**common, score_matrix_bytes=1, score_matrix_budget_bytes=0)
             is AttentionBackend.CUDNN
         )
-        # Blocked capabilities stay on XLA even above budget.
+        # Blocked capabilities stay on XLA even above an explicit budget.
         assert (
             select_attention_backend(
                 dtype=jnp.bfloat16,
@@ -842,6 +862,7 @@ class TestBackendSelection:
                 dropout_rate=0.1,
                 sow_weights=False,
                 score_matrix_bytes=long_seq_bytes,
+                score_matrix_budget_bytes=caller_budget,
             )
             is AttentionBackend.XLA
         )
@@ -850,8 +871,87 @@ class TestBackendSelection:
         with pytest.raises(TypeError, match="integer"):
             select_attention_backend(**common, score_matrix_budget_bytes=True)  # type: ignore[arg-type]
 
+    def test_xla_score_matrix_bytes_sees_traced_per_example_shape_under_vmap(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Under jax.vmap, score_matrix_bytes sees the per-example traced shape, not outer batch."""
+        recorded: list[int | None] = []
+
+        def _spy_select(**kwargs: object) -> AttentionBackend:
+            recorded.append(kwargs["score_matrix_bytes"])  # type: ignore[arg-type]
+            return AttentionBackend.XLA
+
+        monkeypatch.setattr(
+            "artifex.generative_models.core.layers.flash_attention.local_device_profile",
+            lambda: ("gpu", (9, 0)),
+        )
+        monkeypatch.setattr(
+            "artifex.generative_models.core.layers.flash_attention.select_attention_backend",
+            _spy_select,
+        )
+
+        # Trace shapes without allocating a 512 MiB score matrix on CPU.
+        q_spec = jax.ShapeDtypeStruct((64, 4, 256, 8, 64), jnp.bfloat16)
+        jax.eval_shape(
+            lambda q, k, v: flash_dot_product_attention(q, k, v, deterministic=True),
+            q_spec,
+            q_spec,
+            q_spec,
+        )
+        jax.eval_shape(
+            jax.vmap(lambda q, k, v: flash_dot_product_attention(q, k, v, deterministic=True)),
+            q_spec,
+            q_spec,
+            q_spec,
+        )
+
+        unbatched_bytes, vmapped_bytes = recorded
+        assert unbatched_bytes == 64 * 4 * 8 * 256 * 256 * 4  # 512 MiB
+        assert vmapped_bytes == 4 * 8 * 256 * 256 * 4  # 8 MiB per vmapped example
+
+        # Default budget=None keeps both on XLA; explicit budget splits them; budget=0 fuses both.
+        common = dict(
+            dtype=jnp.bfloat16,
+            head_dim=64,
+            device_kind="gpu",
+            compute_capability=(9, 0),
+            deterministic=True,
+            dropout_rate=0.0,
+            sow_weights=False,
+        )
+        assert (
+            select_attention_backend(**common, score_matrix_bytes=unbatched_bytes)
+            is AttentionBackend.XLA
+        )
+        assert (
+            select_attention_backend(**common, score_matrix_bytes=vmapped_bytes)
+            is AttentionBackend.XLA
+        )
+        assert (
+            select_attention_backend(
+                **common,
+                score_matrix_bytes=unbatched_bytes,
+                score_matrix_budget_bytes=16 * 1024 * 1024,
+            )
+            is AttentionBackend.CUDNN
+        )
+        assert (
+            select_attention_backend(
+                **common,
+                score_matrix_bytes=vmapped_bytes,
+                score_matrix_budget_bytes=16 * 1024 * 1024,
+            )
+            is AttentionBackend.XLA
+        )
+        assert (
+            select_attention_backend(
+                **common, score_matrix_bytes=vmapped_bytes, score_matrix_budget_bytes=0
+            )
+            is AttentionBackend.CUDNN
+        )
+
     def test_eligible_inference_selects_cudnn(self) -> None:
-        """Above the score-matrix budget with nothing blocking it, cuDNN is chosen."""
+        """With an explicit budget exceeded and nothing blocking it, cuDNN is chosen."""
         decision = select_attention_backend(
             dtype=jnp.bfloat16,
             head_dim=64,
@@ -860,12 +960,13 @@ class TestBackendSelection:
             deterministic=True,
             dropout_rate=0.0,
             sow_weights=False,
-            score_matrix_bytes=DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES + 1,
+            score_matrix_bytes=1,
+            score_matrix_budget_bytes=0,
         )
         assert decision is AttentionBackend.CUDNN
 
     def test_dropout_rate_zero_is_fusable_even_when_training(self) -> None:
-        """A zero rate means no dropout at all, so fusion stays available above budget."""
+        """A zero rate means no dropout at all, so fusion stays available when opted in."""
         decision = select_attention_backend(
             dtype=jnp.bfloat16,
             head_dim=64,
@@ -874,7 +975,8 @@ class TestBackendSelection:
             deterministic=False,
             dropout_rate=0.0,
             sow_weights=False,
-            score_matrix_bytes=DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES + 1,
+            score_matrix_bytes=1,
+            score_matrix_budget_bytes=0,
         )
         assert decision is AttentionBackend.CUDNN
 
@@ -886,7 +988,7 @@ class TestBackendSelection:
             "artifex.generative_models.core.layers.flash_attention.local_device_profile",
             lambda: ("gpu", (9, 0)),
         )
-        mha = FlashMultiHeadAttention(
+        mha_default = FlashMultiHeadAttention(
             num_heads=8,
             in_features=512,
             dtype=jnp.bfloat16,
@@ -894,17 +996,31 @@ class TestBackendSelection:
             decode=False,
             rngs=nnx.Rngs(0),
         )
-        assert mha.resolve_backend() is AttentionBackend.XLA
+        assert mha_default.resolve_backend() is AttentionBackend.XLA
         assert (
-            mha.resolve_backend(batch_size=8, query_length=64, key_length=64)
+            mha_default.resolve_backend(batch_size=4, query_length=512, key_length=512)
+            is AttentionBackend.XLA
+        )
+
+        mha_budget = FlashMultiHeadAttention(
+            num_heads=8,
+            in_features=512,
+            dtype=jnp.bfloat16,
+            param_dtype=jnp.bfloat16,
+            decode=False,
+            score_matrix_budget_bytes=16 * 1024 * 1024,
+            rngs=nnx.Rngs(0),
+        )
+        assert (
+            mha_budget.resolve_backend(batch_size=8, query_length=64, key_length=64)
             is AttentionBackend.XLA
         )
         assert (
-            mha.resolve_backend(batch_size=4, query_length=512, key_length=512)
+            mha_budget.resolve_backend(batch_size=4, query_length=512, key_length=512)
             is AttentionBackend.CUDNN
         )
         with pytest.raises(ValueError, match="batch_size, query_length, and key_length"):
-            mha.resolve_backend(batch_size=4, query_length=512)
+            mha_budget.resolve_backend(batch_size=4, query_length=512)
 
     def test_short_bfloat16_attention_accuracy_and_transforms(self) -> None:
         """Short bfloat16 attention composes under jit/vmap/grad/strict and matches float64."""
@@ -1096,14 +1212,17 @@ class TestFusedBackendOnGpu:
             assert flash(make_inputs(dtype=jnp.bfloat16)).shape == (BATCH, SEQ_LEN, IN_FEATURES)
 
     def test_selected_backend_is_cudnn_for_bfloat16(self) -> None:
-        """An eligible bf16 module stays on XLA for small shapes and fuses above budget."""
-        flash, _ = make_pair(dtype=jnp.bfloat16, param_dtype=jnp.bfloat16)
+        """An eligible bf16 module defaults to XLA and fuses when a budget is opted into."""
+        flash_default, _ = make_pair(dtype=jnp.bfloat16, param_dtype=jnp.bfloat16)
         assert (
-            flash.resolve_backend(batch_size=BATCH, query_length=SEQ_LEN, key_length=SEQ_LEN)
+            flash_default.resolve_backend(batch_size=4, query_length=512, key_length=512)
             is AttentionBackend.XLA
         )
+        flash_optin, _ = make_pair(
+            dtype=jnp.bfloat16, param_dtype=jnp.bfloat16, score_matrix_budget_bytes=0
+        )
         assert (
-            flash.resolve_backend(batch_size=4, query_length=512, key_length=512)
+            flash_optin.resolve_backend(batch_size=BATCH, query_length=SEQ_LEN, key_length=SEQ_LEN)
             is AttentionBackend.CUDNN
         )
 

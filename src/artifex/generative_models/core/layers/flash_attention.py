@@ -51,7 +51,6 @@ from substrax.validation import validate_non_negative_int
 
 from artifex.generative_models.core.layers.attention_backend import (
     AttentionBackend,
-    DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES,
     local_device_profile,
     select_attention_backend,
     xla_score_matrix_bytes,
@@ -1304,7 +1303,7 @@ def flash_dot_product_attention(
     key_value_seq_lengths: Array | None = None,
     query_chunk_size: int | None = None,
     key_chunk_size: int | None = None,
-    score_matrix_budget_bytes: int = DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES,
+    score_matrix_budget_bytes: int | None = None,
 ) -> Array:
     """Compute dot-product attention, fusing the kernel when that is possible.
 
@@ -1350,9 +1349,14 @@ def flash_dot_product_attention(
             chunked XLA attention on the portable path.
         key_chunk_size: Optional key/value tile size for memory-bounded online-softmax
             chunked XLA attention on the portable path.
-        score_matrix_budget_bytes: Dense XLA score-matrix byte budget above which
-            eligible GPU calls switch to fused cuDNN FlashAttention. Defaults to
-            :data:`DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES` (16 MiB).
+        score_matrix_budget_bytes: Optional byte threshold compared against one
+            forward score matrix at the traced shape (:func:`xla_score_matrix_bytes`,
+            which sees per-example shapes under ``jax.vmap`` and does not bound
+            compiled ``temp_size_in_bytes``). ``None`` (the default) keeps XLA for
+            every call, matching ``jax.nn.dot_product_attention`` and Flax; pass
+            ``0`` to opt into cuDNN for any positive eligible half-precision GPU
+            shape, or a positive byte threshold to switch above that forward
+            score-matrix size.
 
     Returns:
         Attention output with the same shape as ``query``. A ``dropout_rate`` outside
@@ -1486,7 +1490,7 @@ class FlashMultiHeadAttention(nnx.MultiHeadAttention):
         causal: bool = False,
         attention_fn: Callable[..., Array] | None = None,
         keep_rngs: bool = False,
-        score_matrix_budget_bytes: int = DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES,
+        score_matrix_budget_bytes: int | None = None,
         **kwargs: Any,
     ) -> None:
         """Initialise the module.
@@ -1504,15 +1508,20 @@ class FlashMultiHeadAttention(nnx.MultiHeadAttention):
             keep_rngs: Whether to hold a dropout stream. ``False`` by default, unlike
                 :class:`flax.nnx.MultiHeadAttention`: the dropout key is passed at call
                 time, so a training call without one raises instead of drawing silently.
-            score_matrix_budget_bytes: Dense XLA score-matrix byte budget above which
-                eligible GPU calls switch to fused cuDNN FlashAttention.
+            score_matrix_budget_bytes: Optional byte threshold compared against one
+                forward score matrix at the traced shape (per-example under
+                ``jax.vmap``). ``None`` (default) keeps XLA like JAX and Flax; pass
+                ``0`` to select cuDNN for any positive eligible half-precision GPU
+                shape.
             **kwargs: Forwarded to :class:`flax.nnx.MultiHeadAttention`.
         """
-        budget = validate_non_negative_int(score_matrix_budget_bytes, "score_matrix_budget_bytes")
-        default_attention_fn: Callable[..., Array] = (
-            flash_dot_product_attention
-            if budget == DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES
-            else functools.partial(flash_dot_product_attention, score_matrix_budget_bytes=budget)
+        budget = (
+            None
+            if score_matrix_budget_bytes is None
+            else validate_non_negative_int(score_matrix_budget_bytes, "score_matrix_budget_bytes")
+        )
+        default_attention_fn: Callable[..., Array] = functools.partial(
+            flash_dot_product_attention, score_matrix_budget_bytes=budget
         )
         kwargs.setdefault("qkv_promote_dtype", _promote_dtype)
         kwargs.setdefault("out_promote_dtype", _promote_dtype)
