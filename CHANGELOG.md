@@ -249,6 +249,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `artifex.generative_models.core.distributions.base`: deleted uncalled
+  `Distribution._memory_efficient_vmap` (which duplicated `substrax.control_flow.map_in_chunks`
+  and dropped keyword arguments on its chunked branch).
 - `artifex.generative_models.models.{diffusion,energy}`: replaced all 9 string-literal
   `stream_key(rngs, "noise"|"timestep")` draws (`diffusion/{base,ddpm,latent,score,stable_diffusion}.py`
   and `energy/ebm.py`) with `substrax.rng.NOISE_STREAM` and `substrax.rng.TIMESTEP_STREAM`.

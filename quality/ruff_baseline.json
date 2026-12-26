@@ -174,12 +174,6 @@
       "TRY301": 1
     },
     "src/artifex/generative_models/core/distributions/base.py": {
-      "ANN001": 3,
-      "ANN002": 1,
-      "ANN003": 1,
-      "ANN202": 1,
-      "ANN205": 1,
-      "B905": 1,
       "C901": 1
     },
     "src/artifex/generative_models/core/distributions/continuous.py": {
