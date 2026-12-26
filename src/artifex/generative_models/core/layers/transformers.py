@@ -358,12 +358,24 @@ class TransformerEncoderBlock(nnx.Module):
         else:
             self.dropout: nnx.Dropout | None = None
 
+    def init_cache(self, input_shape: tuple[int, ...], dtype: DTypeLike = jnp.float32) -> None:
+        """Allocate the self-attention KV cache used by incremental decoding.
+
+        Args:
+            input_shape: Shape of the complete decoded sequence,
+                ``[batch, max_length, hidden_dim]``.
+            dtype: Data type of the cached keys and values.
+        """
+        self.attention.init_cache(input_shape, dtype=dtype)
+
     def __call__(
         self,
         x: jax.Array,
         mask: jax.Array | None = None,
         *,
         rngs: nnx.Rngs | None = None,
+        decode: bool = False,
+        input_positions: jax.Array | None = None,
     ) -> jax.Array:
         """Apply transformer encoder block to input.
 
@@ -371,6 +383,8 @@ class TransformerEncoderBlock(nnx.Module):
             x: Input tensor of shape [batch, length, hidden_dim].
             mask: Attention mask.
             rngs: Random number generators.
+            decode: Whether to use the incremental KV cache allocated by ``init_cache``.
+            input_positions: Optional position indices forwarded to ``MultiHeadAttention``.
 
         Returns:
             Output tensor of shape [batch, length, hidden_dim].
@@ -386,6 +400,8 @@ class TransformerEncoderBlock(nnx.Module):
             inputs_q=x,  # Explicit parameter name
             mask=mask,
             rngs=attention_dropout_rngs(self.attention, rngs),
+            decode=decode,
+            input_positions=input_positions,
         )
 
         # Apply dropout if needed

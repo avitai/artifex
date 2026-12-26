@@ -436,12 +436,15 @@ class TestWaveNetLoss:
 class TestWaveNetGeneration:
     """Test suite for WaveNet generation methods."""
 
-    def test_generate_fast_is_not_supported(self, simple_config, base_rngs):
-        """The retained WaveNet surface should fail explicitly on the dead fast helper."""
+    def test_generate_fast_basic(self, simple_config, base_rngs):
+        """Test queue-based fast WaveNet generation produces valid token sequences."""
         model = WaveNet(simple_config, rngs=base_rngs)
 
-        with pytest.raises(NotImplementedError, match="Incremental cached WaveNet generation"):
-            model.generate_fast(n_samples=2, max_length=16)
+        generated = model.generate_fast(n_samples=2, max_length=16, top_k=1, rngs=base_rngs)
+
+        assert generated.shape == (2, 16)
+        assert jnp.all(generated >= 0)
+        assert jnp.all(generated < simple_config.vocab_size)
 
     def test_conditional_generate_shape(self, simple_config, base_rngs):
         """Test conditional_generate produces correct shape."""

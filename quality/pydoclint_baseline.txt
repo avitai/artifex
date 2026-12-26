@@ -410,14 +410,8 @@ src/artifex/generative_models/models/autoregressive/base.py
     DOC503: Method `AutoregressiveModel.__call__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['NotImplementedError'].
 --------------------
 src/artifex/generative_models/models/autoregressive/transformer.py
-    DOC501: Method `TransformerAutoregressiveModel.generate_with_cache` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `TransformerAutoregressiveModel.generate_with_cache` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['NotImplementedError'].
     DOC501: Method `TransformerAutoregressiveModel.get_attention_weights` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `TransformerAutoregressiveModel.get_attention_weights` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['NotImplementedError'].
---------------------
-src/artifex/generative_models/models/autoregressive/wavenet.py
-    DOC501: Method `WaveNet.generate_fast` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `WaveNet.generate_fast` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['NotImplementedError'].
 --------------------
 src/artifex/generative_models/models/backbones/unet.py
     DOC501: Method `ConvBlock.__call__` has raise statements, but the docstring does not have a "Raises" section

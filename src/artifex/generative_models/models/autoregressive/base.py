@@ -123,6 +123,37 @@ class AutoregressiveModel(GenerativeModel):
             **kwargs,
         )
 
+    def _prepare_sequences(
+        self,
+        n_samples: int,
+        prompt: jax.Array | None,
+        max_length: int | None,
+    ) -> tuple[jax.Array, int]:
+        """Build a ``[n_samples, length]`` generation buffer and its prompt length."""
+        length = self.sequence_length if max_length is None else max_length
+        if prompt is not None:
+            if prompt.ndim == 1:
+                prompt = prompt[None, :]
+            prompt_len = prompt.shape[1]
+            batch_size = prompt.shape[0]
+            if n_samples > batch_size:
+                repeats = n_samples // batch_size
+                extra = n_samples % batch_size
+                prompt = (
+                    jnp.concatenate([jnp.tile(prompt, (repeats, 1)), prompt[:extra]], axis=0)
+                    if extra > 0
+                    else jnp.tile(prompt, (repeats, 1))
+                )
+            elif n_samples < batch_size:
+                prompt = prompt[:n_samples]
+        else:
+            prompt = jnp.full((n_samples, 1), self.START_TOKEN, dtype=jnp.int32)
+            prompt_len = 1
+
+        sequences = jnp.zeros((n_samples, length), dtype=jnp.int32)
+        sequences = sequences.at[:, :prompt_len].set(prompt.astype(jnp.int32))
+        return sequences, prompt_len
+
     def _continue(  # noqa: PLR0913  # the options of sample_token, by the same names
         self,
         sequences: jax.Array,

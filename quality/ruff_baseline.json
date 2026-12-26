@@ -599,14 +599,14 @@
       "RET504": 1
     },
     "src/artifex/generative_models/models/autoregressive/transformer.py": {
-      "ANN003": 4,
+      "ANN003": 3,
       "ANN204": 1,
       "ARG002": 1,
       "PLR0913": 2,
       "RET504": 1
     },
     "src/artifex/generative_models/models/autoregressive/wavenet.py": {
-      "ANN003": 5,
+      "ANN003": 4,
       "ANN204": 3,
       "ARG002": 3,
       "B007": 1
