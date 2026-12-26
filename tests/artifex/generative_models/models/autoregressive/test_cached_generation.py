@@ -25,6 +25,11 @@ from artifex.generative_models.models.autoregressive import (
     TransformerAutoregressiveModel,
     WaveNet,
 )
+from tests.artifex.generative_models.models.autoregressive._reference64 import (
+    copy_state_as_float64,
+    transformer_logits_from_embeddings,
+    transformer_ref64_and_cond,
+)
 
 
 def _make_transformer(
@@ -87,36 +92,6 @@ def _make_wavenet(
     return WaveNet(config, rngs=nnx.Rngs(seed))
 
 
-def _copy_state_as_float64(src: nnx.Module, dst: nnx.Module) -> None:
-    """Copy non-cache leaves of ``src`` into ``dst``, casting floating-point leaves to float64."""
-    state = nnx.state(src, nnx.Not(nnx.Cache))
-    nnx.update(
-        dst,
-        jax.tree.map(
-            lambda leaf: (
-                leaf.astype(jnp.float64)
-                if isinstance(leaf, jax.Array) and jnp.issubdtype(leaf.dtype, jnp.floating)
-                else leaf
-            ),
-            state,
-        ),
-    )
-
-
-def _transformer_logits_from_embeddings(
-    model: TransformerAutoregressiveModel, embeddings: jax.Array
-) -> jax.Array:
-    """Run the transformer stack from pre-lookup embeddings for condition-number estimation."""
-    hidden = embeddings
-    if model.pos_encoding is not None:
-        hidden = model.pos_encoding(hidden)
-    seq_len = hidden.shape[1]
-    causal = nnx.make_causal_mask(jnp.ones((1, seq_len), dtype=jnp.bool_), dtype=jnp.bool_)
-    for layer in model.transformer_layers:
-        hidden = layer(hidden, mask=causal)
-    return model.output_projection(model.layer_norm(hidden))
-
-
 def _wavenet_logits_from_embeddings(model: WaveNet, embeddings: jax.Array) -> jax.Array:
     """Run the WaveNet stack from pre-lookup embeddings for condition-number estimation."""
     residual = model.initial_conv(embeddings)
@@ -157,34 +132,23 @@ def _wavenet_cached_logits(model: WaveNet, tokens: jax.Array) -> jax.Array:
     return jnp.stack(per_step, axis=1)
 
 
-def _transformer_ref64_and_cond(
-    model: TransformerAutoregressiveModel, tokens: jax.Array
-) -> tuple[np.ndarray, float]:
-    """Compute float64 uncached transformer logits and Gohberg-Koltracht condition number."""
-    with jax.enable_x64(True), jax.numpy_dtype_promotion("standard"):
-        model64 = TransformerAutoregressiveModel(model.config, rngs=nnx.Rngs(0))
-        model64.eval()
-        _copy_state_as_float64(model, model64)
-        emb64 = model64.token_embedding(tokens)
-        ref64 = _transformer_logits_from_embeddings(model64, emb64)
-        cond = float(
-            mixed_condition_number(
-                lambda emb: _transformer_logits_from_embeddings(model64, emb), emb64
-            )
-        )
-        return np.asarray(ref64, dtype=np.float64), cond
-
-
 def _wavenet_ref64_and_cond(model: WaveNet, tokens: jax.Array) -> tuple[np.ndarray, float]:
-    """Compute float64 uncached WaveNet logits and Gohberg-Koltracht condition number."""
+    """Compute float64 uncached WaveNet logits from ``model64(tokens)`` and condition number."""
     with jax.enable_x64(True), jax.numpy_dtype_promotion("standard"):
         model64 = WaveNet(model.config, rngs=nnx.Rngs(0))
         model64.eval()
-        _copy_state_as_float64(model, model64)
+        copy_state_as_float64(model, model64)
+        ref64 = model64(tokens)["logits"]
         emb64 = model64.input_embedding(tokens)
-        ref64 = _wavenet_logits_from_embeddings(model64, emb64)
+        from_emb64 = _wavenet_logits_from_embeddings(model64, emb64)
         cond = float(
             mixed_condition_number(lambda emb: _wavenet_logits_from_embeddings(model64, emb), emb64)
+        )
+        assert_forward_error(
+            from_emb64,
+            ref64,
+            condition=cond,
+            what="wavenet from-embeddings helper vs model64.__call__",
         )
         return np.asarray(ref64, dtype=np.float64), cond
 
@@ -296,13 +260,13 @@ def test_transformer_cached_logits_and_greedy_decoding_match_uncached(
     with jax.enable_x64(True):
         model64 = _make_transformer(positional_encoding=positional_encoding, sequence_length=10)
         model64.eval()
-        _copy_state_as_float64(model, model64)
+        copy_state_as_float64(model, model64)
+        ref64 = model64(tokens)["logits"]
         emb64 = model64.token_embedding(tokens)
-        ref64 = _transformer_logits_from_embeddings(model64, emb64)
         cached64 = _transformer_cached_logits(model64, tokens)
         cond = float(
             mixed_condition_number(
-                lambda emb: _transformer_logits_from_embeddings(model64, emb), emb64
+                lambda emb: transformer_logits_from_embeddings(model64, emb), emb64
             )
         )
         assert_forward_error(
@@ -338,7 +302,7 @@ def test_transformer_cached_logits_and_greedy_decoding_match_uncached(
             cached_seq = model.generate_with_cache(**gen_kwargs, rngs=nnx.Rngs(sample=11))
             assert cached_seq.shape == uncached_seq.shape
             assert jnp.array_equal(cached_seq[:, :start], uncached_seq[:, :start])
-            seq_ref64, seq_cond = _transformer_ref64_and_cond(model, uncached_seq)
+            seq_ref64, seq_cond = transformer_ref64_and_cond(model, uncached_seq)
             assert_forward_error(
                 _transformer_cached_logits(model, uncached_seq),
                 seq_ref64,
@@ -398,7 +362,7 @@ def test_transformer_generate_with_cache_sampling_options_and_transforms() -> No
         eval_view = _make_transformer(positional_encoding="rotary", sequence_length=10)
         eval_view.eval()
         nnx.update(eval_view, nnx.state(model, nnx.Param))
-        jit_ref64, jit_cond = _transformer_ref64_and_cond(eval_view, eager)
+        jit_ref64, jit_cond = transformer_ref64_and_cond(eval_view, eager)
         assert_forward_error(
             _jitted_logits(eval_view, eager),
             jit_ref64,
@@ -433,7 +397,7 @@ def test_transformer_generate_with_cache_sampling_options_and_transforms() -> No
         )
         vmapped_logits = jax.vmap(lambda t: _transformer_cached_logits(eval_view, t))(expected_vmap)
         for idx, k in enumerate(keys):
-            v_ref64, v_cond = _transformer_ref64_and_cond(eval_view, expected_vmap[idx])
+            v_ref64, v_cond = transformer_ref64_and_cond(eval_view, expected_vmap[idx])
             assert_forward_error(
                 vmapped_logits[idx],
                 v_ref64,
@@ -489,7 +453,7 @@ def test_transformer_cached_parameter_gradients_match_float64_uncached(
     with jax.enable_x64(True), jax.numpy_dtype_promotion("standard"):
         model64 = _make_transformer(positional_encoding=positional_encoding, sequence_length=8)
         model64.eval()
-        _copy_state_as_float64(eval_model, model64)
+        copy_state_as_float64(eval_model, model64)
         gd64, p64, rest64 = nnx.split(model64, _non_invariant_param, ...)
 
         def _grad_map64(params: nnx.State) -> nnx.State:
@@ -538,9 +502,9 @@ def test_wavenet_cached_logits_and_generate_fast_match_uncached(
             sequence_length=16,
         )
         model64.eval()
-        _copy_state_as_float64(model, model64)
+        copy_state_as_float64(model, model64)
+        ref64 = model64(tokens)["logits"]
         emb64 = model64.input_embedding(tokens)
-        ref64 = _wavenet_logits_from_embeddings(model64, emb64)
         cached64 = _wavenet_cached_logits(model64, tokens)
         cond = float(
             mixed_condition_number(lambda emb: _wavenet_logits_from_embeddings(model64, emb), emb64)
@@ -686,7 +650,7 @@ def test_wavenet_generate_fast_transforms_and_compile_reuse() -> None:
         with jax.enable_x64(True), jax.numpy_dtype_promotion("standard"):
             model64 = _make_wavenet(sequence_length=12)
             model64.eval()
-            _copy_state_as_float64(eval_model, model64)
+            copy_state_as_float64(eval_model, model64)
             graphdef64, params64, rest64 = nnx.split(model64, nnx.Param, ...)
 
             def _wavenet_grad_map64(params: nnx.State) -> nnx.State:
@@ -746,7 +710,7 @@ def test_cached_and_uncached_stochastic_decoding_guarded_parity() -> None:
         n_samples=2, max_length=8, temperature=temperature, rngs=nnx.Rngs(sample=w_key)
     )
 
-    t_ref64, t_cond = _transformer_ref64_and_cond(t_model, t_uncached)
+    t_ref64, t_cond = transformer_ref64_and_cond(t_model, t_uncached)
     w_ref64, w_cond = _wavenet_ref64_and_cond(w_model, w_uncached)
 
     assert_forward_error(
@@ -834,7 +798,7 @@ def test_transformer_one_pass_prefill_matches_float64_for_all_prompt_lengths(
     model = _make_transformer(positional_encoding=positional_encoding, sequence_length=seq_len)
     model.eval()
     tokens = jax.random.randint(jax.random.key(83), (2, seq_len), 0, model.vocab_size)
-    ref64, cond = _transformer_ref64_and_cond(model, tokens)
+    ref64, cond = transformer_ref64_and_cond(model, tokens)
 
     with jax.numpy_dtype_promotion("strict"), jax.debug_nans(True), jax.debug_infs(True):
         # 1. Every prompt length P in 1..L-1 matches float64 uncached logits and sets cache_index=P.
@@ -897,7 +861,7 @@ def test_transformer_one_pass_prefill_matches_float64_for_all_prompt_lengths(
 
         # 3. Under jax.vmap over distinct prompts (shape [num_prompts, seq_len]).
         prompt_batch = jax.random.randint(jax.random.key(89), (3, seq_len), 0, model.vocab_size)
-        vmap_ref64, vmap_cond = _transformer_ref64_and_cond(model, prompt_batch)
+        vmap_ref64, vmap_cond = transformer_ref64_and_cond(model, prompt_batch)
         vmapped_logits = jax.vmap(
             lambda seq_1d: _transformer_prefill_then_decode_logits(model, seq_1d[None, :], 3)[0]
         )(prompt_batch)
@@ -933,7 +897,7 @@ def test_transformer_one_pass_prefill_matches_float64_for_all_prompt_lengths(
                 positional_encoding=positional_encoding, sequence_length=seq_len
             )
             m64.eval()
-            _copy_state_as_float64(model, m64)
+            copy_state_as_float64(model, m64)
             gd64, p64, rest64 = nnx.split(m64, _non_invariant, ...)
 
             def _prefill_grad_map64(params: nnx.State) -> nnx.State:
@@ -1050,7 +1014,7 @@ def test_wavenet_one_pass_prefill_matches_float64_for_all_prompt_lengths(
                 sequence_length=seq_len,
             )
             m64.eval()
-            _copy_state_as_float64(model, m64)
+            copy_state_as_float64(model, m64)
             gd64, p64, rest64 = nnx.split(m64, nnx.Param, ...)
 
             def _wavenet_prefill_grad_map64(params: nnx.State) -> nnx.State:
