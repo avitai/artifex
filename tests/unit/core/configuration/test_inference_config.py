@@ -208,14 +208,6 @@ class TestDiffusionInferenceConfigDefaults:
         )
         assert config.temperature == 1.0
 
-    def test_default_guidance(self):
-        """Test guidance defaults."""
-        config = DiffusionInferenceConfig(
-            name="diff_infer",
-            checkpoint_path="/ckpt",
-        )
-        assert config.guidance_scale == 7.5
-
     def test_default_intermediate_steps(self):
         """Test intermediate step defaults."""
         config = DiffusionInferenceConfig(
@@ -223,15 +215,6 @@ class TestDiffusionInferenceConfigDefaults:
             checkpoint_path="/ckpt",
         )
         assert config.save_intermediate_steps is False
-        assert config.intermediate_step_interval == 50
-
-    def test_default_seed(self):
-        """Test seed defaults to 42."""
-        config = DiffusionInferenceConfig(
-            name="diff_infer",
-            checkpoint_path="/ckpt",
-        )
-        assert config.seed == 42
 
 
 class TestDiffusionInferenceConfigValidation:
@@ -264,42 +247,6 @@ class TestDiffusionInferenceConfigValidation:
         )
         assert config.temperature == 0.0
 
-    def test_invalid_guidance_scale_negative(self):
-        """Test that negative guidance_scale raises ValueError."""
-        with pytest.raises(ValueError, match="guidance_scale"):
-            DiffusionInferenceConfig(
-                name="diff_infer",
-                checkpoint_path="/ckpt",
-                guidance_scale=-1.0,
-            )
-
-    def test_zero_guidance_scale_allowed(self):
-        """Test that zero guidance_scale is allowed."""
-        config = DiffusionInferenceConfig(
-            name="diff_infer",
-            checkpoint_path="/ckpt",
-            guidance_scale=0.0,
-        )
-        assert config.guidance_scale == 0.0
-
-    def test_invalid_intermediate_step_interval_zero(self):
-        """Test that zero intermediate_step_interval raises ValueError."""
-        with pytest.raises(ValueError, match="intermediate_step_interval"):
-            DiffusionInferenceConfig(
-                name="diff_infer",
-                checkpoint_path="/ckpt",
-                intermediate_step_interval=0,
-            )
-
-    def test_none_seed_allowed(self):
-        """Test that None seed is allowed."""
-        config = DiffusionInferenceConfig(
-            name="diff_infer",
-            checkpoint_path="/ckpt",
-            seed=None,
-        )
-        assert config.seed is None
-
     def test_inherits_parent_validation(self):
         """Test that parent validation still applies."""
         with pytest.raises(TypeError, match="required keyword-only argument: 'checkpoint_path'"):
@@ -329,8 +276,6 @@ class TestDiffusionInferenceConfigSerialization:
             sampler="ddim",
             timesteps=100,
             temperature=0.8,
-            guidance_scale=3.0,
-            seed=123,
         )
         data = original.to_dict()
         restored = DiffusionInferenceConfig.from_dict(data)

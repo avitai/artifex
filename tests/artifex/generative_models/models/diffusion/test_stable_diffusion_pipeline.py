@@ -123,7 +123,7 @@ class TestStableDiffusionPipelineInitialization:
 
         assert pipeline is not None
         assert hasattr(pipeline, "model")
-        assert hasattr(pipeline, "scheduler")
+        assert hasattr(pipeline, "noise_schedule")
         assert hasattr(pipeline, "encoder")
         assert hasattr(pipeline, "decoder")
         assert hasattr(pipeline, "text_encoder")

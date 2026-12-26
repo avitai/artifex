@@ -11,13 +11,18 @@ from substrax.rng import stream_key
 
 from artifex.generative_models.core.broadcasting import expand_dims_to_match
 from artifex.generative_models.core.configuration import ScoreDiffusionConfig
+from artifex.generative_models.core.sampling.diffusion import (
+    ContinuousTimeSchedule,
+    DiffusionSampler,
+    sample_batch_normal,
+    VESDEStep,
+)
 from artifex.generative_models.core.sampling.inference import run_in_inference_mode
 from artifex.generative_models.core.sampling.projection import (
     CleanEstimateProjection,
     CleanEstimateProjector,
     project_clean_estimate,
 )
-from artifex.generative_models.core.sampling.sde import sde_sampling, Time
 from artifex.generative_models.models.diffusion.base import DiffusionModel
 
 
@@ -181,8 +186,8 @@ class ScoreDiffusionModel(DiffusionModel):
 
         Args:
             n_samples: Number of samples to generate.
-            rngs: Random number generators. The ``sample`` stream draws the initial noise and
-                the ``noise`` stream the key of the steps.
+            rngs: Random number generators; ``self.rng_collection`` (``"sample"``)
+                draws both initial noise and the per-step key tree.
             num_steps: Number of integration steps.
             return_trajectory: Whether to return every state rather than the last.
             x0_projection: Optional call-time clean-estimate projection or projector
@@ -193,14 +198,13 @@ class ScoreDiffusionModel(DiffusionModel):
             the initial noise followed by the state after each step, of shape
             ``(num_steps + 1, n_samples, *input_shape)``.
         """
-        noise = jax.random.normal(
-            stream_key(rngs, self.rng_collection), (n_samples, *self.input_dim)
-        )
+        step_key, init_key = jax.random.split(stream_key(rngs, self.rng_collection))
+        initial_state = sample_batch_normal(init_key, (n_samples, *self.input_dim)) * self.sigma_max
         return run_in_inference_mode(
             _integrate_reverse_sde,
             self,
-            noise,
-            stream_key(rngs, "noise"),
+            initial_state,
+            step_key,
             num_steps=num_steps,
             return_trajectory=return_trajectory,
             x0_projection=x0_projection,
@@ -250,45 +254,40 @@ class ScoreDiffusionModel(DiffusionModel):
 
 def _integrate_reverse_sde(  # noqa: PLR0913  # mirrors ScoreDiffusionModel.sample options
     model: ScoreDiffusionModel,
-    noise: jax.Array,
+    initial_state: jax.Array,
     key: jax.Array,
     *,
     num_steps: int,
     return_trajectory: bool,
     x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
 ) -> jax.Array:
-    """Integrate the reverse variance-exploding SDE from ``noise`` scaled to ``sigma_max``."""
-    n_samples = noise.shape[0]
-    log_ratio = jnp.log(model.sigma_max / model.sigma_min)
+    """Integrate the reverse variance-exploding SDE via :class:`DiffusionSampler`."""
 
-    def time_of(forward_time: Time) -> jax.Array:
-        return jnp.full((n_samples,), 1.0 - forward_time)
-
-    def drift(state: jax.Array, forward_time: Time) -> jax.Array:
-        t = time_of(forward_time)
-        g_squared = 2.0 * log_ratio * model._get_sigma(t) ** 2
-        score = model._project_score(
-            model.score(state, t),
+    def score_inference_fn(
+        state: jax.Array,
+        timesteps: jax.Array,
+        *,
+        conditioning: object | None = None,
+    ) -> jax.Array:
+        del conditioning
+        return model._project_score(
+            model.score(state, timesteps),
             state,
-            t,
+            timesteps,
             x0_projection=x0_projection,
         )
-        return expand_dims_to_match(g_squared, state.ndim) * score
 
-    def diffusion(state: jax.Array, forward_time: Time) -> jax.Array:
-        g = model._get_sigma(time_of(forward_time)) * jnp.sqrt(2.0 * log_ratio)
-        return expand_dims_to_match(g, state.ndim)
-
-    result = sde_sampling(
-        drift,
-        diffusion,
-        noise * model.sigma_max,
-        (0.0, 1.0),
-        key=key,
-        n_steps=num_steps,
-        return_trajectory=return_trajectory,
+    sampler = DiffusionSampler(
+        time_schedule=ContinuousTimeSchedule(t_start=1.0, t_end=0.0),
+        stepper=VESDEStep(
+            sigma_min=model.sigma_min,
+            sigma_max=model.sigma_max,
+            stochastic_last_step=True,
+        ),
+        num_steps=num_steps,
+        store_trajectory=return_trajectory,
     )
-    if isinstance(result, tuple):
-        trajectory, _ = result
-        return trajectory
-    return result
+    final_step, trajectory = sampler(score_inference_fn, initial_state, key=key)
+    if return_trajectory and trajectory is not None:
+        return trajectory.xt
+    return final_step.xt

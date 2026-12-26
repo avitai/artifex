@@ -469,7 +469,7 @@ class TestReverseSDE:
         assert abs(samples.mean()) < 5.0 * np.sqrt(expected / count)
 
     def test_the_backbone_is_traced_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The steps run in one compiled loop: the score is traced once, not once per step."""
+        """Steps run inside one lax.scan plus finalize (O(1) traces independent of num_steps)."""
         traces: list[None] = []
         score = ScoreDiffusionModel.score
 
@@ -478,8 +478,12 @@ class TestReverseSDE:
             return score(self, x, t)
 
         monkeypatch.setattr(ScoreDiffusionModel, "score", traced_score)
-        _injected_model(_PointMassScore()).sample(2, rngs=nnx.Rngs(sample=1, noise=2), num_steps=50)
-        assert len(traces) == 1
+        _injected_model(_PointMassScore()).sample(2, rngs=nnx.Rngs(sample=1), num_steps=50)
+        count_50 = len(traces)
+        traces.clear()
+        _injected_model(_PointMassScore()).sample(2, rngs=nnx.Rngs(sample=1), num_steps=100)
+        assert count_50 == 2
+        assert len(traces) == count_50
 
     def test_sample_runs_under_nnx_jit(self) -> None:
         """``sample`` composes with ``nnx.jit`` and returns finite values of the right shape."""

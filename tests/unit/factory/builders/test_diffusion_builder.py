@@ -17,14 +17,21 @@ import pytest
 from flax import nnx
 
 from artifex.generative_models.core.configuration import (
+    DDIMConfig,
     DDPMConfig,
+    DecoderConfig,
     DiffusionConfig,
+    DiTConfig,
+    EncoderConfig,
+    LatentDiffusionConfig,
     NoiseScheduleConfig,
     ScoreDiffusionConfig,
+    StableDiffusionConfig,
     StaticThresholdConfig,
 )
 from artifex.generative_models.core.configuration.backbone_config import (
     DiTBackboneConfig,
+    UNet2DConditionBackboneConfig,
     UNetBackboneConfig,
 )
 
@@ -362,3 +369,122 @@ class TestModelClassSelection:
         model = builder.build(score_config, rngs=rngs)
 
         assert type(model).__name__ == "ScoreDiffusionModel"
+
+    def test_ddim_config_creates_ddim_model(
+        self, unet_backbone_config, noise_schedule_config, rngs
+    ):
+        """Test DDIMConfig creates DDIMModel rather than base DDPMModel."""
+        from artifex.generative_models.factory.builders.diffusion import DiffusionBuilder
+
+        config = DDIMConfig(
+            name="test_ddim",
+            input_shape=(8, 8, 3),
+            backbone=unet_backbone_config,
+            noise_schedule=noise_schedule_config,
+            eta=0.25,
+            num_inference_steps=5,
+            skip_type="quadratic",
+        )
+        model = DiffusionBuilder().build(config, rngs=rngs)
+
+        assert type(model).__name__ == "DDIMModel"
+        assert model.eta == 0.25
+        assert model.ddim_steps == 5
+        assert model.skip_type == "quadratic"
+
+    def test_latent_diffusion_config_creates_ldm_model(self, noise_schedule_config, rngs):
+        """Test LatentDiffusionConfig creates LDMModel rather than base DDPMModel."""
+        from artifex.generative_models.factory.builders.diffusion import DiffusionBuilder
+
+        config = LatentDiffusionConfig(
+            name="test_ldm",
+            input_shape=(8, 8, 1),
+            backbone=UNetBackboneConfig(
+                name="test_ldm_unet",
+                hidden_dims=(16, 32),
+                activation="relu",
+                in_channels=1,
+                out_channels=1,
+            ),
+            noise_schedule=noise_schedule_config,
+            encoder=EncoderConfig(
+                name="test_ldm_enc",
+                input_shape=(8, 8, 1),
+                latent_dim=16,
+                hidden_dims=(16,),
+                activation="relu",
+            ),
+            decoder=DecoderConfig(
+                name="test_ldm_dec",
+                latent_dim=16,
+                output_shape=(8, 8, 1),
+                hidden_dims=(16,),
+                activation="relu",
+            ),
+        )
+        model = DiffusionBuilder().build(config, rngs=rngs)
+
+        assert type(model).__name__ == "LDMModel"
+
+    def test_stable_diffusion_config_creates_stable_diffusion_model(
+        self, noise_schedule_config, rngs
+    ):
+        """Test StableDiffusionConfig creates StableDiffusionModel rather than DDPMModel."""
+        from artifex.generative_models.factory.builders.diffusion import DiffusionBuilder
+
+        config = StableDiffusionConfig(
+            name="test_sd",
+            input_shape=(16, 16, 3),
+            backbone=UNet2DConditionBackboneConfig(
+                name="test_sd_unet",
+                hidden_dims=(8,),
+                in_channels=2,
+                out_channels=2,
+                cross_attention_dim=8,
+                num_heads=2,
+                num_res_blocks=1,
+                attention_levels=(0,),
+                time_embedding_dim=8,
+            ),
+            noise_schedule=noise_schedule_config,
+            encoder=EncoderConfig(
+                name="test_sd_enc",
+                input_shape=(16, 16, 3),
+                latent_dim=2,
+                hidden_dims=(8,),
+                activation="silu",
+            ),
+            decoder=DecoderConfig(
+                name="test_sd_dec",
+                latent_dim=2,
+                output_shape=(16, 16, 3),
+                hidden_dims=(8,),
+                activation="silu",
+            ),
+            text_embedding_dim=8,
+            text_max_length=4,
+            vocab_size=16,
+        )
+        model = DiffusionBuilder().build(config, rngs=rngs)
+
+        assert type(model).__name__ == "StableDiffusionModel"
+
+    def test_dit_config_creates_dit_model(self, noise_schedule_config, rngs):
+        """Test DiTConfig creates DiTModel via DiffusionBuilder and ModelFactory."""
+        from artifex.generative_models.factory import create_model
+        from artifex.generative_models.factory.builders.diffusion import DiffusionBuilder
+
+        config = DiTConfig(
+            name="test_dit",
+            noise_schedule=noise_schedule_config,
+            input_shape=(3, 8, 8),
+            patch_size=2,
+            hidden_size=32,
+            depth=1,
+            num_heads=4,
+        )
+        model = DiffusionBuilder().build(config, rngs=rngs)
+        factory_model = create_model(config, rngs=nnx.Rngs(43))
+
+        assert type(model).__name__ == "DiTModel"
+        assert type(factory_model).__name__ == "DiTModel"

@@ -1,14 +1,24 @@
 """Tests for DDIM (Denoising Diffusion Implicit Models) implementation."""
 
+from dataclasses import replace
+
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from flax import nnx
+from substrax.testing.accuracy import assert_forward_error
 
 from artifex.generative_models.core.configuration import (
     DDIMConfig,
     NoiseScheduleConfig,
     UNetBackboneConfig,
+)
+from artifex.generative_models.core.sampling.diffusion import (
+    DDIMStep,
+    DiffusionStep,
+    sample_batch_normal,
+    StepInfo,
 )
 from artifex.generative_models.models.diffusion.ddim import DDIMModel
 
@@ -243,9 +253,6 @@ class TestDDIM:
         self, ddim_config, rngs
     ) -> None:
         """DDIM forward/reverse steps use precomputed complements instead of 1 - alpha_t."""
-        import numpy as np
-        from substrax.testing.accuracy import assert_forward_error
-
         model = DDIMModel(config=ddim_config, rngs=rngs)
         x_t = jax.random.normal(jax.random.key(1), (2, 32, 32, 3), dtype=jnp.float32)
         pred_eps = jax.random.normal(jax.random.key(2), x_t.shape, dtype=jnp.float32)
@@ -288,14 +295,17 @@ class TestDDIM:
             what="DDIM reverse encoding step t=0->1",
         )
 
-        # Exercise eta=1.0 (ratio_prev, ratio_step, dir_radicand, sigma_t) at t=1->0.
+        # Exercise eta=1.0 (ratio_prev, ratio_step, dir_radicand, sigma_t) at t=1->0 via DDIMStep.
         step_key = jax.random.key(3)
-        stoch_f32 = model._ddim_step_from_key(x_t, (t1, t0), pred_eps, eta=1.0, step_key=step_key)
-        stoch_det_part_f32 = model._ddim_step_from_key(
-            x_t, (t1, t0), pred_eps, eta=1.0, step_key=None
-        )
+        stepper = DDIMStep(noise_schedule=model.noise_schedule, eta=1.0)
+        info = StepInfo(step=jnp.int32(0), time=t1, next_time=t0, key=step_key)
+        next_info = StepInfo(step=jnp.int32(1), time=t0, next_time=t0, key=step_key)
+        stoch_f32 = stepper.update(pred_eps, DiffusionStep(xt=x_t, step_info=info), next_info).xt
+        stoch_det_part_f32 = stepper.finalize(
+            pred_eps, DiffusionStep(xt=x_t, step_info=info), next_info
+        ).xt
         noise_64 = np.asarray(
-            jax.random.normal(step_key, x_t.shape, dtype=jnp.float32), dtype=np.float64
+            sample_batch_normal(step_key, x_t.shape, dtype=jnp.float32), dtype=np.float64
         )
         ratio_prev_64 = one_minus_64[0] / one_minus_64[1]
         ratio_step_64 = (one_minus_64[1] - one_minus_64[0]) / alphas_cumprod_64[0]
@@ -326,11 +336,6 @@ class TestDDIM:
         self, ddim_config, rngs
     ) -> None:
         """At t=999->998 with eta=1.0 on a cosine schedule, dir_coeff stays accurate in float32."""
-        from dataclasses import replace
-
-        import numpy as np
-        from substrax.testing.accuracy import assert_forward_error
-
         cosine_schedule = replace(
             ddim_config.noise_schedule,
             schedule_type="cosine",
@@ -344,13 +349,17 @@ class TestDDIM:
         t_cur = jnp.full((2,), 999, dtype=jnp.int32)
         t_prev = jnp.full((2,), 998, dtype=jnp.int32)
 
-        det_part_f32 = model._ddim_step_from_key(
-            x_t, (t_cur, t_prev), pred_eps, eta=1.0, step_key=None
-        )
         step_key = jax.random.key(13)
-        full_f32 = model._ddim_step_from_key(
-            x_t, (t_cur, t_prev), pred_eps, eta=1.0, step_key=step_key
-        )
+        stepper_stoch = DDIMStep(noise_schedule=model.noise_schedule, eta=1.0)
+        stepper_det = DDIMStep(noise_schedule=model.noise_schedule, eta=0.0)
+        info = StepInfo(step=jnp.int32(0), time=t_cur, next_time=t_prev, key=step_key)
+        next_info = StepInfo(step=jnp.int32(1), time=t_prev, next_time=t_prev, key=step_key)
+        det_part_f32 = stepper_stoch.finalize(
+            pred_eps, DiffusionStep(xt=x_t, step_info=info), next_info
+        ).xt
+        full_f32 = stepper_stoch.update(
+            pred_eps, DiffusionStep(xt=x_t, step_info=info), next_info
+        ).xt
 
         betas_64 = model.noise_schedule._compute_betas(
             cosine_schedule.beta_start,
@@ -370,7 +379,7 @@ class TestDDIM:
         )
         expected_det = np.sqrt(alphas_64[998]) * x0_64 + dir_64 * eps_64
         noise_64 = np.asarray(
-            jax.random.normal(step_key, x_t.shape, dtype=jnp.float32), dtype=np.float64
+            sample_batch_normal(step_key, x_t.shape, dtype=jnp.float32), dtype=np.float64
         )
         assert_forward_error(
             det_part_f32,
@@ -388,23 +397,27 @@ class TestDDIM:
         # Deterministic fast path (eta=0.0) matches float64 ODE transition including terminal
         # t_prev=-1, ignores live step_key, and yields exact reverse-mode grads w.r.t. (x_t, eps).
         with jax.numpy_dtype_promotion("strict"), jax.debug_nans(True):
-            ode_f32 = model._ddim_step_from_key(
-                x_t, (t_cur, t_prev), pred_eps, eta=0.0, step_key=step_key
-            )
+            ode_f32 = stepper_det.update(
+                pred_eps, DiffusionStep(xt=x_t, step_info=info), next_info
+            ).xt
             t_zero = jnp.zeros((2,), dtype=jnp.int32)
             t_term = jnp.full((2,), -1, dtype=jnp.int32)
-            term_f32 = model._ddim_step_from_key(
-                x_t, (t_zero, t_term), pred_eps, eta=0.0, step_key=step_key
-            )
+            info_term = StepInfo(step=jnp.int32(0), time=t_zero, next_time=t_term, key=step_key)
+            next_term = StepInfo(step=jnp.int32(1), time=t_term, next_time=t_term, key=step_key)
+            term_f32 = stepper_det.finalize(
+                pred_eps, DiffusionStep(xt=x_t, step_info=info_term), next_term
+            ).xt
             grad_term_x, grad_term_eps = jax.grad(
                 lambda x, eps: jnp.sum(
-                    model._ddim_step_from_key(x, (t_zero, t_term), eps, eta=0.0, step_key=None)
+                    stepper_det.finalize(
+                        eps, DiffusionStep(xt=x, step_info=info_term), next_term
+                    ).xt
                 ),
                 argnums=(0, 1),
             )(x_t, pred_eps)
             grad_stoch_x, grad_stoch_eps = jax.grad(
                 lambda x, eps: jnp.sum(
-                    model._ddim_step_from_key(x, (t_cur, t_prev), eps, eta=1.0, step_key=step_key)
+                    stepper_stoch.update(eps, DiffusionStep(xt=x, step_info=info), next_info).xt
                 ),
                 argnums=(0, 1),
             )(x_t, pred_eps)

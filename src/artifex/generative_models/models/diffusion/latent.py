@@ -21,6 +21,18 @@ from flax import nnx
 from substrax.rng import stream_key
 
 from artifex.generative_models.core.configuration import LatentDiffusionConfig
+from artifex.generative_models.core.configuration.projection_config import (
+    CleanEstimateProjection,
+)
+from artifex.generative_models.core.sampling.diffusion import (
+    DDIMStep,
+    DDPMStep,
+    DiffusionSampler,
+    DiscreteTimeSchedule,
+    sample_batch_normal,
+)
+from artifex.generative_models.core.sampling.inference import run_in_inference_mode
+from artifex.generative_models.core.sampling.projection import CleanEstimateProjector
 from artifex.generative_models.models.diffusion.ddpm import DDPMModel
 from artifex.generative_models.models.vae.decoders import MLPDecoder
 from artifex.generative_models.models.vae.encoders import MLPEncoder
@@ -465,7 +477,9 @@ class LDMModel(DDPMModel):
         predicted = self.denoise(z_noisy, t)
 
         # Recover clean latent prediction according to self.prediction_type and decode
-        z_recon, _ = self._predictions_from_model_output(predicted, z_noisy, t)
+        z_recon, _ = self.noise_schedule.convert_predictions(
+            predicted, z_noisy, t, prediction_type=self.prediction_type
+        )
         x_recon = self.decode(z_recon / self.scale_factor)
 
         outputs = {
@@ -499,71 +513,83 @@ class LDMModel(DDPMModel):
         outputs, _ = self._forward_with_timesteps(x, t, rngs=rngs)
         return outputs
 
-    def sample(
+    def sample(  # noqa: PLR0913  # mirrors DDPMModel.sample scheduler/steps/eta + return_trajectory
         self,
         n_samples: int,
         *,
         rngs: nnx.Rngs,
+        scheduler: str = "ddpm",
+        steps: int | None = None,
+        eta: float = 0.0,
         return_trajectory: bool = False,
+        x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
     ) -> jax.Array | list[jax.Array]:
-        """Sample from the model by generating in latent space.
+        """Sample from the model in latent space via :class:`DiffusionSampler`.
+
+        Reuses the same stochastic :class:`DDPMStep` and strided :class:`DDIMStep`
+        samplers as :class:`DDPMModel`, then decodes the resulting latent(s) to data space.
 
         Args:
             n_samples: Number of samples to generate
             rngs: Call-time random number generators
-            return_trajectory: If True, return full trajectory
+            scheduler: ``"ddpm"`` for stochastic ancestral sampling or ``"ddim"`` for strided DDIM
+            steps: Number of reverse sampling steps (defaults to ``self.noise_steps``)
+            eta: DDIM stochasticity parameter (ignored for ``"ddpm"``)
+            return_trajectory: If True, return decoded states along the trajectory
+            x0_projection: Optional call-time clean-estimate projection overriding config
 
         Returns:
-            Generated samples (decoded to image space) or trajectory
+            Generated samples (decoded to image space) or list of decoded trajectory states
+
+        Raises:
+            ValueError: If ``scheduler`` is neither ``"ddpm"`` nor ``"ddim"``.
         """
-        # For spatial backbones, sample in spatial latent format
-        # For 1D backbones, sample in flat format
-        if self._uses_spatial_backbone:
-            latent_shape = self._latent_spatial_shape
-        else:
-            latent_shape = (self.latent_dim,)
-
-        # Initialize noise in latent space
-        sample_key = stream_key(rngs, self.rng_collection)
-        z = jax.random.normal(sample_key, (n_samples, *latent_shape))
-
-        # Get number of timesteps
-        num_timesteps = self.noise_schedule.num_timesteps
-
-        trajectory: list[jax.Array] = []
-
-        # Reverse diffusion loop in latent space
-        for t in range(num_timesteps - 1, -1, -1):
-            timesteps = jnp.full((n_samples,), t, dtype=jnp.int32)
-
-            # Predict noise in latent space
-            # For spatial backbones, z is already spatial
-            # For flat backbones, z is flat
-            if self._uses_spatial_backbone:
-                noise_pred_spatial = self.backbone(z, timesteps)
-                noise_pred = noise_pred_spatial  # Keep spatial for diffusion step
-            else:
-                noise_pred = self.backbone(z, timesteps)
-
-            # Denoise step using parent's logic
-            z = self.denoise_step(z, timesteps, noise_pred)
-
-            if return_trajectory:
-                # Convert to flat for decoding
-                z_flat = self._reshape_from_spatial(z) if self._uses_spatial_backbone else z
-                x = self.decode(z_flat / self.scale_factor)
-                trajectory.append(x)
-
-        # Final conversion to flat format for decoding
-        if self._uses_spatial_backbone:
-            z = self._reshape_from_spatial(z)
-
-        # Decode final latent to image space
-        samples = self.decode(z / self.scale_factor)
+        if scheduler not in ("ddpm", "ddim"):
+            raise ValueError(f"Unknown scheduler: {scheduler}")
+        latent_shape = (
+            self._latent_spatial_shape if self._uses_spatial_backbone else (self.latent_dim,)
+        )
+        key, init_key = jax.random.split(stream_key(rngs, self.rng_collection))
+        z_init = sample_batch_normal(
+            init_key, (n_samples, *latent_shape), dtype=self.alphas_cumprod.dtype
+        )
+        num_steps = self.noise_steps if steps is None else steps
+        active_projection = self.config.x0_projection if x0_projection is None else x0_projection
 
         if return_trajectory:
-            return trajectory
-        return samples
+            latents_seq = run_in_inference_mode(
+                _draw_latent_samples,
+                self,
+                z_init,
+                key,
+                scheduler=scheduler,
+                num_steps=num_steps,
+                eta=eta,
+                return_trajectory=True,
+                x0_projection=active_projection,
+            )
+            return [
+                self.decode(
+                    (self._reshape_from_spatial(z_step) if self._uses_spatial_backbone else z_step)
+                    / self.scale_factor
+                )
+                for z_step in latents_seq
+            ]
+
+        z_final = run_in_inference_mode(
+            _draw_latent_samples,
+            self,
+            z_init,
+            key,
+            scheduler=scheduler,
+            num_steps=num_steps,
+            eta=eta,
+            return_trajectory=False,
+            x0_projection=active_projection,
+        )
+        if self._uses_spatial_backbone:
+            z_final = self._reshape_from_spatial(z_final)
+        return self.decode(z_final / self.scale_factor)
 
     def loss(
         self, x: jax.Array, t: jax.Array | None = None, *, rngs: nnx.Rngs | None = None
@@ -601,3 +627,55 @@ class LDMModel(DDPMModel):
         # Total loss
         kl_weight = 1e-6  # Small weight for KL loss
         return diffusion_loss + kl_weight * kl_loss
+
+
+def _draw_latent_samples(  # noqa: PLR0913  # compiled latent sampler inputs + DDPM/DDIM options
+    model: LDMModel,
+    z_init: jax.Array,
+    key: jax.Array,
+    *,
+    scheduler: str = "ddpm",
+    num_steps: int,
+    eta: float = 0.0,
+    return_trajectory: bool = False,
+    x0_projection: CleanEstimateProjection | CleanEstimateProjector | None = None,
+) -> jax.Array:
+    """Run the compiled latent reverse diffusion scan through :class:`DiffusionSampler`."""
+
+    def inference_fn(
+        xt: jax.Array,
+        timesteps: jax.Array,
+        *,
+        conditioning: object | None = None,
+    ) -> jax.Array:
+        del conditioning
+        return model.backbone(xt, timesteps)
+
+    if scheduler == "ddpm":
+        spacing = "leading" if num_steps == model.noise_schedule.num_timesteps else "linspace"
+        stepper: DDPMStep | DDIMStep = DDPMStep(
+            noise_schedule=model.noise_schedule,
+            prediction_type=model.prediction_type,
+            x0_projection=x0_projection,
+        )
+    else:
+        spacing = model._ddim_spacing()
+        stepper = DDIMStep(
+            noise_schedule=model.noise_schedule,
+            eta=eta,
+            prediction_type=model.prediction_type,
+            x0_projection=x0_projection,
+        )
+
+    sampler = DiffusionSampler(
+        time_schedule=DiscreteTimeSchedule(
+            num_train_timesteps=model.noise_schedule.num_timesteps, spacing=spacing
+        ),
+        stepper=stepper,
+        num_steps=num_steps,
+        store_trajectory=return_trajectory,
+    )
+    final_step, trajectory = sampler(inference_fn, z_init, key=key)
+    if return_trajectory and trajectory is not None:
+        return trajectory.xt[1:]
+    return final_step.xt

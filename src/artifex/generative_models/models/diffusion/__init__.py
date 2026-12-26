@@ -12,7 +12,6 @@ from artifex.generative_models.models.diffusion.consistency import (
     consistency_scalings,
     ConsistencyConfig,
     ConsistencyModel,
-    karras_sigmas,
 )
 
 # DDIM implementation
@@ -49,7 +48,6 @@ __all__ = [
     "ConsistencyModel",
     "consistency_preconditioning",
     "consistency_scalings",
-    "karras_sigmas",
     # Guidance
     "ClassifierPotential",
 ]

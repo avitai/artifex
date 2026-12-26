@@ -12,12 +12,9 @@ device: cpu
 sampler: ddpm
 timesteps: 1000
 temperature: 1.0
-guidance_scale: 7.5
 
 # Sampling settings
 save_intermediate_steps: true
-intermediate_step_interval: 50
-seed: 42
 
 # Protein-specific settings
 target_seq_length: 128
