@@ -1,15 +1,17 @@
 """Backend selection for scaled dot-product attention.
 
 JAX ships two attention implementations reachable from the public API: the
-portable XLA lowering and NVIDIA's fused cuDNN kernel. Choosing between them has
-to happen here because
-:func:`jax.nn.dot_product_attention` does *not* select one itself --- passing
-``implementation=None`` always takes the XLA path (see the standing ``TODO`` in
-``jax/_src/nn/functions.py``). Eligibility is therefore decided explicitly, and
-the reasons are kept close to the JAX source that enforces them.
+portable XLA lowering and NVIDIA's fused cuDNN kernel. Passing
+``implementation=None`` to :func:`jax.nn.dot_product_attention` defaults to XLA
+(``jax/_src/nn/functions.py:1241-1249`` in ``jax 0.12.1``). Artifex follows
+that default and switches an eligible GPU call to cuDNN only when the dense XLA
+score matrix would exceed a stated byte budget
+(:data:`DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES`), avoiding cuDNN launch and
+workspace overhead on short sequences while keeping long sequences off the
+quadratic ``O(B * H * T * S)`` materialised score buffer.
 
-The constraints below mirror ``check_is_flash_attention`` and the dtype guard in
-``jax/_src/cudnn/fused_attention_stablehlo.py``.
+The hardware eligibility constraints below mirror ``check_is_flash_attention``
+and the dtype guard in ``jax/_src/cudnn/fused_attention_stablehlo.py``.
 """
 
 from __future__ import annotations
@@ -20,6 +22,8 @@ from enum import StrEnum
 import jax
 import jax.numpy as jnp
 from jax.typing import DTypeLike
+from substrax.math import working_float_dtype
+from substrax.validation import validate_non_negative_int
 
 
 logger = logging.getLogger(__name__)
@@ -37,12 +41,50 @@ HEAD_DIM_MAX_HOPPER = 256
 #: Compute capability at which the larger head-dimension limit becomes available.
 HOPPER_COMPUTE_CAPABILITY = (9, 0)
 
+#: Default byte budget (16 MiB) for one dense XLA attention score matrix.
+#: Eligible GPU calls stay on XLA at or below this budget and switch to fused
+#: cuDNN FlashAttention strictly above it.
+DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES = 16 * 1024 * 1024
+
 
 class AttentionBackend(StrEnum):
     """An attention implementation that this library will actually dispatch to."""
 
     CUDNN = "cudnn"
     XLA = "xla"
+
+
+def xla_score_matrix_bytes(
+    *,
+    batch_size: int,
+    num_heads: int,
+    query_length: int,
+    key_length: int,
+    dtype: DTypeLike,
+) -> int:
+    """Return the byte size of one dense XLA attention score matrix.
+
+    XLA's ``dot_product_attention`` accumulates logits in
+    ``working_float_dtype(dtype)`` (``float32`` for ``bfloat16`` and ``float16``,
+    ``float64`` for ``float64``), producing a tensor of shape
+    ``(batch_size, num_heads, query_length, key_length)``.
+
+    Args:
+        batch_size: Product of all leading batch dimensions.
+        num_heads: Number of query attention heads.
+        query_length: Query sequence length.
+        key_length: Key/value sequence length.
+        dtype: Computation dtype of the query, key, and value arrays.
+
+    Returns:
+        Byte count of the dense score matrix in working precision.
+    """
+    b = validate_non_negative_int(batch_size, "batch_size")
+    h = validate_non_negative_int(num_heads, "num_heads")
+    q = validate_non_negative_int(query_length, "query_length")
+    k = validate_non_negative_int(key_length, "key_length")
+    acc_itemsize = jnp.dtype(working_float_dtype(dtype)).itemsize
+    return b * h * q * k * acc_itemsize
 
 
 def is_cudnn_eligible(
@@ -121,8 +163,16 @@ def select_attention_backend(
     sow_weights: bool,
     use_chunked: bool = False,
     has_explicit_precision: bool = False,
+    score_matrix_bytes: int | None = None,
+    score_matrix_budget_bytes: int = DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES,
 ) -> AttentionBackend:
     """Choose the attention backend for one call.
+
+    Defaults to :attr:`AttentionBackend.XLA`, matching
+    :func:`jax.nn.dot_product_attention` when ``implementation=None``. Switches
+    to :attr:`AttentionBackend.CUDNN` only when hardware eligibility holds, none
+    of the blocking capabilities below are active, and ``score_matrix_bytes`` is
+    provided and strictly exceeds ``score_matrix_budget_bytes``.
 
     Four capabilities force the portable path even on eligible hardware:
 
@@ -149,15 +199,30 @@ def select_attention_backend(
         sow_weights: Whether the caller asked for the attention weights.
         use_chunked: Whether the caller requested chunked online-softmax XLA tiling.
         has_explicit_precision: Whether the caller supplied a non-``None`` precision.
+        score_matrix_bytes: Dense XLA score-matrix byte size for this call, or
+            ``None`` when no shape is supplied (defaults to XLA).
+        score_matrix_budget_bytes: Maximum dense score-matrix size in bytes kept
+            on XLA before switching an eligible GPU call to cuDNN. Pass ``0`` to
+            select cuDNN for any positive score matrix on eligible hardware.
 
     Returns:
         The backend to dispatch to.
     """
+    budget = validate_non_negative_int(score_matrix_budget_bytes, "score_matrix_budget_bytes")
+    score_bytes = (
+        None
+        if score_matrix_bytes is None
+        else validate_non_negative_int(score_matrix_bytes, "score_matrix_bytes")
+    )
+
     if sow_weights or use_chunked or has_explicit_precision:
         return AttentionBackend.XLA
 
     has_live_dropout = not deterministic and dropout_rate > 0.0
     if has_live_dropout:
+        return AttentionBackend.XLA
+
+    if score_bytes is None or score_bytes <= budget:
         return AttentionBackend.XLA
 
     if is_cudnn_eligible(

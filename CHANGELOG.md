@@ -52,6 +52,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- `artifex.generative_models.core.layers.{attention_backend,flash_attention}`: defaulted
+  `select_attention_backend`, `flash_dot_product_attention`, and
+  `FlashMultiHeadAttention.resolve_backend` to `AttentionBackend.XLA` (matching
+  `jax.nn.dot_product_attention(implementation=None)` in `jax 0.12.1`), switching eligible
+  half-precision GPU calls to `AttentionBackend.CUDNN` only when the dense XLA score matrix
+  (`xla_score_matrix_bytes`) strictly exceeds `score_matrix_budget_bytes`
+  (`DEFAULT_XLA_SCORE_MATRIX_BUDGET_BYTES = 16 MiB`; pass `0` to force cuDNN for any positive
+  eligible shape) (#200).
 - `artifex.generative_models.training.trainer`: removed `Trainer.validate_step` (which mutated
   `Trainer.rng` via `jax.random.split` during validation) and the write-only `Trainer.val_metrics`
   list; use `Trainer.evaluate(data, batch_size)`, which folds `"evaluate"` and each batch index
