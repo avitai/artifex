@@ -12,10 +12,12 @@ This module tests the diffusion configuration hierarchy:
 """
 
 import dataclasses
+from typing import get_args
 
 import pytest
 
 from artifex.generative_models.core.configuration import (
+    BackboneTypeLiteral,
     BaseConfig,
     DecoderConfig,
     EncoderConfig,
@@ -381,20 +383,26 @@ class TestDiffusionConfigSerialization:
         assert isinstance(config.backbone, UNet1DBackboneConfig)
         assert config.backbone.in_channels == 2
 
-    def test_from_dict_rejects_removed_uvit_backbone(self):
-        """Test that removed unsupported backbones are rejected at config load time."""
+    def test_from_dict_accepts_only_supported_backbone_types(self):
+        """DiffusionConfig.from_dict should reject unsupported backbone types."""
+        assert set(get_args(BackboneTypeLiteral)) == {
+            "unet",
+            "dit",
+            "unet2d_condition",
+            "unet_1d",
+        }
         data = {
             "name": "diffusion",
             "backbone": {
-                "backbone_type": "uvit",
-                "name": "uvit",
+                "backbone_type": "unknown_backbone",
+                "name": "unknown",
                 "hidden_dims": [512],
                 "activation": "gelu",
             },
             "noise_schedule": {"name": "schedule"},
         }
 
-        with pytest.raises(ValueError, match="needs a backbone_type .* got 'uvit'"):
+        with pytest.raises(ValueError, match="needs a backbone_type .* got 'unknown_backbone'"):
             DiffusionConfig.from_dict(data)
 
     def test_roundtrip(self, backbone_config, schedule_config):
