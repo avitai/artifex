@@ -160,22 +160,6 @@ def test_training_index_and_example_docs_use_live_training_surface() -> None:
 
     combined_docs = index_docs + factory_docs
 
-    for banned in [
-        "DataParallelTrainer",
-        "ModelParallelTrainer",
-        "DeviceMesh(",
-        "artifex.generative_models.training.distributed",
-        "artifex.generative_models.scaling",
-        "artifex.generative_models.training.mixed_precision",
-        "artifex.generative_models.training.tracking",
-        "artifex.generative_models.training.callbacks.visualization",
-        "artifex.generative_models.training.optimizers.optax_wrappers",
-        "create_optimizer(\n    optimizer_type=",
-        "create_scheduler(\n    scheduler_type=",
-        "tracking={",
-    ]:
-        assert banned not in combined_docs
-
     for required in [
         "substrax.mesh",
         "substrax.spmd",

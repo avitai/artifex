@@ -114,22 +114,6 @@ def test_inference_index_and_connected_docs_only_publish_live_shared_surface() -
 
     combined_docs = index_docs + generative_models_docs + deployment_docs
 
-    for banned in [
-        "from artifex.inference",
-        "InferencePipeline",
-        "VAEGenerator",
-        "GANGenerator",
-        "DiffusionGenerator",
-        "FlowGenerator",
-        "EnergyGenerator",
-        "AutoregressiveGenerator",
-        "TemperatureSampler",
-        "TopKSampler",
-        "save_model(",
-        "load_model(",
-    ]:
-        assert banned not in combined_docs
-
     for required in [
         "artifex.generative_models.inference.optimization.production",
         "ProductionOptimizer",

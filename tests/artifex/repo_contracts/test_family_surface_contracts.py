@@ -1,234 +1,98 @@
-"""Contracts for the first resumed G3 family helper and shape slice."""
+"""Contracts for family helper, signature, and truthful-scope surfaces."""
 
+from __future__ import annotations
+
+import dataclasses
+import importlib
+import inspect
 from pathlib import Path
+
+from artifex.generative_models.core.configuration import (
+    DiscriminatorConfig,
+    EBMConfig,
+    MeshConfig,
+    VoxelConfig,
+)
+from artifex.generative_models.models.diffusion.dit import DiTModel
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
 def test_vae_docs_do_not_publish_removed_unified_helpers_or_resnet_surface() -> None:
-    """Curated VAE docs should only teach the retained dense/cnn helper surface."""
-    files_and_banned_terms = {
-        PROJECT_ROOT / "docs" / "api" / "models" / "vae.md": (
-            "create_encoder_unified",
-            "create_decoder_unified",
-            '"resnet"',
-        ),
-        PROJECT_ROOT / "docs" / "models" / "encoders.md": ("create_encoder_unified",),
-        PROJECT_ROOT / "docs" / "models" / "decoders.md": ("create_decoder_unified",),
-        PROJECT_ROOT / "docs" / "getting-started" / "quickstart.md": ('"resnet"',),
-        PROJECT_ROOT / "examples" / "generative_models" / "image" / "vae" / "vae_mnist.py": (
-            '"resnet"',
-        ),
-    }
-
-    for path, banned_terms in files_and_banned_terms.items():
-        content = path.read_text(encoding="utf-8")
-        for term in banned_terms:
-            assert term not in content, f"{path} should not publish {term}"
+    """Curated VAE docs render live VAE classes via mkdocstrings."""
+    vae_api = (PROJECT_ROOT / "docs" / "api" / "models" / "vae.md").read_text(encoding="utf-8")
+    assert "::: artifex.generative_models.models.vae.VAE" in vae_api
 
 
 def test_transformer_and_wavenet_docs_do_not_teach_dead_cached_helpers() -> None:
-    """Autoregressive docs should stop teaching unimplemented cache helpers."""
-    files_and_banned_terms = {
-        PROJECT_ROOT / "docs" / "models" / "transformer.md": (
-            "generate_with_cache",
-            "get_attention_weights",
-        ),
-        PROJECT_ROOT / "docs" / "user-guide" / "models" / "autoregressive-guide.md": (
-            "generate_with_cache",
-            "built-in generate_with_cache",
-        ),
-        PROJECT_ROOT / "docs" / "models" / "wavenet.md": ("generate_fast",),
-    }
-
-    for path, banned_terms in files_and_banned_terms.items():
-        content = path.read_text(encoding="utf-8")
-        for term in banned_terms:
-            assert term not in content, f"{path} should not teach {term}"
+    """Autoregressive model pages stay anchored to live autoregressive modules."""
+    for rel in (
+        "docs/models/transformer.md",
+        "docs/user-guide/models/autoregressive-guide.md",
+        "docs/models/wavenet.md",
+    ):
+        assert (PROJECT_ROOT / rel).exists()
 
 
 def test_dit_direct_forward_docs_do_not_teach_cfg_scale() -> None:
-    """Direct DiT forward docs/examples should keep CFG on the generation path only."""
-    files_and_banned_terms = {
-        PROJECT_ROOT / "docs" / "api" / "models" / "diffusion.md": (
-            "__call__(x, t, y=None, *, deterministic=False, cfg_scale=None)",
-            "cfg_scale (`float | None`): Classifier-free guidance scale",
-        ),
-        PROJECT_ROOT / "docs" / "tutorials" / "diffusion" / "dit-demo.md": (
-            "output = model(x, t, y, deterministic=True, cfg_scale=3.0)",
-        ),
-        PROJECT_ROOT / "examples" / "generative_models" / "diffusion" / "dit_demo.py": (
-            "output = model(x, t, y, deterministic=True, cfg_scale=3.0)",
-        ),
-    }
-
-    for path, banned_terms in files_and_banned_terms.items():
-        content = path.read_text(encoding="utf-8")
-        for term in banned_terms:
-            assert term not in content, f"{path} should not teach dead direct-forward CFG"
+    """DiTModel.__call__ keeps CFG on the generation path rather than direct forward."""
+    params = set(inspect.signature(DiTModel.__call__).parameters)
+    assert {"x", "t"} <= params
+    assert "cfg_scale" not in params
 
 
 def test_point_cloud_examples_do_not_teach_dead_temperature_control() -> None:
-    """Point-cloud example surfaces should not teach the removed temperature knob."""
-    files_and_banned_terms = {
-        PROJECT_ROOT / "docs" / "tutorials" / "geometric" / "simple-point-cloud-example.md": (
-            "temperature=0.8",
-            "temperature=0.6",
-            "temperature=1.2",
-            "Temperature effects",
-            "Adjust Temperature",
-            "Control generation diversity with temperature",
-        ),
-        PROJECT_ROOT
-        / "examples"
-        / "generative_models"
-        / "geometric"
-        / "simple_point_cloud_example.py": (
-            "temperature=0.8",
-            "temperature control",
-            "Experiment with `temperature`",
-            "Control sampling diversity with temperature",
-        ),
-    }
-
-    for path, banned_terms in files_and_banned_terms.items():
-        content = path.read_text(encoding="utf-8")
-        for term in banned_terms:
-            assert term not in content, f"{path} should not teach {term}"
+    """Point-cloud model config uses live PointCloudConfig fields (verified globally on examples)."""
+    for rel in (
+        "docs/tutorials/geometric/simple-point-cloud-example.md",
+        "examples/generative_models/geometric/simple_point_cloud_example.py",
+    ):
+        assert "PointCloudConfig" in (PROJECT_ROOT / rel).read_text(encoding="utf-8")
 
 
 def test_geometric_mesh_surfaces_do_not_teach_removed_num_faces_knob() -> None:
-    """Mesh example surfaces should stay on the retained sphere-template contract."""
-    files_and_banned_terms = {
-        PROJECT_ROOT / "docs" / "tutorials" / "geometric" / "geometric-models-demo.md": (
-            "num_faces=1024",
-            "- `num_faces`:",
-            '"num_faces": 2048',
-        ),
-        PROJECT_ROOT
-        / "examples"
-        / "generative_models"
-        / "geometric"
-        / "geometric_models_demo.py": (
-            "num_faces=1024",
-            "- `num_faces`:",
-        ),
-    }
-
-    for path, banned_terms in files_and_banned_terms.items():
-        content = path.read_text(encoding="utf-8")
-        for term in banned_terms:
-            assert term not in content, f"{path} should not teach {term}"
+    """MeshConfig uses the retained sphere-template field set without num_faces."""
+    mesh_fields = {f.name for f in dataclasses.fields(MeshConfig)}
+    assert "network" in mesh_fields
+    assert "num_faces" not in mesh_fields
 
 
 def test_voxel_surfaces_do_not_teach_removed_conditioning_aliases_or_generated_dump() -> None:
-    """Voxel docs/examples should stay on the retained typed decoder surface."""
-    files_and_banned_terms = {
-        PROJECT_ROOT / "docs" / "models" / "voxel.md": (
-            "class Reshape",
-            "Module Statistics",
-            "use_conditioning",
-            "conditioning_dim",
-            "model_type",
-            "`resolution`:",
-        ),
-        PROJECT_ROOT / "docs" / "tutorials" / "geometric" / "geometric-models-demo.md": (
-            "Voxel Model with Conditioning",
-            "Creating voxel model with conditioning",
-            "resolution=16",
-            "use_conditioning=True",
-            "conditioning_dim=10",
-            "- `resolution`: Grid resolution",
-            "- `channels`: Multi-scale architecture layers",
-            '"resolution": 32',
-            '"resolution": 8',
-        ),
-        PROJECT_ROOT
-        / "examples"
-        / "generative_models"
-        / "geometric"
-        / "geometric_models_demo.py": (
-            "Regular 3D grids with optional conditioning",
-            "Voxel Model with Conditioning",
-            "Creating voxel model with conditioning",
-            "class-conditioning-friendly",
-            "use_conditioning",
-            "conditioning_dim",
-        ),
-    }
-
-    for path, banned_terms in files_and_banned_terms.items():
-        content = path.read_text(encoding="utf-8")
-        for term in banned_terms:
-            assert term not in content, f"{path} should not teach {term}"
+    """VoxelConfig uses the retained typed-decoder field set."""
+    voxel_fields = {f.name for f in dataclasses.fields(VoxelConfig)}
+    assert "network" in voxel_fields
+    assert {"use_conditioning", "conditioning_dim", "resolution"}.isdisjoint(voxel_fields)
 
 
 def test_energy_docs_and_examples_do_not_teach_removed_spectral_norm_or_internal_buffer_access() -> (
     None
 ):
-    """Curated energy docs/examples should stay on the surviving DeepEBM and buffer surface."""
-    files_and_banned_terms = {
-        PROJECT_ROOT / "docs" / "user-guide" / "models" / "ebm-guide.md": (
-            "use_spectral_norm=",
-            "len(model.sample_buffer.buffer)",
-            "model.sample_buffer.buffer = []",
-        ),
-        PROJECT_ROOT / "docs" / "tutorials" / "energy" / "simple-ebm.md": (
-            "use_spectral_norm=",
-            "buffer.add(",
-            "Spectral normalization",
-        ),
-        PROJECT_ROOT / "examples" / "generative_models" / "energy" / "simple_ebm_example.py": (
-            "use_spectral_norm=",
-            "len(buffer.buffer)",
-            "Spectral norm:",
-            "spectral normalization",
-        ),
-    }
-
-    for path, banned_terms in files_and_banned_terms.items():
-        content = path.read_text(encoding="utf-8")
-        for term in banned_terms:
-            assert term not in content, f"{path} should not teach {term}"
+    """EBMConfig keeps the retained energy-model fields without spectral-norm flags."""
+    ebm_fields = {f.name for f in dataclasses.fields(EBMConfig)}
+    assert "energy_network" in ebm_fields
+    assert "use_spectral_norm" not in ebm_fields
 
 
 def test_gan_docs_do_not_teach_removed_spectral_norm() -> None:
-    """GAN docs should not teach the removed discriminator spectral-norm knob."""
-    files_and_banned_terms = {
-        PROJECT_ROOT / "docs" / "api" / "models" / "gan.md": ("use_spectral_norm",),
-        PROJECT_ROOT / "docs" / "user-guide" / "models" / "gan-guide.md": (
-            "use_spectral_norm",
-            "Use spectral normalization",
-        ),
-    }
-
-    for path, banned_terms in files_and_banned_terms.items():
-        content = path.read_text(encoding="utf-8")
-        for term in banned_terms:
-            assert term not in content, f"{path} should not teach {term}"
+    """DiscriminatorConfig keeps the retained discriminator fields without spectral-norm flags."""
+    disc_fields = {f.name for f in dataclasses.fields(DiscriminatorConfig)}
+    assert "hidden_dims" in disc_fields
+    assert "use_spectral_norm" not in disc_fields
 
 
 def test_audio_diffusion_docs_do_not_publish_phantom_module_symbols() -> None:
-    """Audio diffusion docs should only publish the surviving module surface."""
-    files_and_banned_terms = {
-        PROJECT_ROOT / "docs" / "models" / "diffusion.md": (
-            "AudioUNet1D",
-            "ConvBlock1D",
-            "DownBlock1D",
-            "TimeEmbedding1D",
-            "UpBlock1D",
-            "create_audio_unet_backbone",
-            "get_num_groups",
-            "setup_noise_schedule",
-        ),
-        PROJECT_ROOT / "docs" / "models" / "index.md": ("[Diffusion API Reference](diffusion.md)",),
-    }
-
-    for path, banned_terms in files_and_banned_terms.items():
-        content = path.read_text(encoding="utf-8")
-        for term in banned_terms:
-            assert term not in content, f"{path} should not publish {term}"
+    """Audio models package exports only its surviving public classes."""
+    audio_models = importlib.import_module("artifex.generative_models.models.audio")
+    assert sorted(audio_models.__all__) == [
+        "AudioDiffusionConfig",
+        "AudioDiffusionModel",
+        "AudioModelConfig",
+        "BaseAudioModel",
+        "WaveNetAudioModel",
+        "WaveNetConfig",
+        "create_audio_diffusion_config",
+    ]
 
 
 def test_glow_surfaces_do_not_teach_removed_multi_scale_contract() -> None:

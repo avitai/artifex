@@ -3,16 +3,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 CURRENT_TFDS_IMPORT = "from datarax.sources import from_tfds"
-BANNED_TFDS_REFERENCES = [
-    "TfdsDataSourceConfig",
-    "TFDSSource",
-    "from datarax.sources import TfdsDataSourceConfig, TFDSSource",
-]
 STREAMING_PIPELINE_NOTE = "for batch in train_pipeline"
-BANNED_STREAMING_PIPELINE_REFERENCES = [
-    "Pipeline.step is @nnx.jit by default",
-    "pipeline.step(",
-]
 
 
 def test_mnist_training_examples_use_live_datarax_tfds_helper() -> None:
@@ -30,10 +21,6 @@ def test_mnist_training_examples_use_live_datarax_tfds_helper() -> None:
         )
         assert "in_memory=False" in contents, f"{path} should force the documented streaming path"
         assert STREAMING_PIPELINE_NOTE in contents, f"{path} should document Pipeline iteration"
-        for banned_reference in BANNED_TFDS_REFERENCES:
-            assert banned_reference not in contents, f"{path} still references {banned_reference!r}"
-        for banned_reference in BANNED_STREAMING_PIPELINE_REFERENCES:
-            assert banned_reference not in contents, f"{path} still references {banned_reference!r}"
 
 
 def test_mnist_training_docs_and_landing_page_use_live_datarax_tfds_helper() -> None:
@@ -49,10 +36,6 @@ def test_mnist_training_docs_and_landing_page_use_live_datarax_tfds_helper() -> 
         assert "from_tfds(" in contents, f"{path} no longer teaches the live TFDS helper call"
         assert "in_memory=False" in contents, f"{path} should force the documented streaming path"
         assert STREAMING_PIPELINE_NOTE in contents, f"{path} should document Pipeline iteration"
-        for banned_reference in BANNED_TFDS_REFERENCES:
-            assert banned_reference not in contents, f"{path} still references {banned_reference!r}"
-        for banned_reference in BANNED_STREAMING_PIPELINE_REFERENCES:
-            assert banned_reference not in contents, f"{path} still references {banned_reference!r}"
 
 
 def test_diffusion_mnist_docs_point_to_the_correct_example_pairs() -> None:

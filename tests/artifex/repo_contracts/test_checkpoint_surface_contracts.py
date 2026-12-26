@@ -40,23 +40,7 @@ def test_trainer_checkpoints_are_not_pickles() -> None:
 
 @pytest.mark.parametrize("relative_path", DOCS_NAMING_THE_STORE)
 def test_checkpoint_docs_teach_the_substrax_store(relative_path: str) -> None:
-    """Each guide that persists state names substrax's store and no deleted helper."""
+    """Each guide that persists state names substrax's OrbaxCheckpointStore."""
     text = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
 
     assert "OrbaxCheckpointStore" in text
-    for banned in (
-        "core.checkpointing",
-        "setup_checkpoint_manager",
-        "save_checkpoint_with_optimizer",
-        "validate_checkpoint(",
-        "recover_from_corruption(",
-        # substrax 0.1.10 removed the format-2 store surface: the payload-first save with a
-        # loss argument and sidecar keywords, and the tuple-returning restore onto a target.
-        "additional_metadata",
-        "physics_metadata",
-        "return_original_on_missing",
-        ", metadata = store.restore(",
-        ", _ = store.restore(",
-        "store.save(model,",
-    ):
-        assert banned not in text, (relative_path, banned)

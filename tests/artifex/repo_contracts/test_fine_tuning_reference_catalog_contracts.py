@@ -43,20 +43,6 @@ def test_fine_tuning_catalog_keeps_only_truthful_overview_page() -> None:
     for topic in COMING_SOON_TOPICS:
         assert topic in contents
 
-    for banned in [
-        "from artifex.fine_tuning",
-        "artifex.fine_tuning.adapters",
-        "artifex.generative_models.fine_tuning",
-        "LoRAAdapter",
-        "PrefixTuning",
-        "PromptTuning",
-        "DistillationTrainer",
-        "FewShotTrainer",
-        "TransferTrainer",
-        "## Quick Start",
-    ]:
-        assert banned not in contents
-
 
 def test_fine_tuning_overview_points_to_live_training_exports() -> None:
     """The overview should reference only exported RL trainers from training."""

@@ -86,3 +86,22 @@ def test_documented_configs_name_the_settings_of_their_class() -> None:
                 wrong.append(f"{place}: {error}")
 
     assert not wrong, "\n".join(wrong)
+
+
+def test_example_scripts_name_the_settings_of_their_config_classes() -> None:
+    """Every ConfigDocument call in examples/**/*.py uses real dataclass fields."""
+    example_scripts = sorted((REPO_ROOT / "examples").rglob("*.py"))
+    assert example_scripts, "expected Python example scripts under examples/"
+
+    wrong: list[str] = []
+    for script in example_scripts:
+        place = script.relative_to(REPO_ROOT).as_posix()
+        try:
+            wrong += (
+                f"{place}: {message}"
+                for message in wrong_constructions(script.read_text(encoding="utf-8"))
+            )
+        except SyntaxError as error:
+            wrong.append(f"{place}: {error}")
+
+    assert not wrong, "\n".join(wrong)

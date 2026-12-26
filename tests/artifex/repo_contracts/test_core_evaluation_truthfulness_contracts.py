@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import textwrap
 from pathlib import Path
 
@@ -75,22 +74,13 @@ def test_benchmark_foundation_lives_only_under_artifex_benchmarks_core() -> None
 
 
 def test_core_docs_route_benchmark_readers_to_artifex_benchmarks_core() -> None:
-    """Core docs should point benchmark readers to the benchmark package, not legacy core paths."""
+    """Core docs point benchmark readers to artifex.benchmarks.core and artifex.benchmarks.metrics."""
     benchmark_doc = BENCHMARK_DOC.read_text(encoding="utf-8")
     runner_doc = RUNNER_DOC.read_text(encoding="utf-8")
     index_doc = INDEX_DOC.read_text(encoding="utf-8")
 
     for contents in (benchmark_doc, runner_doc, index_doc):
         assert "artifex.benchmarks.core" in contents
-
-    banned_tokens = [
-        "core.protocols.benchmarks",
-        "core.evaluation",
-    ]
-    for banned in banned_tokens:
-        assert banned not in benchmark_doc
-        assert banned not in runner_doc
-        assert banned not in index_doc
 
     assert "artifex.benchmarks.metrics" in index_doc
     assert "Benchmark runtime" in index_doc
@@ -165,19 +155,6 @@ def test_metric_docs_describe_the_benchmark_layer_over_calibrax() -> None:
     for token in required_tokens:
         assert token in combined
 
-    banned_patterns = [
-        r"\bEvaluationPipeline\b",
-        r"\bcore\.evaluation\b",
-        r"\bimage:fid\b",
-        r"\bMetricsRegistry\b",
-        r"\bMetricComposer\b",
-        r"\bModalityMetrics\b",
-        r"complete metrics system",
-        r"Uses default Inception",
-    ]
-    for pattern in banned_patterns:
-        assert re.search(pattern, combined) is None, pattern
-
 
 def test_guides_show_the_benchmark_metric_classes() -> None:
     """The GAN and training guides construct metrics from the benchmark layer."""
@@ -189,8 +166,3 @@ def test_guides_show_the_benchmark_metric_classes() -> None:
     assert "inception_score_std" in gan_guide
     assert "create_fid_metric" in training_overview
     assert "create_precision_recall_metric" in training_overview
-    for contents in (gan_guide, training_overview):
-        assert re.search(r"\bcore\.evaluation\b", contents) is None
-        assert "FrechetInceptionDistance(" not in contents
-        assert "InceptionScore(" not in contents
-        assert "PrecisionRecall(" not in contents

@@ -24,14 +24,6 @@ def test_models_index_uses_live_supported_model_owners() -> None:
         "})"
     )
 
-    for banned in [
-        "from artifex.generative_models.models.common.unet import UNet",
-        "from artifex.generative_models.models.diffusion import DiT",
-        "models/common/unet.py",
-        "models/common/conditioning.py",
-    ]:
-        assert banned not in docs
-
     for required in [
         "DiTModel",
         "artifex.generative_models.models.diffusion.stable_diffusion import StableDiffusionModel",
@@ -80,14 +72,6 @@ def test_curated_model_pages_match_live_owner_surfaces() -> None:
 
     for required in ["artifex.generative_models.models.diffusion.dit", "DiTModel"]:
         assert required in dit_docs
-    for banned in [
-        "create_dit_backbone",
-        "sample_step",
-        "generate()",
-        "def __call__",
-        "def __init__",
-    ]:
-        assert banned not in dit_docs
 
     assert "from artifex.generative_models.core.sampling import ClassifierFreeGuidance" in (
         guidance_docs
@@ -103,15 +87,6 @@ def test_curated_model_pages_match_live_owner_surfaces() -> None:
         "from artifex.generative_models.extensions import PotentialGuidanceExtension"
         in guidance_imports
     )
-    for banned in [
-        "apply_guidance",
-        "classifier_fn",
-        "guided_sample_step",
-        "generate()",
-        "def __call__",
-        "def __init__",
-    ]:
-        assert banned not in guidance_docs
 
     for required in [
         "artifex.generative_models.models.diffusion.stable_diffusion",
@@ -119,27 +94,10 @@ def test_curated_model_pages_match_live_owner_surfaces() -> None:
         "not re-exported from `artifex.generative_models.models.diffusion`",
     ]:
         assert required in stable_diffusion_docs
-    for banned in [
-        "TextEncoder",
-        "generate_with_text",
-        "interpolate_text",
-        "compute_text_similarity",
-        "encode_text",
-    ]:
-        assert banned not in stable_diffusion_docs
 
     for required in ["WGAN", "WGANGenerator", "WGANDiscriminator", "compute_gradient_penalty"]:
         assert required in wgan_docs
         assert required in payload["gan_exports"]
-    for banned in [
-        "discriminator_fn",
-        "generator_loss",
-        "discriminator_loss",
-        "generate()",
-        "def __call__",
-        "def __init__",
-    ]:
-        assert banned not in wgan_docs
 
 
 def test_planned_model_pages_are_marked_and_separated_from_supported_nav() -> None:

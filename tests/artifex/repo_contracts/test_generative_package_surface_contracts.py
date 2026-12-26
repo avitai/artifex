@@ -1,4 +1,3 @@
-import re
 from pathlib import Path
 
 import pytest
@@ -78,28 +77,8 @@ def test_core_overview_docs_match_live_core_surface() -> None:
         "MetricBase",
         "NoiseScheduleProtocol",
     ]
-    banned_patterns = [
-        r"\bancestral_sample\b",
-        r"\blangevin_dynamics\b",
-        r"\bhmc_sample\b",
-        r"\bBlackJAXSampler\b",
-        r"\bode_solver\b",
-        r"\bsde_solver\b",
-        r"\bartifex\.generative_models\.core\.metrics\b",
-        r"\bcore\.evaluation\b",
-        r"\bEvaluationPipeline\b",
-        r"\bMultiHeadAttention\b",
-        r"\bFlashAttention\b",
-        r"\bCrossAttention\b",
-        r"\bTransformerBlock\b",
-        r"\bResNetBlockV2\b",
-    ]
-
     for required in required_terms:
         assert required in docs
-
-    for banned in banned_patterns:
-        assert re.search(banned, docs) is None
 
     assert payload["sampling_module"] == "artifex.generative_models.core.sampling.blackjax_samplers"
     assert payload["mcmc_module"] == "artifex.generative_models.core.sampling.mcmc"

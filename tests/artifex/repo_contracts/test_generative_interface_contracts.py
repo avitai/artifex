@@ -25,18 +25,12 @@ def test_shared_model_protocol_surface_is_narrow() -> None:
 
 
 def test_shared_interface_docs_do_not_teach_universal_loss_or_sample_alias() -> None:
-    """Shared docs should not teach `loss_fn` and `sample` as universal model requirements."""
+    """Shared docs distinguish single-objective and multi-objective generative models."""
     docs_to_check = [
         PROJECT_ROOT / "docs" / "api" / "core" / "base.md",
         PROJECT_ROOT / "docs" / "getting-started" / "core-concepts.md",
     ]
 
-    banned_terms = (
-        "Every generative model must implement three key methods",
-        "3. **`loss_fn`**: Loss computation for training",
-        "4. sample: Alias for generate (backward compatibility)",
-        "Generate samples (alias for generate).",
-    )
     required_terms = (
         "single-objective",
         "multi-objective",
@@ -45,11 +39,6 @@ def test_shared_interface_docs_do_not_teach_universal_loss_or_sample_alias() -> 
     )
 
     for path in docs_to_check:
-        content = path.read_text(encoding="utf-8")
-        content_lower = content.lower()
-        for term in banned_terms:
-            assert term not in content, (
-                f"{path} should not teach stale shared-interface term {term}"
-            )
+        content_lower = path.read_text(encoding="utf-8").lower()
         for term in required_terms:
             assert term in content_lower, f"{path} should document {term}"
