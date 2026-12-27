@@ -393,6 +393,49 @@ def _split_chunked_operand(
     return expanded.reshape((flat_batch, *padded.shape[-3:])), None
 
 
+def _map_chunked_attention(
+    qkv: tuple[Array, Array, Array],
+    modifiers: tuple[Array | None, Array | None],
+    leaf_fn: Callable[
+        [tuple[Array, Array, Array], Array | None, Array | None, tuple[Array | None, ...]],
+        Array,
+    ],
+    *,
+    chunk_size: int | None,
+    per_batch_extras: tuple[Array | None, ...] = (),
+) -> Array:
+    """Subbatch attention operands with ``map_in_chunks``, keeping batch-1 inputs whole."""
+    query, key, value = qkv
+    bias, mask = modifiers
+    batch_shape = query.shape[:-3]
+    flat_batch = math.prod(batch_shape)
+    if chunk_size is None or flat_batch <= chunk_size:
+        return leaf_fn(qkv, bias, mask, per_batch_extras)
+    q_flat = query.reshape((flat_batch, *query.shape[-3:]))
+    k_flat = key.reshape((flat_batch, *key.shape[-3:]))
+    v_flat = value.reshape((flat_batch, *value.shape[-3:]))
+    b_map, b_shared = _split_chunked_operand(bias, batch_shape, flat_batch)
+    m_map, m_shared = _split_chunked_operand(mask, batch_shape, flat_batch)
+
+    def _chunk_item(
+        item: tuple[Array, Array, Array, Array | None, Array | None, tuple[Array | None, ...]],
+    ) -> Array:
+        qi, ki, vi, bi, mi, extras_i = item
+        return leaf_fn(
+            (qi[None], ki[None], vi[None]),
+            b_shared if bi is None else bi[None],
+            m_shared if mi is None else mi[None],
+            tuple(None if ex is None else ex[None] for ex in extras_i),
+        )[0]
+
+    mapped = map_in_chunks(
+        _chunk_item,
+        (q_flat, k_flat, v_flat, b_map, m_map, per_batch_extras),
+        batch_size=chunk_size,
+    )
+    return mapped.reshape((*batch_shape, *mapped.shape[-3:]))
+
+
 def _dispatch_with_factored_batch(
     qkv: tuple[Array, Array, Array],
     modifiers: tuple[Array | None, Array | None],
@@ -425,31 +468,12 @@ def _dispatch_with_factored_batch(
 
     factored_axis = _peelable_factored_axis(qkv, bias, mask)
     if factored_axis is None:
-        query, key, value = qkv
-        batch_shape = query.shape[:-3]
-        flat_batch = math.prod(batch_shape)
-        if chunk_size is None or flat_batch <= chunk_size:
-            return fn(qkv, bias, mask)
-        q_flat = query.reshape((flat_batch, *query.shape[-3:]))
-        k_flat = key.reshape((flat_batch, *key.shape[-3:]))
-        v_flat = value.reshape((flat_batch, *value.shape[-3:]))
-        b_map, b_shared = _split_chunked_operand(bias, batch_shape, flat_batch)
-        m_map, m_shared = _split_chunked_operand(mask, batch_shape, flat_batch)
-
-        def _chunk_item(
-            item: tuple[Array, Array, Array, Array | None, Array | None],
-        ) -> Array:
-            qi, ki, vi, bi, mi = item
-            return fn(
-                (qi[None], ki[None], vi[None]),
-                b_shared if bi is None else bi[None],
-                m_shared if mi is None else mi[None],
-            )[0]
-
-        mapped = map_in_chunks(
-            _chunk_item, (q_flat, k_flat, v_flat, b_map, m_map), batch_size=chunk_size
+        return _map_chunked_attention(
+            qkv,
+            (bias, mask),
+            lambda sub_qkv, sub_b, sub_m, _extras: fn(sub_qkv, sub_b, sub_m),
+            chunk_size=chunk_size,
         )
-        return mapped.reshape((*batch_shape, *mapped.shape[-3:]))
 
     query, key, value = qkv
     batch_shape = query.shape[:-3]
@@ -1110,45 +1134,27 @@ def _dispatch_cudnn_attention(
     q_lens = kwargs.get("query_seq_lengths")
     kv_lens = kwargs.get("key_value_seq_lengths")
     if q_lens is not None or kv_lens is not None:
-        query, key, value = qkv
-        batch_shape = query.shape[:-3]
-        flat_batch = math.prod(batch_shape)
-        if chunk_size is None or flat_batch <= chunk_size:
-            return _run_cudnn_attention_leaf(qkv, bias, mask, kwargs=kwargs)
-        q_flat = query.reshape((flat_batch, *query.shape[-3:]))
-        k_flat = key.reshape((flat_batch, *key.shape[-3:]))
-        v_flat = value.reshape((flat_batch, *value.shape[-3:]))
-        b_map, b_shared = _split_chunked_operand(bias, batch_shape, flat_batch)
-        m_map, m_shared = _split_chunked_operand(mask, batch_shape, flat_batch)
         base_kwargs = {
             k: v
             for k, v in kwargs.items()
             if k not in ("query_seq_lengths", "key_value_seq_lengths")
         }
-
-        def _seq_item(
-            item: tuple[
-                Array, Array, Array, Array | None, Array | None, Array | None, Array | None
-            ],
-        ) -> Array:
-            qi, ki, vi, bi, mi, qli, kvli = item
-            return _run_cudnn_attention_leaf(
-                (qi[None], ki[None], vi[None]),
-                b_shared if bi is None else bi[None],
-                m_shared if mi is None else mi[None],
+        return _map_chunked_attention(
+            qkv,
+            (bias, mask),
+            lambda sub_qkv, sub_b, sub_m, extras: _run_cudnn_attention_leaf(
+                sub_qkv,
+                sub_b,
+                sub_m,
                 kwargs={
                     **base_kwargs,
-                    "query_seq_lengths": None if qli is None else qli[None],
-                    "key_value_seq_lengths": None if kvli is None else kvli[None],
+                    "query_seq_lengths": extras[0],
+                    "key_value_seq_lengths": extras[1],
                 },
-            )[0]
-
-        mapped = map_in_chunks(
-            _seq_item,
-            (q_flat, k_flat, v_flat, b_map, m_map, q_lens, kv_lens),
-            batch_size=chunk_size,
+            ),
+            chunk_size=chunk_size,
+            per_batch_extras=(q_lens, kv_lens),
         )
-        return mapped.reshape((*batch_shape, *mapped.shape[-3:]))
     return _dispatch_with_factored_batch(
         qkv,
         (bias, mask),
