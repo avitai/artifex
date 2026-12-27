@@ -6,13 +6,13 @@ This page mirrors the checked-in executable quickstart in
 onboarding path limited to the live VAE-first workflow that is already
 exercised in the repository.
 
-The four visual artifacts shown below — sample grid, reconstruction
-comparison, training loss curve, and latent-space interpolation — are real
+The four visual artifacts shown below (sample grid, reconstruction
+comparison, training loss curve, and latent-space interpolation) are
 outputs produced by running the same script end-to-end on MNIST.
 
 ## Prerequisites
 
-- Python 3.10 or higher
+- Python 3.12 or higher
 - 8 GB RAM (16 GB recommended)
 - Optional: NVIDIA GPU with CUDA 12.0+ for faster training
 
@@ -75,22 +75,33 @@ uv run pytest
 
 ## Step 2: Train Your First VAE
 
-The quickstart loads MNIST through TensorFlow Datasets, which is an extra of datarax:
+The quickstart reads an ArrayRecord-prepared MNIST split through
+`datarax.sources.from_tfds(..., in_memory=True)` without importing TensorFlow.
+Reading a prepared split uses Datarax's `data` extra; preparing MNIST as
+ArrayRecord for the first time uses `tfds`:
 
 ```bash
+# Read a prepared ArrayRecord split without TensorFlow
+pip install 'datarax[data]'
+
+# Or install the TFDS preparation extra if MNIST is not yet prepared locally
 pip install 'datarax[tfds]'
 ```
 
-Create a new Python file `train_vae.py` using the same supported workflow as the
-executable quickstart pair:
+If you have custom in-memory NumPy or JAX arrays and want no extra dataset
+dependencies, wrap them directly with
+`datarax.sources.MemorySource(MemorySourceConfig(), {"image": images_np})`.
+
+Create a new Python file `train_vae.py` using the same supported MLP VAE
+workflow as the executable quickstart pair:
 
 ```python
 import jax
 import jax.numpy as jnp
-import matplotlib.pyplot as plt
 import optax
 from datarax.sources import from_tfds
 from flax import nnx
+from substrax.rng import SAMPLE_STREAM
 
 from artifex.generative_models.core.configuration import (
     DecoderConfig,
@@ -107,74 +118,86 @@ mnist_source = from_tfds("mnist", "train", in_memory=True)
 images = jnp.asarray(mnist_source.data["image"], dtype=jnp.float32) / 255.0
 print(f"Loaded {len(mnist_source)} images, shape: {images.shape}")
 
-# 2. Configure a CNN VAE
+# 2. Configure an MLP VAE (512 -> 256 hidden dims, 32-dim latent)
+LATENT_DIM = 32
+HIDDEN_DIMS = (512, 256)
+ACTIVATION = "relu"
+
 encoder = EncoderConfig(
-    name="mnist_cnn_encoder",
+    name="mnist_mlp_encoder",
     input_shape=(28, 28, 1),
-    latent_dim=20,
-    hidden_dims=(32, 64, 128),
-    activation="relu",
+    latent_dim=LATENT_DIM,
+    hidden_dims=HIDDEN_DIMS,
+    activation=ACTIVATION,
     use_batch_norm=False,
 )
 decoder = DecoderConfig(
-    name="mnist_cnn_decoder",
-    latent_dim=20,
+    name="mnist_mlp_decoder",
+    latent_dim=LATENT_DIM,
     output_shape=(28, 28, 1),
-    hidden_dims=(32, 64, 128),
-    activation="relu",
+    hidden_dims=HIDDEN_DIMS,
+    activation=ACTIVATION,
     batch_norm=False,
 )
 model_config = VAEConfig(
-    name="mnist_cnn_vae",
+    name="mnist_mlp_vae",
     encoder=encoder,
     decoder=decoder,
-    encoder_type="cnn",
+    encoder_type="dense",
     kl_weight=1.0,
 )
 
-# 3. Create model, optimizer, and trainer (linear KL annealing)
+# 3. Create model, optimizer, and trainer (one-epoch linear KL annealing)
 model = VAE(model_config, rngs=nnx.Rngs(0))
-optimizer = nnx.Optimizer(model, optax.adam(2e-3), wrt=nnx.Param)
+optimizer = nnx.Optimizer(model, optax.adam(1e-3), wrt=nnx.Param)
 trainer = VAETrainer(
     VAETrainingConfig(
         kl_annealing="linear",
-        kl_warmup_steps=2000,
+        kl_warmup_steps=469,
         beta=1.0,
     )
 )
 
 # 4. Stage data and run a JIT-compiled training loop.
 # `train_epoch_staged` JITs the *entire epoch* with @nnx.jit and a fori_loop
-# over batches — the `loss_fn` factory is cached on identity, so reusing the
+# over batches; the `loss_fn` factory is cached on identity, so reusing the
 # same `loss_fn` across epochs avoids recompilation.
 staged_data = jax.device_put(images)
 
-NUM_EPOCHS = 20
+NUM_EPOCHS = 60
 BATCH_SIZE = 128
 
 # `train_epoch_staged` consumes a step-aware objective with signature
 # (model, batch, rng, step); `trainer.create_loss_fn(...)` supplies that contract.
 loss_fn = trainer.create_loss_fn(loss_type="bce")
 
-# Warmup so the first measured epoch isn't dominated by JIT compile time.
+# Warmup so compilation is separate from the epoch loop.
 _ = train_epoch_staged(
-    model, optimizer, staged_data[:256], batch_size=128,
-    rng=jax.random.key(999), loss_fn=loss_fn,
+    model,
+    optimizer,
+    staged_data[: BATCH_SIZE * 2],
+    batch_size=BATCH_SIZE,
+    rng=jax.random.key(999),
+    loss_fn=loss_fn,
 )
 
 step = 0
 epoch_losses: list[float] = []
 for epoch in range(NUM_EPOCHS):
     step, metrics = train_epoch_staged(
-        model, optimizer, staged_data,
-        batch_size=BATCH_SIZE, rng=jax.random.key(epoch),
-        loss_fn=loss_fn, base_step=step,
+        model,
+        optimizer,
+        staged_data,
+        batch_size=BATCH_SIZE,
+        rng=jax.random.key(epoch),
+        loss_fn=loss_fn,
+        base_step=step,
     )
     epoch_losses.append(float(metrics["loss"]))
     print(f"Epoch {epoch + 1:2d}/{NUM_EPOCHS} | Loss: {metrics['loss']:7.2f}")
 
 # 5. Generate, reconstruct, and interpolate in the latent space
-samples = model.sample(n_samples=16, rngs=nnx.Rngs(sample=1))
+samples = model.sample(n_samples=16, rngs=nnx.Rngs(**{SAMPLE_STREAM: 1}))
 test_images = jnp.array(images[:8])
 reconstructed = model.reconstruct(test_images, deterministic=True)
 
@@ -192,22 +215,22 @@ Run the script:
 python train_vae.py
 ```
 
-Sample output (loss values vary slightly run-to-run):
+Sample output (loss values vary slightly across devices and runs):
 
 ```console
 Loading MNIST...
 Loaded 60000 images, shape: (60000, 28, 28, 1)
-Epoch  1/20 | Loss:  111.04
-Epoch  2/20 | Loss:   86.44
-Epoch  3/20 | Loss:   89.81
+Epoch  1/60 | Loss:  141.60
+Epoch  2/60 | Loss:  120.04
+Epoch  3/60 | Loss:  113.56
 ...
-Epoch 20/20 | Loss:   95.31
+Epoch 60/60 | Loss:   97.34
 ```
 
 ### Training loss curve
 
-Loss falls quickly during the BCE-dominated phase, then stabilizes once
-linear KL annealing has fully kicked in:
+Loss falls quickly during the early epochs and converges smoothly once
+one-epoch linear KL annealing reaches full weight:
 
 ![VAE training loss on MNIST](../assets/quickstart/vae_loss_curve.png)
 
@@ -215,8 +238,8 @@ linear KL annealing has fully kicked in:
 
 Encoding eight test digits and decoding them back through the model
 produces a faithful reconstruction. The decoder is the same network used
-for unconditional sampling — strong reconstructions confirm that the
-encoder–decoder pair has learned a usable latent representation:
+for unconditional sampling, so sharp reconstructions confirm that the
+encoder-decoder pair has learned a usable latent representation:
 
 ![Original (top) vs VAE-reconstructed (bottom)](../assets/quickstart/vae_reconstruction.png)
 
@@ -224,7 +247,7 @@ encoder–decoder pair has learned a usable latent representation:
 
 Drawing $z \sim \mathcal{N}(0, I)$ from the prior and decoding produces
 a fresh batch of digits. With KL annealing complete, the latent
-distribution closely matches the standard-normal prior and most random
+distribution closely matches the standard-normal prior and random
 draws decode into recognizable strokes:
 
 ![Random samples drawn from the VAE prior](../assets/quickstart/vae_samples.png)
@@ -234,8 +257,8 @@ draws decode into recognizable strokes:
 Encoding two real digits to their latent means and linearly interpolating
 between them produces a smooth morph from one digit into the other. Each
 frame is decoded from a point on the line $z_t = (1-t)\,\mu_A + t\,\mu_B$,
-so a continuous transition is direct evidence that the VAE has learned a
-usable latent geometry rather than memorizing isolated points:
+giving direct evidence that the VAE has learned a smooth latent geometry
+rather than memorizing isolated points:
 
 ![Latent-space interpolation between two real digits](../assets/quickstart/vae_latent_interpolation.png)
 
@@ -252,17 +275,18 @@ into the current working directory:
 | Latent interpolation | `vae_latent_interpolation.png` | Step 6, after the decoder interpolation |
 
 The Jupyter notebook (`quickstart.ipynb`) is auto-generated from the
-`.py` script via `scripts/jupytext_converter.py sync`.
+`.py` script via `scripts/jupytext_converter.py py-to-nb`.
 
 ## What You Just Did
 
-1. Loaded data efficiently with `from_tfds(..., in_memory=True)`
-2. Configured a CNN VAE with `VAEConfig`
-3. Used `VAETrainer` with linear KL annealing
+1. Loaded MNIST in memory with `from_tfds(..., in_memory=True)`
+2. Configured an MLP VAE with `VAEConfig` (`512 -> 256`, 32-dim latent)
+3. Used `VAETrainer` with one-epoch linear KL annealing (`kl_warmup_steps=469`)
 4. Trained with `train_epoch_staged`, where the entire epoch (the inner
    `fori_loop` over batches) is `@nnx.jit`-compiled and the
    `loss_fn`-keyed factory is cached across epochs
-5. Generated new samples, reconstructions, and a latent-space interpolation
+5. Generated new samples with `substrax.rng.SAMPLE_STREAM`, computed
+   reconstructions, and built a linear latent-space interpolation
 
 ## Next Steps
 
