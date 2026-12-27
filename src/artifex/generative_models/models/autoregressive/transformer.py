@@ -285,7 +285,9 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
 
         Writes keys (rotated before caching for rotary encoding) and values for positions
         ``[0, prompt_len)``, sets each layer's ``cache_index`` to ``prompt_len``, and projects
-        only the final prompt position to vocabulary logits.
+        only the final prompt position to vocabulary logits. For full sequence generation,
+        :meth:`generate_with_cache` compiles prefill and autoregressive decoding as one
+        program and is the fast path.
 
         Args:
             prompt: Prompt token ids of shape ``[batch, prompt_len]`` with ``prompt_len >= 1``.
@@ -318,6 +320,9 @@ class TransformerAutoregressiveModel(AutoregressiveModel):
 
     def decode_step(self, token: jax.Array, position: jax.Array) -> jax.Array:
         """Score a single token at ``position`` against the initialized layer KV caches.
+
+        For full sequence generation, :meth:`generate_with_cache` compiles prefill and
+        autoregressive decoding as one program and is the fast path.
 
         Args:
             token: Single-step token ids of shape ``[batch, 1]``.
