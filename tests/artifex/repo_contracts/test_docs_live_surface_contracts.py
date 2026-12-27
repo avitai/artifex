@@ -17,10 +17,8 @@ PLACEHOLDER_PATTERN = re.compile(r"\b(?:coming soon|not shipped)\b", re.IGNORECA
 # Match dotted Python module/attribute paths starting with `artifex.` that are not
 # preceded by a word or dot (which excludes TOML keys like `tool.artifex.*` and hostnames).
 ARTIFEX_PATH_PATTERN = re.compile(r"(?<![A-Za-z0-9_./-])artifex(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
-FROM_IMPORT_PATTERN = re.compile(
-    r"^[ \t]*from[ \t]+(artifex(?:\.[A-Za-z_][A-Za-z0-9_]*)*)[ \t]+import[ \t]+"
-    r"(\([^)]*\)|[^\n#]+)",
-    re.MULTILINE,
+FROM_IMPORT_START_PATTERN = re.compile(
+    r"^[ \t]*from[ \t]+(artifex(?:\.[A-Za-z_][A-Za-z0-9_]*)*)[ \t]+import[ \t]+(.*)$"
 )
 NON_MODULE_SUFFIXES = (
     ".cfg",
@@ -145,21 +143,56 @@ def _is_resolvable_import_name(
         return False
 
 
+def _strip_comment(line: str) -> str:
+    """Return the code portion of ``line`` before any ``#`` comment."""
+    return line.split("#", 1)[0]
+
+
+def _iter_from_import_statements(text: str) -> Iterable[tuple[int, str, bool]]:
+    """Yield ``(start_line, statement, is_complete)`` for every ``from artifex... import``."""
+    lines = text.splitlines()
+    idx = 0
+    while idx < len(lines):
+        match = FROM_IMPORT_START_PATTERN.match(lines[idx])
+        if match is None:
+            idx += 1
+            continue
+        start_line = idx + 1
+        module_name = match.group(1)
+        rest_code = _strip_comment(match.group(2)).strip()
+        if not rest_code.startswith("("):
+            yield start_line, f"from {module_name} import {rest_code}", True
+            idx += 1
+            continue
+        collected = [rest_code]
+        depth = rest_code.count("(") - rest_code.count(")")
+        idx += 1
+        while idx < len(lines) and depth > 0:
+            code_part = _strip_comment(lines[idx])
+            collected.append(code_part)
+            depth += code_part.count("(") - code_part.count(")")
+            idx += 1
+        stmt = f"from {module_name} import " + "\n".join(collected)
+        yield start_line, stmt, depth == 0
+
+
 def find_unresolvable_artifex_imports(
     paths: Iterable[Path], *, base_dir: Path
 ) -> list[tuple[str, int, str]]:
-    """Return ``(relative_path, line_number, module.name)`` for broken ``from artifex... import``."""
+    """Return ``(relative_path, line_number, detail)`` for broken or unparseable artifex imports."""
     findings: list[tuple[str, int, str]] = []
     module_cache: dict[str, object | None] = {}
     for path in _iter_markdown_files(paths):
         rel = path.relative_to(base_dir).as_posix()
         text = path.read_text(encoding="utf-8")
-        for match in FROM_IMPORT_PATTERN.finditer(text):
-            line_number = text[: match.start()].count("\n") + 1
-            stmt = f"from {match.group(1)} import {match.group(2).strip()}"
+        for line_number, stmt, is_complete in _iter_from_import_statements(text):
+            if not is_complete:
+                findings.append((rel, line_number, f"<unclosed import: {stmt.splitlines()[0]}>"))
+                continue
             try:
                 tree = ast.parse(stmt)
             except SyntaxError:
+                findings.append((rel, line_number, f"<unparseable import: {stmt.splitlines()[0]}>"))
                 continue
             for node in tree.body:
                 if not isinstance(node, ast.ImportFrom) or node.module is None:
@@ -250,3 +283,34 @@ def test_from_import_detector_catches_fake_name_alongside_real_name_in_scratch_d
         ("imports.md", 4, "artifex.generative_models.models.vae.StyleGAN3"),
         ("imports.md", 5, "artifex.generative_models.core.configuration.NonExistentConfig"),
     ]
+
+
+def test_from_import_detector_handles_parenthesised_comments_and_reports_syntax_errors(
+    tmp_path: Path,
+) -> None:
+    """Positive control: comments containing ``(...)`` stay parsed and unparseable imports fail."""
+    (tmp_path / "commented.md").write_text(
+        "# Commented\n\n```python\n"
+        "from artifex.generative_models.modalities.image.datasets import (\n"
+        "    generate_synthetic_images,  # data generation (pure)\n"
+        "    MissingAfterParenComment,   # factory (returns MemorySource)\n"
+        ")\n"
+        "from artifex.generative_models.models.vae import VAE,,\n"
+        "from artifex.generative_models.models.vae import (VAE,\n"
+        "```\n",
+        encoding="utf-8",
+    )
+
+    findings = find_unresolvable_artifex_imports([tmp_path], base_dir=tmp_path)
+    assert len(findings) == 3
+    assert findings[0] == (
+        "commented.md",
+        4,
+        "artifex.generative_models.modalities.image.datasets.MissingAfterParenComment",
+    )
+    assert findings[1][0] == "commented.md"
+    assert findings[1][1] == 8
+    assert findings[1][2].startswith("<unparseable import:")
+    assert findings[2][0] == "commented.md"
+    assert findings[2][1] == 9
+    assert findings[2][2].startswith("<unclosed import:")
