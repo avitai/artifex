@@ -726,7 +726,6 @@ max-complexity = 10
 "src/artifex/generative_models/modalities/registry.py" = ["ANN003"]
 "src/artifex/generative_models/modalities/tabular/base.py" = ["ANN204"]
 "src/artifex/generative_models/modalities/tabular/datasets.py" = ["ARG001", "C901", "PLR0913"]
-"src/artifex/generative_models/modalities/tabular/evaluation.py" = ["ANN003", "ANN204", "ARG002", "RET504"]
 "src/artifex/generative_models/modalities/tabular/representations.py" = ["ANN204", "ARG002", "RET505"]
 "src/artifex/generative_models/modalities/text/base.py" = ["ANN003", "ANN204", "ARG002", "PLR0913", "RET507"]
 "src/artifex/generative_models/modalities/text/datasets.py" = ["PLR0913", "RET505"]

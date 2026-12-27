@@ -160,22 +160,6 @@ class BaseEvaluationSuite(ABC):
             "data_std": float(jnp.std(data)),
         }
 
-    def compute_diversity_metrics(self, data_batch: jax.Array) -> dict[str, float]:
-        """Compute diversity metrics for a batch.
-
-        Args:
-            data_batch: Batch of data samples
-
-        Returns:
-            Diversity metrics
-        """
-        # Default implementation - subclasses should override
-        batch_size = data_batch.shape[0]
-        return {
-            "batch_size": float(batch_size),
-            "unique_samples": float(batch_size),  # Placeholder
-        }
-
 
 class BaseProcessor(nnx.Module, ABC):
     """Abstract base class for modality processors."""

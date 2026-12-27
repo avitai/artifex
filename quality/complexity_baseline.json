@@ -405,15 +405,6 @@
       "qualname": "generate_synthetic_tabular_data",
       "rank": "C"
     },
-    "src/artifex/generative_models/modalities/tabular/evaluation.py:method:TabularEvaluationSuite._compute_overall_quality": {
-      "complexity": 11,
-      "endline": 208,
-      "kind": "method",
-      "lineno": 185,
-      "path": "src/artifex/generative_models/modalities/tabular/evaluation.py",
-      "qualname": "TabularEvaluationSuite._compute_overall_quality",
-      "rank": "C"
-    },
     "src/artifex/generative_models/modalities/tabular/representations.py:method:NumericalProcessor.inverse_transform": {
       "complexity": 11,
       "endline": 143,

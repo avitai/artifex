@@ -76,7 +76,8 @@ def test_tabular_helper_surface_stays_on_typed_config_and_narrow_metric_story() 
     for required_reference in required_package_references:
         assert required_reference in package_contents
 
-    assert "categorical and ordinal helpers remain private" in evaluation_contents
+    assert "Calibrax" in evaluation_contents
+    assert "kolmogorov_smirnov_distance" in evaluation_contents
 
 
 def test_text_helper_surface_stays_on_processing_and_real_exports() -> None:
