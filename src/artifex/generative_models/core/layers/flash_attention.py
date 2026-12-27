@@ -1262,6 +1262,63 @@ def _bias_live_mask(active_mask: Array, bias_shape: tuple[int, ...]) -> Array:
     return live
 
 
+def _active_attention_mask(
+    q_len: int,
+    k_len: int,
+    mask: Array | None,
+    *,
+    is_causal: bool,
+) -> Array | None:
+    """Combine optional causal and explicit attention masks."""
+    causal_mask = jnp.arange(k_len)[None, :] <= jnp.arange(q_len)[:, None] if is_causal else None
+    explicit_mask = None if mask is None else as_bool_mask(mask)
+    return _combine_active_masks(causal_mask, explicit_mask)
+
+
+def _sanitize_bias_to_acc_dtype(
+    bias: Array,
+    active_mask: Array | None,
+    acc_dtype: Dtype,
+) -> Array:
+    """Zero masked bias entries before casting to ``acc_dtype`` for eager ``debug_nans``."""
+    # Kept so eager jax.debug_nans(True) stays quiet on caller-supplied masked NaN bias
+    # (pinned by test_strict_narrow_gqa_stateful_and_masked_bias); under jit/grad the
+    # post-addition masking where already discards masked entries.
+    b_safe = (
+        jnp.where(
+            _bias_live_mask(active_mask, bias.shape),
+            bias,
+            jnp.zeros((), dtype=bias.dtype),
+        )
+        if active_mask is not None
+        else bias
+    )
+    return b_safe if b_safe.dtype == acc_dtype else b_safe.astype(acc_dtype)
+
+
+def _maybe_promote_strict_shared_bias(
+    qkv: tuple[Array, Array, Array],
+    bias: Array | None,
+    mask: Array | None,
+    *,
+    is_causal: bool,
+    acc_dtype: Dtype,
+) -> Array | None:
+    """Promote a shared batch-1 narrow bias to ``acc_dtype`` before strict-narrow chunking."""
+    if bias is None or bias.dtype == acc_dtype:
+        return bias
+    padded = _pad_leading_to_batch(bias, len(qkv[0].shape[:-3]))
+    if not all(dim == 1 for dim in padded.shape[:-3]):
+        return bias
+    active_mask = _active_attention_mask(
+        qkv[0].shape[SEQUENCE_AXIS],
+        qkv[1].shape[SEQUENCE_AXIS],
+        mask,
+        is_causal=is_causal,
+    )
+    return _sanitize_bias_to_acc_dtype(bias, active_mask, acc_dtype)
+
+
 def _run_strict_narrow_attention_leaf(
     qkv: tuple[Array, Array, Array],
     bias: Array | None,
@@ -1282,28 +1339,11 @@ def _run_strict_narrow_attention_leaf(
     compute_dtype = kwargs["dtype"]
     precision = kwargs["precision"]
     logits = _compute_qk_logits(sub_q, sub_k, precision=precision, acc_dtype=acc_dtype)
-    causal_mask = (
-        jnp.arange(sub_k.shape[-3])[None, :] <= jnp.arange(sub_q.shape[-3])[:, None]
-        if kwargs["is_causal"]
-        else None
+    active_mask = _active_attention_mask(
+        sub_q.shape[-3], sub_k.shape[-3], mask, is_causal=kwargs["is_causal"]
     )
-    explicit_mask = None if mask is None else as_bool_mask(mask)
-    active_mask = _combine_active_masks(causal_mask, explicit_mask)
     if bias is not None:
-        # Kept so eager jax.debug_nans(True) stays quiet on caller-supplied masked NaN bias
-        # (pinned by test_strict_narrow_gqa_stateful_and_masked_bias); under jit/grad the
-        # post-addition masking where already discards masked entries.
-        b_safe = (
-            jnp.where(
-                _bias_live_mask(active_mask, bias.shape),
-                bias,
-                jnp.zeros((), dtype=bias.dtype),
-            )
-            if active_mask is not None
-            else bias
-        )
-        b_acc = b_safe if b_safe.dtype == acc_dtype else b_safe.astype(acc_dtype)
-        logits = logits + b_acc
+        logits = logits + _sanitize_bias_to_acc_dtype(bias, active_mask, acc_dtype)
     if active_mask is not None:
         neg_large = jnp.asarray(-0.7 * float(jnp.finfo(acc_dtype).max), dtype=acc_dtype)
         logits = jnp.where(active_mask, logits, neg_large)
@@ -1335,6 +1375,10 @@ def _dispatch_flax_weights_attention(
     acc_dtype = working_float_dtype(compute_dtype)
 
     if compute_dtype != acc_dtype:
+        if stateless:
+            bias = _maybe_promote_strict_shared_bias(
+                qkv, bias, mask, is_causal=kwargs["is_causal"], acc_dtype=acc_dtype
+            )
 
         def _narrow_leaf(
             sub_qkv: tuple[Array, Array, Array],

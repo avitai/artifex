@@ -2878,80 +2878,6 @@ class TestAttentionBatchChunkSize:
         out_ch = fn_ch(q, k, v, bias)
         assert jnp.array_equal(out_ch, out_un)
 
-    def test_bfloat16_shared_bias_grad_accumulates_in_float32(self) -> None:
-        """Chunked bfloat16 shared-bias gradient accumulates in float32 without stagnation.
-
-        With 512 chunks of size 4 (outer batch 2048) and a consistent-sign value ramp,
-        sequential bfloat16 carry accumulation stagnates (forward error ratio > 30), while
-        promoting the shared batch-1 bias to float32 before ``map_in_chunks`` keeps the
-        chunked gradient within the LAPACK forward-error bound against a float64 reference.
-        """
-        outer_b, seq_len, num_heads, head_dim = 2048, 4, 1, 4
-        k1, k2, k3, k4 = jax.random.split(jax.random.key(1861), 4)
-        q = (0.2 * jax.random.normal(k1, (outer_b, seq_len, num_heads, head_dim))).astype(
-            jnp.bfloat16
-        )
-        k = (0.2 * jax.random.normal(k2, (outer_b, seq_len, num_heads, head_dim))).astype(
-            jnp.bfloat16
-        )
-        ramp = jnp.linspace(0.5, 2.0, seq_len, dtype=jnp.float32)[None, :, None, None]
-        v = (ramp + 0.05 * jax.random.normal(k3, (outer_b, seq_len, num_heads, head_dim))).astype(
-            jnp.bfloat16
-        )
-        bias = (0.1 * jax.random.normal(k4, (1, num_heads, seq_len, seq_len))).astype(jnp.bfloat16)
-        mask = jnp.ones((outer_b, 1, 1, seq_len), dtype=bool)
-
-        def _grad_bias(qq: jax.Array, kk: jax.Array, vv: jax.Array, bb: jax.Array, cs: int | None):
-            return jax.grad(
-                lambda b: jnp.sum(
-                    flash_dot_product_attention(
-                        qq,
-                        kk,
-                        vv,
-                        bias=b,
-                        mask=mask,
-                        deterministic=True,
-                        chunk_size=cs,
-                    ).astype(jnp.float32)
-                )
-            )(bb)
-
-        g_none = jax.jit(lambda qq, kk, vv, bb: _grad_bias(qq, kk, vv, bb, None))(q, k, v, bias)
-        g_chunk4 = jax.jit(lambda qq, kk, vv, bb: _grad_bias(qq, kk, vv, bb, 4))(q, k, v, bias)
-        assert g_none.dtype == jnp.bfloat16
-        assert g_chunk4.dtype == jnp.bfloat16
-
-        with jax.enable_x64(True):
-            q64 = q.astype(jnp.float64)
-            k64 = k.astype(jnp.float64)
-            v64 = v.astype(jnp.float64)
-            b64 = bias.astype(jnp.float64)
-
-            def _grad_bias_64(
-                inputs: tuple[jax.Array, jax.Array, jax.Array, jax.Array],
-            ) -> jax.Array:
-                qq, kk, vv, bb = inputs
-                return jax.grad(
-                    lambda b: jnp.sum(
-                        flash_dot_product_attention(
-                            qq, kk, vv, bias=b, mask=mask, deterministic=True
-                        )
-                    )
-                )(bb)
-
-            g_ref64 = _grad_bias_64((q64, k64, v64, b64))
-            cond = mixed_condition_number(_grad_bias_64, (q64, k64, v64, b64), batch_size=16)
-            ref_norm = float(jnp.linalg.norm(g_ref64))
-            err_none = float(jnp.linalg.norm(g_none.astype(jnp.float64) - g_ref64)) / ref_norm
-            err_chunk4 = float(jnp.linalg.norm(g_chunk4.astype(jnp.float64) - g_ref64)) / ref_norm
-
-        print(
-            f"bf16 shared bias grad rel_l2 vs float64 (B={outer_b}, chunk_size=4, cond={cond:.3f}): "
-            f"chunk_size=None -> {err_none:.6e}, chunk_size=4 -> {err_chunk4:.6e}"
-        )
-        assert_forward_error(g_none, g_ref64, condition=cond, what="unchunked bf16 bias grad")
-        assert_forward_error(g_chunk4, g_ref64, condition=cond, what="chunked bf16 bias grad")
-
     @pytest.mark.parametrize("chunk_size", [1, 2, 4, 32])
     def test_bfloat16_identical_items_shared_bias_grad_is_exact_multiple(
         self, chunk_size: int
@@ -2968,7 +2894,7 @@ class TestAttentionBatchChunkSize:
         k1_arr = jax.random.normal(k2, (1, seq_len, num_heads, head_dim), dtype=jnp.bfloat16)
         v1 = jax.random.normal(k3, (1, seq_len, num_heads, head_dim), dtype=jnp.bfloat16)
         bias = jax.random.normal(k4, (1, num_heads, seq_len, seq_len), dtype=jnp.bfloat16)
-        mask1 = jnp.ones((1, 1, 1, seq_len), dtype=bool)
+        mask1 = jnp.ones((1, 1, 1, seq_len), dtype=bool).at[:, :, :, -1:].set(False)
 
         q = jnp.broadcast_to(q1, (n_items, seq_len, num_heads, head_dim))
         k = jnp.broadcast_to(k1_arr, (n_items, seq_len, num_heads, head_dim))
@@ -2998,118 +2924,128 @@ class TestAttentionBatchChunkSize:
         assert actual.dtype == jnp.bfloat16
         assert jnp.array_equal(actual, expected)
 
-    def test_bfloat16_shared_bias_chunk_size_under_vmap_scan_jvp(self) -> None:
-        """The bfloat16 float32-promoted shared-bias path composes under vmap, scan, and jvp."""
-        outer_b, seq_len, num_heads, head_dim = 16, 4, 2, 8
-        chunk_size = 4
+    @pytest.mark.parametrize("chunk_size", [1, 4, 32])
+    def test_bfloat16_shared_bias_chunk_size_under_vmap_scan_jvp(self, chunk_size: int) -> None:
+        """Chunked bfloat16 shared-bias path matches exact oracles under jit, vmap, scan, and jvp.
+
+        Forward outputs and ``jvp`` primal/tangent depend only on per-item arithmetic and must
+        match ``chunk_size=None`` bitwise. Reverse-mode shared-bias gradients over two copies of
+        1024 identical items must equal ``2048 * g_single`` exactly under both ``vmap`` and
+        ``scan``.
+        """
+        outer_b, seq_len, num_heads, head_dim = 64, 8, 2, 8
         k1, k2, k3, k4, k5 = jax.random.split(jax.random.key(1863), 5)
         q = jax.random.normal(k1, (2, outer_b, seq_len, num_heads, head_dim), dtype=jnp.bfloat16)
         k = jax.random.normal(k2, (2, outer_b, seq_len, num_heads, head_dim), dtype=jnp.bfloat16)
         v = jax.random.normal(k3, (2, outer_b, seq_len, num_heads, head_dim), dtype=jnp.bfloat16)
         bias = jax.random.normal(k4, (1, num_heads, seq_len, seq_len), dtype=jnp.bfloat16)
         tangent_bias = jax.random.normal(k5, (1, num_heads, seq_len, seq_len), dtype=jnp.bfloat16)
-        mask = jnp.ones((outer_b, 1, 1, seq_len), dtype=bool).at[:, :, :, -1:].set(False)
+        mask = jnp.ones((outer_b, 1, 1, seq_len), dtype=bool).at[:, :, :, -2:].set(False)
 
         def _attn(
-            qq: jax.Array, kk: jax.Array, vv: jax.Array, bb: jax.Array, cs: int | None
+            qq: jax.Array,
+            kk: jax.Array,
+            vv: jax.Array,
+            bb: jax.Array,
+            mm: jax.Array,
+            cs: int | None,
         ) -> jax.Array:
             return flash_dot_product_attention(
-                qq, kk, vv, bias=bb, mask=mask, deterministic=True, chunk_size=cs
+                qq, kk, vv, bias=bb, mask=mm, deterministic=True, chunk_size=cs
             )
 
         with jax.numpy_dtype_promotion("strict"):
-            # 1. jax.vmap (forward + grad w.r.t. shared bfloat16 bias)
-            vmap_out = jax.jit(jax.vmap(lambda qq, kk, vv: _attn(qq, kk, vv, bias, chunk_size)))(
+            # 1. Forward output equals chunk_size=None bitwise
+            fwd_ref = jax.jit(lambda bb: _attn(q[0], k[0], v[0], bb, mask, None))(bias)
+            fwd_ch = jax.jit(lambda bb: _attn(q[0], k[0], v[0], bb, mask, chunk_size))(bias)
+            assert fwd_ch.dtype == jnp.bfloat16
+            assert jnp.array_equal(fwd_ch, fwd_ref)
+
+            # 2. jvp primal and tangent w.r.t. shared bias equal chunk_size=None bitwise
+            jvp_p_ref, jvp_t_ref = jax.jit(
+                lambda bb, tb: jax.jvp(
+                    lambda b: _attn(q[0], k[0], v[0], b, mask, None), (bb,), (tb,)
+                )
+            )(bias, tangent_bias)
+            jvp_p_ch, jvp_t_ch = jax.jit(
+                lambda bb, tb: jax.jvp(
+                    lambda b: _attn(q[0], k[0], v[0], b, mask, chunk_size), (bb,), (tb,)
+                )
+            )(bias, tangent_bias)
+            assert jvp_p_ch.dtype == jnp.bfloat16
+            assert jvp_t_ch.dtype == jnp.bfloat16
+            assert jnp.array_equal(jvp_p_ch, jvp_p_ref)
+            assert jnp.array_equal(jvp_t_ch, jvp_t_ref)
+
+            # 3. vmap and scan forward outputs equal chunk_size=None bitwise
+            vmap_ref = jax.jit(jax.vmap(lambda qq, kk, vv: _attn(qq, kk, vv, bias, mask, None)))(
                 q, k, v
             )
-            vmap_grad = jax.jit(
-                jax.grad(
-                    lambda bb: jnp.sum(
-                        jax.vmap(lambda qq, kk, vv: _attn(qq, kk, vv, bb, chunk_size))(
-                            q, k, v
-                        ).astype(jnp.float32)
-                    )
-                )
-            )(bias)
+            vmap_ch = jax.jit(
+                jax.vmap(lambda qq, kk, vv: _attn(qq, kk, vv, bias, mask, chunk_size))
+            )(q, k, v)
+            assert vmap_ch.dtype == jnp.bfloat16
+            assert jnp.array_equal(vmap_ch, vmap_ref)
 
-            # 2. jax.lax.scan (forward + grad w.r.t. shared bfloat16 bias)
-            def _scan_run(bb: jax.Array) -> jax.Array:
+            def _scan_fwd(bb: jax.Array, cs: int | None) -> jax.Array:
                 _, ys = jax.lax.scan(
-                    lambda c, x: (c, _attn(x[0], x[1], x[2], bb, chunk_size)),
+                    lambda c, x: (c, _attn(x[0], x[1], x[2], bb, mask, cs)),
                     jnp.zeros((), dtype=jnp.bfloat16),
                     (q, k, v),
                 )
                 return ys
 
-            scan_out = jax.jit(_scan_run)(bias)
-            scan_grad = jax.jit(jax.grad(lambda bb: jnp.sum(_scan_run(bb).astype(jnp.float32))))(
-                bias
-            )
+            scan_ref = jax.jit(lambda bb: _scan_fwd(bb, None))(bias)
+            scan_ch = jax.jit(lambda bb: _scan_fwd(bb, chunk_size))(bias)
+            assert scan_ch.dtype == jnp.bfloat16
+            assert jnp.array_equal(scan_ch, scan_ref)
 
-            # 3. jax.jvp (forward primal + tangent w.r.t. shared bfloat16 bias)
-            jvp_primal, jvp_tangent = jax.jit(
-                lambda bb, tb: jax.jvp(
-                    lambda b: _attn(q[0], k[0], v[0], b, chunk_size), (bb,), (tb,)
+            # 4. Identical-items bias gradient exact under vmap and scan (2 x 1024 = 2048 items)
+            n_copies, n_items = 2, 1024
+            id_seq, id_heads, id_dim = 4, 1, 4
+            ik1, ik2, ik3, ik4 = jax.random.split(jax.random.key(1864), 4)
+            q1 = jax.random.normal(ik1, (1, id_seq, id_heads, id_dim), dtype=jnp.bfloat16)
+            k1_arr = jax.random.normal(ik2, (1, id_seq, id_heads, id_dim), dtype=jnp.bfloat16)
+            v1 = jax.random.normal(ik3, (1, id_seq, id_heads, id_dim), dtype=jnp.bfloat16)
+            id_bias = jax.random.normal(ik4, (1, id_heads, id_seq, id_seq), dtype=jnp.bfloat16)
+            mask1 = jnp.ones((1, 1, 1, id_seq), dtype=bool).at[:, :, :, -1:].set(False)
+
+            q_id = jnp.broadcast_to(q1, (n_copies, n_items, id_seq, id_heads, id_dim))
+            k_id = jnp.broadcast_to(k1_arr, (n_copies, n_items, id_seq, id_heads, id_dim))
+            v_id = jnp.broadcast_to(v1, (n_copies, n_items, id_seq, id_heads, id_dim))
+            mask_id = jnp.broadcast_to(mask1, (n_items, 1, 1, id_seq))
+
+            g_single = jax.jit(
+                jax.grad(
+                    lambda b: jnp.sum(_attn(q1, k1_arr, v1, b, mask1, None).astype(jnp.float32))
                 )
-            )(bias, tangent_bias)
+            )(id_bias)
+            expected_grad = (jnp.float32(n_copies * n_items) * g_single.astype(jnp.float32)).astype(
+                jnp.bfloat16
+            )
 
-        assert vmap_out.dtype == jnp.bfloat16
-        assert vmap_grad.dtype == jnp.bfloat16
-        assert scan_out.dtype == jnp.bfloat16
-        assert scan_grad.dtype == jnp.bfloat16
-        assert jvp_primal.dtype == jnp.bfloat16
-        assert jvp_tangent.dtype == jnp.bfloat16
-        assert jnp.array_equal(vmap_out, scan_out)
-
-        with jax.enable_x64(True):
-            q64 = q.astype(jnp.float64)
-            k64 = k.astype(jnp.float64)
-            v64 = v.astype(jnp.float64)
-            b64 = bias.astype(jnp.float64)
-            tb64 = tangent_bias.astype(jnp.float64)
-
-            def _vmap64(inputs: tuple[jax.Array, jax.Array, jax.Array, jax.Array]) -> jax.Array:
-                qq, kk, vv, bb = inputs
-                return jax.vmap(lambda a, b, c: _attn(a, b, c, bb, None))(qq, kk, vv)
-
-            def _vmap_grad64(
-                inputs: tuple[jax.Array, jax.Array, jax.Array, jax.Array],
-            ) -> jax.Array:
-                qq, kk, vv, bb = inputs
-                return jax.grad(
-                    lambda b_in: jnp.sum(
-                        jax.vmap(lambda a, b, c: _attn(a, b, c, b_in, None))(qq, kk, vv)
+            vmap_grad = jax.jit(
+                jax.grad(
+                    lambda bb: jnp.sum(
+                        jax.vmap(lambda qq, kk, vv: _attn(qq, kk, vv, bb, mask_id, chunk_size))(
+                            q_id, k_id, v_id
+                        ).astype(jnp.float32)
                     )
-                )(bb)
+                )
+            )(id_bias)
+            assert vmap_grad.dtype == jnp.bfloat16
+            assert jnp.array_equal(vmap_grad, expected_grad)
 
-            def _jvp64(
-                inputs: tuple[jax.Array, jax.Array, jax.Array, jax.Array, jax.Array],
-            ) -> tuple[jax.Array, jax.Array]:
-                qq, kk, vv, bb, tbb = inputs
-                return jax.jvp(lambda b_in: _attn(qq, kk, vv, b_in, None), (bb,), (tbb,))
+            def _scan_id(bb: jax.Array) -> jax.Array:
+                _, ys = jax.lax.scan(
+                    lambda c, x: (c, _attn(x[0], x[1], x[2], bb, mask_id, chunk_size)),
+                    jnp.zeros((), dtype=jnp.bfloat16),
+                    (q_id, k_id, v_id),
+                )
+                return ys
 
-            ref_vmap = _vmap64((q64, k64, v64, b64))
-            cond_vmap = mixed_condition_number(_vmap64, (q64, k64, v64, b64), batch_size=32)
-            ref_vmap_grad = _vmap_grad64((q64, k64, v64, b64))
-            cond_vmap_grad = mixed_condition_number(
-                _vmap_grad64, (q64, k64, v64, b64), batch_size=32
+            scan_grad = jax.jit(jax.grad(lambda bb: jnp.sum(_scan_id(bb).astype(jnp.float32))))(
+                id_bias
             )
-            ref_jvp_p, ref_jvp_t = _jvp64((q64[0], k64[0], v64[0], b64, tb64))
-            cond_jvp = mixed_condition_number(
-                _jvp64, (q64[0], k64[0], v64[0], b64, tb64), batch_size=32
-            )
-
-        assert_forward_error(vmap_out, ref_vmap, condition=cond_vmap, what="bf16 vmap out")
-        assert_forward_error(scan_out, ref_vmap, condition=cond_vmap, what="bf16 scan out")
-        assert_forward_error(
-            vmap_grad, ref_vmap_grad, condition=cond_vmap_grad, what="bf16 vmap grad"
-        )
-        assert_forward_error(
-            scan_grad, ref_vmap_grad, condition=cond_vmap_grad, what="bf16 scan grad"
-        )
-        assert_forward_error(
-            (jvp_primal, jvp_tangent),
-            (ref_jvp_p, ref_jvp_t),
-            condition=cond_jvp,
-            what="bf16 jvp",
-        )
+            assert scan_grad.dtype == jnp.bfloat16
+            assert jnp.array_equal(scan_grad, expected_grad)
