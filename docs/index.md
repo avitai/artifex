@@ -68,10 +68,11 @@ The primary onboarding path is the checked-in VAE quickstart. It uses
 MNIST while keeping the hot path in JAX. Reading an ArrayRecord-prepared MNIST
 split uses `pip install avitai-artifex 'datarax[data]'` (prepare once in a
 separate process with `pip install 'datarax[tfds]'` and
-`tfds.builder("mnist", file_format="array_record").download_and_prepare()`, in
-a data directory without a TFRecord copy of that version); for custom in-memory
-NumPy or JAX arrays with no extra dataset dependencies, wrap them with
-`datarax.sources.MemorySource(MemorySourceConfig(), data)`.
+`tfds.builder("mnist", file_format="array_record").download_and_prepare()`; if
+a TFRecord copy already exists, pass the same clean `data_dir` to both
+`tfds.builder(...)` and `from_tfds(...)` or share one `TFDS_DATA_DIR`); for
+custom in-memory NumPy or JAX arrays with no extra dataset dependencies, wrap
+them with `datarax.sources.MemorySource(MemorySourceConfig(), data)`.
 
 ```python
 from datarax.sources import from_tfds

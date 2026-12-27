@@ -254,6 +254,20 @@ def _extract_quickstart_assignments(source: str) -> dict[str, object]:
     return values
 
 
+def _count_function_calls(source: str, func_name: str) -> int:
+    """Count AST calls to ``func_name`` (bare or attribute) in ``source``."""
+    tree = ast.parse(source)
+    count = 0
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        if isinstance(node.func, ast.Name) and node.func.id == func_name:
+            count += 1
+        elif isinstance(node.func, ast.Attribute) and node.func.attr == func_name:
+            count += 1
+    return count
+
+
 def _notebook_code_source(notebook_path: Path) -> str:
     notebook = json.loads(notebook_path.read_text(encoding="utf-8"))
     code_cells = [
@@ -337,6 +351,9 @@ def test_rendered_quickstart_tracks_executable_vae_first_contract() -> None:
         )
         assert unresolved == [], f"{label} imports unresolved symbols: {unresolved}"
         assert "SAMPLE_STREAM" in source, f"{label} should use substrax.rng.SAMPLE_STREAM"
+        assert _count_function_calls(source, "train_epoch_staged") == 1, (
+            f"{label} must call train_epoch_staged exactly once (no separate warmup call)"
+        )
 
     assert rendered.count('loss_fn = trainer.create_loss_fn(loss_type="bce")') == 1
     assert "`docs/getting-started/quickstart.py`" in rendered
@@ -547,6 +564,13 @@ def test_onboarding_contract_detectors_catch_stale_versions_links_and_removed_sy
         "## Features\n- `VAE`, `PatchGAN`, `UNet`, `DiT`\n",
         live_exports=_live_artifex_exports(),
     ) == ["DiT", "PatchGAN", "UNet"]
+    assert (
+        _count_function_calls(
+            "train_epoch_staged(a)\nfor _ in range(2):\n    train_epoch_staged(b)\n",
+            "train_epoch_staged",
+        )
+        == 2
+    )
     assert find_unresolved_python_imports(
         "from artifex.generative_models.models.gan import DCGAN, StyleGAN3\n"
         "from datarax.sources import MemorySource, RemovedSource\n",
