@@ -16,7 +16,6 @@ from substrax.rng import fold_in_name
 from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
 from artifex.benchmarks.core.nnx import BenchmarkBase
-from artifex.benchmarks.datasets.ffhq import FFHQDataset
 from artifex.benchmarks.datasets.geometric import ShapeNetDataset
 from artifex.benchmarks.datasets.protein_dataset import SyntheticProteinDataset
 from artifex.benchmarks.datasets.synthetic_datasets import (
@@ -274,18 +273,6 @@ def test_benchmark_and_dataset_rngs_advance_on_repeated_calls(tmp_path: Path) ->
     assert bool(jnp.all(jnp.isfinite(bench_grad)))
     vmapped = nnx.vmap(lambda mod, arr: mod.layer(arr), in_axes=(None, 0))(bench, x)
     assert jnp.array_equal(bench.layer(x), vmapped)
-
-    # FFHQDataset: omitted rngs raises TypeError; same fresh key matches; two calls on one Rngs differ.
-    ffhq = FFHQDataset(image_size=16, num_samples=16, demo_mode=True, rngs=nnx.Rngs(1))
-    with pytest.raises(TypeError):
-        ffhq.get_few_shot_batch(num_samples=4)  # type: ignore[call-arg]
-    batch_a = ffhq.get_few_shot_batch(num_samples=4, rngs=nnx.Rngs(11))
-    batch_b = ffhq.get_few_shot_batch(num_samples=4, rngs=nnx.Rngs(11))
-    assert jnp.array_equal(batch_a["indices"], batch_b["indices"])
-    shared_ffhq_rngs = nnx.Rngs(sample=11)
-    ffhq_1 = ffhq.get_few_shot_batch(num_samples=4, rngs=shared_ffhq_rngs)
-    ffhq_2 = ffhq.get_few_shot_batch(num_samples=4, rngs=shared_ffhq_rngs)
-    assert not jnp.array_equal(ffhq_1["indices"], ffhq_2["indices"])
 
     shapenet_cfg = DataConfig(
         name="sn",

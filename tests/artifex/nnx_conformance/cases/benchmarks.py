@@ -7,15 +7,10 @@ from datarax.core.index_words import to_words
 from flax import nnx
 from substrax.testing.nnx_conformance import Case
 
-from tests.artifex.nnx_conformance.cases.inputs import BATCH, normal, uniform
+from tests.artifex.nnx_conformance.cases.inputs import BATCH, normal
 
 
 _BENCHMARKS = "artifex.benchmarks"
-_METRICS = f"{_BENCHMARKS}.metrics"
-_IMAGE = (16, 16, 3)
-
-_images = uniform(_IMAGE, _IMAGE)
-"""Real and generated images in [0, 1]."""
 
 
 class _Predictor(nnx.Module):
@@ -43,7 +38,6 @@ class _PointCloudModel(nnx.Module):
 def cases() -> dict[str, Case]:
     """Return the benchmark cases, by the qualified name of the class each builds."""
 
-    from artifex.benchmarks.metrics import style_metrics  # noqa: PLC0415
     from artifex.benchmarks.model_adapters import (  # noqa: PLC0415
         generative,
         protein_adapters,
@@ -52,15 +46,6 @@ def cases() -> dict[str, Case]:
 
     synthetic_proteins = 8
     return {
-        f"{_METRICS}.style_metrics.InceptionV3Feature": Case(
-            build=lambda r: style_metrics.InceptionV3Feature(rngs=r),
-            inputs=uniform(_IMAGE, minval=-1.0),
-        ),
-        f"{_METRICS}.style_metrics._StyleLPIPS": Case(
-            build=lambda r: style_metrics._StyleLPIPS(rngs=r),  # noqa: SLF001
-            inputs=_images,
-            call=lambda module, first, second: module.compute_distance(first, second),
-        ),
         f"{_BENCHMARKS}.model_adapters.generative.NNXGenerativeModelAdapter": Case(
             build=lambda r: generative.NNXGenerativeModelAdapter(_Predictor(rngs=r)),
             inputs=normal(5),
@@ -89,11 +74,4 @@ def cases() -> dict[str, Case]:
     }
 
 
-EXEMPT: dict[str, str] = {
-    f"{_BENCHMARKS}.suites.stylegan3_suite.StyleGAN3Benchmark": (
-        "a demo-only benchmark runner (RuntimeError without demo_mode, stylegan3_suite.py:142-149)"
-        " that builds a full StyleGAN3 generator, discriminator and two datasets and whose"
-        " run_training returns constants (R333) and whose discriminator crashes on its own images"
-        " (R413); its networks are checked by the GAN family's cases"
-    ),
-}
+EXEMPT: dict[str, str] = {}

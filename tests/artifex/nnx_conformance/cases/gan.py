@@ -19,7 +19,6 @@ _GAN_IMAGE = (3, 8, 8)
 _CRITIC_IMAGE = (3, 16, 16)
 _MULTISCALE_IMAGE = (3, 16, 16)
 _CYCLE_IMAGE = (8, 8, 3)
-_STYLE_DIM, _STYLE_RESOLUTION = 8, 8
 
 
 def _scores_and_samples(
@@ -235,8 +234,6 @@ def cases() -> dict[str, Case]:
     )
     from artifex.generative_models.core.configuration.network_configs import (  # noqa: PLC0415
         MultiScalePatchGANConfig,
-        StyleGAN3DiscriminatorConfig,
-        StyleGAN3GeneratorConfig,
     )
     from artifex.generative_models.models.gan import (  # noqa: PLC0415
         base,
@@ -245,11 +242,9 @@ def cases() -> dict[str, Case]:
         dcgan,
         lsgan,
         patchgan,
-        stylegan3,
         wgan,
     )
 
-    style_channels = 4
     cycle_config = CycleGANConfig(
         name="cyclegan",
         generator={"a_to_b": _cycle_generator(), "b_to_a": _cycle_generator()},
@@ -259,29 +254,6 @@ def cases() -> dict[str, Case]:
         },
         input_shape_a=_CYCLE_IMAGE,
         input_shape_b=_CYCLE_IMAGE,
-    )
-    style_image = (_STYLE_RESOLUTION, _STYLE_RESOLUTION, 3)
-    # The base configs' validation requires hidden_dims, activation and a shape, which the
-    # StyleGAN3 modules never read (their widths follow the resolution).
-    unread = {"hidden_dims": (8,), "activation": "leaky_relu"}
-    style_generator = StyleGAN3GeneratorConfig(
-        name="generator",
-        latent_dim=_GAN_LATENT,
-        output_shape=style_image,
-        style_dim=_STYLE_DIM,
-        mapping_layers=2,
-        img_resolution=_STYLE_RESOLUTION,
-        img_channels=3,
-        **unread,
-    )
-    style_discriminator = StyleGAN3DiscriminatorConfig(
-        name="discriminator",
-        input_shape=style_image,
-        img_resolution=_STYLE_RESOLUTION,
-        img_channels=3,
-        base_channels=4,
-        max_channels=8,
-        **unread,
     )
     return {
         f"{_GAN}.base.Generator": Case(
@@ -449,35 +421,5 @@ def cases() -> dict[str, Case]:
             has_dropout=True,
             rng_streams=("dropout",),
             has_batch_stats=True,
-        ),
-        f"{_GAN}.stylegan3.MappingNetwork": Case(
-            build=lambda r: stylegan3.MappingNetwork(
-                _GAN_LATENT, _STYLE_DIM, num_layers=2, num_ws=2, rngs=r
-            ),
-            inputs=normal(_GAN_LATENT),
-        ),
-        f"{_GAN}.stylegan3.StyleModulatedConv": Case(
-            build=lambda r: stylegan3.StyleModulatedConv(
-                style_channels, style_channels, 3, _STYLE_DIM, rngs=r
-            ),
-            inputs=arrays((4, 4, style_channels), (_STYLE_DIM,)),
-        ),
-        f"{_GAN}.stylegan3.SynthesisBlock": Case(
-            build=lambda r: stylegan3.SynthesisBlock(
-                style_channels, style_channels, _STYLE_DIM, upsample=True, rngs=r
-            ),
-            inputs=arrays((4, 4, style_channels), (_STYLE_DIM,), (_STYLE_DIM,)),
-        ),
-        f"{_GAN}.stylegan3.SynthesisNetwork": Case(
-            build=lambda r: stylegan3.SynthesisNetwork(_STYLE_DIM, _STYLE_RESOLUTION, 3, rngs=r),
-            inputs=normal(2, _STYLE_DIM),
-        ),
-        f"{_GAN}.stylegan3.StyleGAN3Generator": Case(
-            build=lambda r: stylegan3.StyleGAN3Generator(style_generator, rngs=r),
-            inputs=normal(_GAN_LATENT),
-        ),
-        f"{_GAN}.stylegan3.StyleGAN3Discriminator": Case(
-            build=lambda r: stylegan3.StyleGAN3Discriminator(style_discriminator, rngs=r),
-            inputs=normal(*style_image),
         ),
     }

@@ -125,7 +125,7 @@ The factory:
 Each model type has its own subdirectory:
 
 - **vae/**: VAE, Beta-VAE, VQ-VAE, Conditional VAE
-- **gan/**: DCGAN, WGAN, StyleGAN, PatchGAN
+- **gan/**: DCGAN, WGAN, LSGAN, ConditionalGAN, CycleGAN, PatchGAN
 - **diffusion/**: DDPM, DDIM, DiT, Score-based
 - **flow/**: RealNVP, Glow, MAF, IAF, NSF
 - **energy/**: Energy-based models with MCMC

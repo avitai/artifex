@@ -42,7 +42,7 @@ class GANTrainingConfig:
         loss_type: GAN loss variant.
             - "vanilla": Standard GAN loss (BCE)
             - "wasserstein": Wasserstein distance (requires gradient penalty)
-            - "hinge": Hinge loss (used in BigGAN, StyleGAN2)
+            - "hinge": Hinge loss (used in BigGAN, SAGAN)
             - "lsgan": Least squares GAN
         gp_weight: Gradient penalty weight (for WGAN-GP).
         gp_target: Target gradient norm (usually 1.0).

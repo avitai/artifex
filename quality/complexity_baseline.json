@@ -11,25 +11,25 @@
     },
     "src/artifex/benchmarks/datasets/base.py:method:DatasetValidator.validate_data_quality": {
       "complexity": 13,
-      "endline": 96,
+      "endline": 99,
       "kind": "method",
-      "lineno": 75,
+      "lineno": 78,
       "path": "src/artifex/benchmarks/datasets/base.py",
       "qualname": "DatasetValidator.validate_data_quality",
       "rank": "C"
     },
     "src/artifex/benchmarks/model_adapters/protein_adapters.py:method:ProteinPointCloudAdapter._convert_protein_output_to_benchmark_format": {
       "complexity": 18,
-      "endline": 133,
+      "endline": 131,
       "kind": "method",
-      "lineno": 84,
+      "lineno": 82,
       "path": "src/artifex/benchmarks/model_adapters/protein_adapters.py",
       "qualname": "ProteinPointCloudAdapter._convert_protein_output_to_benchmark_format",
       "rank": "C"
     },
     "src/artifex/benchmarks/performance/optimization.py:class:OptimizationBenchmark": {
-      "complexity": 22,
-      "endline": 513,
+      "complexity": 21,
+      "endline": 511,
       "kind": "class",
       "lineno": 202,
       "path": "src/artifex/benchmarks/performance/optimization.py",
@@ -37,17 +37,17 @@
       "rank": "D"
     },
     "src/artifex/benchmarks/performance/optimization.py:method:OptimizationBenchmark.run": {
-      "complexity": 38,
-      "endline": 513,
+      "complexity": 36,
+      "endline": 511,
       "kind": "method",
-      "lineno": 253,
+      "lineno": 254,
       "path": "src/artifex/benchmarks/performance/optimization.py",
       "qualname": "OptimizationBenchmark.run",
       "rank": "E"
     },
     "src/artifex/benchmarks/performance/optimization.py:method:OptimizerComparisonBenchmark.run": {
-      "complexity": 13,
-      "endline": 735,
+      "complexity": 12,
+      "endline": 733,
       "kind": "method",
       "lineno": 631,
       "path": "src/artifex/benchmarks/performance/optimization.py",
@@ -56,27 +56,27 @@
     },
     "src/artifex/benchmarks/suites/geometric_suite.py:method:GeometricBenchmarkSuite.get_suite_summary": {
       "complexity": 13,
-      "endline": 570,
+      "endline": 582,
       "kind": "method",
-      "lineno": 516,
+      "lineno": 528,
       "path": "src/artifex/benchmarks/suites/geometric_suite.py",
       "qualname": "GeometricBenchmarkSuite.get_suite_summary",
       "rank": "C"
     },
     "src/artifex/benchmarks/suites/multi_beta_vae_suite.py:method:MultiBetaVAEBenchmark.run": {
       "complexity": 12,
-      "endline": 261,
+      "endline": 263,
       "kind": "method",
-      "lineno": 165,
+      "lineno": 164,
       "path": "src/artifex/benchmarks/suites/multi_beta_vae_suite.py",
       "qualname": "MultiBetaVAEBenchmark.run",
       "rank": "C"
     },
     "src/artifex/benchmarks/suites/multi_beta_vae_suite.py:method:MultiBetaVAEBenchmarkSuite.run_all": {
       "complexity": 13,
-      "endline": 497,
+      "endline": 504,
       "kind": "method",
-      "lineno": 446,
+      "lineno": 453,
       "path": "src/artifex/benchmarks/suites/multi_beta_vae_suite.py",
       "qualname": "MultiBetaVAEBenchmarkSuite.run_all",
       "rank": "C"
@@ -90,15 +90,6 @@
       "qualname": "ProteinBenchmarkSuite.visualize_results",
       "rank": "C"
     },
-    "src/artifex/benchmarks/suites/stylegan3_suite.py:method:StyleGAN3BenchmarkConfig.__eq__": {
-      "complexity": 16,
-      "endline": 120,
-      "kind": "method",
-      "lineno": 101,
-      "path": "src/artifex/benchmarks/suites/stylegan3_suite.py",
-      "qualname": "StyleGAN3BenchmarkConfig.__eq__",
-      "rank": "C"
-    },
     "src/artifex/benchmarks/visualization/optimization_plots.py:function:plot_convergence_speed": {
       "complexity": 13,
       "endline": 244,
@@ -110,36 +101,36 @@
     },
     "src/artifex/configs/utils/config_loader.py:function:get_config_path": {
       "complexity": 14,
-      "endline": 162,
+      "endline": 158,
       "kind": "function",
-      "lineno": 105,
+      "lineno": 101,
       "path": "src/artifex/configs/utils/config_loader.py",
       "qualname": "get_config_path",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/distributed_config.py:method:DistributedConfig.__post_init__": {
       "complexity": 14,
-      "endline": 177,
+      "endline": 178,
       "kind": "method",
-      "lineno": 95,
+      "lineno": 93,
       "path": "src/artifex/generative_models/core/configuration/distributed_config.py",
       "qualname": "DistributedConfig.__post_init__",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/gan_config.py:class:CycleGANConfig": {
       "complexity": 12,
-      "endline": 516,
+      "endline": 518,
       "kind": "class",
-      "lineno": 376,
+      "lineno": 378,
       "path": "src/artifex/generative_models/core/configuration/gan_config.py",
       "qualname": "CycleGANConfig",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/gan_config.py:method:CycleGANConfig.__post_init__": {
       "complexity": 11,
-      "endline": 516,
+      "endline": 518,
       "kind": "method",
-      "lineno": 457,
+      "lineno": 459,
       "path": "src/artifex/generative_models/core/configuration/gan_config.py",
       "qualname": "CycleGANConfig.__post_init__",
       "rank": "C"
@@ -164,119 +155,101 @@
     },
     "src/artifex/generative_models/core/configuration/network_configs.py:class:ConditionalDiscriminatorConfig": {
       "complexity": 16,
-      "endline": 485,
+      "endline": 487,
       "kind": "class",
-      "lineno": 419,
+      "lineno": 421,
       "path": "src/artifex/generative_models/core/configuration/network_configs.py",
       "qualname": "ConditionalDiscriminatorConfig",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/network_configs.py:class:ConditionalGeneratorConfig": {
       "complexity": 12,
-      "endline": 414,
+      "endline": 416,
       "kind": "class",
-      "lineno": 355,
+      "lineno": 357,
       "path": "src/artifex/generative_models/core/configuration/network_configs.py",
       "qualname": "ConditionalGeneratorConfig",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/network_configs.py:class:ConvDiscriminatorConfig": {
       "complexity": 12,
-      "endline": 329,
+      "endline": 332,
       "kind": "class",
-      "lineno": 259,
+      "lineno": 262,
       "path": "src/artifex/generative_models/core/configuration/network_configs.py",
       "qualname": "ConvDiscriminatorConfig",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/network_configs.py:class:ConvGeneratorConfig": {
       "complexity": 12,
-      "endline": 254,
+      "endline": 257,
       "kind": "class",
-      "lineno": 195,
+      "lineno": 198,
       "path": "src/artifex/generative_models/core/configuration/network_configs.py",
       "qualname": "ConvGeneratorConfig",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/network_configs.py:class:PatchGANDiscriminatorConfig": {
       "complexity": 15,
-      "endline": 623,
+      "endline": 625,
       "kind": "class",
-      "lineno": 553,
+      "lineno": 555,
       "path": "src/artifex/generative_models/core/configuration/network_configs.py",
       "qualname": "PatchGANDiscriminatorConfig",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/network_configs.py:method:ConditionalDiscriminatorConfig.__post_init__": {
       "complexity": 15,
-      "endline": 485,
+      "endline": 487,
       "kind": "method",
-      "lineno": 456,
+      "lineno": 458,
       "path": "src/artifex/generative_models/core/configuration/network_configs.py",
       "qualname": "ConditionalDiscriminatorConfig.__post_init__",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/network_configs.py:method:ConditionalGeneratorConfig.__post_init__": {
       "complexity": 11,
-      "endline": 414,
+      "endline": 416,
       "kind": "method",
-      "lineno": 391,
+      "lineno": 393,
       "path": "src/artifex/generative_models/core/configuration/network_configs.py",
       "qualname": "ConditionalGeneratorConfig.__post_init__",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/network_configs.py:method:ConvDiscriminatorConfig.__post_init__": {
       "complexity": 11,
-      "endline": 329,
+      "endline": 332,
       "kind": "method",
-      "lineno": 297,
+      "lineno": 300,
       "path": "src/artifex/generative_models/core/configuration/network_configs.py",
       "qualname": "ConvDiscriminatorConfig.__post_init__",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/network_configs.py:method:ConvGeneratorConfig.__post_init__": {
       "complexity": 11,
-      "endline": 254,
+      "endline": 257,
       "kind": "method",
-      "lineno": 226,
+      "lineno": 229,
       "path": "src/artifex/generative_models/core/configuration/network_configs.py",
       "qualname": "ConvGeneratorConfig.__post_init__",
       "rank": "C"
     },
     "src/artifex/generative_models/core/configuration/network_configs.py:method:PatchGANDiscriminatorConfig.__post_init__": {
       "complexity": 14,
-      "endline": 623,
+      "endline": 625,
       "kind": "method",
-      "lineno": 588,
+      "lineno": 590,
       "path": "src/artifex/generative_models/core/configuration/network_configs.py",
       "qualname": "PatchGANDiscriminatorConfig.__post_init__",
       "rank": "C"
     },
-    "src/artifex/generative_models/core/distributions/base.py:method:Distribution._get_param_hash": {
-      "complexity": 13,
-      "endline": 96,
-      "kind": "method",
-      "lineno": 64,
-      "path": "src/artifex/generative_models/core/distributions/base.py",
-      "qualname": "Distribution._get_param_hash",
-      "rank": "C"
-    },
     "src/artifex/generative_models/core/distributions/base.py:method:Distribution._validate_parameters": {
       "complexity": 11,
-      "endline": 240,
+      "endline": 140,
       "kind": "method",
-      "lineno": 216,
+      "lineno": 116,
       "path": "src/artifex/generative_models/core/distributions/base.py",
       "qualname": "Distribution._validate_parameters",
-      "rank": "C"
-    },
-    "src/artifex/generative_models/core/distributions/discrete.py:method:Categorical.__init__": {
-      "complexity": 16,
-      "endline": 115,
-      "kind": "method",
-      "lineno": 74,
-      "path": "src/artifex/generative_models/core/distributions/discrete.py",
-      "qualname": "Categorical.__init__",
       "rank": "C"
     },
     "src/artifex/generative_models/core/layers/clifford/conv.py:method:_CliffordConvNd.__init__": {
@@ -286,15 +259,6 @@
       "lineno": 33,
       "path": "src/artifex/generative_models/core/layers/clifford/conv.py",
       "qualname": "_CliffordConvNd.__init__",
-      "rank": "C"
-    },
-    "src/artifex/generative_models/core/layers/clifford/norm.py:method:CliffordBatchNorm.__call__": {
-      "complexity": 12,
-      "endline": 111,
-      "kind": "method",
-      "lineno": 74,
-      "path": "src/artifex/generative_models/core/layers/clifford/norm.py",
-      "qualname": "CliffordBatchNorm.__call__",
       "rank": "C"
     },
     "src/artifex/generative_models/core/layers/kan/_utils.py:function:_initialize_kan_params": {
@@ -313,24 +277,6 @@
       "lineno": 249,
       "path": "src/artifex/generative_models/core/layers/resnet.py",
       "qualname": "BottleneckBlock.__init__",
-      "rank": "C"
-    },
-    "src/artifex/generative_models/core/losses/divergence.py:function:wasserstein_distance": {
-      "complexity": 12,
-      "endline": 270,
-      "kind": "function",
-      "lineno": 206,
-      "path": "src/artifex/generative_models/core/losses/divergence.py",
-      "qualname": "wasserstein_distance",
-      "rank": "C"
-    },
-    "src/artifex/generative_models/core/losses/perceptual.py:class:PerceptualLoss": {
-      "complexity": 11,
-      "endline": 393,
-      "kind": "class",
-      "lineno": 287,
-      "path": "src/artifex/generative_models/core/losses/perceptual.py",
-      "qualname": "PerceptualLoss",
       "rank": "C"
     },
     "src/artifex/generative_models/core/losses/perceptual.py:function:feature_reconstruction_loss": {
@@ -362,9 +308,9 @@
     },
     "src/artifex/generative_models/extensions/nlp/embeddings.py:method:TextEmbeddings.__call__": {
       "complexity": 13,
-      "endline": 521,
+      "endline": 528,
       "kind": "method",
-      "lineno": 449,
+      "lineno": 456,
       "path": "src/artifex/generative_models/extensions/nlp/embeddings.py",
       "qualname": "TextEmbeddings.__call__",
       "rank": "C"
@@ -380,9 +326,9 @@
     },
     "src/artifex/generative_models/extensions/protein/constraints.py:function:calculate_dihedral_angles": {
       "complexity": 14,
-      "endline": 1144,
+      "endline": 1061,
       "kind": "function",
-      "lineno": 1043,
+      "lineno": 960,
       "path": "src/artifex/generative_models/extensions/protein/constraints.py",
       "qualname": "calculate_dihedral_angles",
       "rank": "C"
@@ -416,27 +362,27 @@
     },
     "src/artifex/generative_models/modalities/multi_modal/evaluation.py:function:compute_multi_modal_metrics": {
       "complexity": 12,
-      "endline": 477,
+      "endline": 471,
       "kind": "function",
-      "lineno": 422,
+      "lineno": 416,
       "path": "src/artifex/generative_models/modalities/multi_modal/evaluation.py",
       "qualname": "compute_multi_modal_metrics",
       "rank": "C"
     },
     "src/artifex/generative_models/modalities/multi_modal/evaluation.py:method:MultiModalEvaluationSuite._compute_pairwise_alignment": {
       "complexity": 16,
-      "endline": 364,
+      "endline": 358,
       "kind": "method",
-      "lineno": 287,
+      "lineno": 281,
       "path": "src/artifex/generative_models/modalities/multi_modal/evaluation.py",
       "qualname": "MultiModalEvaluationSuite._compute_pairwise_alignment",
       "rank": "C"
     },
     "src/artifex/generative_models/modalities/multi_modal/evaluation.py:method:MultiModalEvaluationSuite._compute_quality_metrics": {
       "complexity": 14,
-      "endline": 224,
+      "endline": 218,
       "kind": "method",
-      "lineno": 175,
+      "lineno": 169,
       "path": "src/artifex/generative_models/modalities/multi_modal/evaluation.py",
       "qualname": "MultiModalEvaluationSuite._compute_quality_metrics",
       "rank": "C"
@@ -450,29 +396,20 @@
       "qualname": "get_protein_adapter",
       "rank": "C"
     },
-    "src/artifex/generative_models/modalities/tabular/datasets.py:function:create_synthetic_tabular_dataset": {
-      "complexity": 12,
-      "endline": 244,
-      "kind": "function",
-      "lineno": 159,
-      "path": "src/artifex/generative_models/modalities/tabular/datasets.py",
-      "qualname": "create_synthetic_tabular_dataset",
-      "rank": "C"
-    },
     "src/artifex/generative_models/modalities/tabular/datasets.py:function:generate_synthetic_tabular_data": {
-      "complexity": 12,
-      "endline": 88,
+      "complexity": 11,
+      "endline": 90,
       "kind": "function",
-      "lineno": 22,
+      "lineno": 27,
       "path": "src/artifex/generative_models/modalities/tabular/datasets.py",
       "qualname": "generate_synthetic_tabular_data",
       "rank": "C"
     },
     "src/artifex/generative_models/modalities/tabular/evaluation.py:method:TabularEvaluationSuite._compute_overall_quality": {
       "complexity": 11,
-      "endline": 215,
+      "endline": 208,
       "kind": "method",
-      "lineno": 192,
+      "lineno": 185,
       "path": "src/artifex/generative_models/modalities/tabular/evaluation.py",
       "qualname": "TabularEvaluationSuite._compute_overall_quality",
       "rank": "C"
@@ -506,65 +443,47 @@
     },
     "src/artifex/generative_models/models/diffusion/latent.py:method:LDMModel._compute_latent_spatial_shape": {
       "complexity": 13,
-      "endline": 328,
+      "endline": 352,
       "kind": "method",
-      "lineno": 276,
+      "lineno": 300,
       "path": "src/artifex/generative_models/models/diffusion/latent.py",
       "qualname": "LDMModel._compute_latent_spatial_shape",
       "rank": "C"
     },
     "src/artifex/generative_models/models/diffusion/latent.py:method:SimpleDecoder.__init__": {
       "complexity": 13,
-      "endline": 172,
+      "endline": 186,
       "kind": "method",
-      "lineno": 115,
+      "lineno": 129,
       "path": "src/artifex/generative_models/models/diffusion/latent.py",
       "qualname": "SimpleDecoder.__init__",
       "rank": "C"
     },
     "src/artifex/generative_models/models/diffusion/latent.py:method:SimpleEncoder.__init__": {
       "complexity": 12,
-      "endline": 84,
+      "endline": 98,
       "kind": "method",
-      "lineno": 30,
+      "lineno": 44,
       "path": "src/artifex/generative_models/models/diffusion/latent.py",
       "qualname": "SimpleEncoder.__init__",
       "rank": "C"
     },
-    "src/artifex/generative_models/models/gan/cyclegan.py:class:CycleGANGenerator": {
-      "complexity": 11,
-      "endline": 214,
-      "kind": "class",
-      "lineno": 28,
-      "path": "src/artifex/generative_models/models/gan/cyclegan.py",
-      "qualname": "CycleGANGenerator",
-      "rank": "C"
-    },
     "src/artifex/generative_models/models/gan/cyclegan.py:method:CycleGANGenerator.__init__": {
-      "complexity": 12,
-      "endline": 167,
+      "complexity": 11,
+      "endline": 165,
       "kind": "method",
-      "lineno": 36,
+      "lineno": 37,
       "path": "src/artifex/generative_models/models/gan/cyclegan.py",
       "qualname": "CycleGANGenerator.__init__",
       "rank": "C"
     },
     "src/artifex/generative_models/models/geometric/graph.py:method:GraphModel._forward_graph_core": {
-      "complexity": 13,
+      "complexity": 11,
       "endline": 289,
       "kind": "method",
-      "lineno": 175,
+      "lineno": 179,
       "path": "src/artifex/generative_models/models/geometric/graph.py",
       "qualname": "GraphModel._forward_graph_core",
-      "rank": "C"
-    },
-    "src/artifex/generative_models/models/geometric/mesh.py:method:MeshModel.__call__": {
-      "complexity": 11,
-      "endline": 204,
-      "kind": "method",
-      "lineno": 139,
-      "path": "src/artifex/generative_models/models/geometric/mesh.py",
-      "qualname": "MeshModel.__call__",
       "rank": "C"
     },
     "src/artifex/generative_models/models/vae/encoders.py:function:create_encoder": {
@@ -578,9 +497,9 @@
     },
     "src/artifex/generative_models/training/trainer.py:method:Trainer.train": {
       "complexity": 16,
-      "endline": 595,
+      "endline": 629,
       "kind": "method",
-      "lineno": 490,
+      "lineno": 524,
       "path": "src/artifex/generative_models/training/trainer.py",
       "qualname": "Trainer.train",
       "rank": "C"

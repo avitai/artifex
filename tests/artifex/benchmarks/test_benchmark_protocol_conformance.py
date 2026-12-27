@@ -296,16 +296,3 @@ class TestConcreteSuiteConformance:
             "get_performance_targets",
         ):
             assert hasattr(MultiBetaVAEBenchmark, method), f"Missing {method}"
-
-    def test_stylegan3_benchmark_has_lifecycle(self):
-        """StyleGAN3Benchmark has all lifecycle methods."""
-        from artifex.benchmarks.suites.stylegan3_suite import StyleGAN3Benchmark
-
-        for method in (
-            "setup",
-            "run_training",
-            "run_evaluation",
-            "teardown",
-            "get_performance_targets",
-        ):
-            assert hasattr(StyleGAN3Benchmark, method), f"Missing {method}"

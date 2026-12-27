@@ -16,7 +16,7 @@ Artifex is undergoing a significant architectural refactoring. The library is be
 
 - **Core Model Implementations**
   - VAE Family: VAE, Beta-VAE, VQ-VAE, Conditional VAE
-  - GAN Family: DCGAN, WGAN, StyleGAN, CycleGAN, PatchGAN
+  - GAN Family: DCGAN, WGAN, LSGAN, ConditionalGAN, CycleGAN, PatchGAN
   - Diffusion Models: DDPM, DDIM, Score-based, DiT, Latent Diffusion
   - Normalizing Flows: RealNVP, Glow, MAF, IAF, Neural Spline Flows
   - Energy-Based Models: Langevin dynamics, MCMC sampling

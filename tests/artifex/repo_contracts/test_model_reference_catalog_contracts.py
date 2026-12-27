@@ -117,7 +117,7 @@ def test_planned_model_pages_are_marked_and_separated_from_supported_nav() -> No
         ],
         "models/stylegan.md": [
             "Status: Coming soon",
-            "artifex.generative_models.models.gan.stylegan3",
+            "artifex.generative_models.models.gan",
         ],
         "models/unet.md": [
             "Status: Coming soon",

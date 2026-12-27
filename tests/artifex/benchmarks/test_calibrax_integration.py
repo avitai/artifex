@@ -127,13 +127,6 @@ class TestDatasetProtocolConformance:
         assert hasattr(ShapeNetDataset, "__len__")
         assert hasattr(ShapeNetDataset, "__getitem__")
 
-    def test_ffhq_dataset_has_protocol_methods(self) -> None:
-        """FFHQDataset has __len__ and __getitem__ for DatasetProtocol."""
-        from artifex.benchmarks.datasets.ffhq import FFHQDataset
-
-        assert hasattr(FFHQDataset, "__len__")
-        assert hasattr(FFHQDataset, "__getitem__")
-
     def test_protein_dataset_has_protocol_methods(self) -> None:
         """SyntheticProteinDataset has __len__ and __getitem__ for DatasetProtocol."""
         from artifex.benchmarks.datasets.protein_dataset import SyntheticProteinDataset

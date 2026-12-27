@@ -238,48 +238,6 @@ class TestGANIntegration:
         assert gen_loss.shape == ()
         assert jnp.isfinite(gen_loss)
 
-    def test_stylegan_style_mixing(self, rng):
-        """Test StyleGAN3 with style mixing."""
-        from artifex.generative_models.core.configuration.network_configs import (
-            StyleGAN3GeneratorConfig,
-        )
-        from artifex.generative_models.models.gan.stylegan3 import StyleGAN3Generator
-
-        # Create a small StyleGAN3 generator for testing (low resolution for speed)
-        config = StyleGAN3GeneratorConfig(
-            name="test_stylegan3",
-            latent_dim=128,
-            style_dim=128,
-            hidden_dims=(512,),  # Required by base class, but not used by StyleGAN3
-            activation="leaky_relu",  # Required by base class
-            output_shape=(32, 32, 3),  # Required by base class
-            img_resolution=32,  # Small for faster testing
-            img_channels=3,
-        )
-
-        generator = StyleGAN3Generator(
-            config, rngs=nnx.Rngs(params=rng, sample=1, dropout=2, noise=3)
-        )
-
-        # Test basic sampling
-        batch_size = 2
-        samples = generator.sample(batch_size, rngs=nnx.Rngs(sample=rng, noise=4))
-
-        assert samples.shape == (batch_size, 32, 32, 3), (
-            f"Expected shape (2, 32, 32, 3), got {samples.shape}"
-        )
-        assert jnp.all(jnp.isfinite(samples))
-
-        # Test that different latent vectors produce different outputs
-        z1 = jax.random.normal(jax.random.key(1), (1, 128))
-        z2 = jax.random.normal(jax.random.key(2), (1, 128))
-
-        img1 = generator(z1, rngs=nnx.Rngs(noise=5))
-        img2 = generator(z2, rngs=nnx.Rngs(noise=6))
-
-        # Images should be different
-        assert not jnp.allclose(img1, img2, atol=1e-3)
-
     def test_dcgan_with_convtranspose(self, rng, dcgan_config):
         """Test DCGAN with ConvTranspose layers."""
         # Create DCGAN model

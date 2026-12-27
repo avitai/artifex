@@ -59,6 +59,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- `artifex.generative_models.models.gan.stylegan3`,
+  `artifex.generative_models.core.configuration.network_configs`,
+  `artifex.benchmarks.suites.stylegan3_suite`, `artifex.benchmarks.metrics.style_metrics`, and
+  `artifex.benchmarks.datasets.ffhq`: removed the StyleGAN3 model module (`MappingNetwork`,
+  `StyleModulatedConv`, `SynthesisBlock`, `SynthesisNetwork`, `StyleGAN3Generator`,
+  `StyleGAN3Discriminator`), its configuration classes (`StyleGAN3GeneratorConfig`,
+  `StyleGAN3DiscriminatorConfig`), its benchmark suite (`StyleGAN3BenchmarkConfig`,
+  `StyleGAN3Benchmark`, `StyleGAN3Suite`, `create_stylegan3_demo`), its style metrics module
+  (`InceptionV3Feature`, `StyleMixingMetric`, `FewShotAdaptationMetric`, `EquivarianceMetric`,
+  `StyleGANMetrics`), and the mock FFHQ dataset module (`FFHQDataset` and the duplicate mock
+  `CelebADataset`; the real `CelebADataset` in `artifex.benchmarks.datasets.celeba` and
+  `artifex.benchmarks.datasets.celeba_hub` is retained). The removed model scaled inputs instead of
+  modulating and demodulating convolution weights, used bilinear resampling and plain `leaky_relu`
+  without filtered resampling, started from a learned constant instead of Fourier features, did not
+  track `w_avg` for truncation, and used a plain `Conv`/`Linear` discriminator; its benchmark
+  returned hardcoded training constants and zero-valued metrics (#208).
 - `artifex.generative_models.core.layers.{attention_backend,flash_attention}`: defaulted
   `select_attention_backend`, `flash_dot_product_attention`, and
   `FlashMultiHeadAttention` to `AttentionBackend.XLA` (`score_matrix_budget_bytes=None`, matching
