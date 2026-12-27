@@ -31,11 +31,11 @@ def _shared_features(
 
 def _correlation_preservation(
     real_data: dict[str, jax.Array], generated_data: dict[str, jax.Array], features: list[str]
-) -> float:
-    """Correlation preservation (Calibrax) over the shared numerical features, 1.0 below two."""
+) -> float | None:
+    """Correlation preservation (Calibrax) over shared numerical features, or ``None`` below two."""
     shared = _shared_features(real_data, generated_data, features)
     if len(shared) < 2:
-        return 1.0
+        return None
     return float(
         correlation_preservation(
             _stack_features(real_data, shared), _stack_features(generated_data, shared)
@@ -45,11 +45,11 @@ def _correlation_preservation(
 
 def _distance_to_closest_record(
     real_data: dict[str, jax.Array], generated_data: dict[str, jax.Array], features: list[str]
-) -> float:
-    """Distance to closest record (Calibrax) over the shared numerical features."""
+) -> float | None:
+    """Distance to closest record (Calibrax) over shared numerical features, or ``None`` if none."""
     shared = _shared_features(real_data, generated_data, features)
     if not shared:
-        return 1.0
+        return None
     return float(
         distance_to_closest_record(
             _stack_features(real_data, shared), _stack_features(generated_data, shared)
@@ -59,11 +59,11 @@ def _distance_to_closest_record(
 
 def _memorization_rate(
     real_data: dict[str, jax.Array], generated_data: dict[str, jax.Array], features: list[str]
-) -> float:
-    """Exact-match rate (Calibrax) over the shared discrete features, 0.0 without any."""
+) -> float | None:
+    """Exact-match rate (Calibrax) over shared discrete features, or ``None`` if none."""
     shared = _shared_features(real_data, generated_data, features)
     if not shared:
-        return 0.0
+        return None
     return float(
         memorization_rate(
             _stack_features(real_data, shared), _stack_features(generated_data, shared)
@@ -85,22 +85,26 @@ class TabularEvaluationSuite(BaseEvaluationSuite):
 
     def evaluate_batch(
         self,
-        generated_data: jax.Array | dict[str, jax.Array],
-        reference_data: jax.Array | dict[str, jax.Array] | None = None,
+        generated_data: dict[str, jax.Array],
+        reference_data: dict[str, jax.Array] | None = None,
         **kwargs: Any,
     ) -> dict[str, float]:
         """Evaluate a batch of generated tabular data against reference data.
 
+        Only metrics whose required configured features are present in both
+        dictionaries are included in the returned mapping.
+
         Args:
-            generated_data: Generated tabular data as a feature dictionary or array.
-            reference_data: Real reference tabular data for comparison (required).
+            generated_data: Generated tabular data mapping feature names to arrays.
+            reference_data: Real reference tabular data mapping feature names to arrays.
             **kwargs: Unused extra arguments accepted for ``BaseEvaluationSuite`` compatibility.
 
         Returns:
-            Dictionary of Calibrax fidelity and privacy metrics.
+            Dictionary of Calibrax fidelity and privacy metrics for available features.
 
         Raises:
             ValueError: If ``reference_data`` is ``None``.
+            TypeError: If ``generated_data`` or ``reference_data`` is not a feature dictionary.
         """
         del kwargs
         if reference_data is None:
@@ -108,29 +112,35 @@ class TabularEvaluationSuite(BaseEvaluationSuite):
                 "reference_data is required to evaluate tabular generation metrics; "
                 "reference-free fidelity is undefined."
             )
-
-        gen_dict = (
-            generated_data if isinstance(generated_data, dict) else {"feature": generated_data}
-        )
-        real_dict = (
-            reference_data if isinstance(reference_data, dict) else {"feature": reference_data}
-        )
+        if not isinstance(generated_data, dict):
+            raise TypeError(
+                "generated_data must be a feature dict[str, jax.Array] matching "
+                f"TabularModalityConfig, got {type(generated_data).__name__}."
+            )
+        if not isinstance(reference_data, dict):
+            raise TypeError(
+                "reference_data must be a feature dict[str, jax.Array] matching "
+                f"TabularModalityConfig, got {type(reference_data).__name__}."
+            )
 
         metrics: dict[str, float] = {}
 
         for feature_name in self.config.numerical_features:
-            if feature_name in real_dict and feature_name in gen_dict:
+            if feature_name in reference_data and feature_name in generated_data:
                 ks_stat = kolmogorov_smirnov_distance(
-                    real_dict[feature_name], gen_dict[feature_name]
+                    reference_data[feature_name], generated_data[feature_name]
                 )
                 metrics[f"ks_distance_{feature_name}"] = float(ks_stat)
 
-        metrics["correlation_preservation"] = _correlation_preservation(
-            real_dict,
-            gen_dict,
+        corr = _correlation_preservation(
+            reference_data,
+            generated_data,
             list(self.config.numerical_features),
         )
-        metrics.update(self._compute_privacy_metrics(real_dict, gen_dict))
+        if corr is not None:
+            metrics["correlation_preservation"] = corr
+
+        metrics.update(self._compute_privacy_metrics(reference_data, generated_data))
 
         return metrics
 
@@ -146,22 +156,28 @@ class TabularEvaluationSuite(BaseEvaluationSuite):
             generated_data: Generated feature dictionary.
 
         Returns:
-            Dictionary with ``dcr_score`` and ``memorization_score``.
+            Dictionary containing ``dcr_score`` and/or ``memorization_score`` when defined.
         """
-        return {
-            "dcr_score": _distance_to_closest_record(
-                real_data,
-                generated_data,
-                list(self.config.numerical_features),
-            ),
-            "memorization_score": _memorization_rate(
-                real_data,
-                generated_data,
-                list(self.config.categorical_features)
-                + list(self.config.ordinal_features)
-                + list(self.config.binary_features),
-            ),
-        }
+        privacy: dict[str, float] = {}
+        dcr = _distance_to_closest_record(
+            real_data,
+            generated_data,
+            list(self.config.numerical_features),
+        )
+        if dcr is not None:
+            privacy["dcr_score"] = dcr
+
+        memorization = _memorization_rate(
+            real_data,
+            generated_data,
+            list(self.config.categorical_features)
+            + list(self.config.ordinal_features)
+            + list(self.config.binary_features),
+        )
+        if memorization is not None:
+            privacy["memorization_score"] = memorization
+
+        return privacy
 
 
 def compute_tabular_metrics(

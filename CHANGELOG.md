@@ -81,13 +81,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `artifex.generative_models.modalities.tabular.evaluation` and
   `artifex.generative_models.modalities.base`: `TabularEvaluationSuite.evaluate_batch` now raises
   `ValueError` when `reference_data is None` instead of returning hardcoded placeholder scores
-  (`quality_score=0.8`, `diversity_score=0.7`), reports Calibrax metrics only
+  (`quality_score=0.8`, `diversity_score=0.7`), raises `TypeError` for non-dict inputs instead of
+  wrapping arrays under a synthetic `"feature"` key, reports Calibrax metrics only
   (`ks_distance_<feature>`, `correlation_preservation`, `dcr_score`, `memorization_score`,
-  removing the ad-hoc `overall_quality` composite), and deletes its uncalled private helpers
-  (`_chi2_statistic`, `_compute_overall_quality`, `_compute_correlation_score`,
-  `_compute_distribution_score`, `_compute_privacy_score`, `_compute_distribution_metrics`,
-  `_compute_feature_metrics`, `_compute_feature_coverage`, `_compute_range_preservation`);
-  deleted the uncalled placeholder `BaseEvaluationSuite.compute_diversity_metrics` (#212).
+  omitting keys whose required shared features are absent and removing the ad-hoc `overall_quality`
+  composite), and deletes its uncalled private helpers (`_chi2_statistic`,
+  `_compute_overall_quality`, `_compute_correlation_score`, `_compute_distribution_score`,
+  `_compute_privacy_score`, `_compute_distribution_metrics`, `_compute_feature_metrics`,
+  `_compute_feature_coverage`, `_compute_range_preservation`); deleted the uncalled placeholder
+  `BaseEvaluationSuite.compute_diversity_metrics` (#212).
 - `artifex.generative_models.modalities.{multi_modal,text,audio}.evaluation`:
   `MultiModalEvaluationSuite.evaluate` now requires explicitly batched inputs per modality (4D
   images, 2D text token batches, 2D audio waveform batches), drops the unused `**kwargs` parameter,

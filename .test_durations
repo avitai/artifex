@@ -2494,7 +2494,6 @@
   "tests/artifex/generative_models/modalities/test_tabular_modality.py::TestTabularDatasetFactories::test_create_simple_tabular_dataset": 0.747,
   "tests/artifex/generative_models/modalities/test_tabular_modality.py::TestTabularDatasetFactories::test_create_synthetic_tabular_dataset": 0.101,
   "tests/artifex/generative_models/modalities/test_tabular_modality.py::TestTabularDatasetFactories::test_invalid_feature_ratios": 0.002,
-  "tests/artifex/generative_models/modalities/test_tabular_modality.py::TestTabularEvaluationSuite::test_chi2_statistic_computation": 0.119,
   "tests/artifex/generative_models/modalities/test_tabular_modality.py::TestTabularEvaluationSuite::test_evaluate_batch": 0.027,
   "tests/artifex/generative_models/modalities/test_tabular_modality.py::TestTabularEvaluationSuite::test_evaluate_batch_stays_on_public_numerical_and_privacy_metric_set": 0.721,
   "tests/artifex/generative_models/modalities/test_tabular_modality.py::TestTabularEvaluationSuite::test_evaluation_suite_initialization": 0.002,
