@@ -15,16 +15,16 @@
 # This quickstart trains a Variational Autoencoder (VAE) on MNIST end-to-end
 # and saves four visual artifacts to the current working directory:
 #
-# - `vae_loss_curve.png`        — training loss per epoch
-# - `vae_reconstruction.png`    — original vs reconstructed digits
-# - `vae_samples.png`           — random draws from the prior, decoded
-# - `vae_latent_interpolation.png` — smooth morph between two real digits in latent space
+# - `vae_loss_curve.png` - training loss per epoch
+# - `vae_reconstruction.png` - original vs reconstructed digits
+# - `vae_samples.png` - random draws from the prior, decoded
+# - `vae_latent_interpolation.png` - smooth morph between two real digits in latent space
 #
-# **Recipe** — small MLP VAE that gives sharp MNIST samples on CPU:
+# **Recipe** - compact MLP VAE for MNIST:
 #
-# - Two hidden layers of 512 → 256 units, **32-dim** latent, ReLU
-# - Sigmoid decoder output → BCE reconstruction (sum over the 784 pixels,
-#   mean over the batch — matches Kingma & Welling 2014 and the canonical
+# - Two hidden layers of 512 -> 256 units, **32-dim** latent, ReLU
+# - Sigmoid decoder output -> BCE reconstruction (sum over the 784 pixels,
+#   mean over the batch, matching Kingma & Welling 2014 and the canonical
 #   PyTorch reference)
 # - Adam(lr = 1e-3), batch size 128, full 60K MNIST training set
 # - 60 epochs with a one-epoch linear KL warmup
@@ -36,10 +36,12 @@
 # - PyTorch official VAE example.
 #   https://github.com/pytorch/examples/tree/main/vae
 #
-# **Prerequisite:** MNIST comes from TensorFlow Datasets, an extra of datarax:
-# `pip install 'datarax[tfds]'`
-#
-# **Expected runtime:** ~30 seconds on GPU, ~2 minutes on CPU.
+# **Prerequisites:** Reading an ArrayRecord-prepared MNIST split through
+# `datarax.sources.from_tfds` without TensorFlow uses `pip install 'datarax[data]'`
+# (use `pip install 'datarax[tfds]'` if you need to download and prepare MNIST as
+# ArrayRecord first). For custom in-memory NumPy or JAX arrays with no extra
+# dataset dependencies, wrap them with
+# `datarax.sources.MemorySource(MemorySourceConfig(), {"image": images})`.
 
 # %%
 # Cell 1: Imports
@@ -52,6 +54,7 @@ import numpy as np
 import optax
 from datarax.sources import from_tfds
 from flax import nnx
+from substrax.rng import SAMPLE_STREAM
 
 from artifex.generative_models.core.configuration import DecoderConfig, EncoderConfig, VAEConfig
 from artifex.generative_models.models.vae import VAE
@@ -65,8 +68,10 @@ print(f"JAX backend: {jax.default_backend()}")
 # %% [markdown]
 # ## Step 1: Load Data with from_tfds(..., in_memory=True).
 #
-# `from_tfds(..., in_memory=True)` decodes the entire dataset into host arrays at initialization.
-# This eliminates TensorFlow overhead during training - pure JAX from start to finish.
+# `from_tfds(..., in_memory=True)` decodes an ArrayRecord-prepared split into
+# host arrays at initialization without importing TensorFlow during training.
+# To wrap custom NumPy or JAX arrays in memory instead, construct
+# `MemorySource(MemorySourceConfig(), {"image": images_np})`.
 
 # %%
 # Load MNIST with the current Datarax TFDS factory in memory
@@ -81,14 +86,13 @@ print(f"Loaded {num_samples} images, shape: {images.shape}")
 # %% [markdown]
 # ## Step 2: Configure the VAE Model.
 #
-# Two hidden layers of 512 → 256 and a 32-dim latent — small enough to
-# train in ~75 s on a single CPU core, large enough to give sharp,
-# diverse MNIST samples. ReLU activations and a sigmoid decoder output
-# match the canonical PyTorch reference.
+# Two hidden layers of 512 -> 256 and a 32-dim latent give sharp, diverse
+# MNIST samples. ReLU activations and a sigmoid decoder output match the
+# canonical PyTorch reference.
 #
-# - **Encoder**: 784 → 512 → 256 → 32-dim latent (mean + log-var)
-# - **Decoder**: 32 → 256 → 512 → 784, sigmoid output
-# - **β = 1.0** — full ELBO with a short KL warmup
+# - **Encoder**: 784 -> 512 -> 256 -> 32-dim latent (mean + log-var)
+# - **Decoder**: 32 -> 256 -> 512 -> 784, sigmoid output
+# - **beta = 1.0** - full ELBO with a one-epoch KL warmup
 
 # %%
 LATENT_DIM = 32
@@ -105,7 +109,7 @@ encoder = EncoderConfig(
     use_batch_norm=False,
 )
 
-# Configure decoder (symmetric MLP — MLPDecoder reverses hidden_dims)
+# Configure decoder (symmetric MLP - MLPDecoder reverses hidden_dims)
 decoder = DecoderConfig(
     name="mnist_mlp_decoder",
     latent_dim=LATENT_DIM,
@@ -120,7 +124,7 @@ model_config = VAEConfig(
     name="mnist_mlp_vae",
     encoder=encoder,
     decoder=decoder,
-    encoder_type="dense",  # dense → MLPEncoder / MLPDecoder
+    encoder_type="dense",  # dense -> MLPEncoder / MLPDecoder
     kl_weight=1.0,
 )
 
@@ -133,19 +137,19 @@ print(f"  Hidden dims:      {HIDDEN_DIMS}")
 #
 # - **Model**: MLP VAE
 # - **Optimizer**: Adam with learning rate 1e-3
-# - **Trainer**: VAETrainer with β = 1.0 and a one-epoch KL warmup
+# - **Trainer**: VAETrainer with beta = 1.0 and a one-epoch KL warmup
 #
 # Linear KL annealing (Bowman et al., 2015) ramps the KL weight from 0
 # to 1 during the first epoch only. This avoids posterior collapse early
 # while keeping the loss curve visually monotonic (the warmup completes
-# inside epoch 1, so it isn't visible at the per-epoch resolution).
+# inside epoch 1, so it is not visible at per-epoch resolution).
 
 # %%
 # Create model and optimizer
 model = VAE(model_config, rngs=nnx.Rngs(0))
 optimizer = nnx.Optimizer(model, optax.adam(1e-3), wrt=nnx.Param)
 
-# 469 steps ≈ 1 epoch at 60K/128 batches per epoch — warmup completes
+# 469 steps = 1 epoch at 60K/128 batches per epoch - warmup completes
 # inside epoch 1, so the per-epoch loss curve stays monotone.
 trainer = VAETrainer(
     VAETrainingConfig(
@@ -168,20 +172,18 @@ print(f"Model created with ~{param_count / 1e3:.1f}K parameters")
 # is cached on `loss_fn` identity, so reusing the same `loss_fn` across
 # epochs avoids recompilation.
 #
-# The first epoch includes JIT compilation overhead; subsequent epochs are much faster.
+# The first call compiles the epoch program; subsequent epochs reuse the cache.
 
 # %%
-# Stage data on GPU for maximum performance
+# Stage data on device
 print()
 print("Staging data on device...")
 staged_data = jax.device_put(images)
 
-# Training configuration. 60 epochs is the sweet spot — sharp digits and
-# full latent diversity, completes in ~75-90 s on a single CPU core.
 NUM_EPOCHS = 60
 BATCH_SIZE = 128
 
-# Warmup JIT compilation (don't count this in training time)
+# Warmup JIT compilation (keep compilation separate from epoch loop)
 print("Warming up JIT compilation...")
 warmup_rng = jax.random.key(999)
 
@@ -199,7 +201,7 @@ _ = train_epoch_staged(
 print("JIT warmup complete.")
 print()
 
-# Training loop — IMPORTANT: reuse the same loss_fn across epochs for JIT cache hits
+# Training loop - reuse the same loss_fn across epochs for JIT cache hits
 print(f"Training for {NUM_EPOCHS} epochs...")
 print("-" * 50)
 step = 0
@@ -229,17 +231,17 @@ print(f"Training complete in {time.time() - start:.1f}s")
 # %% [markdown]
 # ## Step 5: Generate, Reconstruct, and Traverse the Latent Space.
 #
-# - **Generation**: sample $z \sim \mathcal{N}(0, I)$ and decode.
+# - **Generation**: sample $z \sim \mathcal{N}(0, I)$ and decode, passing
+#   `substrax.rng.SAMPLE_STREAM` explicitly through `nnx.Rngs`.
 # - **Reconstruction**: encode test images and decode the posterior mean.
 # - **Latent interpolation**: encode two real digits, linearly interpolate
-#   their latent codes, and decode each step — direct evidence that the
-#   learned latent space is smooth and semantically meaningful.
+#   their latent codes, and decode each step to inspect the learned latent geometry.
 
 # %%
-# Generate new samples
+# Generate new samples using the canonical substrax stream constant
 print()
 print("Generating samples...")
-samples = model.sample(n_samples=16, rngs=nnx.Rngs(sample=1))
+samples = model.sample(n_samples=16, rngs=nnx.Rngs(**{SAMPLE_STREAM: 1}))
 print(f"Generated {samples.shape[0]} samples")
 
 # Reconstruct test images
@@ -336,9 +338,10 @@ print("Success! You've trained your first VAE with Artifex!")
 #
 # 1. **Loaded MNIST efficiently** with `from_tfds(..., in_memory=True)` - pure JAX, no TF overhead
 # 2. **Configured an MLP VAE** using Artifex's modular `VAEConfig`/`EncoderConfig`/`DecoderConfig`
-# 3. **Trained with `VAETrainer`** and linear KL annealing over the first ~10 epochs
+# 3. **Trained with `VAETrainer`** and one-epoch linear KL annealing (`kl_warmup_steps=469`)
 # 4. **Compiled the entire epoch with `@nnx.jit`** via `train_epoch_staged`
-# 5. **Generated samples**, reconstructions, and a 2D latent-space traversal
+# 5. **Generated samples** with `substrax.rng.SAMPLE_STREAM`, computed reconstructions, and ran a
+#    linear latent-space interpolation
 # 6. **Saved four PNGs** for inclusion in docs, slides, or notebooks
 #
 # ## Next Steps
@@ -346,4 +349,4 @@ print("Success! You've trained your first VAE with Artifex!")
 # - **Core Concepts**: Learn about Artifex's architecture and design principles
 # - **VAE Guide**: Advanced techniques like beta-VAE, conditional VAE, VQ-VAE
 # - **Other Models**: Try Diffusion models, GANs, Flow models
-# - **Custom Data**: Load your own datasets with datarax
+# - **Custom Data**: Wrap NumPy or JAX arrays with `datarax.sources.MemorySource`

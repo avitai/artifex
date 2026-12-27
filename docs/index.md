@@ -1,8 +1,8 @@
 # Artifex: Generative Modeling Research Library
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
-[![JAX](https://img.shields.io/badge/JAX-0.4.35+-orange.svg)](https://github.com/google/jax)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
+[![JAX](https://img.shields.io/badge/JAX-0.12.1+-orange.svg)](https://github.com/google/jax)
 [![Flax](https://img.shields.io/badge/Flax-NNX-blue.svg)](https://flax.readthedocs.io/)
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
 
@@ -16,7 +16,7 @@ A research-focused modular generative modeling library built on JAX/Flax NNX, pr
 
     ---
 
-    VAEs, GANs, Diffusion, Flows, EBMs, Autoregressive, and Geometric models with 2025 research compliance
+    VAEs, GANs, Diffusion, Flows, EBMs, Autoregressive, and Geometric models on JAX/Flax NNX
 
     [:octicons-arrow-right-24: Model Gallery](models/index.md)
 
@@ -24,7 +24,7 @@ A research-focused modular generative modeling library built on JAX/Flax NNX, pr
 
     ---
 
-    Hardware-aware optimization, distributed training, mixed precision validated through 2150+ tests
+    Typed frozen configs, shared `Trainer.train_step` / `Trainer.evaluate`, and blocking repo-contract verification
 
     [:octicons-arrow-right-24: Getting Started](getting-started/installation.md)
 
@@ -32,7 +32,7 @@ A research-focused modular generative modeling library built on JAX/Flax NNX, pr
 
     ---
 
-    Native support for images, text, audio, proteins, and multi-modal data
+    Native support for images, text, audio, proteins, tabular, timeseries, and multi-modal data
 
     [:octicons-arrow-right-24: Modalities Guide](user-guide/data/overview.md)
 
@@ -63,12 +63,17 @@ See the [Installation Guide](getting-started/installation.md) for detailed setup
 ### Start with the VAE Quickstart
 
 The primary onboarding path is the checked-in VAE quickstart. It uses
-`from_tfds(..., in_memory=True)`, `VAEConfig`, `VAETrainer`, and
-`train_epoch_staged` to train on MNIST while keeping the hot path in JAX. MNIST is
-loaded through TensorFlow Datasets, an extra of datarax: `pip install 'datarax[tfds]'`.
+`from_tfds(..., in_memory=True)`, `VAEConfig`, `VAETrainer`,
+`train_epoch_staged`, and `substrax.rng.SAMPLE_STREAM` to train an MLP VAE on
+MNIST while keeping the hot path in JAX. Reading an ArrayRecord-prepared MNIST
+split uses `pip install 'datarax[data]'` (use `pip install 'datarax[tfds]'` to
+prepare the split first); for custom in-memory NumPy or JAX arrays with no extra
+dataset dependencies, wrap them with
+`datarax.sources.MemorySource(MemorySourceConfig(), data)`.
 
 ```python
 from datarax.sources import from_tfds
+from substrax.rng import SAMPLE_STREAM
 from artifex.generative_models.core.configuration import DecoderConfig, EncoderConfig, VAEConfig
 from artifex.generative_models.models.vae import VAE
 from artifex.generative_models.training import train_epoch_staged
@@ -136,12 +141,12 @@ See [Architecture Overview](core/architecture.md) for detailed system design, co
 ## Citation
 
 ```bibtex
-@software{artifex_2025,
+@software{artifex_2026,
   title = {Artifex: Generative Modeling Research Library},
   author = {Shafiei, Mahdi and contributors},
-  year = {2025},
+  year = {2026},
   url = {https://github.com/avitai/artifex},
-  version = {0.1.0}
+  version = {0.1.27}
 }
 ```
 
