@@ -78,6 +78,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- `artifex.generative_models.modalities.multi_modal.evaluation`:
+  `MultiModalEvaluationSuite._compute_quality_metrics` now reports each modality's real
+  sub-evaluator metrics under `results["quality_scores"][modality]` (`ImageEvaluationSuite.evaluate`,
+  `TextEvaluationSuite.evaluate_batch` excluding the uncomputed `perplexity` default when no
+  log-probabilities are provided, and `AudioEvaluationSuite.evaluate_generation_quality` excluding
+  the unweighted `audio_quality_index` composite), removing the hardcoded `text_quality = 1.0`
+  placeholder, the `overall_score -> 0.0` defaults, the dead `1 / (1 + mse)` fallback, and the
+  unweighted `_compute_overall_score` / `results["overall_score"]` composite (#214).
 - `artifex.generative_models.models.gan.stylegan3`,
   `artifex.generative_models.core.configuration.network_configs`,
   `artifex.benchmarks.suites.stylegan3_suite`, `artifex.benchmarks.metrics.style_metrics`, and

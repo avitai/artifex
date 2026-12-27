@@ -440,13 +440,11 @@
       "RET504": 2
     },
     "src/artifex/generative_models/modalities/multi_modal/evaluation.py": {
-      "ANN003": 1,
       "ANN202": 2,
       "ANN204": 2,
-      "ARG002": 1,
       "C901": 1,
       "PLR0912": 1,
-      "RET505": 2
+      "RET505": 1
     },
     "src/artifex/generative_models/modalities/multi_modal/representations.py": {
       "ANN204": 6,

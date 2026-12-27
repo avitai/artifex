@@ -225,29 +225,65 @@ class TestMultiModalModality:
         assert all(mod in sample for mod in ["image", "text", "audio"])
 
     def test_multi_modal_evaluation_suite(self, rngs):
-        """Test multi-modal evaluation suite."""
+        """Evaluate reports real per-modality metrics with no overall_score composite."""
         suite = MultiModalEvaluationSuite(
             modalities=["image", "text"],
             metrics=["alignment", "consistency", "quality"],
             rngs=rngs,
         )
 
-        # Test metric computation
+        # Constant 1.0 vs 0.9 images have exact analytical MSE = 0.01 and PSNR = 20.0 dB.
+        # Disjoint non-pad token prefixes (padded with 0 to width 50) have exact analytical
+        # BLEU-1/2/4 = 0.0, ROUGE-L = 0.0, distinct-1/2 = 1.0, and avg_length = 6.0.
+        gen_tokens = jnp.pad(jnp.array([4, 5, 6, 7, 8, 9], dtype=jnp.int32), (0, 44))
+        ref_tokens = jnp.pad(jnp.array([10, 11, 12, 13, 14, 15], dtype=jnp.int32), (0, 44))
         generated = {
-            "image": jnp.ones((10, 32, 32, 3)),
-            "text": jnp.ones((10, 50)),
+            "image": jnp.ones((4, 32, 32, 3), dtype=jnp.float32),
+            "text": jnp.tile(gen_tokens[None, :], (4, 1)),
         }
         reference = {
-            "image": jnp.ones((10, 32, 32, 3)) * 0.9,
-            "text": jnp.ones((10, 50)) * 0.9,
+            "image": jnp.ones((4, 32, 32, 3), dtype=jnp.float32) * 0.9,
+            "text": jnp.tile(ref_tokens[None, :], (4, 1)),
         }
 
         metrics = suite.evaluate(generated, reference)
 
-        assert "alignment_score" in metrics
-        assert "consistency_score" in metrics
-        assert "quality_scores" in metrics
-        assert "overall_score" in metrics
+        assert "overall_score" not in metrics
+        assert not hasattr(suite, "_compute_overall_score")
+        assert set(metrics.keys()) == {"alignment_score", "consistency_score", "quality_scores"}
+
+        quality = metrics["quality_scores"]
+        assert set(quality.keys()) == {"image", "text"}
+        assert "image_quality" not in quality
+        assert "text_quality" not in quality
+
+        # Image sub-evaluator returns real MSE/PSNR/SSIM/perceptual_distance, never 0.0 fallback.
+        image_metrics = quality["image"]
+        assert image_metrics["mse"] == pytest.approx(0.01, abs=1e-5)
+        assert image_metrics["psnr"] == pytest.approx(20.0, abs=1e-4)
+        assert set(image_metrics.keys()) == {"mse", "psnr", "ssim", "perceptual_distance"}
+
+        # Differing text sequences score 0.0 on overlap metrics, never placeholder 1.0.
+        text_metrics = quality["text"]
+        assert "perplexity" not in text_metrics
+        assert text_metrics["bleu_1"] == pytest.approx(0.0, abs=1e-6)
+        assert text_metrics["bleu_2"] == pytest.approx(0.0, abs=1e-6)
+        assert text_metrics["bleu_4"] == pytest.approx(0.0, abs=1e-6)
+        assert text_metrics["rouge_l"] == pytest.approx(0.0, abs=1e-6)
+        assert text_metrics["distinct_1"] == pytest.approx(1.0, abs=1e-6)
+        assert text_metrics["distinct_2"] == pytest.approx(1.0, abs=1e-6)
+        assert text_metrics["avg_length"] == pytest.approx(6.0, abs=1e-6)
+        assert text_metrics["vocab_coverage"] == pytest.approx(6.0 / 10000.0, abs=1e-8)
+        assert text_metrics["repetition_rate"] == pytest.approx(0.0, abs=1e-6)
+
+        # Identical text sequences score 1.0 on BLEU/ROUGE-L.
+        identical = suite.evaluate(
+            {"text": generated["text"]},
+            {"text": generated["text"]},
+        )
+        assert set(identical["quality_scores"].keys()) == {"text"}
+        assert identical["quality_scores"]["text"]["bleu_1"] == pytest.approx(1.0, abs=1e-6)
+        assert identical["quality_scores"]["text"]["rouge_l"] == pytest.approx(1.0, abs=1e-6)
 
     def test_projection_without_a_projector_follows_the_suite_key(self):
         """Audio has no projector: its random projection is set by the key the suite is given."""
@@ -303,7 +339,19 @@ class TestMultiModalModality:
             },
         )
 
-        assert metrics["overall_score"] >= 0.0
+        assert "overall_score" not in metrics
+        assert set(metrics["quality_scores"].keys()) == {"image", "audio"}
+        assert metrics["quality_scores"]["image"]["mse"] == pytest.approx(0.01, abs=1e-5)
+        # Constant 1.0 vs 0.9 audio waveforms have exact spectral convergence |1 - 0.9| / 0.9 = 1/9.
+        audio_metrics = metrics["quality_scores"]["audio"]
+        assert "audio_quality_index" not in audio_metrics
+        assert set(audio_metrics.keys()) == {
+            "temporal_coherence",
+            "harmonic_quality",
+            "spectral_convergence",
+            "log_spectral_distance",
+        }
+        assert audio_metrics["spectral_convergence"] == pytest.approx(1.0 / 9.0, abs=1e-5)
 
     def test_each_evaluator_gets_the_config_it_declares(self, rngs):
         """The evaluation suite builds every evaluator with its own config type."""
@@ -439,7 +487,10 @@ class TestMultiModalModality:
         )
 
         metrics = suite.evaluate(decoded, sample)
-        assert metrics["overall_score"] >= 0.0
+        assert "overall_score" not in metrics
+        assert set(metrics["quality_scores"].keys()) == {"image", "text"}
+        assert all(jnp.isfinite(v) for v in metrics["quality_scores"]["image"].values())
+        assert all(jnp.isfinite(v) for v in metrics["quality_scores"]["text"].values())
 
     def test_cross_modal_attention(self, rngs):
         """Test cross-modal attention mechanism."""
