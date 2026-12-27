@@ -4,6 +4,7 @@ This module provides evaluation metrics for multi-modal models, including
 cross-modal alignment, consistency, and quality metrics.
 """
 
+import dataclasses
 from typing import Any
 
 import jax
@@ -131,38 +132,37 @@ class MultiModalEvaluationSuite:
         self,
         generated: dict[str, jax.Array],
         reference: dict[str, jax.Array],
-        **kwargs,
-    ) -> dict[str, float]:
+        **kwargs: Any,
+    ) -> dict[str, Any]:
         """Evaluate multi-modal generation quality.
 
+        Reports each modality's real sub-evaluator metrics under
+        ``results["quality_scores"][modality]`` alongside cross-modal alignment
+        and consistency scores, without collapsing incomparable scales into an
+        unweighted ``overall_score`` composite.
+
         Args:
-            generated: Generated samples for each modality
-            reference: Reference samples for each modality
-            **kwargs: Additional arguments
+            generated: Generated samples for each modality.
+            reference: Reference samples for each modality.
+            **kwargs: Unused extra arguments kept for interface compatibility.
 
         Returns:
-            Dictionary of evaluation metrics
+            Dictionary containing the requested evaluation metrics.
         """
-        results = {}
+        del kwargs
+        results: dict[str, Any] = {}
 
         # Compute modality-specific metrics
         if "quality" in self.metrics:
-            quality_scores = self._compute_quality_metrics(generated, reference)
-            results["quality_scores"] = quality_scores
+            results["quality_scores"] = self._compute_quality_metrics(generated, reference)
 
         # Compute cross-modal alignment
         if "alignment" in self.metrics:
-            alignment_score = self._compute_alignment_score(generated)
-            results["alignment_score"] = alignment_score
+            results["alignment_score"] = self._compute_alignment_score(generated)
 
         # Compute multi-modal consistency
         if "consistency" in self.metrics:
-            consistency_score = self._compute_consistency_score(generated, reference)
-            results["consistency_score"] = consistency_score
-
-        # Compute overall score
-        overall_score = self._compute_overall_score(results)
-        results["overall_score"] = overall_score
+            results["consistency_score"] = self._compute_consistency_score(generated, reference)
 
         return results
 
@@ -170,50 +170,43 @@ class MultiModalEvaluationSuite:
         self,
         generated: dict[str, jax.Array],
         reference: dict[str, jax.Array],
-    ) -> dict[str, float]:
-        """Compute quality metrics for each modality.
+    ) -> dict[str, dict[str, float]]:
+        """Compute modality-specific quality metrics from each sub-evaluator.
 
         Args:
-            generated: Generated samples
-            reference: Reference samples
+            generated: Generated samples per modality.
+            reference: Reference samples per modality.
 
         Returns:
-            Quality scores for each modality
+            Mapping from each evaluated modality name to its metric dictionary.
         """
-        quality_scores = {}
+        quality_scores: dict[str, dict[str, float]] = {}
 
-        # First handle modalities that have evaluators - iterate over nnx.Dict
         for modality, evaluator in self.modality_evaluators.items():
-            if modality in generated and modality in reference:
-                # Different modalities have different evaluation methods
-                if modality == "image" and hasattr(evaluator, "evaluate"):
-                    scores = evaluator.evaluate(
-                        generated[modality],
-                        reference[modality],
-                    )
-                    quality_scores[f"{modality}_quality"] = scores.get("overall_score", 0.0)
-                elif modality == "text" and hasattr(evaluator, "evaluate_batch"):
-                    evaluator.evaluate_batch(
-                        generated[modality],
-                        reference[modality],
-                    )
-                    # Extract a simple score from TextMetrics
-                    quality_scores[f"{modality}_quality"] = 1.0  # Placeholder
-                elif modality == "audio" and hasattr(evaluator, "evaluate"):
-                    scores = evaluator.evaluate(
-                        generated[modality],
-                        reference[modality],
-                    )
-                    quality_scores[f"{modality}_quality"] = scores.get("overall_score", 0.0)
-
-        # Handle remaining modalities with fallback MSE
-        evaluator_keys = set(self.modality_evaluators.keys())
-        for modality in self.modalities:
-            if modality not in evaluator_keys:
-                if modality in generated and modality in reference:
-                    # Fallback to MSE
-                    mse = jnp.mean((generated[modality] - reference[modality]) ** 2)
-                    quality_scores[f"{modality}_quality"] = float(1.0 / (1.0 + mse))
+            if modality not in generated or modality not in reference:
+                continue
+            gen_sample = generated[modality]
+            ref_sample = reference[modality]
+            if modality == "image":
+                if gen_sample.ndim == 3:
+                    gen_sample = gen_sample[jnp.newaxis, ...]
+                if ref_sample.ndim == 3:
+                    ref_sample = ref_sample[jnp.newaxis, ...]
+                quality_scores[modality] = evaluator.evaluate(gen_sample, ref_sample)
+            elif modality == "text":
+                if gen_sample.ndim == 1:
+                    gen_sample = gen_sample[jnp.newaxis, ...]
+                if ref_sample.ndim == 1:
+                    ref_sample = ref_sample[jnp.newaxis, ...]
+                text_metrics = dataclasses.asdict(evaluator.evaluate_batch(gen_sample, ref_sample))
+                # Perplexity is only computed when log_probs are supplied; omit the 0.0 default.
+                text_metrics.pop("perplexity", None)
+                quality_scores[modality] = {k: float(v) for k, v in text_metrics.items()}
+            elif modality == "audio":
+                audio_metrics = evaluator.evaluate_generation_quality(gen_sample, ref_sample)
+                # Report the direct spectral and temporal metrics without the unweighted composite.
+                audio_metrics.pop("audio_quality_index", None)
+                quality_scores[modality] = {k: float(v) for k, v in audio_metrics.items()}
 
         return quality_scores
 
@@ -381,36 +374,6 @@ class MultiModalEvaluationSuite:
         consistency = 1.0 - abs(gen_alignment - ref_alignment)
 
         return float(consistency)
-
-    def _compute_overall_score(self, results: dict[str, float | dict]) -> float:
-        """Compute overall multi-modal score.
-
-        Args:
-            results: Individual metric results
-
-        Returns:
-            Overall score
-        """
-        scores = []
-
-        # Add quality scores
-        if "quality_scores" in results:
-            quality_scores = results["quality_scores"]
-            if isinstance(quality_scores, dict):
-                scores.extend(quality_scores.values())
-
-        # Add alignment score
-        if "alignment_score" in results:
-            scores.append(results["alignment_score"])
-
-        # Add consistency score
-        if "consistency_score" in results:
-            scores.append(results["consistency_score"])
-
-        if scores:
-            return float(jnp.mean(jnp.array(scores)))
-        else:
-            return 0.0
 
 
 def compute_multi_modal_metrics(
