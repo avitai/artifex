@@ -479,12 +479,6 @@
       "C901": 1,
       "PLR0913": 1
     },
-    "src/artifex/generative_models/modalities/tabular/evaluation.py": {
-      "ANN003": 1,
-      "ANN204": 1,
-      "ARG002": 1,
-      "RET504": 3
-    },
     "src/artifex/generative_models/modalities/tabular/representations.py": {
       "ANN204": 3,
       "ARG002": 2,

@@ -7,6 +7,11 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from calibrax.metrics.functional.divergence import kolmogorov_smirnov_distance
+from calibrax.metrics.functional.generative import (
+    distance_to_closest_record,
+    memorization_rate,
+)
+from calibrax.metrics.functional.statistical import correlation_preservation
 from datarax.core.index_words import to_words
 from datarax.sources import MemorySource
 from flax import nnx
@@ -25,7 +30,6 @@ from artifex.generative_models.modalities.tabular import (
     TabularProcessor,
 )
 from artifex.generative_models.modalities.tabular.base import ColumnType
-from artifex.generative_models.modalities.tabular.evaluation import _chi2_statistic
 
 
 @pytest.fixture
@@ -521,36 +525,73 @@ class TestTabularEvaluationSuite:
         suite = TabularEvaluationSuite(config=simple_config)
         assert suite.config == simple_config
 
-    def test_evaluate_batch(self, simple_config, sample_tabular_data, rngs):
-        """Test batch evaluation."""
+    def test_evaluate_batch_requires_reference_data(self, simple_config, sample_tabular_data):
+        """Reference-free evaluation has no defined fidelity value and must raise ValueError."""
         suite = TabularEvaluationSuite(config=simple_config)
 
-        # Create slightly different generated data
+        with pytest.raises(ValueError, match="reference_data"):
+            suite.evaluate_batch(sample_tabular_data, reference_data=None)
+
+        with pytest.raises(ValueError, match="reference_data"):
+            suite.evaluate_batch(jnp.zeros((5, 2), dtype=jnp.float32))
+
+    def test_evaluate_batch(self, simple_config, sample_tabular_data, rngs):
+        """Batch evaluation reports only Calibrax metrics matching direct Calibrax calls."""
+        suite = TabularEvaluationSuite(config=simple_config)
+
         generated_data = {
             "age": sample_tabular_data["age"] + jax.random.normal(rngs.evaluation(), (5,)) * 0.1,
             "income": sample_tabular_data["income"]
             + jax.random.normal(rngs.evaluation(), (5,)) * 1000,
-            "category": sample_tabular_data["category"],  # Keep categorical same
-            "education": sample_tabular_data["education"],  # Keep ordinal same
-            "is_member": sample_tabular_data["is_member"],  # Keep binary same
+            "category": sample_tabular_data["category"],
+            "education": sample_tabular_data["education"],
+            "is_member": sample_tabular_data["is_member"],
         }
 
-        metrics = suite.evaluate_batch(sample_tabular_data, generated_data)
+        metrics = suite.evaluate_batch(
+            generated_data=generated_data,
+            reference_data=sample_tabular_data,
+        )
 
-        # Check that metrics are computed
-        assert "overall_quality" in metrics
-        assert isinstance(metrics["overall_quality"], float)
+        expected_keys = {
+            "ks_distance_age",
+            "ks_distance_income",
+            "correlation_preservation",
+            "dcr_score",
+            "memorization_score",
+        }
+        assert set(metrics.keys()) == expected_keys
 
-        # Check distribution metrics for numerical features
-        assert "ks_distance_age" in metrics
-        assert "ks_distance_income" in metrics
+        real_num = jnp.stack([sample_tabular_data["age"], sample_tabular_data["income"]], axis=-1)
+        gen_num = jnp.stack([generated_data["age"], generated_data["income"]], axis=-1)
+        real_disc = jnp.stack(
+            [
+                sample_tabular_data["category"],
+                sample_tabular_data["education"],
+                sample_tabular_data["is_member"],
+            ],
+            axis=-1,
+        )
+        gen_disc = jnp.stack(
+            [
+                generated_data["category"],
+                generated_data["education"],
+                generated_data["is_member"],
+            ],
+            axis=-1,
+        )
 
-        # Check feature preservation metrics
-        assert "correlation_preservation" in metrics
-
-        # Check privacy metrics
-        assert "dcr_score" in metrics
-        assert "memorization_score" in metrics
+        assert metrics["ks_distance_age"] == float(
+            kolmogorov_smirnov_distance(sample_tabular_data["age"], generated_data["age"])
+        )
+        assert metrics["ks_distance_income"] == float(
+            kolmogorov_smirnov_distance(sample_tabular_data["income"], generated_data["income"])
+        )
+        assert metrics["correlation_preservation"] == float(
+            correlation_preservation(real_num, gen_num)
+        )
+        assert metrics["dcr_score"] == float(distance_to_closest_record(real_num, gen_num))
+        assert metrics["memorization_score"] == float(memorization_rate(real_disc, gen_disc))
 
     def test_evaluate_batch_stays_on_public_numerical_and_privacy_metric_set(
         self,
@@ -558,7 +599,7 @@ class TestTabularEvaluationSuite:
         sample_tabular_data,
         rngs,
     ):
-        """Categorical and ordinal helpers stay private until a real public contract exists."""
+        """Public evaluation stays strictly on Calibrax numerical KS, correlation, and privacy."""
         suite = TabularEvaluationSuite(config=simple_config)
         generated_data = {
             "age": sample_tabular_data["age"] + jax.random.normal(rngs.evaluation(), (5,)) * 0.1,
@@ -569,13 +610,18 @@ class TestTabularEvaluationSuite:
             "is_member": sample_tabular_data["is_member"],
         }
 
-        metrics = suite.evaluate_batch(sample_tabular_data, generated_data)
+        metrics = suite.evaluate_batch(
+            generated_data=generated_data,
+            reference_data=sample_tabular_data,
+        )
 
-        assert "chi2_stat_category" not in metrics
-        assert "mean_chi2_stat" not in metrics
-        assert "coverage_category" not in metrics
-        assert "coverage_education" not in metrics
-        assert "mean_coverage" not in metrics
+        assert set(metrics.keys()) == {
+            "ks_distance_age",
+            "ks_distance_income",
+            "correlation_preservation",
+            "dcr_score",
+            "memorization_score",
+        }
 
     def test_ks_distance_computation(self, simple_config):
         """Test Kolmogorov-Smirnov distance computation."""
@@ -592,31 +638,18 @@ class TestTabularEvaluationSuite:
         ks_dist = kolmogorov_smirnov_distance(data1, data3)
         assert ks_dist > 0.0
 
-    def test_chi2_statistic_computation(self, simple_config):
-        """Test chi-square statistic computation."""
-        TabularEvaluationSuite(config=simple_config)
-
-        # Identical categorical distributions should have low chi2
-        data1 = jnp.array([0, 1, 2, 3, 0, 1, 2, 3])
-        data2 = jnp.array([0, 1, 2, 3, 0, 1, 2, 3])
-        chi2 = _chi2_statistic(data1, data2, vocab_size=4)
-        assert chi2 < 1.0  # Should be very low for identical distributions
-
 
 class TestTabularMetricsFactory:
     """Test tabular metrics factory function."""
 
     def test_compute_tabular_metrics(self, simple_config, sample_tabular_data, rngs):
-        """Test tabular metrics computation."""
-        # Create slightly perturbed generated data
+        """Test tabular metrics computation delegates directly to Calibrax."""
         generated_data = {}
         for feature, data in sample_tabular_data.items():
             if feature in simple_config.numerical_features:
-                # Add small noise to numerical features
                 noise = jax.random.normal(rngs.metrics(), data.shape) * 0.01
                 generated_data[feature] = data + noise
             else:
-                # Keep categorical/ordinal/binary features the same
                 generated_data[feature] = data
 
         metrics = compute_tabular_metrics(
@@ -625,10 +658,15 @@ class TestTabularMetricsFactory:
             config=simple_config,
         )
 
-        assert isinstance(metrics, dict)
-        assert "overall_quality" in metrics
-        assert metrics["overall_quality"] >= 0.0
-        assert metrics["overall_quality"] <= 1.0
+        assert set(metrics.keys()) == {
+            "ks_distance_age",
+            "ks_distance_income",
+            "correlation_preservation",
+            "dcr_score",
+            "memorization_score",
+        }
+        assert all(isinstance(v, float) and np.isfinite(v) for v in metrics.values())
+        assert metrics["memorization_score"] == 1.0
 
     def test_compute_tabular_metrics_matches_the_narrow_public_metric_surface(
         self,
@@ -651,14 +689,13 @@ class TestTabularMetricsFactory:
             config=simple_config,
         )
 
-        assert "ks_distance_age" in metrics
-        assert "ks_distance_income" in metrics
-        assert "correlation_preservation" in metrics
-        assert "dcr_score" in metrics
-        assert "memorization_score" in metrics
-        assert "chi2_stat_category" not in metrics
-        assert "coverage_category" not in metrics
-        assert "coverage_education" not in metrics
+        assert set(metrics.keys()) == {
+            "ks_distance_age",
+            "ks_distance_income",
+            "correlation_preservation",
+            "dcr_score",
+            "memorization_score",
+        }
 
 
 class TestTabularModalityIntegration:
@@ -693,5 +730,11 @@ class TestTabularModalityIntegration:
             config=config,
         )
 
-        # Check that the workflow produces reasonable results
-        assert metrics["overall_quality"] > 0.3  # Should be reasonable quality for reconstruction
+        # Encode->decode roundtrip matches direct Calibrax metrics on decoded data
+        for feat in config.numerical_features:
+            expected_ks = float(kolmogorov_smirnov_distance(data_batch[feat], decoded[feat]))
+            assert metrics[f"ks_distance_{feat}"] == expected_ks
+            assert metrics[f"ks_distance_{feat}"] <= 1.0 / len(data_batch[feat]) + 1e-6
+        assert metrics["correlation_preservation"] == pytest.approx(1.0, abs=1e-5)
+        assert metrics["dcr_score"] == pytest.approx(0.0, abs=1e-4)
+        assert metrics["memorization_score"] == 1.0
