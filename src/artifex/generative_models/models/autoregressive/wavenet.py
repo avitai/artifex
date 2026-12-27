@@ -352,7 +352,9 @@ class WaveNet(AutoregressiveModel):
 
         Each layer's queue holds its last ``(kernel_size - 1) * dilation`` inputs (left-padded
         with zeros when ``prompt`` is shorter than the queue) with write offset ``0``, and only
-        the final prompt position's skip sum is projected to vocabulary logits.
+        the final prompt position's skip sum is projected to vocabulary logits. For full
+        sequence generation, :meth:`generate_fast` compiles prefill and autoregressive decoding
+        as one program and is the fast path.
 
         Args:
             prompt: Prompt token ids of shape ``[batch, prompt_len]`` with ``prompt_len >= 1``.
@@ -394,6 +396,9 @@ class WaveNet(AutoregressiveModel):
 
     def decode_step(self, token: jax.Array, cache: WaveNetCache) -> tuple[jax.Array, WaveNetCache]:
         """Advance all dilated convolution queues by one token and return next-token logits.
+
+        For full sequence generation, :meth:`generate_fast` compiles prefill and autoregressive
+        decoding as one program and is the fast path.
 
         Args:
             token: Token ids for the current time step, shape ``[batch]``.
