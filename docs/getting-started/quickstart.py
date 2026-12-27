@@ -27,7 +27,7 @@
 #   mean over the batch, matching Kingma & Welling 2014 and the canonical
 #   PyTorch reference)
 # - Adam(lr = 1e-3), batch size 128, full 60K MNIST training set
-# - 60 epochs with a one-epoch linear KL warmup
+# - 60 epochs with a linear KL warmup that ramps over the first epoch
 #   (Bowman et al., 2015, https://arxiv.org/abs/1511.06349)
 #
 # References:
@@ -36,12 +36,17 @@
 # - PyTorch official VAE example.
 #   https://github.com/pytorch/examples/tree/main/vae
 #
-# **Prerequisites:** Reading an ArrayRecord-prepared MNIST split through
-# `datarax.sources.from_tfds` without TensorFlow uses `pip install 'datarax[data]'`
-# (use `pip install 'datarax[tfds]'` if you need to download and prepare MNIST as
-# ArrayRecord first). For custom in-memory NumPy or JAX arrays with no extra
-# dataset dependencies, wrap them with
-# `datarax.sources.MemorySource(MemorySourceConfig(), {"image": images})`.
+# **Prerequisites:** Install both packages together so the resolver keeps the
+# compatible JAX pin (`pip install avitai-artifex 'datarax[data]'`). Reading
+# `from_tfds("mnist", "train", in_memory=True)` requires MNIST prepared as
+# ArrayRecord (not TFDS's default TFRecord format, which `from_tfds` streams
+# without a `.data` attribute). Prepare it once in a separate process with
+# `pip install 'datarax[tfds]'`:
+# `tfds.builder("mnist", file_format="array_record").download_and_prepare()`
+# If MNIST was already prepared as TFRecord, re-prepare it as ArrayRecord in a
+# data directory without the TFRecord copy of that version. For custom
+# in-memory NumPy or JAX arrays with no extra dataset dependencies, wrap them
+# with `datarax.sources.MemorySource(MemorySourceConfig(), {"image": images})`.
 
 # %%
 # Cell 1: Imports
@@ -92,7 +97,7 @@ print(f"Loaded {num_samples} images, shape: {images.shape}")
 #
 # - **Encoder**: 784 -> 512 -> 256 -> 32-dim latent (mean + log-var)
 # - **Decoder**: 32 -> 256 -> 512 -> 784, sigmoid output
-# - **beta = 1.0** - full ELBO with a one-epoch KL warmup
+# - **beta = 1.0** - full ELBO with a linear KL warmup over the first epoch
 
 # %%
 LATENT_DIM = 32
@@ -137,24 +142,29 @@ print(f"  Hidden dims:      {HIDDEN_DIMS}")
 #
 # - **Model**: MLP VAE
 # - **Optimizer**: Adam with learning rate 1e-3
-# - **Trainer**: VAETrainer with beta = 1.0 and a one-epoch KL warmup
+# - **Trainer**: VAETrainer with beta = 1.0 and linear KL warmup over the first epoch
 #
-# Linear KL annealing (Bowman et al., 2015) ramps the KL weight from 0
-# to 1 during the first epoch only. This avoids posterior collapse early
-# while keeping the loss curve visually monotonic (the warmup completes
-# inside epoch 1, so it is not visible at per-epoch resolution).
+# Linear KL annealing (Bowman et al., 2015) ramps the KL weight from 0 toward 1
+# over the first epoch (`num_samples // BATCH_SIZE` steps per epoch, matching
+# `train_epoch_staged`'s dropped partial batch) and reaches full weight at the
+# start of epoch 2. This avoids posterior collapse early while keeping the
+# per-epoch loss curve visually monotonic.
 
 # %%
 # Create model and optimizer
+NUM_EPOCHS = 60
+BATCH_SIZE = 128
+
 model = VAE(model_config, rngs=nnx.Rngs(0))
 optimizer = nnx.Optimizer(model, optax.adam(1e-3), wrt=nnx.Param)
 
-# 469 steps = 1 epoch at 60K/128 batches per epoch - warmup completes
-# inside epoch 1, so the per-epoch loss curve stays monotone.
+# `train_epoch_staged` runs `num_samples // BATCH_SIZE` steps per epoch (468 for
+# 60,000 images at batch size 128), so the linear schedule ramps over epoch 1
+# and reaches full beta=1.0 at the start of epoch 2.
 trainer = VAETrainer(
     VAETrainingConfig(
         kl_annealing="linear",
-        kl_warmup_steps=469,
+        kl_warmup_steps=num_samples // BATCH_SIZE,
         beta=1.0,
     )
 )
@@ -179,9 +189,6 @@ print(f"Model created with ~{param_count / 1e3:.1f}K parameters")
 print()
 print("Staging data on device...")
 staged_data = jax.device_put(images)
-
-NUM_EPOCHS = 60
-BATCH_SIZE = 128
 
 # Warmup JIT compilation (keep compilation separate from epoch loop)
 print("Warming up JIT compilation...")
@@ -338,7 +345,7 @@ print("Success! You've trained your first VAE with Artifex!")
 #
 # 1. **Loaded MNIST efficiently** with `from_tfds(..., in_memory=True)` - pure JAX, no TF overhead
 # 2. **Configured an MLP VAE** using Artifex's modular `VAEConfig`/`EncoderConfig`/`DecoderConfig`
-# 3. **Trained with `VAETrainer`** and one-epoch linear KL annealing (`kl_warmup_steps=469`)
+# 3. **Trained with `VAETrainer`** and linear KL annealing ramping over the first epoch
 # 4. **Compiled the entire epoch with `@nnx.jit`** via `train_epoch_staged`
 # 5. **Generated samples** with `substrax.rng.SAMPLE_STREAM`, computed reconstructions, and ran a
 #    linear latent-space interpolation
