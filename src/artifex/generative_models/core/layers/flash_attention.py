@@ -393,14 +393,14 @@ def _split_chunked_operand(
     return expanded.reshape((flat_batch, *padded.shape[-3:])), None
 
 
-def _promote_shared_bias(bias: Array | None) -> tuple[Array | None, Dtype | None]:
+def _promote_shared_bias(bias: Array) -> tuple[Array, Dtype]:
     """Promote a narrow floating shared bias to float32 for float32 scan cotangent accumulation."""
-    if bias is None or not jnp.issubdtype(bias.dtype, jnp.floating):
-        return bias, None
-    accum_dtype = working_float_dtype(bias)
-    if accum_dtype == bias.dtype:
-        return bias, None
-    return bias.astype(accum_dtype), bias.dtype
+    orig_dtype = bias.dtype
+    if jnp.issubdtype(orig_dtype, jnp.floating):
+        accum_dtype = working_float_dtype(bias)
+        if accum_dtype != orig_dtype:
+            return bias.astype(accum_dtype), orig_dtype
+    return bias, orig_dtype
 
 
 def _map_chunked_attention(
@@ -437,21 +437,16 @@ def _map_chunked_attention(
     v_flat = value.reshape((flat_batch, *value.shape[-3:]))
     b_map, b_shared = _split_chunked_operand(bias, batch_shape, flat_batch)
     m_map, m_shared = _split_chunked_operand(mask, batch_shape, flat_batch)
-    b_shared, b_shared_dtype = _promote_shared_bias(b_shared)
+    b_shared_pair = None if b_shared is None else _promote_shared_bias(b_shared)
 
     def _chunk_item(
         item: tuple[Array, Array, Array, Array | None, Array | None, tuple[Array | None, ...]],
     ) -> Array:
         qi, ki, vi, bi, mi, extras_i = item
-        if bi is not None:
-            leaf_bias: Array | None = bi[None]
-        elif b_shared is not None and b_shared_dtype is not None:
-            leaf_bias = b_shared.astype(b_shared_dtype)
-        else:
-            leaf_bias = b_shared
+        shared_bias = None if b_shared_pair is None else b_shared_pair[0].astype(b_shared_pair[1])
         return leaf_fn(
             (qi[None], ki[None], vi[None]),
-            leaf_bias,
+            shared_bias if bi is None else bi[None],
             m_shared if mi is None else mi[None],
             tuple(None if ex is None else ex[None] for ex in extras_i),
         )[0]
