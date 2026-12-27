@@ -1479,12 +1479,6 @@ Normalizing flows provide a unique combination of exact likelihood computation, 
 
     Step-by-step hands-on tutorial: train a flow model on MNIST from scratch
 
-- :material-map-outline:{ .lg .middle } **[Planned Example Topics](../../roadmap/planned-examples.md#advanced-diffusion-and-flow)**
-
-    ---
-
-    Track still-unshipped advanced flow and diffusion example work
-
 </div>
 
 ---

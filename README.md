@@ -202,7 +202,7 @@ For the full walkthrough, see the [Quickstart Guide](docs/getting-started/quicks
 - [Contributing Guide](CONTRIBUTING.md) - Setup, workflow, and contribution expectations
 - [Testing Guide](TESTING.md) - Supported pytest workflow and backend guidance
 - [Writing examples](https://substrax.readthedocs.io/en/latest/guides/writing-examples/) - substrax's guide, which artifex's examples follow
-- [Planned Modules](docs/roadmap/planned-modules.md) - Areas that remain intentionally unshipped or planned
+- [Module Status](docs/development/module-status.md) - Shipped and experimental runtime module inventory
 
 ## Architecture
 
@@ -272,7 +272,7 @@ Artifex is in active alpha development.
 - Security workflow checks are blocking for pull-request and push enforcement.
 - Package surfaces can still evolve between commits when a simpler or more truthful runtime design requires it.
 
-Use the [Installation Guide](docs/getting-started/installation.md), [Quickstart Guide](docs/getting-started/quickstart.md), [Testing Guide](TESTING.md), and [Planned Modules](docs/roadmap/planned-modules.md) as the current source of truth for supported workflows.
+Use the [Installation Guide](docs/getting-started/installation.md), [Quickstart Guide](docs/getting-started/quickstart.md), [Testing Guide](TESTING.md), and [Module Status](docs/development/module-status.md) as the current source of truth for supported workflows.
 
 ## Contributing
 

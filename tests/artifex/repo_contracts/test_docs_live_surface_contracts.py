@@ -12,7 +12,6 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DOCS_ROOT = REPO_ROOT / "docs"
-EXCLUDED_DOC_DIRS = frozenset({"roadmap"})
 
 PLACEHOLDER_PATTERN = re.compile(r"\b(?:coming soon|not shipped)\b", re.IGNORECASE)
 # Match dotted Python module/attribute paths starting with `artifex.` that are not
@@ -44,12 +43,7 @@ NON_MODULE_SUFFIXES = (
 
 def _published_markdown_files(repo_root: Path) -> list[Path]:
     """Return all reader-facing Markdown files under ``docs/``, ``README.md``, and ``examples/``."""
-    docs_root = repo_root / "docs"
-    files = [
-        path
-        for path in sorted(docs_root.rglob("*.md"))
-        if not (EXCLUDED_DOC_DIRS & set(path.relative_to(docs_root).parts))
-    ]
+    files = list(sorted((repo_root / "docs").rglob("*.md")))
     readme = repo_root / "README.md"
     if readme.exists():
         files.append(readme)

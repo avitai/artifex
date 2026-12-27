@@ -2,9 +2,7 @@
 
 This directory is the contributor-facing root contract for the checked-in example
 surface. The reader-facing tutorial catalog lives in
-[`docs/tutorials/index.md`](../docs/tutorials/index.md), and planned topics
-without runnable pairs belong in
-[`docs/roadmap/planned-examples.md`](../docs/roadmap/planned-examples.md).
+[`docs/tutorials/index.md`](../docs/tutorials/index.md).
 
 ## Scope
 

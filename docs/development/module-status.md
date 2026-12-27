@@ -1,4 +1,4 @@
-# Planned Modules Roadmap
+# Module Status
 
 This page is a checked status surface over the current package tree. It is not a
 freehand completeness matrix, and it intentionally avoids summary totals that
@@ -9,8 +9,8 @@ drift away from the live runtime inventory.
 | Status | Meaning |
 | --- | --- |
 | **Shipped** | Importable and part of the retained runtime surface |
-| **Experimental** | Importable, but intentionally narrow, unstable, or placeholder-heavy |
-| **Roadmap-only** | Not importable today, or intentionally not presented as current support |
+| **Experimental** | Importable, with a narrow or evolving public surface |
+| **Moved** | Owned by a sibling package (`substrax`) rather than duplicated in `artifex` |
 
 ## Current Runtime Status
 
@@ -76,60 +76,19 @@ drift away from the live runtime inventory.
 | Surface | Status | Runtime evidence | Notes |
 | --- | --- | --- | --- |
 | Benchmark package | Experimental | `artifex.benchmarks` | Registry plus retained suites and model adapters |
-| Retained suites | Experimental | `GeometricBenchmarkSuite`, `MultiBetaVAEBenchmarkSuite` | Useful checked-in coverage, but not a complete stable benchmark matrix |
+| Retained suites | Experimental | `GeometricBenchmarkSuite`, `MultiBetaVAEBenchmarkSuite` | Checked-in benchmark suites |
 
-## Roadmap-Only Surfaces
+### Fine-Tuning, Data, CLI, and Utilities
 
-These entries are still coming soon and should not be read as part of the
-current importable runtime.
-
-| Surface | Status | Evidence | Notes |
+| Surface | Status | Runtime evidence | Notes |
 | --- | --- | --- | --- |
-| Video modality | Roadmap-only | `artifex.generative_models.modalities.video` is not importable | Keep video in roadmap pages until a real module exists |
-| Neural ODE flow owners | Roadmap-only | No `Neural ODE` owner is exported from `artifex.generative_models.models.flow` | Do not publish as current support |
-| CNF flow owners | Roadmap-only | No `CNF` owner is exported from `artifex.generative_models.models.flow` | Do not publish as current support |
-| Broader inference stacks | Roadmap-only | Adaptation, batching, conversion, serving, and per-family generator layers are not a checked-in supported inference package | Keep these in roadmap language until real modules land |
-| Complete benchmark matrix | Roadmap-only | Current benchmark layer is partial and experimental | Additional datasets, metrics, suites, and reporting remain roadmap work |
-| StyleGAN, standalone UNet, conditioning package pages | Roadmap-only | The corresponding standalone runtime modules are not currently shipped | Keep them as roadmap references only |
-
-## Fine-Tuning
-
-There is no standalone `artifex.fine_tuning` runtime package today. Current RL
-trainers live under `artifex.generative_models.training`, while LoRA, prefix
-tuning, prompt tuning, distillation, few-shot transfer, and RLHF remain
-roadmap-only topics.
-
-## Data Pipeline
-
-A broad internal data package is still roadmap-only. Current example and
-tutorial flows use direct arrays plus `datarax` helpers where appropriate.
-Dataset, loader, preprocessing, tokenizer, and streaming families beyond that
-retained surface remain planned work.
-
-## CLI
-
-The supported CLI surface is the retained config command entrypoint under
-`artifex.cli.config_commands`. Broader train/generate/serve/evaluate CLI
-families remain roadmap-only.
-
-## Utilities
-
-The retained utility surface is small.
-`artifex.generative_models.utils.jax.device`, the logging helpers, code-analysis
-helpers, and protein visualization compatibility layers are live. Most other
-utility families remain coming soon and should stay on roadmap-only pages until
-real importable modules exist.
-
-## Configuration
-
-The retained configuration runtime is the frozen-dataclass-based surface under
-`artifex.generative_models.core.configuration` plus the checked-in config loader
-and template management helpers. Older freehand utility families such as config
-merge or conversion helpers remain roadmap-only unless they are reintroduced as
-real importable owners.
+| RL fine-tuning trainers | Shipped | `artifex.generative_models.training` | `REINFORCETrainer`, `PPOTrainer`, `GRPOTrainer`, and `DPOTrainer` |
+| Data helpers | Shipped | `artifex.data` | Direct arrays, `artifex.data.protein`, and `datarax` sources |
+| CLI | Shipped | `artifex.cli.config_commands` | Configuration command entrypoint |
+| Utilities | Shipped | `artifex.generative_models.utils.jax.device`, `artifex.generative_models.utils.logging`, `artifex.generative_models.utils.code_analysis`, `artifex.visualization.protein_viz` | Device, metric-logging, analysis, and protein visualization helpers |
+| Configuration | Shipped | `artifex.generative_models.core.configuration`, `artifex.configs` | Frozen dataclass configs, loader, and template management |
 
 ## Maintenance Notes
 
-- Keep current-runtime rows tied to importable modules or exported owners.
-- Keep missing families in the roadmap-only section until a real runtime module exists.
+- Keep every row tied to an importable module or exported owner.
 - Do not reintroduce summary-count tables unless they are mechanically derived from the checked-in inventory.

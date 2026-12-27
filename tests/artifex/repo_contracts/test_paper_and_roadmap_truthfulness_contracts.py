@@ -10,7 +10,7 @@ from tests.utils.fresh_interpreter import run_repo_json
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PAPER = REPO_ROOT / "docs/papers/artifex_arxiv_preprint.md"
-ROADMAP = REPO_ROOT / "docs/roadmap/planned-modules.md"
+MODULE_STATUS = REPO_ROOT / "docs/development/module-status.md"
 
 
 def _section(contents: str, heading: str) -> str:
@@ -112,10 +112,9 @@ def test_roadmap_current_runtime_status_tracks_live_inventory() -> None:
         "})"
     )
 
-    contents = ROADMAP.read_text(encoding="utf-8")
+    contents = MODULE_STATUS.read_text(encoding="utf-8")
     current = _section(contents, "Current Runtime Status")
 
-    assert "coming soon" in contents.lower()
     assert "| Category | Supported | Experimental | Planned |" not in contents
     assert "All inference modules are planned." not in contents
 
@@ -143,18 +142,3 @@ def test_roadmap_current_runtime_status_tracks_live_inventory() -> None:
         "artifex.generative_models.modalities.multi_modal",
     ):
         assert required_token in current
-
-
-def test_roadmap_moves_missing_video_and_unshipped_flow_families_to_roadmap_only() -> None:
-    """Missing families should stay in the roadmap-only section, not the current runtime tables."""
-    contents = ROADMAP.read_text(encoding="utf-8")
-    current = _section(contents, "Current Runtime Status")
-    roadmap_only = _section(contents, "Roadmap-Only Surfaces")
-
-    for token in (
-        "Neural ODE",
-        "CNF",
-        "artifex.generative_models.modalities.video",
-    ):
-        assert token not in current
-        assert token in roadmap_only

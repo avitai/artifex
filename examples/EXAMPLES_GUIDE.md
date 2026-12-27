@@ -5,9 +5,7 @@ contributor guide for running, verifying, and updating the checked-in examples
 from a source checkout.
 
 For the reader-facing tutorial catalog, use
-[`docs/tutorials/index.md`](../docs/tutorials/index.md). For relevant but unshipped
-or deferred tutorial themes, use
-[`docs/roadmap/planned-examples.md`](../docs/roadmap/planned-examples.md).
+[`docs/tutorials/index.md`](../docs/tutorials/index.md).
 
 ## Repository Setup
 

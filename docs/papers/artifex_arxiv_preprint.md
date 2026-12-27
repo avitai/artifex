@@ -157,8 +157,8 @@ current runtime imports:
   reporting layers across every model family and modality
 - deployment claims that would require a validated, stable serving contract
 
-The companion [planned modules roadmap](../roadmap/planned-modules.md) is the
-truthful status page for those future surfaces.
+For the inventory of shipped and experimental runtime surfaces, see
+[Module Status](../development/module-status.md).
 
 ## Research Positioning
 

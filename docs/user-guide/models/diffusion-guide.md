@@ -233,7 +233,6 @@ These models have samplers of their own, which do not yet offer the settings des
 
 - [Training Guide](../training/training-guide.md): schedules, checkpoints and callbacks
 - [MNIST Tutorial](../../tutorials/basic/diffusion-mnist.md) and [API Reference](../../api/models/diffusion.md)
-- [Planned Example Topics](../../roadmap/planned-examples.md#advanced-diffusion-and-flow)
 - Ho et al. (2020), [Denoising Diffusion Probabilistic Models](https://arxiv.org/abs/2006.11239)
 - Song et al. (2021), [Denoising Diffusion Implicit Models](https://arxiv.org/abs/2010.02502)
 - Nichol and Dhariwal (2021), [Improved Denoising Diffusion Probabilistic Models](https://arxiv.org/abs/2102.09672): the cosine schedule

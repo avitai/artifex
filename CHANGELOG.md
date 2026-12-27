@@ -376,6 +376,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- `docs/roadmap/`: removed `docs/roadmap/planned-examples.md` and trimmed and renamed
+  `docs/roadmap/planned-modules.md` to `docs/development/module-status.md` (`Module Status`),
+  keeping only the shipped, experimental, and moved runtime module tables and updating `mkdocs.yml`,
+  `README.md`, `docs/papers/artifex_arxiv_preprint.md`, and incoming links (#210).
 - `docs/` and `mkdocs.yml`: removed 74 unshipped placeholder documentation pages across
   `docs/inference/` (34 pages), `docs/utils/` (25 pages), `docs/training/` (10 pages),
   `docs/models/` (`conditioning.md`, `stylegan.md`, `unet.md`), `docs/core/migrate_configs.md`,

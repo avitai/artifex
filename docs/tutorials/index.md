@@ -8,8 +8,6 @@
 ## Quick Start
 
 Every example here instantiates shipped Artifex owners end to end.
-Still-relevant topics without runnable pairs live in [Planned Example
-Topics](../roadmap/planned-examples.md).
 
 <div class="example-cards">
 
