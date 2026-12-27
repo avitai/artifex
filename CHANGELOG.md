@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `artifex.generative_models.core.layers.flash_attention`: added an optional
+  `chunk_size: int | None = None` batch-subbatching parameter to `flash_dot_product_attention`,
+  `chunked_dot_product_attention`, and `FlashMultiHeadAttention`, validated with
+  `substrax.control_flow.check_batch_size` and mapped directly with
+  `substrax.control_flow.map_in_chunks` over per-batch inputs while keeping batch-1 `bias` and
+  `mask` inputs whole, avoiding `O(B * H * T * S)` temporary allocations on cuDNN leaves when a
+  batch-1 bias meets a per-batch mask (#186).
 - `artifex.generative_models.models.autoregressive.{transformer,wavenet}`,
   `artifex.generative_models.core.layers.{positional,transformers}`, and
   `artifex.generative_models.core.sampling.tokens`: implemented incremental cached autoregressive

@@ -2441,3 +2441,439 @@ def test_eager_debug_nans_behavior_matches_documented_attention_paths(
                 else:
                     with pytest.raises(FloatingPointError):
                         _run(poisoned_bias)
+
+
+class TestAttentionBatchChunkSize:
+    """Tests for caller-controlled batch subbatching via ``chunk_size`` (#186)."""
+
+    @pytest.mark.parametrize("bad_value", [0, -1, -8])
+    def test_non_positive_chunk_size_raises_value_error(self, bad_value: int) -> None:
+        """Non-positive ``chunk_size`` is rejected via ``substrax.control_flow.check_batch_size``."""
+        q = jnp.ones((4, 8, 2, 16), dtype=jnp.float32)
+        with pytest.raises(ValueError):
+            flash_dot_product_attention(q, q, q, deterministic=True, chunk_size=bad_value)
+        with pytest.raises(ValueError):
+            FlashMultiHeadAttention(
+                num_heads=2, in_features=32, rngs=nnx.Rngs(0), chunk_size=bad_value
+            )
+
+    @pytest.mark.parametrize("bad_value", [True, False, 1.5, "4"])
+    def test_non_integer_chunk_size_raises_type_error(self, bad_value: object) -> None:
+        """Boolean and non-integer ``chunk_size`` raise ``TypeError``."""
+        q = jnp.ones((4, 8, 2, 16), dtype=jnp.float32)
+        with pytest.raises(TypeError, match="batch_size"):
+            flash_dot_product_attention(
+                q,
+                q,
+                q,
+                deterministic=True,
+                chunk_size=bad_value,  # type: ignore[arg-type]
+            )
+        with pytest.raises(TypeError, match="batch_size"):
+            FlashMultiHeadAttention(
+                num_heads=2,
+                in_features=32,
+                rngs=nnx.Rngs(0),
+                chunk_size=bad_value,  # type: ignore[arg-type]
+            )
+
+    def test_stateful_call_with_chunk_size_raises_value_error(self) -> None:
+        """``chunk_size`` requires stateless attention (no live dropout or sown weights)."""
+        q = jnp.ones((4, 8, 2, 16), dtype=jnp.float32)
+        with pytest.raises(ValueError, match="stateless"):
+            flash_dot_product_attention(
+                q,
+                q,
+                q,
+                dropout_rate=0.1,
+                deterministic=False,
+                dropout_rng=jax.random.key(0),
+                chunk_size=2,
+            )
+
+    @pytest.mark.parametrize("outer_b", [(10,), (1, 10), (2, 10)])
+    def test_cudnn_dispatch_chunks_batch_while_keeping_batch1_bias_whole(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        outer_b: tuple[int, ...],
+    ) -> None:
+        """cuDNN subbatching feeds chunk-sized slices and never expands batch-1 bias to full B."""
+        orig_dpa = jax.nn.dot_product_attention
+        seen_q_batches: list[int] = []
+        seen_bias_batches: list[int] = []
+
+        def _fake_cudnn(qq, kk, vv, *, bias=None, mask=None, implementation=None, **kw):
+            assert implementation == "cudnn"
+            seen_q_batches.append(int(qq.shape[0]))
+            if bias is not None:
+                seen_bias_batches.append(int(bias.shape[0]))
+            out_f32 = orig_dpa(
+                qq.astype(jnp.float32),
+                kk.astype(jnp.float32),
+                vv.astype(jnp.float32),
+                bias=None if bias is None else bias.astype(jnp.float32),
+                mask=mask,
+                implementation="xla",
+                **kw,
+            )
+            return out_f32.astype(qq.dtype)
+
+        monkeypatch.setattr(jax.nn, "dot_product_attention", _fake_cudnn)
+        k1, k2, k3, k4 = jax.random.split(jax.random.key(186), 4)
+        q = jax.random.normal(k1, (*outer_b, 7, 4, 8), dtype=jnp.float32)
+        k = jax.random.normal(k2, (*outer_b, 7, 4, 8), dtype=jnp.float32)
+        v = jax.random.normal(k3, (*outer_b, 7, 4, 8), dtype=jnp.float32)
+        bias_lead = (*outer_b[:-1], 1)
+        bias = jax.random.normal(k4, (*bias_lead, 4, 7, 7), dtype=jnp.float32)
+        mask = jnp.ones((*outer_b, 1, 1, 7), dtype=bool).at[..., -2:].set(False)
+
+        ref = _dispatch_cudnn_attention(
+            (q, k, v), bias, mask, kwargs={"scale": None, "is_causal": False}
+        )
+        seen_q_batches.clear()
+        seen_bias_batches.clear()
+
+        chunked = _dispatch_cudnn_attention(
+            (q, k, v),
+            bias,
+            mask,
+            kwargs={"scale": None, "is_causal": False},
+            chunk_size=4,
+        )
+        assert chunked.shape == q.shape
+        assert seen_q_batches and all(b == 1 for b in seen_q_batches)
+        assert seen_bias_batches and all(b == 1 for b in seen_bias_batches)
+        with jax.enable_x64(True):
+            ref64 = flash_dot_product_attention(
+                q.astype(jnp.float64),
+                k.astype(jnp.float64),
+                v.astype(jnp.float64),
+                bias=bias.astype(jnp.float64),
+                mask=mask,
+                deterministic=True,
+            )
+            cond = mixed_condition_number(
+                lambda x: flash_dot_product_attention(
+                    x[0], x[1], x[2], bias=x[3], mask=mask, deterministic=True
+                ),
+                (
+                    q.astype(jnp.float64),
+                    k.astype(jnp.float64),
+                    v.astype(jnp.float64),
+                    bias.astype(jnp.float64),
+                ),
+            )
+        assert_forward_error(chunked, ref64, condition=cond, what="cudnn chunked output")
+        assert_forward_error(ref, ref64, condition=cond, what="cudnn unchunked output")
+
+    @pytest.mark.parametrize("chunk_size", [1, 3, 4, 16])
+    def test_chunk_size_matches_unchunked_and_float64_under_jit_vmap_grad_scan(
+        self, chunk_size: int
+    ) -> None:
+        """``chunk_size`` matches ``chunk_size=None`` and float64 under jit, vmap, grad, scan."""
+        k1, k2, k3, k4 = jax.random.split(jax.random.key(187), 4)
+        q = jax.random.normal(k1, (7, 8, 2, 16), dtype=jnp.float32)
+        k = jax.random.normal(k2, (7, 8, 2, 16), dtype=jnp.float32)
+        v = jax.random.normal(k3, (7, 8, 2, 16), dtype=jnp.float32)
+        bias = jax.random.normal(k4, (1, 2, 8, 8), dtype=jnp.float32)
+        mask = jnp.ones((7, 1, 1, 8), dtype=bool).at[:, :, :, -2:].set(False)
+
+        def _call(qq, kk, vv, bb, cs):
+            return flash_dot_product_attention(
+                qq, kk, vv, bias=bb, mask=mask, deterministic=True, chunk_size=cs
+            )
+
+        with jax.enable_x64(True):
+            ref64 = flash_dot_product_attention(
+                q.astype(jnp.float64),
+                k.astype(jnp.float64),
+                v.astype(jnp.float64),
+                bias=bias.astype(jnp.float64),
+                mask=mask,
+                deterministic=True,
+                chunk_size=None,
+            )
+            cond = mixed_condition_number(
+                lambda x: flash_dot_product_attention(
+                    x[0], x[1], x[2], bias=x[3], mask=mask, deterministic=True
+                ),
+                (
+                    q.astype(jnp.float64),
+                    k.astype(jnp.float64),
+                    v.astype(jnp.float64),
+                    bias.astype(jnp.float64),
+                ),
+            )
+
+        unchunked = jax.jit(lambda qq, kk, vv, bb: _call(qq, kk, vv, bb, None))(q, k, v, bias)
+        chunked_eager = _call(q, k, v, bias, chunk_size)
+        chunked_jit = jax.jit(lambda qq, kk, vv, bb: _call(qq, kk, vv, bb, chunk_size))(
+            q, k, v, bias
+        )
+        assert_forward_error(chunked_eager, ref64, condition=cond, what="chunked eager")
+        assert_forward_error(chunked_jit, ref64, condition=cond, what="chunked jit")
+        assert_forward_error(unchunked, ref64, condition=cond, what="unchunked jit")
+
+        # grad w.r.t. (q, k, v, batch-1 bias)
+        def _loss(qq, kk, vv, bb, cs):
+            return jnp.sum(_call(qq, kk, vv, bb, cs))
+
+        grads_un = jax.jit(jax.grad(_loss, argnums=(0, 1, 2, 3)), static_argnums=(4,))(
+            q, k, v, bias, None
+        )
+        grads_ch = jax.jit(jax.grad(_loss, argnums=(0, 1, 2, 3)), static_argnums=(4,))(
+            q, k, v, bias, chunk_size
+        )
+        with jax.enable_x64(True):
+            grads_64 = jax.grad(
+                lambda qq, kk, vv, bb: jnp.sum(
+                    flash_dot_product_attention(qq, kk, vv, bias=bb, mask=mask, deterministic=True)
+                ),
+                argnums=(0, 1, 2, 3),
+            )(
+                q.astype(jnp.float64),
+                k.astype(jnp.float64),
+                v.astype(jnp.float64),
+                bias.astype(jnp.float64),
+            )
+            grad_cond = mixed_condition_number(
+                lambda x: jax.grad(
+                    lambda qq, kk, vv, bb: jnp.sum(
+                        flash_dot_product_attention(
+                            qq, kk, vv, bias=bb, mask=mask, deterministic=True
+                        )
+                    ),
+                    argnums=(0, 1, 2, 3),
+                )(x[0], x[1], x[2], x[3]),
+                (
+                    q.astype(jnp.float64),
+                    k.astype(jnp.float64),
+                    v.astype(jnp.float64),
+                    bias.astype(jnp.float64),
+                ),
+            )
+        assert_forward_error(grads_ch, grads_64, condition=grad_cond, what="chunked grads")
+        assert_forward_error(grads_un, grads_64, condition=grad_cond, what="unchunked grads")
+
+        # outer vmap over (2, 7, 8, 2, 16)
+        q2 = jnp.stack([q, q * 0.5], axis=0)
+        k2 = jnp.stack([k, k * 0.5], axis=0)
+        v2 = jnp.stack([v, v * 0.5], axis=0)
+        vmap_ch = jax.vmap(lambda qq, kk, vv: _call(qq, kk, vv, bias, chunk_size))(q2, k2, v2)
+        with jax.enable_x64(True):
+            ref64_2 = jax.vmap(
+                lambda qq, kk, vv: flash_dot_product_attention(
+                    qq, kk, vv, bias=bias.astype(jnp.float64), mask=mask, deterministic=True
+                )
+            )(q2.astype(jnp.float64), k2.astype(jnp.float64), v2.astype(jnp.float64))
+        assert_forward_error(vmap_ch, ref64_2, condition=cond, what="chunked vmap")
+
+        # lax.scan over 2 steps
+        _, scan_ch = jax.lax.scan(
+            lambda c, x: (c, _call(x, k, v, bias, chunk_size)), jnp.zeros(()), q2
+        )
+        with jax.enable_x64(True):
+            _, ref64_scan = jax.lax.scan(
+                lambda c, x: (
+                    c,
+                    flash_dot_product_attention(
+                        x,
+                        k.astype(jnp.float64),
+                        v.astype(jnp.float64),
+                        bias=bias.astype(jnp.float64),
+                        mask=mask,
+                        deterministic=True,
+                    ),
+                ),
+                jnp.zeros((), dtype=jnp.float64),
+                q2.astype(jnp.float64),
+            )
+        assert_forward_error(scan_ch, ref64_scan, condition=cond, what="chunked scan")
+
+    def test_flash_mha_chunk_size_default_none_and_matches_unchunked(self) -> None:
+        """``FlashMultiHeadAttention`` defaults ``chunk_size=None`` and forwards a positive size."""
+        m_none = FlashMultiHeadAttention(
+            num_heads=2, in_features=32, decode=False, rngs=nnx.Rngs(7)
+        )
+        m_chunk = FlashMultiHeadAttention(
+            num_heads=2, in_features=32, decode=False, chunk_size=3, rngs=nnx.Rngs(7)
+        )
+        assert m_none.chunk_size is None
+        assert m_chunk.chunk_size == 3
+        x = jax.random.normal(jax.random.key(8), (7, 8, 32), dtype=jnp.float32)
+        mask = jnp.ones((7, 1, 1, 8), dtype=bool).at[:, :, :, -2:].set(False)
+        out_none = m_none(x, mask=mask, deterministic=True)
+        out_chunk = m_chunk(x, mask=mask, deterministic=True)
+        with jax.enable_x64(True):
+            m64 = FlashMultiHeadAttention(
+                num_heads=2,
+                in_features=32,
+                decode=False,
+                dtype=jnp.float64,
+                param_dtype=jnp.float64,
+                rngs=nnx.Rngs(7),
+            )
+            nnx.update(m64, jax.tree.map(lambda a: a.astype(jnp.float64), nnx.state(m_none)))
+            ref64 = m64(x.astype(jnp.float64), mask=mask, deterministic=True)
+            cond = mixed_condition_number(
+                lambda inp: m64(inp, mask=mask, deterministic=True), x.astype(jnp.float64)
+            )
+        assert_forward_error(out_chunk, ref64, condition=cond, what="FlashMHA chunked")
+        assert_forward_error(out_none, ref64, condition=cond, what="FlashMHA unchunked")
+
+    def test_chunk_size_with_sequence_lengths_matches_unchunked(self) -> None:
+        """``chunk_size`` slices per-batch ``query_seq_lengths`` / ``key_value_seq_lengths``."""
+        k1, k2, k3 = jax.random.split(jax.random.key(188), 3)
+        q = jax.random.normal(k1, (7, 8, 2, 16), dtype=jnp.float32)
+        k = jax.random.normal(k2, (7, 8, 2, 16), dtype=jnp.float32)
+        v = jax.random.normal(k3, (7, 8, 2, 16), dtype=jnp.float32)
+        lengths = jnp.asarray([4, 6, 8, 5, 7, 3, 8], dtype=jnp.int32)
+        ref = flash_dot_product_attention(
+            q,
+            k,
+            v,
+            query_seq_lengths=lengths,
+            key_value_seq_lengths=lengths,
+            deterministic=True,
+            chunk_size=None,
+        )
+        chunked = flash_dot_product_attention(
+            q,
+            k,
+            v,
+            query_seq_lengths=lengths,
+            key_value_seq_lengths=lengths,
+            deterministic=True,
+            chunk_size=3,
+        )
+        with jax.enable_x64(True):
+            ref64 = flash_dot_product_attention(
+                q.astype(jnp.float64),
+                k.astype(jnp.float64),
+                v.astype(jnp.float64),
+                query_seq_lengths=lengths,
+                key_value_seq_lengths=lengths,
+                deterministic=True,
+            )
+            cond = mixed_condition_number(
+                lambda x: flash_dot_product_attention(
+                    x[0],
+                    x[1],
+                    x[2],
+                    query_seq_lengths=lengths,
+                    key_value_seq_lengths=lengths,
+                    deterministic=True,
+                ),
+                (q.astype(jnp.float64), k.astype(jnp.float64), v.astype(jnp.float64)),
+            )
+        assert_forward_error(chunked, ref64, condition=cond, what="seq_lengths chunked")
+        assert_forward_error(ref, ref64, condition=cond, what="seq_lengths unchunked")
+
+    def test_chunked_dot_product_attention_honors_chunk_size(self) -> None:
+        """``chunked_dot_product_attention`` and tiled ``flash_dot_product_attention`` forward ``chunk_size``."""
+        k1, k2, k3, k4 = jax.random.split(jax.random.key(189), 4)
+        q = jax.random.normal(k1, (7, 16, 2, 16), dtype=jnp.float32)
+        k = jax.random.normal(k2, (7, 16, 2, 16), dtype=jnp.float32)
+        v = jax.random.normal(k3, (7, 16, 2, 16), dtype=jnp.float32)
+        bias = jax.random.normal(k4, (1, 2, 16, 16), dtype=jnp.float32)
+        mask = jnp.ones((7, 1, 1, 16), dtype=bool).at[:, :, :, -3:].set(False)
+        cfg = ChunkedAttentionConfig(query_chunk_size=8, key_chunk_size=8)
+        direct_unchunked = chunked_dot_product_attention(
+            (q, k, v), bias=bias, mask=mask, config=cfg
+        )
+        direct_chunked = chunked_dot_product_attention(
+            (q, k, v), bias=bias, mask=mask, config=cfg, chunk_size=3
+        )
+        via_flash = flash_dot_product_attention(
+            q,
+            k,
+            v,
+            bias=bias,
+            mask=mask,
+            deterministic=True,
+            query_chunk_size=8,
+            key_chunk_size=8,
+            chunk_size=3,
+        )
+        with jax.enable_x64(True):
+            ref64 = chunked_dot_product_attention(
+                (q.astype(jnp.float64), k.astype(jnp.float64), v.astype(jnp.float64)),
+                bias=bias.astype(jnp.float64),
+                mask=mask,
+                config=cfg,
+            )
+            cond = mixed_condition_number(
+                lambda x: chunked_dot_product_attention(
+                    (x[0], x[1], x[2]), bias=x[3], mask=mask, config=cfg
+                ),
+                (
+                    q.astype(jnp.float64),
+                    k.astype(jnp.float64),
+                    v.astype(jnp.float64),
+                    bias.astype(jnp.float64),
+                ),
+            )
+        assert_forward_error(direct_unchunked, ref64, condition=cond, what="tiled unchunked")
+        assert_forward_error(direct_chunked, ref64, condition=cond, what="tiled chunked")
+        assert_forward_error(via_flash, ref64, condition=cond, what="flash->tiled chunked")
+
+    @pytest.mark.accelerator(kind="gpu")
+    @pytest.mark.parametrize("outer_b", [(128,), (1, 128), (2, 128)])
+    def test_cudnn_compiled_temp_memory_stays_below_cubic_sum_with_chunk_size(
+        self, outer_b: tuple[int, ...]
+    ) -> None:
+        """With ``chunk_size=4``, cuDNN compiled temp stays strictly below ``B*H*T*S*2`` bytes."""
+        n, h, d = 128, 4, 32
+        k1, k2, k3, k4 = jax.random.split(jax.random.key(1860), 4)
+        q = jax.random.normal(k1, (*outer_b, n, h, d), dtype=jnp.bfloat16)
+        k = jax.random.normal(k2, (*outer_b, n, h, d), dtype=jnp.bfloat16)
+        v = jax.random.normal(k3, (*outer_b, n, h, d), dtype=jnp.bfloat16)
+        bias_lead = (*outer_b[:-1], 1)
+        bias = jax.random.normal(k4, (*bias_lead, h, n, n), dtype=jnp.bfloat16)
+        mask = jnp.ones((*outer_b, 1, 1, n), dtype=bool).at[..., -4:].set(False)
+        total_b = 1
+        for dim in outer_b:
+            total_b *= dim
+        cubic_bytes = total_b * h * n * n * 2
+
+        def _run(qq, kk, vv, bb, cs):
+            return flash_dot_product_attention(
+                qq,
+                kk,
+                vv,
+                bias=bb,
+                mask=mask,
+                deterministic=True,
+                score_matrix_budget_bytes=0,
+                chunk_size=cs,
+            )
+
+        fn_un = jax.jit(lambda qq, kk, vv, bb: _run(qq, kk, vv, bb, None))
+        fn_ch = jax.jit(lambda qq, kk, vv, bb: _run(qq, kk, vv, bb, 4))
+        temp_un = fn_un.lower(q, k, v, bias).compile().memory_analysis().temp_size_in_bytes
+        temp_ch = fn_ch.lower(q, k, v, bias).compile().memory_analysis().temp_size_in_bytes
+        # Positive control: unchunked cuDNN allocates the full B*H*T*S bias+mask sum.
+        assert temp_un >= cubic_bytes
+        assert temp_ch < cubic_bytes
+
+        vg_un = jax.jit(
+            jax.value_and_grad(
+                lambda qq, kk, vv, bb: jnp.sum(_run(qq, kk, vv, bb, None).astype(jnp.float32)),
+                argnums=(0, 1, 2, 3),
+            )
+        )
+        vg_ch = jax.jit(
+            jax.value_and_grad(
+                lambda qq, kk, vv, bb: jnp.sum(_run(qq, kk, vv, bb, 4).astype(jnp.float32)),
+                argnums=(0, 1, 2, 3),
+            )
+        )
+        temp_vg_un = vg_un.lower(q, k, v, bias).compile().memory_analysis().temp_size_in_bytes
+        temp_vg_ch = vg_ch.lower(q, k, v, bias).compile().memory_analysis().temp_size_in_bytes
+        assert temp_vg_ch < temp_vg_un
+        if len(outer_b) == 1 or outer_b[0] == 1:
+            assert temp_vg_ch < cubic_bytes
+
+        out_un = fn_un(q, k, v, bias)
+        out_ch = fn_ch(q, k, v, bias)
+        assert jnp.array_equal(out_ch, out_un)

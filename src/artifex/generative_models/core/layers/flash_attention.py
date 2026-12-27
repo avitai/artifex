@@ -41,6 +41,7 @@ from flax.nnx.nn.attention import (
     dot_product_attention_weights,
 )
 from flax.typing import Dtype, PrecisionLike, PromoteDtypeFn
+from substrax.control_flow import check_batch_size, map_in_chunks
 from substrax.math import (
     as_bool_mask,
     promote_dtype as _promote_dtype,
@@ -187,6 +188,22 @@ def _check_dropout_arguments(
         raise ValueError(f"dropout_rate must be in the range [0, 1), got {dropout_rate!r}.")
     if not deterministic and dropout_rate > 0.0 and dropout_rng is None:
         raise ValueError("dropout_rng is required when dropout_rate > 0 and deterministic=False.")
+
+
+def _check_chunk_size_arguments(
+    chunk_size: int | None,
+    *,
+    module: nnx.Module | None,
+    deterministic: bool,
+    dropout_rate: float,
+) -> int | None:
+    """Validate ``chunk_size`` via ``check_batch_size`` and require stateless attention."""
+    validated = check_batch_size(chunk_size)
+    if validated is not None and (module is not None or (not deterministic and dropout_rate > 0.0)):
+        raise ValueError(
+            "chunk_size requires stateless attention (no sown weights or live dropout)."
+        )
+    return validated
 
 
 def _pad_leading_to_batch(tensor: Array, batch_ndim: int) -> Array:
@@ -361,13 +378,28 @@ def _move_optional_axis(
     return jnp.moveaxis(tensor, axis, 0), None
 
 
+def _split_chunked_operand(
+    tensor: Array | None,
+    batch_shape: tuple[int, ...],
+    flat_batch: int,
+) -> tuple[Array | None, Array | None]:
+    """Split ``bias`` or ``mask`` into ``(per_batch_mapped, shared_batch_1)`` for chunking."""
+    if tensor is None:
+        return None, None
+    padded = _pad_leading_to_batch(tensor, len(batch_shape))
+    if all(dim == 1 for dim in padded.shape[:-3]):
+        return None, padded.reshape((1, *padded.shape[-3:]))
+    expanded = jnp.broadcast_to(padded, (*batch_shape, *padded.shape[-3:]))
+    return expanded.reshape((flat_batch, *padded.shape[-3:])), None
+
+
 def _dispatch_with_factored_batch(
     qkv: tuple[Array, Array, Array],
-    bias: Array | None,
-    mask: Array | None,
+    modifiers: tuple[Array | None, Array | None],
     fn: Callable[[tuple[Array, Array, Array], Array | None, Array | None], Array],
     *,
     use_lax_map: bool = False,
+    chunk_size: int | None = None,
 ) -> Array:
     """Squeeze unit batch axes and peel factored batch axes without tiling bias/mask.
 
@@ -375,16 +407,49 @@ def _dispatch_with_factored_batch(
     stateless attention backends (cuDNN, chunked XLA, Flax weights, and standard XLA),
     including unit outer batch shapes such as ``B=(1,)`` and ``B=(1, 2)``. Uses ``jax.vmap``
     on XLA and chunked paths to preserve batch parallelism, and ``jax.lax.map`` on cuDNN where
-    JAX's cuDNN batcher rejects a batched broadcast bias.
+    JAX's cuDNN batcher rejects a batched broadcast bias. When ``chunk_size`` is set, leaves
+    with ``flat_batch > chunk_size`` are subbatched via :func:`substrax.control_flow.map_in_chunks`
+    while keeping batch-1 ``bias`` and ``mask`` inputs whole.
     """
+    bias, mask = modifiers
     qkv_s, bias_s, mask_s, orig_batch = _squeeze_unit_batch_axes(qkv, bias, mask)
     if orig_batch is not None:
-        out = _dispatch_with_factored_batch(qkv_s, bias_s, mask_s, fn, use_lax_map=use_lax_map)
+        out = _dispatch_with_factored_batch(
+            qkv_s,
+            (bias_s, mask_s),
+            fn,
+            use_lax_map=use_lax_map,
+            chunk_size=chunk_size,
+        )
         return out.reshape((*orig_batch, *out.shape[-3:]))
 
     factored_axis = _peelable_factored_axis(qkv, bias, mask)
     if factored_axis is None:
-        return fn(qkv, bias, mask)
+        query, key, value = qkv
+        batch_shape = query.shape[:-3]
+        flat_batch = math.prod(batch_shape)
+        if chunk_size is None or flat_batch <= chunk_size:
+            return fn(qkv, bias, mask)
+        q_flat = query.reshape((flat_batch, *query.shape[-3:]))
+        k_flat = key.reshape((flat_batch, *key.shape[-3:]))
+        v_flat = value.reshape((flat_batch, *value.shape[-3:]))
+        b_map, b_shared = _split_chunked_operand(bias, batch_shape, flat_batch)
+        m_map, m_shared = _split_chunked_operand(mask, batch_shape, flat_batch)
+
+        def _chunk_item(
+            item: tuple[Array, Array, Array, Array | None, Array | None],
+        ) -> Array:
+            qi, ki, vi, bi, mi = item
+            return fn(
+                (qi[None], ki[None], vi[None]),
+                b_shared if bi is None else bi[None],
+                m_shared if mi is None else mi[None],
+            )[0]
+
+        mapped = map_in_chunks(
+            _chunk_item, (q_flat, k_flat, v_flat, b_map, m_map), batch_size=chunk_size
+        )
+        return mapped.reshape((*batch_shape, *mapped.shape[-3:]))
 
     query, key, value = qkv
     batch_shape = query.shape[:-3]
@@ -394,7 +459,7 @@ def _dispatch_with_factored_batch(
     if not use_lax_map:
         return jax.vmap(
             lambda qi, ki, vi, bi, mi: _dispatch_with_factored_batch(
-                (qi, ki, vi), bi, mi, fn, use_lax_map=False
+                (qi, ki, vi), (bi, mi), fn, use_lax_map=False, chunk_size=chunk_size
             ),
             in_axes=(factored_axis, factored_axis, factored_axis, b_axis, m_axis),
             out_axes=factored_axis,
@@ -409,10 +474,10 @@ def _dispatch_with_factored_batch(
         qi, ki, vi, bi, mi = item
         return _dispatch_with_factored_batch(
             (qi, ki, vi),
-            bi if bi is not None else b_const,
-            mi if mi is not None else m_const,
+            (bi if bi is not None else b_const, mi if mi is not None else m_const),
             fn,
             use_lax_map=True,
+            chunk_size=chunk_size,
         )
 
     mapped = jax.lax.map(
@@ -936,6 +1001,7 @@ def chunked_dot_product_attention(
     mask: Array | None = None,
     *,
     config: ChunkedAttentionConfig | None = None,
+    chunk_size: int | None = None,
 ) -> Array:
     """Memory-bounded online-softmax XLA attention (Milakov & Gimelshein 2018; Rabe & Staats 2021).
 
@@ -960,16 +1026,19 @@ def chunked_dot_product_attention(
             where ``True`` marks valid positions.
         config: Optional :class:`ChunkedAttentionConfig` controlling scale, causality,
             precision, and tile sizes.
+        chunk_size: Optional positive batch chunk size forwarded to
+            :func:`substrax.control_flow.map_in_chunks` while keeping batch-1 ``bias``
+            and ``mask`` inputs whole. ``None`` keeps the batch unchunked.
 
     Returns:
         Attention output of shape ``(*B, T, H_q, D_v)``.
     """
+    validated_chunk_size = check_batch_size(chunk_size)
     cfg = ChunkedAttentionConfig() if config is None else config
     q, k, v, compute_dtype, acc_dtype = _resolve_chunked_qkv_dtypes(qkv)
     return _dispatch_with_factored_batch(
         (q, k, v),
-        bias,
-        mask,
+        (bias, mask),
         lambda sub_qkv, sub_b, sub_m: _run_chunked_attention_leaf(
             sub_qkv,
             sub_b,
@@ -977,6 +1046,7 @@ def chunked_dot_product_attention(
             cfg=cfg,
             dtypes=(compute_dtype, acc_dtype),
         ),
+        chunk_size=validated_chunk_size,
     )
 
 
@@ -1034,22 +1104,59 @@ def _dispatch_cudnn_attention(
     mask: Array | None,
     *,
     kwargs: dict[str, Any],
+    chunk_size: int | None = None,
 ) -> Array:
     """Run guarded cuDNN FlashAttention and restore original leading batch and query shapes."""
-    has_seq_lens = (
-        kwargs.get("query_seq_lengths") is not None
-        or kwargs.get("key_value_seq_lengths") is not None
-    )
-    if has_seq_lens:
-        return _run_cudnn_attention_leaf(qkv, bias, mask, kwargs=kwargs)
+    q_lens = kwargs.get("query_seq_lengths")
+    kv_lens = kwargs.get("key_value_seq_lengths")
+    if q_lens is not None or kv_lens is not None:
+        query, key, value = qkv
+        batch_shape = query.shape[:-3]
+        flat_batch = math.prod(batch_shape)
+        if chunk_size is None or flat_batch <= chunk_size:
+            return _run_cudnn_attention_leaf(qkv, bias, mask, kwargs=kwargs)
+        q_flat = query.reshape((flat_batch, *query.shape[-3:]))
+        k_flat = key.reshape((flat_batch, *key.shape[-3:]))
+        v_flat = value.reshape((flat_batch, *value.shape[-3:]))
+        b_map, b_shared = _split_chunked_operand(bias, batch_shape, flat_batch)
+        m_map, m_shared = _split_chunked_operand(mask, batch_shape, flat_batch)
+        base_kwargs = {
+            k: v
+            for k, v in kwargs.items()
+            if k not in ("query_seq_lengths", "key_value_seq_lengths")
+        }
+
+        def _seq_item(
+            item: tuple[
+                Array, Array, Array, Array | None, Array | None, Array | None, Array | None
+            ],
+        ) -> Array:
+            qi, ki, vi, bi, mi, qli, kvli = item
+            return _run_cudnn_attention_leaf(
+                (qi[None], ki[None], vi[None]),
+                b_shared if bi is None else bi[None],
+                m_shared if mi is None else mi[None],
+                kwargs={
+                    **base_kwargs,
+                    "query_seq_lengths": None if qli is None else qli[None],
+                    "key_value_seq_lengths": None if kvli is None else kvli[None],
+                },
+            )[0]
+
+        mapped = map_in_chunks(
+            _seq_item,
+            (q_flat, k_flat, v_flat, b_map, m_map, q_lens, kv_lens),
+            batch_size=chunk_size,
+        )
+        return mapped.reshape((*batch_shape, *mapped.shape[-3:]))
     return _dispatch_with_factored_batch(
         qkv,
-        bias,
-        mask,
+        (bias, mask),
         lambda sub_qkv, sub_b, sub_m: _run_cudnn_attention_leaf(
             sub_qkv, sub_b, sub_m, kwargs=kwargs
         ),
         use_lax_map=True,
+        chunk_size=chunk_size,
     )
 
 
@@ -1189,6 +1296,7 @@ def _dispatch_flax_weights_attention(
     mask: Array | None,
     *,
     kwargs: dict[str, Any],
+    chunk_size: int | None = None,
 ) -> Array:
     """Run explicit-weights attention without tiling factored leading bias axes."""
     stateless = kwargs["module"] is None and (
@@ -1210,7 +1318,7 @@ def _dispatch_flax_weights_attention(
 
         if not stateless:
             return _narrow_leaf(qkv, bias, mask)
-        return _dispatch_with_factored_batch(qkv, bias, mask, _narrow_leaf)
+        return _dispatch_with_factored_batch(qkv, (bias, mask), _narrow_leaf, chunk_size=chunk_size)
 
     def _leaf(
         sub_qkv: tuple[Array, Array, Array],
@@ -1238,7 +1346,7 @@ def _dispatch_flax_weights_attention(
 
     if not stateless:
         return _leaf(qkv, bias, mask)
-    return _dispatch_with_factored_batch(qkv, bias, mask, _leaf)
+    return _dispatch_with_factored_batch(qkv, (bias, mask), _leaf, chunk_size=chunk_size)
 
 
 def _dispatch_xla_nnx_attention(
@@ -1247,6 +1355,7 @@ def _dispatch_xla_nnx_attention(
     mask: Array | None,
     *,
     kwargs: dict[str, Any],
+    chunk_size: int | None = None,
 ) -> Array:
     """Run XLA ``nnx.dot_product_attention`` without tiling factored leading bias axes.
 
@@ -1279,7 +1388,7 @@ def _dispatch_xla_nnx_attention(
 
     if not stateless:
         return _leaf(qkv, bias, mask)
-    return _dispatch_with_factored_batch(qkv, bias, mask, _leaf)
+    return _dispatch_with_factored_batch(qkv, (bias, mask), _leaf, chunk_size=chunk_size)
 
 
 def flash_dot_product_attention(
@@ -1304,6 +1413,7 @@ def flash_dot_product_attention(
     query_chunk_size: int | None = None,
     key_chunk_size: int | None = None,
     score_matrix_budget_bytes: int | None = None,
+    chunk_size: int | None = None,
 ) -> Array:
     """Compute dot-product attention, fusing the kernel when that is possible.
 
@@ -1357,6 +1467,13 @@ def flash_dot_product_attention(
             ``0`` to opt into cuDNN for any positive eligible half-precision GPU
             shape, or a positive byte threshold to switch above that forward
             score-matrix size.
+        chunk_size: Optional batch subbatch size validated via
+            :func:`substrax.control_flow.check_batch_size` and mapped via
+            :func:`substrax.control_flow.map_in_chunks` on stateless attention leaves
+            while keeping batch-1 ``bias`` and ``mask`` inputs whole. ``None`` (the
+            default) runs the unchunked path. Typical reference values are ``None``
+            for training and ``4`` (OpenFold) or ``128``/``512`` (Boltz) at inference
+            for pair-biased triangle attention.
 
     Returns:
         Attention output with the same shape as ``query``. A ``dropout_rate`` outside
@@ -1364,6 +1481,9 @@ def flash_dot_product_attention(
         backend is chosen.
     """
     _check_dropout_arguments(dropout_rate, deterministic=deterministic, dropout_rng=dropout_rng)
+    validated_chunk_size = _check_chunk_size_arguments(
+        chunk_size, module=module, deterministic=deterministic, dropout_rate=dropout_rate
+    )
     query, key, value = promote_dtype((query, key, value), dtype=dtype)
     compute_dtype = query.dtype
     query_length, key_length = query.shape[SEQUENCE_AXIS], key.shape[SEQUENCE_AXIS]
@@ -1402,6 +1522,7 @@ def flash_dot_product_attention(
                 "query_seq_lengths": query_seq_lengths,
                 "key_value_seq_lengths": key_value_seq_lengths,
             },
+            chunk_size=validated_chunk_size,
         )
 
     padding = _padding_mask(query_seq_lengths, key_value_seq_lengths, query_length, key_length)
@@ -1427,6 +1548,7 @@ def flash_dot_product_attention(
                 query_chunk_size=q_cs,
                 key_chunk_size=k_cs,
             ),
+            chunk_size=validated_chunk_size,
         )
 
     if scale is not None:
@@ -1451,6 +1573,7 @@ def flash_dot_product_attention(
                 "promote_dtype": promote_dtype,
                 "is_causal": is_causal,
             },
+            chunk_size=validated_chunk_size,
         )
 
     return _dispatch_xla_nnx_attention(
@@ -1466,6 +1589,7 @@ def flash_dot_product_attention(
             "module": module,
             "is_causal": is_causal,
         },
+        chunk_size=validated_chunk_size,
     )
 
 
@@ -1491,6 +1615,7 @@ class FlashMultiHeadAttention(nnx.MultiHeadAttention):
         attention_fn: Callable[..., Array] | None = None,
         keep_rngs: bool = False,
         score_matrix_budget_bytes: int | None = None,
+        chunk_size: int | None = None,
         **kwargs: Any,
     ) -> None:
         """Initialise the module.
@@ -1513,6 +1638,12 @@ class FlashMultiHeadAttention(nnx.MultiHeadAttention):
                 ``jax.vmap``). ``None`` (default) keeps XLA like JAX and Flax; pass
                 ``0`` to select cuDNN for any positive eligible half-precision GPU
                 shape.
+            chunk_size: Optional batch subbatch size validated via
+                :func:`substrax.control_flow.check_batch_size` and forwarded to
+                :func:`flash_dot_product_attention`. ``None`` (default) leaves
+                attention unchunked; pass a positive integer (e.g. ``4`` in OpenFold
+                inference or ``128``/``512`` in Boltz inference) to bound per-batch
+                bias+mask temporary memory on stateless calls.
             **kwargs: Forwarded to :class:`flax.nnx.MultiHeadAttention`.
         """
         budget = (
@@ -1520,8 +1651,11 @@ class FlashMultiHeadAttention(nnx.MultiHeadAttention):
             if score_matrix_budget_bytes is None
             else validate_non_negative_int(score_matrix_budget_bytes, "score_matrix_budget_bytes")
         )
+        validated_chunk_size = check_batch_size(chunk_size)
         default_attention_fn: Callable[..., Array] = functools.partial(
-            flash_dot_product_attention, score_matrix_budget_bytes=budget
+            flash_dot_product_attention,
+            score_matrix_budget_bytes=budget,
+            chunk_size=validated_chunk_size,
         )
         kwargs.setdefault("qkv_promote_dtype", _promote_dtype)
         kwargs.setdefault("out_promote_dtype", _promote_dtype)
@@ -1538,6 +1672,7 @@ class FlashMultiHeadAttention(nnx.MultiHeadAttention):
         )
         self.causal = causal
         self.score_matrix_budget_bytes = budget
+        self.chunk_size = validated_chunk_size
         if self.normalize_qk:
             if isinstance(self.query_ln, nnx.LayerNorm):
                 self.query_ln = StrictLayerNorm(self.query_ln)  # type: ignore[assignment]
