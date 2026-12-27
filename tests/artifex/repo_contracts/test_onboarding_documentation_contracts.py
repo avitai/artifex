@@ -250,7 +250,7 @@ def _extract_quickstart_assignments(source: str) -> dict[str, object]:
             if func_name in {"VAEConfig", "VAETrainingConfig", "create_loss_fn"}:
                 for kw in node.keywords:
                     if kw.arg in {"encoder_type", "kl_annealing", "kl_warmup_steps", "loss_type"}:
-                        values[f"{func_name}.{kw.arg}"] = ast.literal_eval(kw.value)
+                        values[f"{func_name}.{kw.arg}"] = ast.unparse(kw.value)
     return values
 
 
@@ -464,13 +464,33 @@ def test_readme_uses_absolute_github_links_for_pypi_and_targets_exist() -> None:
     assert findings == [], f"Invalid README links for PyPI rendering: {findings}"
 
 
+def find_missing_feature_exports(readme_text: str, *, live_exports: set[str]) -> list[str]:
+    """Return backticked class names in the README Features section absent from live exports."""
+    features_match = re.search(
+        r"^## Features\n(?P<body>.*?)(?=^## |\Z)", readme_text, re.MULTILINE | re.DOTALL
+    )
+    if features_match is None:
+        return ["<missing Features section>"]
+    documented_symbols = sorted(
+        set(BACKTICK_IDENTIFIER_PATTERN.findall(features_match.group("body")))
+    )
+    if not documented_symbols:
+        return ["<no backticked symbols in Features>"]
+    return [sym for sym in documented_symbols if sym not in live_exports]
+
+
 def test_onboarding_docs_symbol_references_match_live_apis() -> None:
     """Backticked Artifex classes, Trainer methods, and Datarax sources must exist live."""
     live_exports = _live_artifex_exports()
-    live_exports.update({"MemorySource", "MemorySourceConfig", "ImportError"})
     live_exports.update(name for name in dir(substrax_rng) if name.endswith("_STREAM"))
 
-    # Verify the live MemorySource constructor accepts (config, data) without rngs.
+    # Resolve the documented Datarax in-memory source symbols directly against datarax.sources.
+    for symbol_name in ("MemorySource", "MemorySourceConfig", "from_tfds"):
+        assert _resolve_import_symbol("datarax.sources", symbol_name), (
+            f"datarax.sources is missing documented symbol {symbol_name}"
+        )
+    # Verify MemorySourceConfig() constructs with defaults and MemorySource accepts (config, data).
+    assert isinstance(datarax_sources.MemorySourceConfig(), datarax_sources.MemorySourceConfig)
     memory_source_params = list(inspect.signature(datarax_sources.MemorySource.__init__).parameters)
     assert memory_source_params[:3] == ["self", "config", "data"]
 
@@ -481,17 +501,10 @@ def test_onboarding_docs_symbol_references_match_live_apis() -> None:
     ):
         text = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
         assert find_invalid_trainer_methods(text) == []
+        assert "MemorySource(MemorySourceConfig()," in text
 
     readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-    features_match = re.search(
-        r"^## Features\n(?P<body>.*?)(?=^## |\Z)", readme_text, re.MULTILINE | re.DOTALL
-    )
-    assert features_match is not None
-    documented_symbols = sorted(
-        set(BACKTICK_IDENTIFIER_PATTERN.findall(features_match.group("body")))
-    )
-    assert documented_symbols, "Expected backticked live class names in README.md Features"
-    missing_symbols = [sym for sym in documented_symbols if sym not in live_exports]
+    missing_symbols = find_missing_feature_exports(readme_text, live_exports=live_exports)
     assert missing_symbols == [], f"README.md Features names missing exports: {missing_symbols}"
 
 
@@ -530,6 +543,10 @@ def test_onboarding_contract_detectors_catch_stale_versions_links_and_removed_sy
     assert find_invalid_trainer_methods("Call Trainer.train_step and Trainer.validate_step.") == [
         "Trainer.validate_step"
     ]
+    assert find_missing_feature_exports(
+        "## Features\n- `VAE`, `PatchGAN`, `UNet`, `DiT`\n",
+        live_exports=_live_artifex_exports(),
+    ) == ["DiT", "PatchGAN", "UNet"]
     assert find_unresolved_python_imports(
         "from artifex.generative_models.models.gan import DCGAN, StyleGAN3\n"
         "from datarax.sources import MemorySource, RemovedSource\n",

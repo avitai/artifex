@@ -77,16 +77,28 @@ uv run pytest
 
 The quickstart reads an ArrayRecord-prepared MNIST split through
 `datarax.sources.from_tfds(..., in_memory=True)` without importing TensorFlow.
-Reading a prepared split uses Datarax's `data` extra; preparing MNIST as
-ArrayRecord for the first time uses `tfds`:
+Install `avitai-artifex` and `datarax[data]` in one command so the resolver
+keeps Artifex's compatible JAX pin:
 
 ```bash
-# Read a prepared ArrayRecord split without TensorFlow
-pip install 'datarax[data]'
-
-# Or install the TFDS preparation extra if MNIST is not yet prepared locally
-pip install 'datarax[tfds]'
+# Install Artifex together with Datarax's ArrayRecord reader (no TensorFlow)
+pip install avitai-artifex 'datarax[data]'
 ```
+
+`tfds.builder("mnist").download_and_prepare()` writes TFRecord by default, for
+which `from_tfds` returns a `TFDSStreamingSource` (with no `.data` attribute)
+regardless of `in_memory`. Prepare MNIST once as ArrayRecord in a separate
+process with `pip install 'datarax[tfds]'`:
+
+```python
+import tensorflow_datasets as tfds
+
+tfds.builder("mnist", file_format="array_record").download_and_prepare()
+```
+
+If MNIST is already prepared locally as TFRecord, re-prepare it as ArrayRecord
+in a data directory that does not already contain the TFRecord copy of that
+version (as Datarax's refusal message explains).
 
 If you have custom in-memory NumPy or JAX arrays and want no extra dataset
 dependencies, wrap them directly with
@@ -116,7 +128,8 @@ from artifex.generative_models.training.trainers import VAETrainer, VAETrainingC
 print("Loading MNIST...")
 mnist_source = from_tfds("mnist", "train", in_memory=True)
 images = jnp.asarray(mnist_source.data["image"], dtype=jnp.float32) / 255.0
-print(f"Loaded {len(mnist_source)} images, shape: {images.shape}")
+num_samples = len(mnist_source)
+print(f"Loaded {num_samples} images, shape: {images.shape}")
 
 # 2. Configure an MLP VAE (512 -> 256 hidden dims, 32-dim latent)
 LATENT_DIM = 32
@@ -147,25 +160,26 @@ model_config = VAEConfig(
     kl_weight=1.0,
 )
 
-# 3. Create model, optimizer, and trainer (one-epoch linear KL annealing)
+# 3. Create model, optimizer, and trainer (linear KL ramp over the first epoch)
+NUM_EPOCHS = 60
+BATCH_SIZE = 128
+
 model = VAE(model_config, rngs=nnx.Rngs(0))
 optimizer = nnx.Optimizer(model, optax.adam(1e-3), wrt=nnx.Param)
 trainer = VAETrainer(
     VAETrainingConfig(
         kl_annealing="linear",
-        kl_warmup_steps=469,
+        kl_warmup_steps=num_samples // BATCH_SIZE,
         beta=1.0,
     )
 )
 
 # 4. Stage data and run a JIT-compiled training loop.
 # `train_epoch_staged` JITs the *entire epoch* with @nnx.jit and a fori_loop
-# over batches; the `loss_fn` factory is cached on identity, so reusing the
-# same `loss_fn` across epochs avoids recompilation.
+# over `num_samples // BATCH_SIZE` full batches; the `loss_fn` factory is
+# cached on identity, so reusing the same `loss_fn` across epochs avoids
+# recompilation.
 staged_data = jax.device_put(images)
-
-NUM_EPOCHS = 60
-BATCH_SIZE = 128
 
 # `train_epoch_staged` consumes a step-aware objective with signature
 # (model, batch, rng, step); `trainer.create_loss_fn(...)` supplies that contract.
@@ -220,17 +234,17 @@ Sample output (loss values vary slightly across devices and runs):
 ```console
 Loading MNIST...
 Loaded 60000 images, shape: (60000, 28, 28, 1)
-Epoch  1/60 | Loss:  141.60
-Epoch  2/60 | Loss:  120.04
-Epoch  3/60 | Loss:  113.56
+Epoch  1/60 | Loss:  141.57
+Epoch  2/60 | Loss:  119.95
+Epoch  3/60 | Loss:  113.54
 ...
-Epoch 60/60 | Loss:   97.34
+Epoch 60/60 | Loss:   97.32
 ```
 
 ### Training loss curve
 
 Loss falls quickly during the early epochs and converges smoothly once
-one-epoch linear KL annealing reaches full weight:
+linear KL annealing reaches full weight at the start of epoch 2:
 
 ![VAE training loss on MNIST](../assets/quickstart/vae_loss_curve.png)
 
@@ -281,7 +295,8 @@ The Jupyter notebook (`quickstart.ipynb`) is auto-generated from the
 
 1. Loaded MNIST in memory with `from_tfds(..., in_memory=True)`
 2. Configured an MLP VAE with `VAEConfig` (`512 -> 256`, 32-dim latent)
-3. Used `VAETrainer` with one-epoch linear KL annealing (`kl_warmup_steps=469`)
+3. Used `VAETrainer` with linear KL annealing ramping over the first epoch
+   (`kl_warmup_steps=num_samples // BATCH_SIZE`)
 4. Trained with `train_epoch_staged`, where the entire epoch (the inner
    `fori_loop` over batches) is `@nnx.jit`-compiled and the
    `loss_fn`-keyed factory is cached across epochs

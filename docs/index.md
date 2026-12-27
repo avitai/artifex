@@ -66,9 +66,11 @@ The primary onboarding path is the checked-in VAE quickstart. It uses
 `from_tfds(..., in_memory=True)`, `VAEConfig`, `VAETrainer`,
 `train_epoch_staged`, and `substrax.rng.SAMPLE_STREAM` to train an MLP VAE on
 MNIST while keeping the hot path in JAX. Reading an ArrayRecord-prepared MNIST
-split uses `pip install 'datarax[data]'` (use `pip install 'datarax[tfds]'` to
-prepare the split first); for custom in-memory NumPy or JAX arrays with no extra
-dataset dependencies, wrap them with
+split uses `pip install avitai-artifex 'datarax[data]'` (prepare once in a
+separate process with `pip install 'datarax[tfds]'` and
+`tfds.builder("mnist", file_format="array_record").download_and_prepare()`, in
+a data directory without a TFRecord copy of that version); for custom in-memory
+NumPy or JAX arrays with no extra dataset dependencies, wrap them with
 `datarax.sources.MemorySource(MemorySourceConfig(), data)`.
 
 ```python

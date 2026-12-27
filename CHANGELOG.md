@@ -283,13 +283,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `README.md`, `docs/index.md`, `docs/getting-started/quickstart.{md,py,ipynb}`, and
   `tests/artifex/repo_contracts/test_onboarding_documentation_contracts.py`: refreshed onboarding
   metadata, badges (`Python 3.12+`, `JAX 0.12.1+`), BibTeX version entries, and live feature
-  summaries (`ConsistencyModel`, `FlowMatchingModel`, `ViTEncoder`, `Perceiver`,
-  `PerceiverResampler`, `Trainer.train_step`/`Trainer.evaluate`, RL trainers, and `substrax.rng`
-  stream constants); converted all 28 repo-relative links in `README.md` to absolute GitHub URLs
-  for PyPI rendering; aligned `quickstart.md` with the 60-epoch MLP VAE recipe in `quickstart.py`
-  and `quickstart.ipynb` using `substrax.rng.SAMPLE_STREAM` and current Datarax `from_tfds` /
-  `MemorySource` usage; and strengthened `test_onboarding_documentation_contracts.py` with exact
-  comparisons against `pyproject.toml`, live exports, and absolute README link targets (#94).
+  summaries (`PatchGANDiscriminator`, `ConsistencyModel`, `FlowMatchingModel`, `ViTEncoder`,
+  `Perceiver`, `PerceiverResampler`, `Trainer.train_step`/`Trainer.evaluate`, RL trainers, tabular
+  privacy evaluation, and `substrax.rng` stream constants); converted all 28 repo-relative links in
+  `README.md` to absolute GitHub URLs for PyPI rendering; aligned `quickstart.md` with the 60-epoch
+  MLP VAE recipe in `quickstart.py` and `quickstart.ipynb` using `substrax.rng.SAMPLE_STREAM`,
+  `kl_warmup_steps=num_samples // BATCH_SIZE`, and Datarax ArrayRecord preparation / `MemorySource`
+  usage; and strengthened `test_onboarding_documentation_contracts.py` with exact comparisons
+  against `pyproject.toml`, live exports, `datarax.sources`, and absolute README link targets
+  (#94).
 - `artifex.generative_models.core.distributions.base`: deleted uncalled
   `Distribution._memory_efficient_vmap` (which duplicated `substrax.control_flow.map_in_chunks`
   and dropped keyword arguments on its chunked branch).

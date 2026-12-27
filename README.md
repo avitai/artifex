@@ -72,21 +72,21 @@ See [Design Philosophy](https://github.com/avitai/artifex/blob/main/docs/develop
 ### Generative Models
 
 - **VAE Family**: `VAE`, `BetaVAE`, `VQVAE`, `ConditionalVAE`
-- **GAN Family**: `DCGAN`, `WGAN`, `LSGAN`, `ConditionalGAN`, `CycleGAN`, PatchGAN
+- **GAN Family**: `DCGAN`, `WGAN`, `LSGAN`, `ConditionalGAN`, `CycleGAN`, `PatchGANDiscriminator`
 - **Diffusion Models**: `DDPMModel`, `DDIMModel`, `ScoreDiffusionModel`, `DiTModel`, `LDMModel`, `ConsistencyModel`
 - **Normalizing Flows & Flow Matching**: `RealNVP`, `Glow`, `MAF`, `IAF`, `NeuralSplineFlow`, `FlowMatchingModel`
 - **Energy-Based Models**: Langevin dynamics, MCMC sampling with BlackJAX
 - **Autoregressive Models**: `PixelCNN`, `WaveNet` (including cached `generate_fast`), `TransformerAutoregressiveModel` (including KV-cached `generate_with_cache`)
 - **Geometric Models**: Point clouds, meshes, protein structures
-- **Backbones**: UNet, DiT, `ViTEncoder`, `Perceiver`, `PerceiverResampler`
+- **Backbones**: `ViTEncoder`, `Perceiver`, `PerceiverResampler`
 
 ### Modality Support
 
 - **Image**: Multi-scale architectures, various loss functions, quality metrics
 - **Text**: Tokenization, language modeling, text generation
-- **Audio**: Spectral processing, waveform generation, WaveNet
+- **Audio**: Spectral processing, waveform generation, `WaveNet`
 - **Protein**: Structure generation with physical constraints
-- **Tabular**: Mixed data types, privacy-preserving generation
+- **Tabular**: Mixed data types, privacy evaluation (distance to closest record, memorization rate)
 - **Timeseries**: Sequential patterns, temporal dynamics
 - **Multi-Modal**: Cross-modal generation and alignment
 
@@ -164,7 +164,7 @@ For detailed package-user and source-checkout options, see the [Installation Gui
 
 ### Start with the checked-in VAE quickstart
 
-The primary onboarding path is the live VAE quickstart under `docs/getting-started/quickstart.py` and `docs/getting-started/quickstart.ipynb`. It trains an MLP VAE on MNIST with `from_tfds(..., in_memory=True)`, `VAETrainer`, `train_epoch_staged`, and `substrax.rng.SAMPLE_STREAM`. Reading an ArrayRecord-prepared MNIST split through Datarax uses `pip install 'datarax[data]'` (or `pip install 'datarax[tfds]'` to prepare the split first); for custom in-memory NumPy or JAX arrays with no extra dataset dependencies, wrap them with `datarax.sources.MemorySource(MemorySourceConfig(), data)`.
+The primary onboarding path is the live VAE quickstart under `docs/getting-started/quickstart.py` and `docs/getting-started/quickstart.ipynb`. It trains an MLP VAE on MNIST with `from_tfds(..., in_memory=True)`, `VAETrainer`, `train_epoch_staged`, and `substrax.rng.SAMPLE_STREAM`. Reading an ArrayRecord-prepared MNIST split through Datarax uses `pip install avitai-artifex 'datarax[data]'` (prepare once in a separate process with `pip install 'datarax[tfds]'` and `tfds.builder("mnist", file_format="array_record").download_and_prepare()`, in a data directory without a TFRecord copy of that version); for custom in-memory NumPy or JAX arrays with no extra dataset dependencies, wrap them with `datarax.sources.MemorySource(MemorySourceConfig(), data)`.
 
 ```python
 from datarax.sources import from_tfds
