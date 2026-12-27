@@ -2,9 +2,7 @@
 
 Artifex publishes `docs/examples/` pages only when a real source pair exists
 under `examples/generative_models/`: one runnable `.py` file and one paired
-`.ipynb` notebook. Not every published pair is a canonical runtime-backed
-tutorial, though. Still-relevant topics
-without runnable pairs live in [Planned Example Topics](../roadmap/planned-examples.md).
+`.ipynb` notebook.
 
 ## Published Example Buckets
 

@@ -1432,12 +1432,6 @@ Autoregressive models decompose joint distributions via the chain rule, enabling
 
     Complete API documentation for Transformers, PixelCNN, and WaveNet
 
-- :material-map-outline:{ .lg .middle } **[Planned Example Topics](../../roadmap/planned-examples.md#text-and-multimodal)**
-
-    ---
-
-    Track still-unshipped autoregressive, transformer, and seq2seq examples
-
 </div>
 
 ---

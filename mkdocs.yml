@@ -505,9 +505,8 @@ nav:
           - getting-started/quickstart.ipynb
       - Papers:
           - papers/artifex_arxiv_preprint.md
-      - Roadmap:
-          - roadmap/planned-modules.md
-          - roadmap/planned-examples.md
+      - Module Status:
+          - development/module-status.md
       - Training Reference:
           - training/index.md
           - training/checkpoint.md

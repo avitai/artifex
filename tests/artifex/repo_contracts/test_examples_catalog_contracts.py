@@ -88,25 +88,3 @@ def test_examples_nav_and_catalog_only_publish_retained_triplet_pages() -> None:
         published_path = f"tutorials/{page}"
         assert published_path not in examples_nav
         assert page not in index_contents
-
-    assert "roadmap/planned-examples.md" in mkdocs_contents
-
-
-def test_planned_examples_page_collects_unshipped_topics() -> None:
-    """Still-relevant unshipped example themes should live on one roadmap page."""
-    roadmap = (REPO_ROOT / "docs/roadmap/planned-examples.md").read_text(encoding="utf-8")
-
-    assert "**Status:** `Coming soon`" in roadmap
-
-    for topic in [
-        "Advanced diffusion",
-        "Advanced flow",
-        "Autoregressive and transformer text",
-        "CLIP-style multimodal systems",
-        "Visual question answering",
-        "Image captioning",
-        "Cross-modal retrieval",
-        "Training strategy walkthroughs",
-        "Deployment walkthroughs",
-    ]:
-        assert topic in roadmap
