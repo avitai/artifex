@@ -40,8 +40,8 @@ from artifex.generative_models.core.configuration import (
 - the canonical module path is
   `artifex.generative_models.core.configuration.gan_config`
 - legacy configuration-class aliases are not part of the supported runtime
-- helper facades from the removed unified-config story are not shipped in the
-  current config surface
+- use the concrete typed config classes exported from
+  `artifex.generative_models.core.configuration`
 
 ## Related Pages
 

@@ -8,12 +8,9 @@ from tests.utils.fresh_interpreter import run_repo_json
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
-def test_deployment_and_huggingface_guides_match_live_helper_owners() -> None:
-    """Deployment/model-hub guides should teach only retained integration owners."""
+def test_deployment_guide_matches_live_helper_owners() -> None:
+    """Deployment guides should teach only retained integration owners."""
     deployment_docs = (REPO_ROOT / "docs/user-guide/integrations/deployment.md").read_text(
-        encoding="utf-8"
-    )
-    huggingface_docs = (REPO_ROOT / "docs/user-guide/integrations/huggingface.md").read_text(
         encoding="utf-8"
     )
     payload = run_repo_json(
@@ -35,14 +32,6 @@ def test_deployment_and_huggingface_guides_match_live_helper_owners() -> None:
         "family-owned",
     ]:
         assert required in deployment_docs
-
-    for required in [
-        "Status: Coming soon",
-        "does not currently ship built-in HuggingFace Hub upload/download helpers",
-        "substrax.checkpoint",
-        "deployment.md",
-    ]:
-        assert required in huggingface_docs
 
     assert "VAE" in payload["vae_exports"]
     assert "WandbLogger" in payload["logging_exports"]

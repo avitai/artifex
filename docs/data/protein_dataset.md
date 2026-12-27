@@ -2,9 +2,8 @@
 
 This page is retained for historical links.
 
-There is no `artifex.data.protein_dataset` module in the live runtime. The
-canonical owner is `artifex.data.protein.dataset`, re-exported through
-`artifex.data.protein`.
+The canonical protein dataset owner is `artifex.data.protein.dataset`,
+re-exported through `artifex.data.protein`.
 
 ## Current Imports
 

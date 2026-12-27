@@ -108,9 +108,3 @@ see the [Distributed Training guide](../user-guide/advanced/distributed.md).
 - Factories and helpers: [factory](factory.md), [utils](utils.md)
 - Family trainers: [vae_trainer](vae_trainer.md), [gan_trainer](gan_trainer.md), [diffusion_trainer](diffusion_trainer.md), [flow_trainer](flow_trainer.md), [energy_trainer](energy_trainer.md), [autoregressive_trainer](autoregressive_trainer.md)
 - RL trainers: [reinforce](reinforce.md), [ppo](ppo.md), [grpo](grpo.md), [dpo](dpo.md)
-
-## Coming Soon
-
-Standalone optimizer and scheduler module pages remain roadmap-only until real modules exist. Use the current factory owners instead.
-
-- Planned-only or future pages: [adamw](adamw.md), [adafactor](adafactor.md), [lion](lion.md), [scheduler](scheduler.md), [optax_wrappers](optax_wrappers.md), [exponential](exponential.md), [linear](linear.md), [cosine](cosine.md), [tracking](tracking.md), [visualization](visualization.md)

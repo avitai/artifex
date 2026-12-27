@@ -1,8 +1,7 @@
 # Model Implementations
 
 This catalog tracks the live runtime surface shipped under
-`artifex.generative_models.models`. It does not treat deleted stubs or
-roadmap-only standalone pages as supported model API.
+`artifex.generative_models.models`.
 
 ## Family Packages
 
@@ -40,28 +39,17 @@ from artifex.generative_models.models.diffusion.stable_diffusion import StableDi
 
 `StableDiffusionModel` is not re-exported from `artifex.generative_models.models.diffusion`.
 
-## Backbone And Standalone-Page Boundaries
+## Backbones
 
-UNet is currently owned by the backbone package, not by a standalone
-`models.common.unet` model module.
+UNet and cross-attention UNet building blocks live under
+`artifex.generative_models.models.backbones`.
 
 ```python
 from artifex.generative_models.core.configuration import UNetBackboneConfig
 import artifex.generative_models.models.backbones.unet as diffusion_unet
 ```
 
-Use `UNetBackboneConfig` and the live backbone owner
-`artifex.generative_models.models.backbones.unet` for retained UNet building
-blocks.
-
-## Planned Standalone Pages
-
-The following pages remain relevant to the roadmap, but they are not part of
-the supported model-reference surface today:
-
-- standalone UNet page
-- shared conditioning module page
-- standalone StyleGAN page
-
-See [planned-modules.md](../roadmap/planned-modules.md) for the roadmap-only
-entries behind those pages.
+Use `UNetBackboneConfig` and [Diffusion Backbones](backbones.md)
+(`artifex.generative_models.models.backbones.unet` and
+`artifex.generative_models.models.backbones.unet_cross_attention`) for retained
+UNet building blocks.

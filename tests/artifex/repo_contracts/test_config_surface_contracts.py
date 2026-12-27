@@ -507,7 +507,6 @@ def test_core_config_tooling_docs_match_live_owner_modules() -> None:
     configuration_docs = (REPO_ROOT / "docs/core/configuration.md").read_text()
     gan_docs = (REPO_ROOT / "docs/core/gan.md").read_text()
     validation_docs = (REPO_ROOT / "docs/core/validation.md").read_text()
-    migrate_docs = (REPO_ROOT / "docs/core/migrate_configs.md").read_text()
     payload = run_repo_json(
         "from substrax.testing import report; "
         "import artifex.generative_models.core.configuration as config; "
@@ -553,14 +552,6 @@ def test_core_config_tooling_docs_match_live_owner_modules() -> None:
         "validate_activation",
     ]:
         assert required in validation_docs
-
-    for required in [
-        "Status: Coming soon",
-        "artifex.generative_models.core.configuration.migrate_configs",
-        "does not ship",
-        "manual migration",
-    ]:
-        assert required in migrate_docs
 
     for expected in [
         "GANConfig",

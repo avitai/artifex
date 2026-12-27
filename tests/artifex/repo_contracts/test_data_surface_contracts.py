@@ -50,8 +50,7 @@ def test_data_docs_and_examples_use_current_protein_dataset_contract() -> None:
             "Pipeline.step()",
         ],
         "docs/data/protein_dataset.md": [
-            "There is no `artifex.data.protein_dataset` module",
-            "artifex.data.protein.dataset",
+            "The canonical protein dataset owner is `artifex.data.protein.dataset`",
             "ProteinDatasetConfig",
             "get_records(indices)",
             "fixed-shape tensor dictionaries",

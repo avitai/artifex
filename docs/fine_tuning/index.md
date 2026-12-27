@@ -2,9 +2,8 @@
 
 **Status:** `Current runtime fine-tuning surface`
 
-There is no standalone `artifex.fine_tuning` package in the current runtime.
-Artifex currently ships fine-tuning support only through the reinforcement-
-learning trainers exported from `artifex.generative_models.training`.
+Artifex ships fine-tuning support through the reinforcement-learning trainers
+exported from `artifex.generative_models.training`.
 
 ## Available Today
 
@@ -18,19 +17,3 @@ The retained fine-tuning surface is the RL training layer under
 
 For shared rollout contracts and orchestration guidance, see the
 [RL Training Guide](../user-guide/training/rl-training.md).
-
-## Coming Soon
-
-These topics remain relevant to the roadmap but are not shipped yet as runtime
-modules or trainers:
-
-- LoRA
-- Prefix Tuning
-- Prompt Tuning
-- Distillation
-- Few-Shot Learning
-- Transfer Learning
-- RLHF
-
-See [Planned Modules](../roadmap/planned-modules.md) for the current roadmap
-status of the broader fine-tuning surface.

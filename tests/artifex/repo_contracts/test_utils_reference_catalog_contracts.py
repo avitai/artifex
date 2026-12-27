@@ -35,41 +35,11 @@ RETAINED_RUNTIME_PAGES: dict[str, dict[str, object]] = {
     },
 }
 
-COMING_SOON_PAGES = {
-    "attention_vis.md": "artifex.generative_models.utils.visualization.attention_vis",
-    "color.md": "artifex.generative_models.utils.image.color",
-    "dtype.md": "artifex.generative_models.utils.jax.dtype",
-    "env.md": "artifex.generative_models.utils.misc.env",
-    "file.md": "artifex.generative_models.utils.io.file",
-    "flax_utils.md": "artifex.generative_models.utils.jax.flax_utils",
-    "formats.md": "artifex.generative_models.utils.io.formats",
-    "image_grid.md": "artifex.generative_models.utils.visualization.image_grid",
-    "latent_space.md": "artifex.generative_models.utils.visualization.latent_space",
-    "math.md": "artifex.generative_models.utils.numerical.math",
-    "memory.md": "artifex.generative_models.utils.profiling.memory",
-    "performance.md": "artifex.generative_models.utils.profiling.performance",
-    "plotting.md": "artifex.generative_models.utils.visualization.plotting",
-    "postprocessing.md": "artifex.generative_models.utils.text.postprocessing",
-    "prng.md": "artifex.generative_models.utils.jax.prng",
-    "processing.md": "artifex.generative_models.utils.text.processing",
-    "registry.md": "artifex.generative_models.utils.misc.registry",
-    "serialization.md": "artifex.generative_models.utils.io.serialization",
-    "shapes.md": "artifex.generative_models.utils.jax.shapes",
-    "stability.md": "artifex.generative_models.utils.numerical.stability",
-    "stats.md": "artifex.generative_models.utils.numerical.stats",
-    "timer.md": "artifex.generative_models.utils.misc.timer",
-    "transforms.md": "artifex.generative_models.utils.image.transforms",
-    "types.md": "artifex.generative_models.utils.misc.types",
-    "xprof.md": "artifex.generative_models.utils.profiling.xprof",
-}
 
-
-def test_utils_reference_pages_are_runtime_backed_or_coming_soon() -> None:
-    """Each utils page should be either live or clearly marked as coming soon."""
+def test_utils_reference_pages_are_runtime_backed() -> None:
+    """Every utils reference page should correspond to a live runtime owner."""
     actual_pages = {path.name for path in DOCS_ROOT.glob("*.md") if path.name != "index.md"}
-    expected_pages = set(RETAINED_RUNTIME_PAGES) | set(COMING_SOON_PAGES)
-
-    assert actual_pages == expected_pages
+    assert actual_pages == set(RETAINED_RUNTIME_PAGES)
 
     for page_name, expected in RETAINED_RUNTIME_PAGES.items():
         contents = (DOCS_ROOT / page_name).read_text()
@@ -80,15 +50,6 @@ def test_utils_reference_pages_are_runtime_backed_or_coming_soon() -> None:
 
         for required_reference in expected["required"]:
             assert required_reference in contents
-
-    for page_name, planned_module in COMING_SOON_PAGES.items():
-        contents = (DOCS_ROOT / page_name).read_text()
-
-        assert "**Status:** `Coming soon`" in contents
-        assert planned_module in contents
-        assert "not shipped yet" in contents
-        assert "See [Utilities](index.md) for the current utility docs." in contents
-        assert "../roadmap/planned-modules.md#utilities" in contents
 
 
 def test_utils_reference_pages_match_live_imports() -> None:
@@ -115,23 +76,13 @@ def test_utils_reference_pages_match_live_imports() -> None:
         assert loaded[module] == module
 
 
-def test_utils_index_nav_and_roadmap_frame_planned_families_as_coming_soon() -> None:
-    """Relevant planned utility families should be framed as coming soon, not supported."""
+def test_utils_index_and_nav_publish_live_pages_only() -> None:
+    """The utilities catalog and nav should publish only live runtime utility pages."""
     index_contents = (DOCS_ROOT / "index.md").read_text()
     mkdocs_contents = (REPO_ROOT / "mkdocs.yml").read_text()
-    roadmap_contents = (REPO_ROOT / "docs/roadmap/planned-modules.md").read_text()
 
     assert "Current Utility Pages" in index_contents
-    assert "## Coming Soon" in index_contents
-    assert "coming-soon utility families" in index_contents
-    assert "coming soon" in roadmap_contents
 
     for page_name in RETAINED_RUNTIME_PAGES:
         assert page_name in index_contents
         assert f"utils/{page_name}" in mkdocs_contents
-
-    for page_name in COMING_SOON_PAGES:
-        assert f"utils/{page_name}" in mkdocs_contents
-
-    assert "- Current Utility Pages:" in mkdocs_contents
-    assert "- Coming Soon:" in mkdocs_contents

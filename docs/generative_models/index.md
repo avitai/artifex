@@ -92,8 +92,8 @@ trainer.train(train_data, num_epochs=2, batch_size=64)
 
 ### Generating Samples
 
-There is no top-level `artifex.inference` namespace or one shared
-inference pipeline in the current runtime. Generation remains family-owned.
+Generation remains family-owned rather than living behind a single top-level
+inference pipeline.
 
 ```python
 # `model` above is a VAE built from `VAEConfig`.
@@ -165,8 +165,7 @@ Training infrastructure and utilities.
 | [Diffusion Trainer](../training/diffusion_trainer.md) | Diffusion model trainer |
 | [Checkpoint](../training/checkpoint.md) | Training checkpointing |
 | [Distributed Training](../user-guide/advanced/distributed.md) | Multi-device training on substrax meshes |
-| [AdamW](../training/adamw.md) | Optimization algorithms |
-| [Scheduler](../training/scheduler.md) | Learning rate schedules |
+| [Training Factories](../training/factory.md) | Optimizer and learning-rate schedule factories |
 
 [:octicons-arrow-right-24: Training Reference](../training/index.md)
 

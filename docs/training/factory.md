@@ -100,5 +100,3 @@ print(f"Loss after 500 steps: {loss:.1e}")
 ```
 
 `Trainer` does this from the `optimizer` and `scheduler` fields of its `TrainingConfig`, see [Training Systems](index.md#shared-trainer). Its `optimizer` argument takes any Optax transformation in place of the configured one. The schedule is then part of that transformation, and the trainer does not use the `scheduler` field.
-
-Standalone pages like `adamw.md`, `cosine.md`, and `scheduler.md` describe planned modules that artifex does not have yet.

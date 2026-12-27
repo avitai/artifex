@@ -2,17 +2,15 @@
 
 **Status:** `Supported runtime inference surface`
 
-The shared inference package is intentionally narrow today.
+The shared inference package is intentionally narrow.
 
-`artifex.inference` does not exist.
 `artifex.generative_models.inference` exports no public helpers from `__all__`.
 The only retained shared inference owner is
 `artifex.generative_models.inference.optimization.production`.
 
 ## Current Inference Pages
 
-- [Inference Reference](index.md): truthful catalog for the current shared
-  surface.
+- [Inference Reference](index.md): catalog for the current shared surface.
 - [Production](production.md): experimental production inference helpers around
   `ProductionOptimizer`, `OptimizationTarget`, `ProductionPipeline`, and
   `ProductionMonitor`.
@@ -32,10 +30,3 @@ replace model-specific generation APIs.
 See [Inference Overview](../user-guide/inference/overview.md) and
 [Sampling Guide](../user-guide/inference/sampling.md) for the retained loading
 and generation workflow.
-
-## Coming Soon
-
-The remaining pages in this section stay published only as `Coming soon`
-placeholders for not-yet-shipped shared inference modules. They remain relevant
-future surface areas, but they are not shipped yet as part of the current
-runtime.

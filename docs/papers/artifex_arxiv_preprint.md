@@ -149,7 +149,7 @@ current modality registry surface.
 The following topics remain future-work or roadmap-only surfaces rather than
 current runtime imports:
 
-- video modality owners such as `artifex.generative_models.modalities.video`
+- dedicated video modality owners
 - Neural ODE and CNF flow owners
 - broader inference layers for adaptation, batching, serving, conversion, and
   per-family generator modules beyond the retained optimization pocket
