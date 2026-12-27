@@ -7,14 +7,11 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from calibrax.metrics.functional.divergence import kolmogorov_smirnov_distance
-from calibrax.metrics.functional.generative import (
-    distance_to_closest_record,
-    memorization_rate,
-)
-from calibrax.metrics.functional.statistical import correlation_preservation
+from calibrax.metrics.functional.generative import _EPSILON as _CALIBRAX_GENERATIVE_EPSILON
 from datarax.core.index_words import to_words
 from datarax.sources import MemorySource
 from flax import nnx
+from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
 from artifex.generative_models.modalities.tabular import (
     CategoricalEncoder,
@@ -532,66 +529,165 @@ class TestTabularEvaluationSuite:
         with pytest.raises(ValueError, match="reference_data"):
             suite.evaluate_batch(sample_tabular_data, reference_data=None)
 
-        with pytest.raises(ValueError, match="reference_data"):
-            suite.evaluate_batch(jnp.zeros((5, 2), dtype=jnp.float32))
-
-    def test_evaluate_batch(self, simple_config, sample_tabular_data, rngs):
-        """Batch evaluation reports only Calibrax metrics matching direct Calibrax calls."""
+    def test_evaluate_batch_rejects_non_dict_inputs(self, simple_config, sample_tabular_data):
+        """Non-dict array inputs cannot map to named tabular features and must raise TypeError."""
         suite = TabularEvaluationSuite(config=simple_config)
+        raw_gen = jnp.ones((4, 2), dtype=jnp.float32)
+        raw_real = jnp.zeros((4, 2), dtype=jnp.float32)
 
+        with pytest.raises(TypeError, match="dict"):
+            suite.evaluate_batch(raw_gen, raw_real)
+
+        with pytest.raises(TypeError, match="dict"):
+            suite.evaluate_batch(sample_tabular_data, raw_real)
+
+        with pytest.raises(TypeError, match="dict"):
+            suite.evaluate_batch(raw_gen, sample_tabular_data)
+
+    def test_evaluate_batch_omits_undefined_metrics_per_input_shape(self):
+        """Each metric key is emitted only when its required shared features exist."""
+        # 1. One numerical feature only: KS + DCR exist; correlation and memorization are undefined.
+        one_num_cfg = TabularModalityConfig(
+            num_features=1,
+            numerical_features=("a",),
+            categorical_features=(),
+            ordinal_features=(),
+            binary_features=(),
+        )
+        one_num_metrics = TabularEvaluationSuite(one_num_cfg).evaluate_batch(
+            {"a": jnp.array([2.0, 3.0, 4.0, 5.0])},
+            {"a": jnp.array([0.0, 1.0, 2.0, 3.0])},
+        )
+        assert set(one_num_metrics.keys()) == {"ks_distance_a", "dcr_score"}
+
+        # 2. Discrete feature only: memorization exists; KS, correlation, and DCR are undefined.
+        disc_only_cfg = TabularModalityConfig(
+            num_features=1,
+            numerical_features=(),
+            categorical_features=("c",),
+            ordinal_features=(),
+            binary_features=(),
+            categorical_vocab_sizes={"c": 4},
+        )
+        disc_only_metrics = TabularEvaluationSuite(disc_only_cfg).evaluate_batch(
+            {"c": jnp.array([0, 1, 0, 0])},
+            {"c": jnp.array([0, 1, 2, 3])},
+        )
+        assert set(disc_only_metrics.keys()) == {"memorization_score"}
+
+        # 3. Two numerical features, no discrete features: memorization is undefined.
+        num_only_cfg = TabularModalityConfig(
+            num_features=2,
+            numerical_features=("a", "b"),
+            categorical_features=(),
+            ordinal_features=(),
+            binary_features=(),
+        )
+        num_only_metrics = TabularEvaluationSuite(num_only_cfg).evaluate_batch(
+            {"a": jnp.array([2.0, 3.0, 4.0, 5.0]), "b": jnp.array([4.0, 6.0, 8.0, 10.0])},
+            {"a": jnp.array([0.0, 1.0, 2.0, 3.0]), "b": jnp.array([0.0, 2.0, 4.0, 6.0])},
+        )
+        assert set(num_only_metrics.keys()) == {
+            "ks_distance_a",
+            "ks_distance_b",
+            "correlation_preservation",
+            "dcr_score",
+        }
+
+        # 4. No configured features present in inputs: empty dict, zero invented metrics.
+        empty_metrics = TabularEvaluationSuite(num_only_cfg).evaluate_batch(
+            {"unconfigured": jnp.array([1.0, 2.0])},
+            {"unconfigured": jnp.array([1.0, 2.0])},
+        )
+        assert empty_metrics == {}
+
+    def test_evaluate_batch(self):
+        """Four-row fixture verified against hand-derived exact values, not implementation calls."""
+        config = TabularModalityConfig(
+            num_features=3,
+            numerical_features=("a", "b"),
+            categorical_features=("c",),
+            ordinal_features=(),
+            binary_features=(),
+            categorical_vocab_sizes={"c": 4},
+        )
+        suite = TabularEvaluationSuite(config=config)
+
+        real_data = {
+            "a": jnp.array([0.0, 1.0, 2.0, 3.0], dtype=jnp.float32),
+            "b": jnp.array([0.0, 2.0, 4.0, 6.0], dtype=jnp.float32),
+            "c": jnp.array([0, 1, 2, 3], dtype=jnp.int32),
+        }
         generated_data = {
-            "age": sample_tabular_data["age"] + jax.random.normal(rngs.evaluation(), (5,)) * 0.1,
-            "income": sample_tabular_data["income"]
-            + jax.random.normal(rngs.evaluation(), (5,)) * 1000,
-            "category": sample_tabular_data["category"],
-            "education": sample_tabular_data["education"],
-            "is_member": sample_tabular_data["is_member"],
+            "a": jnp.array([2.0, 3.0, 4.0, 5.0], dtype=jnp.float32),
+            "b": jnp.array([4.0, 6.0, 8.0, 10.0], dtype=jnp.float32),
+            "c": jnp.array([0, 1, 0, 0], dtype=jnp.int32),
         }
 
         metrics = suite.evaluate_batch(
             generated_data=generated_data,
-            reference_data=sample_tabular_data,
+            reference_data=real_data,
         )
 
-        expected_keys = {
-            "ks_distance_age",
-            "ks_distance_income",
+        assert set(metrics.keys()) == {
+            "ks_distance_a",
+            "ks_distance_b",
             "correlation_preservation",
             "dcr_score",
             "memorization_score",
         }
-        assert set(metrics.keys()) == expected_keys
 
-        real_num = jnp.stack([sample_tabular_data["age"], sample_tabular_data["income"]], axis=-1)
-        gen_num = jnp.stack([generated_data["age"], generated_data["income"]], axis=-1)
-        real_disc = jnp.stack(
-            [
-                sample_tabular_data["category"],
-                sample_tabular_data["education"],
-                sample_tabular_data["is_member"],
-            ],
-            axis=-1,
-        )
-        gen_disc = jnp.stack(
-            [
-                generated_data["category"],
-                generated_data["education"],
-                generated_data["is_member"],
-            ],
-            axis=-1,
+        # KS: at x=1 (a) and x=2 (b), real ECDF = 2/4 = 0.5 and gen ECDF = 0/4 = 0.0.
+        assert metrics["ks_distance_a"] == 0.5
+        assert metrics["ks_distance_b"] == 0.5
+
+        # Correlation: b = 2 * a identically in both sets -> Pearson r = 1.0 in both -> 1.0.
+        assert_forward_error(
+            np.asarray(metrics["correlation_preservation"], dtype=np.float32),
+            np.asarray(1.0, dtype=np.float64),
+            condition=1.0,
+            what="correlation_preservation on colinear fixture",
         )
 
-        assert metrics["ks_distance_age"] == float(
-            kolmogorov_smirnov_distance(sample_tabular_data["age"], generated_data["age"])
+        # DCR: union spans are (5 + eps, 10 + eps). Closest squared distances from gen rows
+        # (2,4),(3,6),(4,8),(5,10) to real rows (0,0),(1,2),(2,4),(3,6) are 0, 0,
+        # (1/(5+eps))^2 + (2/(10+eps))^2, and (2/(5+eps))^2 + (4/(10+eps))^2.
+        eps = float(_CALIBRAX_GENERATIVE_EPSILON)
+        expected_dcr = 0.25 * (
+            (1.0 / (5.0 + eps)) ** 2
+            + (2.0 / (10.0 + eps)) ** 2
+            + (2.0 / (5.0 + eps)) ** 2
+            + (4.0 / (10.0 + eps)) ** 2
         )
-        assert metrics["ks_distance_income"] == float(
-            kolmogorov_smirnov_distance(sample_tabular_data["income"], generated_data["income"])
+        # Condition of mean_i min_j ||(g_i - r_j)/span||^2 around exact solution is bounded by
+        # mixed_condition_number of the smooth winning-pair squared-distance map.
+        with jax.enable_x64(True):
+            g64 = jnp.array([[4.0, 8.0], [5.0, 10.0]], dtype=jnp.float64)
+            r64 = jnp.array([[3.0, 6.0], [3.0, 6.0]], dtype=jnp.float64)
+            span64 = jnp.array([5.0 + eps, 10.0 + eps], dtype=jnp.float64)
+            kappa_dcr = mixed_condition_number(
+                lambda g, r, s: jnp.sum(((g - r) / s) ** 2) / 4.0,
+                g64,
+                r64,
+                span64,
+            )
+        assert_forward_error(
+            np.asarray(metrics["dcr_score"], dtype=np.float32),
+            np.asarray(expected_dcr, dtype=np.float64),
+            condition=kappa_dcr,
+            what="dcr_score on four-row analytical fixture",
         )
-        assert metrics["correlation_preservation"] == float(
-            correlation_preservation(real_num, gen_num)
+
+        # Memorization: all 4 generated c values {0, 1, 0, 0} appear in real {0, 1, 2, 3} -> 1.0.
+        assert metrics["memorization_score"] == 1.0
+
+        # Partial memorization: 2 of 4 generated values {0, 1, 4, 5} match real -> 0.5.
+        partial_gen = {**generated_data, "c": jnp.array([0, 1, 4, 5], dtype=jnp.int32)}
+        partial_metrics = suite.evaluate_batch(
+            generated_data=partial_gen,
+            reference_data=real_data,
         )
-        assert metrics["dcr_score"] == float(distance_to_closest_record(real_num, gen_num))
-        assert metrics["memorization_score"] == float(memorization_rate(real_disc, gen_disc))
+        assert partial_metrics["memorization_score"] == 0.5
 
     def test_evaluate_batch_stays_on_public_numerical_and_privacy_metric_set(
         self,
@@ -730,11 +826,35 @@ class TestTabularModalityIntegration:
             config=config,
         )
 
-        # Encode->decode roundtrip matches direct Calibrax metrics on decoded data
-        for feat in config.numerical_features:
-            expected_ks = float(kolmogorov_smirnov_distance(data_batch[feat], decoded[feat]))
-            assert metrics[f"ks_distance_{feat}"] == expected_ks
-            assert metrics[f"ks_distance_{feat}"] <= 1.0 / len(data_batch[feat]) + 1e-6
-        assert metrics["correlation_preservation"] == pytest.approx(1.0, abs=1e-5)
-        assert metrics["dcr_score"] == pytest.approx(0.0, abs=1e-4)
+        # Exact mathematical bounds for the standardize -> unstandardize float32 roundtrip:
+        # 1. Each decoded row is at most its own squared normalized error from its real counterpart,
+        #    so dcr_score <= mean_i sum_f ((decoded_{i,f} - real_{i,f}) / span_f)^2.
+        num_feats = list(config.numerical_features)
+        real_num = jnp.stack([data_batch[f] for f in num_feats], axis=-1)
+        dec_num = jnp.stack([decoded[f] for f in num_feats], axis=-1)
+        combined = jnp.concatenate([real_num, dec_num], axis=0)
+        span = jnp.max(combined, axis=0) - jnp.min(combined, axis=0) + _CALIBRAX_GENERATIVE_EPSILON
+        self_pair_bound = float(jnp.mean(jnp.sum(((dec_num - real_num) / span) ** 2, axis=-1)))
+        assert metrics["dcr_score"] <= self_pair_bound + float(jnp.finfo(jnp.float32).eps)
+
+        # 2. Correlation preservation is invariant to affine scaling; float32 roundtrip error is
+        #    bounded by mixed_condition_number of the Pearson correlation matrix.
+        with jax.enable_x64(True):
+            real_num64 = jnp.asarray(real_num, dtype=jnp.float64)
+            kappa_corr = mixed_condition_number(
+                lambda x: jnp.corrcoef(x, rowvar=False),
+                real_num64,
+            )
+        assert_forward_error(
+            np.asarray(metrics["correlation_preservation"], dtype=np.float32),
+            np.asarray(1.0, dtype=np.float64),
+            condition=kappa_corr,
+            what="correlation_preservation after TabularProcessor roundtrip",
+        )
+
+        # 3. For a 20-row affine roundtrip, at most a single tie-break step (1 / n) shifts ECDF,
+        #    and discrete columns round-trip identically (memorization == 1.0).
+        n_rows = len(data_batch[num_feats[0]])
+        for feat in num_feats:
+            assert int(round(metrics[f"ks_distance_{feat}"] * n_rows)) <= 1
         assert metrics["memorization_score"] == 1.0
