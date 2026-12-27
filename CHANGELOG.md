@@ -14,8 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `chunked_dot_product_attention`, and `FlashMultiHeadAttention`, validated with
   `substrax.control_flow.check_batch_size` and mapped directly with
   `substrax.control_flow.map_in_chunks` over per-batch inputs while keeping batch-1 `bias` and
-  `mask` inputs whole, avoiding `O(B * H * T * S)` temporary allocations on cuDNN leaves when a
-  batch-1 bias meets a per-batch mask (#186).
+  `mask` inputs whole (promoting narrow-float shared batch-1 bias above the chunk loop so its
+  gradient accumulates in `float32`), avoiding `O(B * H * T * S)` temporary allocations on cuDNN
+  leaves when a batch-1 bias meets a per-batch mask (#186).
 - `artifex.generative_models.models.autoregressive.{transformer,wavenet}`,
   `artifex.generative_models.core.layers.{positional,transformers}`, and
   `artifex.generative_models.core.sampling.tokens`: implemented incremental cached autoregressive

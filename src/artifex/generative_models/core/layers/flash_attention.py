@@ -393,6 +393,16 @@ def _split_chunked_operand(
     return expanded.reshape((flat_batch, *padded.shape[-3:])), None
 
 
+def _promote_shared_bias(bias: Array | None) -> tuple[Array | None, Dtype | None]:
+    """Promote a narrow floating shared bias to float32 for float32 scan cotangent accumulation."""
+    if bias is None or not jnp.issubdtype(bias.dtype, jnp.floating):
+        return bias, None
+    accum_dtype = working_float_dtype(bias)
+    if accum_dtype == bias.dtype:
+        return bias, None
+    return bias.astype(accum_dtype), bias.dtype
+
+
 def _map_chunked_attention(
     qkv: tuple[Array, Array, Array],
     modifiers: tuple[Array | None, Array | None],
@@ -404,7 +414,18 @@ def _map_chunked_attention(
     chunk_size: int | None,
     per_batch_extras: tuple[Array | None, ...] = (),
 ) -> Array:
-    """Subbatch attention operands with ``map_in_chunks``, keeping batch-1 inputs whole."""
+    """Subbatch attention operands with ``map_in_chunks``, keeping batch-1 inputs whole.
+
+    When a shared batch-1 floating ``bias`` is narrower than ``float32`` (such as
+    ``bfloat16`` or ``float16``), it is promoted to ``float32`` via
+    :func:`substrax.math.working_float_dtype` before :func:`map_in_chunks` and cast back
+    to its compute dtype inside each chunk. Because ``jax.lax.scan``'s transpose carries
+    closed-over constant cotangents in the constant's own dtype (``jax-ml/jax#27144``),
+    promoting above the loop accumulates the shared bias gradient across chunks in
+    ``float32`` (matching ``optax.MultiSteps``' ``float32`` accumulator) and casts once
+    back to the bias dtype on exit. The boolean ``mask`` has no cotangent and is left
+    unchanged.
+    """
     query, key, value = qkv
     bias, mask = modifiers
     batch_shape = query.shape[:-3]
@@ -416,14 +437,21 @@ def _map_chunked_attention(
     v_flat = value.reshape((flat_batch, *value.shape[-3:]))
     b_map, b_shared = _split_chunked_operand(bias, batch_shape, flat_batch)
     m_map, m_shared = _split_chunked_operand(mask, batch_shape, flat_batch)
+    b_shared, b_shared_dtype = _promote_shared_bias(b_shared)
 
     def _chunk_item(
         item: tuple[Array, Array, Array, Array | None, Array | None, tuple[Array | None, ...]],
     ) -> Array:
         qi, ki, vi, bi, mi, extras_i = item
+        if bi is not None:
+            leaf_bias: Array | None = bi[None]
+        elif b_shared is not None and b_shared_dtype is not None:
+            leaf_bias = b_shared.astype(b_shared_dtype)
+        else:
+            leaf_bias = b_shared
         return leaf_fn(
             (qi[None], ki[None], vi[None]),
-            b_shared if bi is None else bi[None],
+            leaf_bias,
             m_shared if mi is None else mi[None],
             tuple(None if ex is None else ex[None] for ex in extras_i),
         )[0]

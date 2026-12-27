@@ -2877,3 +2877,77 @@ class TestAttentionBatchChunkSize:
         out_un = fn_un(q, k, v, bias)
         out_ch = fn_ch(q, k, v, bias)
         assert jnp.array_equal(out_ch, out_un)
+
+    def test_bfloat16_shared_bias_grad_accumulates_in_float32(self) -> None:
+        """Chunked bfloat16 shared-bias gradient accumulates in float32 without stagnation.
+
+        With 512 chunks of size 4 (outer batch 2048) and a consistent-sign value ramp,
+        sequential bfloat16 carry accumulation stagnates (forward error ratio > 30), while
+        promoting the shared batch-1 bias to float32 before ``map_in_chunks`` keeps the
+        chunked gradient within the LAPACK forward-error bound against a float64 reference.
+        """
+        outer_b, seq_len, num_heads, head_dim = 2048, 4, 1, 4
+        k1, k2, k3, k4 = jax.random.split(jax.random.key(1861), 4)
+        q = (0.2 * jax.random.normal(k1, (outer_b, seq_len, num_heads, head_dim))).astype(
+            jnp.bfloat16
+        )
+        k = (0.2 * jax.random.normal(k2, (outer_b, seq_len, num_heads, head_dim))).astype(
+            jnp.bfloat16
+        )
+        ramp = jnp.linspace(0.5, 2.0, seq_len, dtype=jnp.float32)[None, :, None, None]
+        v = (ramp + 0.05 * jax.random.normal(k3, (outer_b, seq_len, num_heads, head_dim))).astype(
+            jnp.bfloat16
+        )
+        bias = (0.1 * jax.random.normal(k4, (1, num_heads, seq_len, seq_len))).astype(jnp.bfloat16)
+        mask = jnp.ones((outer_b, 1, 1, seq_len), dtype=bool)
+
+        def _grad_bias(qq: jax.Array, kk: jax.Array, vv: jax.Array, bb: jax.Array, cs: int | None):
+            return jax.grad(
+                lambda b: jnp.sum(
+                    flash_dot_product_attention(
+                        qq,
+                        kk,
+                        vv,
+                        bias=b,
+                        mask=mask,
+                        deterministic=True,
+                        chunk_size=cs,
+                    ).astype(jnp.float32)
+                )
+            )(bb)
+
+        g_none = jax.jit(lambda qq, kk, vv, bb: _grad_bias(qq, kk, vv, bb, None))(q, k, v, bias)
+        g_chunk4 = jax.jit(lambda qq, kk, vv, bb: _grad_bias(qq, kk, vv, bb, 4))(q, k, v, bias)
+        assert g_none.dtype == jnp.bfloat16
+        assert g_chunk4.dtype == jnp.bfloat16
+
+        with jax.enable_x64(True):
+            q64 = q.astype(jnp.float64)
+            k64 = k.astype(jnp.float64)
+            v64 = v.astype(jnp.float64)
+            b64 = bias.astype(jnp.float64)
+
+            def _grad_bias_64(
+                inputs: tuple[jax.Array, jax.Array, jax.Array, jax.Array],
+            ) -> jax.Array:
+                qq, kk, vv, bb = inputs
+                return jax.grad(
+                    lambda b: jnp.sum(
+                        flash_dot_product_attention(
+                            qq, kk, vv, bias=b, mask=mask, deterministic=True
+                        )
+                    )
+                )(bb)
+
+            g_ref64 = _grad_bias_64((q64, k64, v64, b64))
+            cond = mixed_condition_number(_grad_bias_64, (q64, k64, v64, b64), batch_size=16)
+            ref_norm = float(jnp.linalg.norm(g_ref64))
+            err_none = float(jnp.linalg.norm(g_none.astype(jnp.float64) - g_ref64)) / ref_norm
+            err_chunk4 = float(jnp.linalg.norm(g_chunk4.astype(jnp.float64) - g_ref64)) / ref_norm
+
+        print(
+            f"bf16 shared bias grad rel_l2 vs float64 (B={outer_b}, chunk_size=4, cond={cond:.3f}): "
+            f"chunk_size=None -> {err_none:.6e}, chunk_size=4 -> {err_chunk4:.6e}"
+        )
+        assert_forward_error(g_none, g_ref64, condition=cond, what="unchunked bf16 bias grad")
+        assert_forward_error(g_chunk4, g_ref64, condition=cond, what="chunked bf16 bias grad")
