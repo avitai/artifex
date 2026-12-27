@@ -12,6 +12,7 @@ drop-in replacement for it, so parity with it is the contract.
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable
 
 import jax
@@ -41,6 +42,13 @@ IN_FEATURES = 32
 HEAD_DIM = IN_FEATURES // NUM_HEADS
 BATCH = 2
 SEQ_LEN = 8
+
+# Disable XLA's excess-precision folding of f32 -> bf16 -> f32 round trips so exact
+# reverse-mode bfloat16 accumulation tests compare identical per-item roundings across
+# batch-1 and batched graphs (matching JAX's tests/pallas/tpu_fusible_matmul_test.py).
+_jit_no_excess_precision = functools.partial(
+    jax.jit, compiler_options={"xla_allow_excess_precision": False}
+)
 
 
 def make_inputs(
@@ -2917,9 +2925,13 @@ class TestAttentionBatchChunkSize:
                 )
             )(bb)
 
-        g_single = jax.jit(lambda bb: _grad_bias(q1, k1_arr, v1, bb, mask1, None))(bias)
+        g_single = _jit_no_excess_precision(lambda bb: _grad_bias(q1, k1_arr, v1, bb, mask1, None))(
+            bias
+        )
         expected = (jnp.float32(n_items) * g_single.astype(jnp.float32)).astype(jnp.bfloat16)
-        actual = jax.jit(lambda bb: _grad_bias(q, k, v, bb, mask, chunk_size))(bias)
+        actual = _jit_no_excess_precision(lambda bb: _grad_bias(q, k, v, bb, mask, chunk_size))(
+            bias
+        )
 
         assert actual.dtype == jnp.bfloat16
         assert jnp.array_equal(actual, expected)
@@ -3015,7 +3027,7 @@ class TestAttentionBatchChunkSize:
             v_id = jnp.broadcast_to(v1, (n_copies, n_items, id_seq, id_heads, id_dim))
             mask_id = jnp.broadcast_to(mask1, (n_items, 1, 1, id_seq))
 
-            g_single = jax.jit(
+            g_single = _jit_no_excess_precision(
                 jax.grad(
                     lambda b: jnp.sum(_attn(q1, k1_arr, v1, b, mask1, None).astype(jnp.float32))
                 )
@@ -3024,7 +3036,7 @@ class TestAttentionBatchChunkSize:
                 jnp.bfloat16
             )
 
-            vmap_grad = jax.jit(
+            vmap_grad = _jit_no_excess_precision(
                 jax.grad(
                     lambda bb: jnp.sum(
                         jax.vmap(lambda qq, kk, vv: _attn(qq, kk, vv, bb, mask_id, chunk_size))(
@@ -3044,8 +3056,8 @@ class TestAttentionBatchChunkSize:
                 )
                 return ys
 
-            scan_grad = jax.jit(jax.grad(lambda bb: jnp.sum(_scan_id(bb).astype(jnp.float32))))(
-                id_bias
-            )
+            scan_grad = _jit_no_excess_precision(
+                jax.grad(lambda bb: jnp.sum(_scan_id(bb).astype(jnp.float32)))
+            )(id_bias)
             assert scan_grad.dtype == jnp.bfloat16
             assert jnp.array_equal(scan_grad, expected_grad)
