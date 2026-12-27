@@ -1,6 +1,3 @@
-src/artifex/benchmarks/datasets/ffhq.py
-    DOC501: Method `FFHQDataset.__getitem__` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `FFHQDataset.__getitem__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['IndexError'].
 --------------------
 src/artifex/benchmarks/datasets/protein_dataset.py
     DOC501: Method `SyntheticProteinDataset.__init__` has raise statements, but the docstring does not have a "Raises" section
@@ -22,38 +19,6 @@ src/artifex/benchmarks/metrics/audio.py
     DOC107: Method `MelCepstralMetric.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
     DOC103: Method `MelCepstralMetric.validate_inputs`: Docstring arguments are different from function arguments. (Or could be other formatting issues: https://jsh9.github.io/pydoclint/violation_codes.html#notes-on-doc103 ). Arguments in the function signature but not in the docstring: [generated_data: , real_data: ].
 --------------------
-src/artifex/benchmarks/metrics/style_metrics.py
-    DOC106: Method `StyleMixingMetric.compute`: The option `--arg-type-hints-in-signature` is `True` but there are no argument type hints in the signature
-    DOC107: Method `StyleMixingMetric.compute`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC101: Method `StyleMixingMetric.validate_inputs`: Docstring contains fewer arguments than in function signature.
-    DOC106: Method `StyleMixingMetric.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but there are no argument type hints in the signature
-    DOC107: Method `StyleMixingMetric.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC103: Method `StyleMixingMetric.validate_inputs`: Docstring arguments are different from function arguments. (Or could be other formatting issues: https://jsh9.github.io/pydoclint/violation_codes.html#notes-on-doc103 ). Arguments in the function signature but not in the docstring: [generated_data: , real_data: ].
-    DOC502: Method `StyleMixingMetric.validate_inputs` has a "Raises" section in the docstring, but there are not "raise" statements in the body
-    DOC107: Method `StyleMixingMetric.compute_style_mixing_quality`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC106: Method `FewShotAdaptationMetric.compute`: The option `--arg-type-hints-in-signature` is `True` but there are no argument type hints in the signature
-    DOC107: Method `FewShotAdaptationMetric.compute`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC101: Method `FewShotAdaptationMetric.validate_inputs`: Docstring contains fewer arguments than in function signature.
-    DOC106: Method `FewShotAdaptationMetric.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but there are no argument type hints in the signature
-    DOC107: Method `FewShotAdaptationMetric.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC103: Method `FewShotAdaptationMetric.validate_inputs`: Docstring arguments are different from function arguments. (Or could be other formatting issues: https://jsh9.github.io/pydoclint/violation_codes.html#notes-on-doc103 ). Arguments in the function signature but not in the docstring: [generated_data: , real_data: ].
-    DOC502: Method `FewShotAdaptationMetric.validate_inputs` has a "Raises" section in the docstring, but there are not "raise" statements in the body
-    DOC107: Method `FewShotAdaptationMetric.evaluate_adaptation`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC106: Method `EquivarianceMetric.compute`: The option `--arg-type-hints-in-signature` is `True` but there are no argument type hints in the signature
-    DOC107: Method `EquivarianceMetric.compute`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC101: Method `EquivarianceMetric.validate_inputs`: Docstring contains fewer arguments than in function signature.
-    DOC106: Method `EquivarianceMetric.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but there are no argument type hints in the signature
-    DOC107: Method `EquivarianceMetric.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC103: Method `EquivarianceMetric.validate_inputs`: Docstring arguments are different from function arguments. (Or could be other formatting issues: https://jsh9.github.io/pydoclint/violation_codes.html#notes-on-doc103 ). Arguments in the function signature but not in the docstring: [generated_data: , real_data: ].
-    DOC502: Method `EquivarianceMetric.validate_inputs` has a "Raises" section in the docstring, but there are not "raise" statements in the body
-    DOC107: Method `EquivarianceMetric.evaluate_equivariance`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC106: Method `StyleGANMetrics.compute`: The option `--arg-type-hints-in-signature` is `True` but there are no argument type hints in the signature
-    DOC107: Method `StyleGANMetrics.compute`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC107: Method `StyleGANMetrics.compute_all_metrics`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC101: Method `StyleGANMetrics.validate_inputs`: Docstring contains fewer arguments than in function signature.
-    DOC106: Method `StyleGANMetrics.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but there are no argument type hints in the signature
-    DOC107: Method `StyleGANMetrics.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
-    DOC103: Method `StyleGANMetrics.validate_inputs`: Docstring arguments are different from function arguments. (Or could be other formatting issues: https://jsh9.github.io/pydoclint/violation_codes.html#notes-on-doc103 ). Arguments in the function signature but not in the docstring: [generated_data: , real_data: ].
 --------------------
 src/artifex/benchmarks/metrics/text.py
     DOC101: Method `BLEUMetric.validate_inputs`: Docstring contains fewer arguments than in function signature.
@@ -501,11 +466,6 @@ src/artifex/generative_models/models/gan/lsgan.py
     DOC501: Method `LSGANGenerator._get_activation` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `LSGANGenerator._get_activation` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
 --------------------
-src/artifex/generative_models/models/gan/stylegan3.py
-    DOC501: Method `StyleGAN3Generator.__init__` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `StyleGAN3Generator.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError'].
-    DOC501: Method `StyleGAN3Discriminator.__init__` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `StyleGAN3Discriminator.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError'].
 --------------------
 src/artifex/generative_models/models/geometric/base.py
     DOC501: Method `GeometricModel.__call__` has raise statements, but the docstring does not have a "Raises" section

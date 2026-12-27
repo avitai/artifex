@@ -72,7 +72,7 @@ See [Design Philosophy](docs/development/philosophy.md) for detailed discussion.
 ### Generative Models
 
 - **VAE Family**: VAE, β-VAE, VQ-VAE, Conditional VAE
-- **GAN Family**: DCGAN, WGAN, StyleGAN, CycleGAN, PatchGAN
+- **GAN Family**: DCGAN, WGAN, LSGAN, ConditionalGAN, CycleGAN, PatchGAN
 - **Diffusion Models**: DDPM, DDIM, Score-based models, DiT, Latent Diffusion
 - **Normalizing Flows**: RealNVP, Glow, MAF, IAF, Neural Spline Flows
 - **Energy-Based Models**: Langevin dynamics, MCMC sampling with BlackJAX

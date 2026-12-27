@@ -118,35 +118,3 @@ def test_glow_surfaces_do_not_teach_removed_multi_scale_contract() -> None:
         content = path.read_text(encoding="utf-8")
         for term in banned_terms:
             assert term not in content, f"{path} should not teach {term}"
-
-
-def test_stylegan3_docs_do_not_teach_alias_free_equivariance() -> None:
-    """StyleGAN3 public docs should stay on the simplified surviving contract."""
-    files_and_banned_terms = {
-        PROJECT_ROOT
-        / "src"
-        / "artifex"
-        / "generative_models"
-        / "models"
-        / "gan"
-        / "stylegan3.py": (
-            "Translation and Rotation Equivariance",
-            "alias-free",
-            "translation/rotation equivariance",
-        ),
-        PROJECT_ROOT / "docs" / "models" / "stylegan3.md": (
-            "Translation and Rotation Equivariance",
-            "alias-free",
-            "translation/rotation equivariance",
-        ),
-        PROJECT_ROOT / "docs" / "models" / "index.md": (
-            "Alias-free StyleGAN",
-            "Translation/rotation equivariance",
-            "Alias-free high-quality generation",
-        ),
-    }
-
-    for path, banned_terms in files_and_banned_terms.items():
-        content = path.read_text(encoding="utf-8")
-        for term in banned_terms:
-            assert term not in content, f"{path} should not teach {term}"

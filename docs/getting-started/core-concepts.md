@@ -280,8 +280,7 @@ convolutional architecture used in `DCGAN` follows
 [Arjovsky et al., 2017](#arjovsky-2017) and
 [Gulrajani et al., 2017](#gulrajani-2017); for least-squares see
 [Mao et al., 2017](#mao-2017); for image translation see
-[Zhu et al., 2017](#zhu-2017); for high-resolution generation see
-StyleGAN3 ([Karras et al., 2021](#karras-2021)).
+[Zhu et al., 2017](#zhu-2017).
 
 **Minimax objective**:
 
@@ -1176,13 +1175,6 @@ Information Processing Systems (NeurIPS)*.
 T. (2020).**
 *Analyzing and Improving the Image Quality of StyleGAN.* In *Proc. CVPR*.
 <https://arxiv.org/abs/1912.04958>
-
-<a id="karras-2021"></a>
-**Karras, T., Aittala, M., Laine, S., Härkönen, E., Hellsten, J.,
-Lehtinen, J., & Aila, T. (2021).**
-*Alias-Free Generative Adversarial Networks (StyleGAN3).* In *Advances in
-Neural Information Processing Systems (NeurIPS)*.
-<https://arxiv.org/abs/2106.12423>
 
 <a id="karras-2022"></a>
 **Karras, T., Aittala, M., Aila, T., & Laine, S. (2022).**

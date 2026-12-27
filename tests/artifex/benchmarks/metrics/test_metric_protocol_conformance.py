@@ -412,54 +412,5 @@ class TestTextMetricConformance:
 
 
 # ---------------------------------------------------------------------------
-# Style metrics — DRY dedup: no duplicate FID/LPIPS
-# ---------------------------------------------------------------------------
-
-
-class TestStyleMetricsDRY:
-    """Test style_metrics.py DRY compliance — no duplicate FID/LPIPS."""
-
-    def test_no_fid_metric_class_in_style_metrics(self) -> None:
-        """style_metrics.py must not define its own FIDMetric class."""
-        import artifex.benchmarks.metrics.style_metrics as sm
-
-        # FIDMetric should not be defined in style_metrics
-        # (it may be imported from image.py, but not defined locally)
-        classes_defined_locally = [
-            name
-            for name, obj in vars(sm).items()
-            if isinstance(obj, type) and obj.__module__ == sm.__name__
-        ]
-        assert "FIDMetric" not in classes_defined_locally
-
-    def test_no_lpips_metric_class_in_style_metrics(self) -> None:
-        """style_metrics.py must not define its own LPIPSMetric class."""
-        import artifex.benchmarks.metrics.style_metrics as sm
-
-        classes_defined_locally = [
-            name
-            for name, obj in vars(sm).items()
-            if isinstance(obj, type) and obj.__module__ == sm.__name__
-        ]
-        assert "LPIPSMetric" not in classes_defined_locally
-
-    def test_style_mixing_extends_metric_base(self) -> None:
-        """StyleGAN-specific metrics should extend MetricBase."""
-        from artifex.benchmarks.metrics.style_metrics import StyleMixingMetric
-
-        assert issubclass(StyleMixingMetric, MetricBase)
-
-    def test_equivariance_extends_metric_base(self) -> None:
-        from artifex.benchmarks.metrics.style_metrics import EquivarianceMetric
-
-        assert issubclass(EquivarianceMetric, MetricBase)
-
-    def test_few_shot_extends_metric_base(self) -> None:
-        from artifex.benchmarks.metrics.style_metrics import FewShotAdaptationMetric
-
-        assert issubclass(FewShotAdaptationMetric, MetricBase)
-
-
-# ---------------------------------------------------------------------------
 # Evaluation infrastructure metrics
 # ---------------------------------------------------------------------------

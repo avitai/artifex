@@ -297,7 +297,6 @@ nav:
           - benchmarks/dataset_loaders.md
           - benchmarks/disentanglement.md
           - benchmarks/diversity.md
-          - benchmarks/ffhq.md
           - benchmarks/geometric.md
           - benchmarks/geometric_suite.md
           - benchmarks/image.md
@@ -328,8 +327,6 @@ nav:
           - benchmarks/scaling.md
           - benchmarks/standard.md
           - benchmarks/statistical.md
-          - benchmarks/style_metrics.md
-          - benchmarks/stylegan3_suite.md
           - benchmarks/synthetic_datasets.md
           - benchmarks/text.md
           - benchmarks/text_benchmarks.md
@@ -410,7 +407,6 @@ nav:
           - data/custom_text.md
           - data/custom_video.md
           - data/dataset.md
-          - data/ffhq.md
           - data/image.md
           - data/imagenet.md
           - data/index.md
@@ -535,7 +531,6 @@ nav:
           - models/real_nvp.md
           - models/score.md
           - models/stable_diffusion.md
-          - models/stylegan3.md
           - models/transformer.md
           - models/voxel.md
           - models/vq_vae.md

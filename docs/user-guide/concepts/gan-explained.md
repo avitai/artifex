@@ -1097,7 +1097,7 @@ GANs revolutionized generative modeling through adversarial training, achieving 
 
     ---
 
-    Complete API documentation for DCGAN, WGAN, StyleGAN, and variants
+    Complete API documentation for DCGAN, WGAN, LSGAN, ConditionalGAN, CycleGAN, and PatchGAN
 
 - :material-school:{ .lg .middle } **[MNIST Tutorial](../../tutorials/basic/simple-gan.md)**
 
@@ -1109,7 +1109,7 @@ GANs revolutionized generative modeling through adversarial training, achieving 
 
     ---
 
-    Explore StyleGAN, CycleGAN, and modern architectures
+    Explore CycleGAN, WGAN, and modern architectures
 
 </div>
 

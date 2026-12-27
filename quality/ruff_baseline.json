@@ -17,13 +17,6 @@
     "src/artifex/benchmarks/core/runner.py": {
       "ANN204": 1
     },
-    "src/artifex/benchmarks/datasets/ffhq.py": {
-      "ANN202": 2,
-      "ANN204": 2,
-      "PLR0402": 1,
-      "PLR0913": 2,
-      "RET504": 3
-    },
     "src/artifex/benchmarks/datasets/protein_dataset.py": {
       "ANN202": 1,
       "ARG002": 1,
@@ -69,15 +62,6 @@
     "src/artifex/benchmarks/metrics/precision_recall.py": {
       "PLR0402": 1,
       "PLR0913": 1
-    },
-    "src/artifex/benchmarks/metrics/style_metrics.py": {
-      "ANN001": 24,
-      "ANN003": 4,
-      "ARG002": 9,
-      "B905": 1,
-      "PLR0402": 1,
-      "PLR0913": 1,
-      "RET504": 2
     },
     "src/artifex/benchmarks/metrics/text.py": {
       "ANN001": 12,
@@ -126,11 +110,6 @@
       "B905": 2,
       "C901": 1,
       "RET505": 1
-    },
-    "src/artifex/benchmarks/suites/stylegan3_suite.py": {
-      "ANN201": 1,
-      "ANN204": 2,
-      "PLR0402": 1
     },
     "src/artifex/benchmarks/visualization/optimization_plots.py": {
       "PLR0913": 2
@@ -750,12 +729,6 @@
     },
     "src/artifex/generative_models/models/gan/patchgan.py": {
       "ANN204": 2
-    },
-    "src/artifex/generative_models/models/gan/stylegan3.py": {
-      "ANN204": 6,
-      "B007": 1,
-      "PLR0402": 1,
-      "RET504": 5
     },
     "src/artifex/generative_models/models/gan/wgan.py": {
       "ANN001": 1,

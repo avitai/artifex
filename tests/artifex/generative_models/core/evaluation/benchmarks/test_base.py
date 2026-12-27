@@ -107,9 +107,9 @@ class TestBenchmarkResult:
 
     def test_benchmark_result_function_takes_any_name(self):
         """Suites that are not Benchmark subclasses build results the same way."""
-        result = benchmark_result("stylegan3", "generator", {"fid_score": 12.0}, metadata={"a": 1})
+        result = benchmark_result("dcgan", "generator", {"fid_score": 12.0}, metadata={"a": 1})
 
-        assert result.name == "stylegan3"
+        assert result.name == "dcgan"
         assert result.tags["model_name"] == "generator"
         assert metric_values(result) == {"fid_score": 12.0}
         assert result.metadata == {"a": 1}
