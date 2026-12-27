@@ -44,9 +44,11 @@
 # `pip install 'datarax[tfds]'`:
 # `tfds.builder("mnist", file_format="array_record").download_and_prepare()`
 # If MNIST was already prepared as TFRecord, re-prepare it as ArrayRecord in a
-# data directory without the TFRecord copy of that version. For custom
-# in-memory NumPy or JAX arrays with no extra dataset dependencies, wrap them
-# with `datarax.sources.MemorySource(MemorySourceConfig(), {"image": images})`.
+# clean directory passed as `data_dir=...` to both `tfds.builder(...)` and
+# `from_tfds(...)` (or set the same `TFDS_DATA_DIR` environment variable in
+# both processes). For custom in-memory NumPy or JAX arrays with no extra
+# dataset dependencies, wrap them with
+# `datarax.sources.MemorySource(MemorySourceConfig(), {"image": images})`.
 
 # %%
 # Cell 1: Imports
@@ -182,7 +184,8 @@ print(f"Model created with ~{param_count / 1e3:.1f}K parameters")
 # is cached on `loss_fn` identity, so reusing the same `loss_fn` across
 # epochs avoids recompilation.
 #
-# The first call compiles the epoch program; subsequent epochs reuse the cache.
+# The first epoch includes JIT compilation overhead; subsequent epochs reuse the
+# cached compiled program.
 
 # %%
 # Stage data on device
@@ -190,25 +193,12 @@ print()
 print("Staging data on device...")
 staged_data = jax.device_put(images)
 
-# Warmup JIT compilation (keep compilation separate from epoch loop)
-print("Warming up JIT compilation...")
-warmup_rng = jax.random.key(999)
-
 # `train_epoch_staged` consumes a step-aware objective with signature
 # (model, batch, rng, step); `trainer.create_loss_fn(...)` supplies that contract.
 loss_fn = trainer.create_loss_fn(loss_type="bce")
-_ = train_epoch_staged(
-    model,
-    optimizer,
-    staged_data[: BATCH_SIZE * 2],
-    batch_size=BATCH_SIZE,
-    rng=warmup_rng,
-    loss_fn=loss_fn,
-)
-print("JIT warmup complete.")
-print()
 
-# Training loop - reuse the same loss_fn across epochs for JIT cache hits
+# Training loop - reuse the same loss_fn across epochs for JIT cache hits.
+# Epoch 1 includes JIT compilation; subsequent epochs reuse the compiled program.
 print(f"Training for {NUM_EPOCHS} epochs...")
 print("-" * 50)
 step = 0

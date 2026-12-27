@@ -97,8 +97,10 @@ tfds.builder("mnist", file_format="array_record").download_and_prepare()
 ```
 
 If MNIST is already prepared locally as TFRecord, re-prepare it as ArrayRecord
-in a data directory that does not already contain the TFRecord copy of that
-version (as Datarax's refusal message explains).
+in a clean directory passed as `data_dir=...` to both
+`tfds.builder("mnist", data_dir=..., file_format="array_record").download_and_prepare()`
+and `from_tfds("mnist", "train", data_dir=..., in_memory=True)` (or set the
+same `TFDS_DATA_DIR` environment variable in both processes).
 
 If you have custom in-memory NumPy or JAX arrays and want no extra dataset
 dependencies, wrap them directly with
@@ -185,16 +187,7 @@ staged_data = jax.device_put(images)
 # (model, batch, rng, step); `trainer.create_loss_fn(...)` supplies that contract.
 loss_fn = trainer.create_loss_fn(loss_type="bce")
 
-# Warmup so compilation is separate from the epoch loop.
-_ = train_epoch_staged(
-    model,
-    optimizer,
-    staged_data[: BATCH_SIZE * 2],
-    batch_size=BATCH_SIZE,
-    rng=jax.random.key(999),
-    loss_fn=loss_fn,
-)
-
+# Epoch 1 includes JIT compilation; subsequent epochs reuse the cached compiled program.
 step = 0
 epoch_losses: list[float] = []
 for epoch in range(NUM_EPOCHS):
@@ -234,11 +227,11 @@ Sample output (loss values vary slightly across devices and runs):
 ```console
 Loading MNIST...
 Loaded 60000 images, shape: (60000, 28, 28, 1)
-Epoch  1/60 | Loss:  141.57
-Epoch  2/60 | Loss:  119.95
-Epoch  3/60 | Loss:  113.54
+Epoch  1/60 | Loss:  142.06
+Epoch  2/60 | Loss:  118.80
+Epoch  3/60 | Loss:  112.66
 ...
-Epoch 60/60 | Loss:   97.32
+Epoch 60/60 | Loss:   97.27
 ```
 
 ### Training loss curve
