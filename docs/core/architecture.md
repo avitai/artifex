@@ -39,8 +39,7 @@ artifex/
 ```
 
 Current fine-tuning support lives under `generative_models/training/rl` as
-RL fine-tuning helpers; there is no separate `artifex.generative_models.fine_tuning`
-package in the shipped runtime.
+RL fine-tuning helpers rather than a separate fine-tuning package.
 
 ## Core Design Patterns
 

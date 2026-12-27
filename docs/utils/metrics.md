@@ -14,5 +14,4 @@ metrics into the logging layer.
 
 ## Current Scope
 
-This is a logging utility module. The older generated `text.metrics` reference
-surface is not shipped in the current runtime.
+This is a logging utility module for metric-logging helpers.

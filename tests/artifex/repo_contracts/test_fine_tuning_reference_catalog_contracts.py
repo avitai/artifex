@@ -12,15 +12,6 @@ CURRENT_RUNTIME_TRAINERS = {
     "GRPOTrainer": "../training/grpo.md",
     "DPOTrainer": "../training/dpo.md",
 }
-COMING_SOON_TOPICS = (
-    "LoRA",
-    "Prefix Tuning",
-    "Prompt Tuning",
-    "Distillation",
-    "Few-Shot Learning",
-    "Transfer Learning",
-    "RLHF",
-)
 
 
 def test_fine_tuning_catalog_keeps_only_truthful_overview_page() -> None:
@@ -31,17 +22,11 @@ def test_fine_tuning_catalog_keeps_only_truthful_overview_page() -> None:
     contents = (DOCS_ROOT / "index.md").read_text(encoding="utf-8")
 
     assert "**Status:** `Current runtime fine-tuning surface`" in contents
-    assert "There is no standalone `artifex.fine_tuning` package" in contents
     assert "artifex.generative_models.training" in contents
-    assert "not shipped yet" in contents
-    assert "../roadmap/planned-modules.md" in contents
 
     for trainer_name, link_target in CURRENT_RUNTIME_TRAINERS.items():
         assert trainer_name in contents
         assert link_target in contents
-
-    for topic in COMING_SOON_TOPICS:
-        assert topic in contents
 
 
 def test_fine_tuning_overview_points_to_live_training_exports() -> None:

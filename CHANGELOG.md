@@ -376,6 +376,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- `docs/` and `mkdocs.yml`: removed 74 unshipped placeholder documentation pages across
+  `docs/inference/` (34 pages), `docs/utils/` (25 pages), `docs/training/` (10 pages),
+  `docs/models/` (`conditioning.md`, `stylegan.md`, `unet.md`), `docs/core/migrate_configs.md`,
+  and `docs/user-guide/integrations/huggingface.md`; removed unshipped placeholder sections from
+  `docs/fine_tuning/index.md`, `docs/inference/index.md`, `docs/training/index.md`,
+  `docs/utils/index.md`, and `docs/models/index.md`; added mkdocstrings API reference
+  `docs/models/backbones.md` for
+  `artifex.generative_models.models.backbones.{unet,unet_cross_attention}`; and added
+  `tests/artifex/repo_contracts/test_docs_live_surface_contracts.py` to enforce that published
+  Markdown files contain no placeholder markers and reference only importable `artifex.*` modules
+  and imported names (#210).
 - `tests/artifex/generative_models/core/layers/test_flash_attention.py`: removed the jaxpr
   `broadcast_in_dim` count check (parts 1 and 2 and `_find_bias_expansions`) from
   `test_unit_and_nested_outer_batches_avoid_cubic_bias_broadcast_across_all_backends`, which

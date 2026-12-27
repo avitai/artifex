@@ -62,7 +62,6 @@ def test_user_docs_use_pip_for_optional_dependencies() -> None:
     """User docs should not require uv for optional integration dependencies."""
     paths = [
         REPO_ROOT / "docs" / "user-guide" / "inference" / "overview.md",
-        REPO_ROOT / "docs" / "user-guide" / "integrations" / "huggingface.md",
         REPO_ROOT / "docs" / "user-guide" / "integrations" / "tensorboard.md",
         REPO_ROOT / "docs" / "user-guide" / "integrations" / "wandb.md",
         REPO_ROOT / "docs" / "user-guide" / "training" / "logging.md",

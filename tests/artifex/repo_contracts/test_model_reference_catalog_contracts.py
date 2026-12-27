@@ -100,34 +100,14 @@ def test_curated_model_pages_match_live_owner_surfaces() -> None:
         assert required in payload["gan_exports"]
 
 
-def test_planned_model_pages_are_marked_and_separated_from_supported_nav() -> None:
-    """Planned or removed model pages should not stay in the supported catalog."""
+def test_model_reference_nav_includes_backbones_and_excludes_placeholder_section() -> None:
+    """Model Reference nav should publish the live backbones page without a Coming Soon group."""
     mkdocs = (REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
     model_reference_block = mkdocs.split("      - Model Reference:\n", 1)[1].split(
-        "      - Coming Soon:\n", 1
-    )[0]
-    coming_soon_block = mkdocs.split("      - Coming Soon:\n", 1)[1].split(
         "      - Notebooks:\n", 1
     )[0]
 
-    planned_pages = {
-        "models/conditioning.md": [
-            "Status: Coming soon",
-            "artifex.generative_models.models.diffusion.guidance",
-        ],
-        "models/stylegan.md": [
-            "Status: Coming soon",
-            "artifex.generative_models.models.gan",
-        ],
-        "models/unet.md": [
-            "Status: Coming soon",
-            "artifex.generative_models.models.backbones.unet",
-        ],
-    }
-
-    for relative_path, required_terms in planned_pages.items():
-        assert relative_path not in model_reference_block
-        assert relative_path in coming_soon_block
-        contents = (REPO_ROOT / "docs" / Path(relative_path)).read_text(encoding="utf-8")
-        for required_term in required_terms:
-            assert required_term in contents
+    assert "models/backbones.md" in model_reference_block
+    backbones_docs = (REPO_ROOT / "docs/models/backbones.md").read_text(encoding="utf-8")
+    assert "artifex.generative_models.models.backbones.unet" in backbones_docs
+    assert "artifex.generative_models.models.backbones.unet_cross_attention" in backbones_docs

@@ -129,7 +129,6 @@ nav:
           - Custom Architectures: user-guide/advanced/architectures.md
       - Integrations:
           - Model Deployment: user-guide/integrations/deployment.md
-          - HuggingFace Hub: user-guide/integrations/huggingface.md
           - Weights & Biases: user-guide/integrations/wandb.md
           - TensorBoard: user-guide/integrations/tensorboard.md
 
@@ -374,7 +373,6 @@ nav:
           - core/index.md
           - core/kan.md
           - core/mcmc.md
-          - core/migrate_configs.md
           - core/mixture.md
           - core/ode.md
           - core/perceptual.md
@@ -450,44 +448,8 @@ nav:
       - Generative Models Reference:
           - generative_models/index.md
       - Inference Reference:
-          - Current Inference Pages:
-              - inference/index.md
-              - inference/production.md
-          - Coming Soon:
-              - inference/adapter.md
-              - inference/autoregressive_generator.md
-              - inference/base.md
-              - inference/beam_search.md
-              - inference/caching.md
-              - inference/compilation.md
-              - inference/diffusion_generator.md
-              - inference/distillation.md
-              - inference/dynamic.md
-              - inference/energy_generator.md
-              - inference/flow_generator.md
-              - inference/gan_generator.md
-              - inference/grpc.md
-              - inference/latency.md
-              - inference/lora.md
-              - inference/memory.md
-              - inference/middleware.md
-              - inference/nucleus.md
-              - inference/onnx.md
-              - inference/padding.md
-              - inference/pipeline.md
-              - inference/prefix_tuning.md
-              - inference/prompt_tuning.md
-              - inference/pruning.md
-              - inference/quantization.md
-              - inference/rest.md
-              - inference/stateless.md
-              - inference/streaming.md
-              - inference/temperature.md
-              - inference/tensorrt.md
-              - inference/tfjs.md
-              - inference/throughput.md
-              - inference/top_k.md
-              - inference/vae_generator.md
+          - inference/index.md
+          - inference/production.md
       - Modalities Reference:
           - modalities/base.md
           - modalities/config.md
@@ -500,6 +462,7 @@ nav:
           - modalities/representations.md
           - modalities/utils.md
       - Model Reference:
+          - models/backbones.md
           - models/base.md
           - models/beta_vae.md
           - models/conditional.md
@@ -536,10 +499,6 @@ nav:
           - models/vq_vae.md
           - models/wavenet.md
           - models/wgan.md
-      - Coming Soon:
-          - models/conditioning.md
-          - models/stylegan.md
-          - models/unet.md
       - Notebooks:
           - notebooks/README.md
       - Notebook Source Views:
@@ -550,68 +509,29 @@ nav:
           - roadmap/planned-modules.md
           - roadmap/planned-examples.md
       - Training Reference:
-          - Current Training Pages:
-              - training/index.md
-              - training/checkpoint.md
-              - training/logging.md
-              - training/profiling.md
-              - training/factory.md
-              - training/utils.md
-              - training/vae_trainer.md
-              - training/gan_trainer.md
-              - training/diffusion_trainer.md
-              - training/flow_trainer.md
-              - training/energy_trainer.md
-              - training/autoregressive_trainer.md
-              - training/reinforce.md
-              - training/ppo.md
-              - training/grpo.md
-              - training/dpo.md
-          - Coming Soon:
-              - training/adamw.md
-              - training/adafactor.md
-              - training/lion.md
-              - training/scheduler.md
-              - training/optax_wrappers.md
-              - training/exponential.md
-              - training/linear.md
-              - training/cosine.md
-              - training/tracking.md
-              - training/visualization.md
+          - training/index.md
+          - training/checkpoint.md
+          - training/logging.md
+          - training/profiling.md
+          - training/factory.md
+          - training/utils.md
+          - training/vae_trainer.md
+          - training/gan_trainer.md
+          - training/diffusion_trainer.md
+          - training/flow_trainer.md
+          - training/energy_trainer.md
+          - training/autoregressive_trainer.md
+          - training/reinforce.md
+          - training/ppo.md
+          - training/grpo.md
+          - training/dpo.md
       - Tutorials:
           - tutorials/protein-modeling.md
       - Utilities Reference:
-          - Current Utility Pages:
-              - utils/dependency_analyzer.md
-              - utils/device.md
-              - utils/metrics.md
-              - utils/protein.md
-          - Coming Soon:
-              - utils/attention_vis.md
-              - utils/color.md
-              - utils/dtype.md
-              - utils/env.md
-              - utils/file.md
-              - utils/flax_utils.md
-              - utils/formats.md
-              - utils/image_grid.md
-              - utils/latent_space.md
-              - utils/math.md
-              - utils/memory.md
-              - utils/performance.md
-              - utils/plotting.md
-              - utils/postprocessing.md
-              - utils/prng.md
-              - utils/processing.md
-              - utils/registry.md
-              - utils/serialization.md
-              - utils/shapes.md
-              - utils/stability.md
-              - utils/stats.md
-              - utils/timer.md
-              - utils/transforms.md
-              - utils/types.md
-              - utils/xprof.md
+          - utils/dependency_analyzer.md
+          - utils/device.md
+          - utils/metrics.md
+          - utils/protein.md
       - Visualization Reference:
           - visualization/protein_viz.md
 

@@ -20,11 +20,3 @@ top-level utility umbrella.
 
 Output directories come from `substrax.artifacts.resolve_output_dir`, which honours
 `AVITAI_OUTPUT_DIR`; artifex keeps no file-output helper of its own.
-
-## Coming Soon
-
-These pages cover still-relevant utility modules that are planned but not shipped yet.
-They are not supported API docs yet.
-
-See [Planned Modules Roadmap](../roadmap/planned-modules.md#utilities) for the
-current status of the coming-soon utility families.

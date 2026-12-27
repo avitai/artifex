@@ -83,56 +83,11 @@ RETAINED_RUNTIME_PAGES: dict[str, dict[str, object]] = {
     },
 }
 
-COMING_SOON_PAGES = {
-    "adafactor.md": {
-        "planned_module": "artifex.generative_models.training.optimizers.adafactor",
-        "current_owner": "artifex.generative_models.training.optimizers.factory",
-    },
-    "adamw.md": {
-        "planned_module": "artifex.generative_models.training.optimizers.adamw",
-        "current_owner": "artifex.generative_models.training.optimizers.factory",
-    },
-    "cosine.md": {
-        "planned_module": "artifex.generative_models.training.schedulers.cosine",
-        "current_owner": "artifex.generative_models.training.schedulers.factory",
-    },
-    "exponential.md": {
-        "planned_module": "artifex.generative_models.training.schedulers.exponential",
-        "current_owner": "artifex.generative_models.training.schedulers.factory",
-    },
-    "linear.md": {
-        "planned_module": "artifex.generative_models.training.schedulers.linear",
-        "current_owner": "artifex.generative_models.training.schedulers.factory",
-    },
-    "lion.md": {
-        "planned_module": "artifex.generative_models.training.optimizers.lion",
-        "current_owner": "artifex.generative_models.training.optimizers.factory",
-    },
-    "optax_wrappers.md": {
-        "planned_module": "artifex.generative_models.training.optimizers.optax_wrappers",
-        "current_owner": "artifex.generative_models.training.optimizers.factory",
-    },
-    "scheduler.md": {
-        "planned_module": "artifex.generative_models.training.schedulers.scheduler",
-        "current_owner": "artifex.generative_models.training.schedulers.factory",
-    },
-    "tracking.md": {
-        "planned_module": "artifex.generative_models.training.tracking",
-        "current_owner": "artifex.generative_models.training.callbacks.logging",
-    },
-    "visualization.md": {
-        "planned_module": "artifex.generative_models.training.callbacks.visualization",
-        "current_owner": "artifex.generative_models.training.callbacks.profiling",
-    },
-}
 
-
-def test_training_reference_pages_are_runtime_backed_or_coming_soon() -> None:
-    """Each training page should be either live or clearly marked as coming soon."""
+def test_training_reference_pages_are_runtime_backed() -> None:
+    """Every training reference page should correspond to a live runtime owner."""
     actual_pages = {path.name for path in DOCS_ROOT.glob("*.md") if path.name != "index.md"}
-    expected_pages = set(RETAINED_RUNTIME_PAGES) | set(COMING_SOON_PAGES)
-
-    assert actual_pages == expected_pages
+    assert actual_pages == set(RETAINED_RUNTIME_PAGES)
 
     for page_name, expected in RETAINED_RUNTIME_PAGES.items():
         contents = (DOCS_ROOT / page_name).read_text(encoding="utf-8")
@@ -143,14 +98,6 @@ def test_training_reference_pages_are_runtime_backed_or_coming_soon() -> None:
 
         for source in expected["sources"]:
             assert source in contents
-
-    for page_name, expected in COMING_SOON_PAGES.items():
-        contents = (DOCS_ROOT / page_name).read_text(encoding="utf-8")
-        assert "**Status:** `Coming soon`" in contents
-        assert expected["planned_module"] in contents
-        assert expected["current_owner"] in contents
-        assert "not shipped as a standalone runtime module" in contents
-        assert "See [Training Systems](index.md) for the current shared training docs." in contents
 
 
 def test_training_index_and_example_docs_use_live_training_surface() -> None:
@@ -171,7 +118,6 @@ def test_training_index_and_example_docs_use_live_training_surface() -> None:
         "create_scheduler",
         "`artifex.generative_models.training` keeps the shared owner set narrow",
         "## Current Training Pages",
-        "## Coming Soon",
     ]:
         assert required in combined_docs
 
@@ -199,27 +145,18 @@ def test_training_factory_examples_use_typed_configs() -> None:
                 )
 
 
-def test_training_nav_and_index_split_supported_from_coming_soon() -> None:
-    """The training catalog should separate current runtime pages from roadmap-only pages."""
+def test_training_nav_and_index_publish_live_pages_only() -> None:
+    """The training catalog and nav should publish only live runtime pages."""
     index_contents = (DOCS_ROOT / "index.md").read_text(encoding="utf-8")
     mkdocs_contents = (REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
 
     training_reference_block = mkdocs_contents.split("      - Training Reference:\n", 1)[1].split(
         "      - Tutorials:\n", 1
     )[0]
-    current_block = training_reference_block.split("        - Current Training Pages:\n", 1)[
-        1
-    ].split("        - Coming Soon:\n", 1)[0]
-    coming_soon_block = training_reference_block.split("        - Coming Soon:\n", 1)[1]
 
     assert "**Status:** `Supported runtime training reference`" in index_contents
     assert "## Current Training Pages" in index_contents
-    assert "## Coming Soon" in index_contents
 
-    assert "training/index.md" in current_block
+    assert "training/index.md" in training_reference_block
     for page_name in RETAINED_RUNTIME_PAGES:
-        assert f"training/{page_name}" in current_block
-
-    for page_name in COMING_SOON_PAGES:
-        assert f"training/{page_name}" not in current_block
-        assert f"training/{page_name}" in coming_soon_block
+        assert f"training/{page_name}" in training_reference_block

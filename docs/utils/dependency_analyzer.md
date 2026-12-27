@@ -18,5 +18,3 @@ It is a package-local helper, not part of a broad top-level `artifex.utils.*` fr
 ## Current Scope
 
 Use this module for repository dependency inspection and reporting.
-The broader historical utility families now live either with their owning package
-or remain roadmap-only.
