@@ -1,8 +1,8 @@
 """Image evaluation metrics for the image modality.
 
-This module provides evaluation metrics for image generation,
-including MSE, PSNR, SSIM, MS-SSIM, Vendi Score, and perceptual metrics.
-Delegates to calibrax for core metric computations.
+This module provides lightweight pixel, structural, and diversity evaluation metrics
+for image generation (MSE, PSNR, SSIM, MS-SSIM, and Vendi Score), delegating core
+computations to calibrax.
 """
 
 import logging
@@ -219,85 +219,6 @@ class VendiScoreMetric(ImageMetrics):
         return {"vendi_score": float(vendi)}
 
 
-class PerceptualDistanceMetric(ImageMetrics):
-    """Simplified perceptual distance metric based on feature differences."""
-
-    def __init__(
-        self,
-        config: ImageModalityConfig,
-        feature_layers: list[str] | None = None,
-        *,
-        rngs: nnx.Rngs,
-    ):
-        """Initialize perceptual distance metric.
-
-        Args:
-            config: Image modality configuration
-            feature_layers: Feature layers to use (simplified implementation)
-            rngs: Random number generators
-        """
-        super().__init__(config, rngs=rngs)
-        self.feature_layers = feature_layers or ["conv_features"]
-
-    def _extract_features(self, images: jnp.ndarray) -> jnp.ndarray:
-        """Extract simple features from images.
-
-        This is a simplified implementation. In practice, you would use
-        pre-trained networks like VGG or ResNet for feature extraction.
-        """
-        # Simple feature extraction using gradients and textures
-        # Sobel operators for edge detection
-        sobel_x = jnp.array([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]], dtype=jnp.float32)
-        sobel_y = jnp.array([[-1, -2, -1], [0, 0, 0], [1, 2, 1]], dtype=jnp.float32)
-
-        features = []
-        for img in images:
-            if img.shape[-1] == 1:  # Grayscale
-                img_gray = img[..., 0]
-            else:  # Convert to grayscale for feature extraction
-                weights = jnp.array([0.299, 0.587, 0.114])
-                img_gray = jnp.sum(img * weights, axis=-1)
-
-            # Compute gradients
-            grad_x = jax.scipy.signal.convolve2d(img_gray, sobel_x, mode="same")
-            grad_y = jax.scipy.signal.convolve2d(img_gray, sobel_y, mode="same")
-            gradient_magnitude = jnp.sqrt(grad_x**2 + grad_y**2)
-
-            # Pool features
-            pooled_gradient = jnp.mean(gradient_magnitude)
-            pooled_intensity = jnp.mean(img_gray)
-            pooled_variance = jnp.var(img_gray)
-
-            feature_vector = jnp.array([pooled_gradient, pooled_intensity, pooled_variance])
-            features.append(feature_vector)
-
-        return jnp.stack(features)
-
-    def compute_metric(
-        self, generated_images: jnp.ndarray, reference_images: jnp.ndarray | None = None
-    ) -> dict[str, float]:
-        """Compute perceptual distance between generated and reference images.
-
-        Args:
-            generated_images: Generated images
-            reference_images: Reference images
-
-        Returns:
-            Dictionary with perceptual distance value
-        """
-        if reference_images is None:
-            raise ValueError("Perceptual distance metric requires reference images")
-
-        # Extract features
-        gen_features = self._extract_features(generated_images)
-        ref_features = self._extract_features(reference_images)
-
-        # Compute L2 distance in feature space
-        feature_distance = jnp.mean(jnp.linalg.norm(gen_features - ref_features, axis=1))
-
-        return {"perceptual_distance": float(feature_distance)}
-
-
 class ImageEvaluationSuite:
     """Complete image evaluation suite."""
 
@@ -320,7 +241,7 @@ class ImageEvaluationSuite:
 
         # Default metrics
         if metrics is None:
-            metrics = ["mse", "psnr", "ssim", "perceptual_distance"]
+            metrics = ["mse", "psnr", "ssim"]
 
         # Initialize metric instances
         metrics_dict: dict[str, ImageMetrics] = {}
@@ -335,8 +256,6 @@ class ImageEvaluationSuite:
                 metrics_dict[metric_name] = MSSSIMMetric(config, rngs=rngs)
             elif metric_name == "vendi_score":
                 metrics_dict[metric_name] = VendiScoreMetric(config, rngs=rngs)
-            elif metric_name == "perceptual_distance":
-                metrics_dict[metric_name] = PerceptualDistanceMetric(config, rngs=rngs)
             else:
                 raise ValueError(f"Unknown metric: {metric_name}")
         self.metrics = metrics_dict
