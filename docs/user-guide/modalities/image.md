@@ -418,8 +418,8 @@ stack rather than teaching them as modality-owned helpers.
 `mse`, `psnr`, `ssim`, `ms_ssim`, and `vendi_score` (defaulting to
 `["mse", "psnr", "ssim"]`).
 
-Benchmark-grade learned metrics such as FID, Inception Score, and LPIPS are
-owned by `artifex.benchmarks.metrics.image` and
+Benchmark-grade distribution metrics such as FID and Inception Score live in
+`artifex.benchmarks.metrics.image`, and reference LPIPS is provided by
 `calibrax.metrics.plugins.image.LPIPSMetric`, not by this modality helper layer.
 
 ```python

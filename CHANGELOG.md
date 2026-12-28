@@ -81,8 +81,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `artifex.generative_models.modalities.image.evaluation`: removed the hand-made Sobel/intensity/variance
   `PerceptualDistanceMetric` stand-in and dropped `"perceptual_distance"` from
   `ImageEvaluationSuite`'s default metric set (now `["mse", "psnr", "ssim"]`); learned perceptual
-  similarity is owned by `calibrax.metrics.plugins.image.LPIPSMetric` and
-  `artifex.benchmarks.metrics.image` (#217).
+  similarity is provided by `calibrax.metrics.plugins.image.LPIPSMetric` (#217).
 - `artifex.generative_models.modalities.tabular.evaluation` and
   `artifex.generative_models.modalities.base`: `TabularEvaluationSuite.evaluate_batch` now raises
   `ValueError` when `reference_data is None` instead of returning hardcoded placeholder scores
