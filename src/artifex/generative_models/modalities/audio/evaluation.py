@@ -195,26 +195,6 @@ class AudioEvaluationSuite:
                     gen_truncated, ref_truncated
                 )
 
-        # Composite quality score
-        quality_components = [
-            results.get("temporal_coherence", 0.0),
-            results.get("harmonic_quality", 0.0),
-        ]
-
-        if reference_audio is not None:
-            # Invert spectral metrics (lower is better) for composite score
-            spectral_conv = results.get("spectral_convergence", 1.0)
-            log_spectral = results.get("log_spectral_distance", 1.0)
-
-            quality_components.extend(
-                [
-                    1.0 / (1.0 + spectral_conv),  # Invert so higher is better
-                    1.0 / (1.0 + log_spectral),  # Invert so higher is better
-                ]
-            )
-
-        results["audio_quality_index"] = float(jnp.mean(jnp.array(quality_components)))
-
         return results
 
     def evaluate_diversity(self, generated_samples: jax.Array) -> dict[str, float]:

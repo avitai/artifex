@@ -78,14 +78,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
-- `artifex.generative_models.modalities.multi_modal.evaluation`:
-  `MultiModalEvaluationSuite._compute_quality_metrics` now reports each modality's real
-  sub-evaluator metrics under `results["quality_scores"][modality]` (`ImageEvaluationSuite.evaluate`,
-  `TextEvaluationSuite.evaluate_batch` excluding the uncomputed `perplexity` default when no
-  log-probabilities are provided, and `AudioEvaluationSuite.evaluate_generation_quality` excluding
-  the unweighted `audio_quality_index` composite), removing the hardcoded `text_quality = 1.0`
-  placeholder, the `overall_score -> 0.0` defaults, the dead `1 / (1 + mse)` fallback, and the
-  unweighted `_compute_overall_score` / `results["overall_score"]` composite (#214).
+- `artifex.generative_models.modalities.{multi_modal,text,audio}.evaluation`:
+  `MultiModalEvaluationSuite.evaluate` now requires explicitly batched inputs per modality (4D
+  images, 2D text token batches, 2D audio waveform batches), drops the unused `**kwargs` parameter,
+  and reports each modality's real sub-evaluator metrics under `results["quality_scores"][modality]`
+  (omitting `None` fields generically), removing the hardcoded `text_quality = 1.0` placeholder, the
+  `overall_score -> 0.0` defaults, the dead `1 / (1 + mse)` fallback, and the unweighted
+  `_compute_overall_score` / `results["overall_score"]` composite. In the modality sub-evaluators,
+  `TextMetrics` fields `bleu_1`, `bleu_2`, `bleu_4`, `rouge_l`, and `perplexity` are now
+  `float | None` and return `None` when not computed (instead of `0.0`), and
+  `AudioEvaluationSuite.evaluate_generation_quality` (and `compute_audio_metrics`) no longer returns
+  the unweighted `audio_quality_index` composite (#214).
 - `artifex.generative_models.models.gan.stylegan3`,
   `artifex.generative_models.core.configuration.network_configs`,
   `artifex.benchmarks.suites.stylegan3_suite`, `artifex.benchmarks.metrics.style_metrics`, and
