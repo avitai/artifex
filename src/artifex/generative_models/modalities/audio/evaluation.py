@@ -34,11 +34,12 @@ class AudioMetrics:
         gen_mag = jnp.abs(gen_fft)
         ref_mag = jnp.abs(ref_fft)
 
-        # Compute normalized difference (use 2-norm for vectors)
+        # Compute normalized difference (use 2-norm for vectors); undefined when reference is silent
         numerator = jnp.linalg.norm(ref_mag - gen_mag)
         denominator = jnp.linalg.norm(ref_mag)
-
-        return float(numerator / (denominator + 1e-8))
+        has_ref = denominator > 0.0
+        safe_denom = jnp.where(has_ref, denominator, jnp.ones_like(denominator))
+        return float(jnp.where(has_ref, numerator / safe_denom, jnp.nan))
 
     def log_spectral_distance(self, generated: jax.Array, reference: jax.Array) -> float:
         """Compute log spectral distance.
@@ -58,61 +59,6 @@ class AudioMetrics:
 
         log_diff = jnp.log(gen_mag) - jnp.log(ref_mag)
         return float(jnp.mean(log_diff**2))
-
-    def temporal_coherence(self, audio: jax.Array) -> float:
-        """Compute temporal coherence metric.
-
-        Args:
-            audio: Audio signal
-
-        Returns:
-            Temporal coherence score
-        """
-        # Simple autocorrelation-based coherence
-        autocorr = jnp.correlate(audio, audio, mode="full")
-        autocorr = autocorr[autocorr.size // 2 :]
-
-        # Normalize by zero-lag correlation
-        normalized_autocorr = autocorr / (autocorr[0] + 1e-8)
-
-        # Measure decay rate as coherence indicator
-        coherence = jnp.mean(jnp.abs(normalized_autocorr[: len(normalized_autocorr) // 4]))
-        return float(coherence)
-
-    def harmonic_quality(self, audio: jax.Array) -> float:
-        """Compute harmonic quality metric.
-
-        Args:
-            audio: Audio signal
-
-        Returns:
-            Harmonic quality score
-        """
-        # Compute power spectrum
-        fft_result = jnp.fft.fft(audio)
-        power_spectrum = jnp.abs(fft_result) ** 2
-
-        # Find dominant frequency
-        freqs = jnp.fft.fftfreq(len(audio), 1.0 / self.config.sample_rate)
-        dominant_idx = jnp.argmax(power_spectrum[: len(power_spectrum) // 2])
-        fundamental_freq = freqs[dominant_idx]
-
-        if fundamental_freq <= 0:
-            return 0.0
-
-        # Check for harmonics
-        harmonic_strength = 0.0
-        for h in range(2, 6):  # Check first few harmonics
-            harmonic_freq = h * fundamental_freq
-            if harmonic_freq < self.config.sample_rate // 2:
-                # Find closest frequency bin
-                harmonic_idx = jnp.argmin(jnp.abs(freqs - harmonic_freq))
-                harmonic_power = power_spectrum[harmonic_idx]
-                fundamental_power = power_spectrum[dominant_idx]
-
-                harmonic_strength += float(harmonic_power / (fundamental_power + 1e-8))
-
-        return float(harmonic_strength / 4.0)  # Normalize by number of harmonics
 
 
 class AudioEvaluationSuite:
@@ -139,24 +85,7 @@ class AudioEvaluationSuite:
         Returns:
             Dictionary of evaluation metrics
         """
-        results = {}
-
-        # Intrinsic quality metrics (no reference needed)
-        if generated_audio.ndim > 1:
-            # Process each sample separately and average
-            temporal_scores = []
-            harmonic_scores = []
-
-            for i in range(generated_audio.shape[0]):
-                sample = generated_audio[i]
-                temporal_scores.append(self.metrics.temporal_coherence(sample))
-                harmonic_scores.append(self.metrics.harmonic_quality(sample))
-
-            results["temporal_coherence"] = float(jnp.mean(jnp.array(temporal_scores)))
-            results["harmonic_quality"] = float(jnp.mean(jnp.array(harmonic_scores)))
-        else:
-            results["temporal_coherence"] = self.metrics.temporal_coherence(generated_audio)
-            results["harmonic_quality"] = self.metrics.harmonic_quality(generated_audio)
+        results: dict[str, float] = {}
 
         # Reference-based metrics
         if reference_audio is not None:
