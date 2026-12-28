@@ -793,11 +793,11 @@ requires-dist = [
     { name = "beartype", marker = "extra == 'test'", specifier = ">=0.14.1" },
     { name = "blackjax", specifier = ">=1.6.2" },
     { name = "build", marker = "extra == 'dev'", specifier = ">=1.0.3" },
-    { name = "calibrax", specifier = ">=0.1.41,<0.1.42" },
+    { name = "calibrax", specifier = ">=0.1.42,<0.1.43" },
     { name = "coverage", marker = "extra == 'dev'", specifier = ">=7" },
     { name = "coverage", marker = "extra == 'test'", specifier = ">=7" },
     { name = "dacite", specifier = ">=1.8.0" },
-    { name = "datarax", specifier = ">=0.1.29,<0.1.30" },
+    { name = "datarax", specifier = ">=0.1.31,<0.1.32" },
     { name = "datasets", marker = "extra == 'benchmarks'", specifier = ">=2.14.0" },
     { name = "deadcode", marker = "extra == 'dev'", specifier = ">=2.4" },
     { name = "deptry", marker = "extra == 'dev'", specifier = ">=0.23" },
@@ -1034,7 +1034,7 @@ wheels = [
 
 [[package]]
 name = "calibrax"
-version = "0.1.41"
+version = "0.1.42"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
@@ -1049,9 +1049,9 @@ dependencies = [
     { name = "scipy" },
     { name = "substrax" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8f/c8/023641b06a6abc5dbc0b51232dce575495c1468134ad5c9875582310c4ca/calibrax-0.1.41.tar.gz", hash = "sha256:44477e5e093f81afb78a70aea613e92d09f3dd89d3e38a5d3c803f94a4403461", size = 380631, upload-time = "2026-12-26T21:08:25.532Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a0/9d/e24cebbe21ab128d964b52a100b6281015ce74d320ba6ef4db97f2425c37/calibrax-0.1.42.tar.gz", hash = "sha256:57def3d26411b547c6e71c5d897a59787ec3a9550a6e677de31421743773a4bb", size = 385308, upload-time = "2026-12-28T00:01:29.883Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/76/ca/8d27d13bc46dca13408c165f102fc169f6ff41309e6c362cf5643a8a9fff/calibrax-0.1.41-py3-none-any.whl", hash = "sha256:069ed663c58b9300494084d99c32aa9be0ecbb20e67a96e5e247a8a3ea04e67f", size = 456497, upload-time = "2026-12-26T21:08:23.938Z" },
+    { url = "https://files.pythonhosted.org/packages/a9/6b/be1c68baaeb6555ab2b6fab21597714bb6c2c09c790ac2f11da1010ea9b8/calibrax-0.1.42-py3-none-any.whl", hash = "sha256:2568170c7a317cfc61eb0f6e8b2589f2b6b83fa81b6b1163eb3a7ac847250ce1", size = 461020, upload-time = "2026-12-28T00:01:27.776Z" },
 ]
 
 [[package]]
@@ -1476,7 +1476,7 @@ wheels = [
 
 [[package]]
 name = "datarax"
-version = "0.1.29"
+version = "0.1.31"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "array-record" },
@@ -1494,9 +1494,9 @@ dependencies = [
     { name = "substrax" },
     { name = "tomli-w" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c9/d9/6d99f2e23d779b7179694f85e8f6105663f2b07c33bc2762dae4bf670818/datarax-0.1.29.tar.gz", hash = "sha256:3e758c3e0e94e622ddcd353b5fd285aeccb9a01276fe7dfe79893f0c5e599025", size = 367030, upload-time = "2026-12-26T22:22:26.04Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/65/08/b11ce8919f6fb4411d0fb29b47e04b7e82d3bc6413a85060e693390a78bc/datarax-0.1.31.tar.gz", hash = "sha256:851096c05c9f5aa5cc5931eb4f95a9f36126156283804a1f70198d609cbca8e8", size = 367198, upload-time = "2026-12-28T01:00:22.856Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/bf/ee/1230ef53efd805f774d56ee43d9a4b2521cd34dcab8e95d880230095b4a2/datarax-0.1.29-py3-none-any.whl", hash = "sha256:7a6b6a9dbe4a9dc1144e1d11d2cd6333e1f04faa58cde664735352e889962bad", size = 431624, upload-time = "2026-12-26T22:22:23.933Z" },
+    { url = "https://files.pythonhosted.org/packages/7c/4c/bbb645aaf8f69b0eb1816dfcfc2113ebb5a1ab9f3ecdee513c0f41565514/datarax-0.1.31-py3-none-any.whl", hash = "sha256:3d2c0f1982f271c93f1f2f3e1653622e07107bbb50413a2643b847db45c720ee", size = 431630, upload-time = "2026-12-28T01:00:20.795Z" },
 ]
 
 [[package]]
