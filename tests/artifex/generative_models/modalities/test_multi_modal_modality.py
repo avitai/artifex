@@ -259,7 +259,7 @@ class TestMultiModalModality:
         assert "image_quality" not in quality
         assert "text_quality" not in quality
 
-        # Image sub-evaluator returns real MSE/PSNR/SSIM/perceptual_distance, never 0.0 fallback.
+        # Image sub-evaluator returns real MSE/PSNR/SSIM, never 0.0 fallback or Sobel stand-in.
         # Derive expected values and forward-error bounds from the float32-represented inputs.
         with jax.enable_x64(True):
             gen_img64 = jnp.asarray(np.asarray(generated["image"]), dtype=jnp.float64)
@@ -283,7 +283,7 @@ class TestMultiModalModality:
             condition=cond_psnr,
             what="multi-modal image PSNR",
         )
-        assert set(image_metrics.keys()) == {"mse", "psnr", "ssim", "perceptual_distance"}
+        assert set(image_metrics.keys()) == {"mse", "psnr", "ssim"}
 
         # Differing text sequences score 0.0 on overlap metrics, never placeholder 1.0.
         f32_eps = float(np.finfo(np.float32).eps)

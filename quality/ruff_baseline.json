@@ -409,7 +409,7 @@
       "RET505": 2
     },
     "src/artifex/generative_models/modalities/image/evaluation.py": {
-      "ANN204": 4,
+      "ANN204": 3,
       "ARG002": 1
     },
     "src/artifex/generative_models/modalities/image/representations.py": {

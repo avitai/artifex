@@ -10,9 +10,10 @@ import dataclasses
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from flax import nnx
-from substrax.testing.accuracy import assert_forward_error
+from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
 from artifex.generative_models.core.configuration import (
     DecoderConfig,
@@ -288,7 +289,36 @@ class TestImageHelperSurface:
         assert set(metrics) == {"mse", "psnr", "ssim"}
         assert all(jnp.isfinite(jnp.array(value)) for value in metrics.values())
 
-    @pytest.mark.parametrize("metric_name", ["fid", "is", "lpips"])
+    def test_compute_image_metrics_defaults_to_real_calibrax_metrics(self):
+        """Default ImageEvaluationSuite metrics omit the hand-made perceptual_distance stand-in."""
+        rngs = nnx.Rngs(42)
+        generated = jnp.ones((2, 32, 32, 3), dtype=jnp.float32)
+        reference = jnp.ones((2, 32, 32, 3), dtype=jnp.float32) * 0.75
+
+        metrics = compute_image_metrics(generated, reference, rngs=rngs)
+
+        assert set(metrics) == {"mse", "psnr", "ssim"}
+        with jax.enable_x64(True):
+            g64 = jnp.asarray(np.asarray(generated), dtype=jnp.float64)
+            r64 = jnp.asarray(np.asarray(reference), dtype=jnp.float64)
+            mse_fn = lambda x, y: jnp.mean((x - y) ** 2)
+            psnr_fn = lambda x, y: 10.0 * jnp.log10(1.0 / jnp.mean((x - y) ** 2))
+            k_mse = float(mixed_condition_number(mse_fn, g64, r64))
+            k_psnr = float(mixed_condition_number(psnr_fn, g64, r64))
+        assert_forward_error(
+            np.asarray(metrics["mse"], dtype=np.float32),
+            np.asarray(0.0625, dtype=np.float64),
+            condition=k_mse,
+            what="default image MSE",
+        )
+        assert_forward_error(
+            np.asarray(metrics["psnr"], dtype=np.float32),
+            np.asarray(10.0 * np.log10(16.0), dtype=np.float64),
+            condition=k_psnr,
+            what="default image PSNR",
+        )
+
+    @pytest.mark.parametrize("metric_name", ["fid", "is", "lpips", "perceptual_distance"])
     def test_compute_image_metrics_rejects_benchmark_owned_metrics(self, metric_name):
         """Benchmark metrics should stay outside the image modality helper layer."""
         rngs = nnx.Rngs(42)

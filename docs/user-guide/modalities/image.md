@@ -415,11 +415,12 @@ stack rather than teaching them as modality-owned helpers.
 ## Image Helper Metrics
 
 `compute_image_metrics(...)` provides modality-local helper metrics such as
-`mse`, `psnr`, `ssim`, `ms_ssim`, `vendi_score`, and
-`perceptual_distance`.
+`mse`, `psnr`, `ssim`, `ms_ssim`, and `vendi_score` (defaulting to
+`["mse", "psnr", "ssim"]`).
 
-Benchmark-grade metrics such as FID, Inception Score, and LPIPS are owned by
-`artifex.benchmarks.metrics.image`, not by this modality helper layer.
+Benchmark-grade learned metrics such as FID, Inception Score, and LPIPS are
+owned by `artifex.benchmarks.metrics.image` and
+`calibrax.metrics.plugins.image.LPIPSMetric`, not by this modality helper layer.
 
 ```python
 import jax.numpy as jnp

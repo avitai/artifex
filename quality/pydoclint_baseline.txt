@@ -1,4 +1,3 @@
---------------------
 src/artifex/benchmarks/datasets/protein_dataset.py
     DOC501: Method `SyntheticProteinDataset.__init__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `SyntheticProteinDataset.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['TypeError'].
@@ -18,7 +17,6 @@ src/artifex/benchmarks/metrics/audio.py
     DOC106: Method `MelCepstralMetric.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but there are no argument type hints in the signature
     DOC107: Method `MelCepstralMetric.validate_inputs`: The option `--arg-type-hints-in-signature` is `True` but not all args in the signature have type hints
     DOC103: Method `MelCepstralMetric.validate_inputs`: Docstring arguments are different from function arguments. (Or could be other formatting issues: https://jsh9.github.io/pydoclint/violation_codes.html#notes-on-doc103 ). Arguments in the function signature but not in the docstring: [generated_data: , real_data: ].
---------------------
 --------------------
 src/artifex/benchmarks/metrics/text.py
     DOC101: Method `BLEUMetric.validate_inputs`: Docstring contains fewer arguments than in function signature.
@@ -303,8 +301,6 @@ src/artifex/generative_models/modalities/image/evaluation.py
     DOC503: Method `SSIMMetric.compute_metric` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
     DOC501: Method `MSSSIMMetric.compute_metric` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `MSSSIMMetric.compute_metric` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
-    DOC501: Method `PerceptualDistanceMetric.compute_metric` has raise statements, but the docstring does not have a "Raises" section
-    DOC503: Method `PerceptualDistanceMetric.compute_metric` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
     DOC501: Method `ImageEvaluationSuite.__init__` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `ImageEvaluationSuite.__init__` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
     DOC501: Method `ImageEvaluationSuite.evaluate` has raise statements, but the docstring does not have a "Raises" section
@@ -455,7 +451,6 @@ src/artifex/generative_models/models/gan/conditional.py
 src/artifex/generative_models/models/gan/lsgan.py
     DOC501: Method `LSGANGenerator._get_activation` has raise statements, but the docstring does not have a "Raises" section
     DOC503: Method `LSGANGenerator._get_activation` exceptions in the "Raises" section in the docstring do not match those in the function body. Raised exceptions in the docstring: []. Raised exceptions in the body: ['ValueError'].
---------------------
 --------------------
 src/artifex/generative_models/models/geometric/base.py
     DOC501: Method `GeometricModel.__call__` has raise statements, but the docstring does not have a "Raises" section
