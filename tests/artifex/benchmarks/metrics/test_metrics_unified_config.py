@@ -225,19 +225,26 @@ class TestImageMetricsUnifiedConfig:
             what="artifex LPIPSMetric normalize=True vs float64 lpips 0.1.4",
         )
 
-    def test_lpips_metric_rejects_removed_mock_implementation(self, rngs):
-        """The removed mock_implementation demo stand-in must be rejected."""
+    @pytest.mark.parametrize(
+        "bad_params",
+        [
+            {"mock_implementation": True, "demo_mode": True, "higher_is_better": False},
+            {"normalise": True, "higher_is_better": False},
+            {"backbone_name": "squeeze", "higher_is_better": False},
+        ],
+    )
+    def test_lpips_metric_rejects_unknown_lpips_params_keys(self, rngs, bad_params):
+        """Any unknown or misspelled lpips_params key (including mock_implementation) is rejected."""
         from artifex.benchmarks.metrics.image import LPIPSMetric
 
         config = EvaluationConfig(
-            name="lpips_mock_removed",
+            name="lpips_unknown_key",
             metrics=("lpips",),
-            metric_params={
-                "lpips": {"mock_implementation": True, "demo_mode": True, "higher_is_better": False}
-            },
+            metric_params={"lpips": bad_params},
             eval_batch_size=4,
         )
-        with pytest.raises(ValueError, match="mock_implementation"):
+        expected_key = sorted(set(bad_params) - {"higher_is_better"})[0]
+        with pytest.raises(ValueError, match=expected_key):
             LPIPSMetric(rngs=rngs, config=config)
 
     def test_metric_factory_functions(self, rngs, test_images):

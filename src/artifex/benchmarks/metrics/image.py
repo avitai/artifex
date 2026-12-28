@@ -7,7 +7,7 @@ including FID, IS (Inception Score), LPIPS, and SSIM metrics for image generatio
 import logging
 from collections.abc import Callable
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import flax.nnx as nnx
 import jax
@@ -256,6 +256,19 @@ class MockInceptionModel:
         return logits * (1.0 + 0.1 * image_means[:, None])
 
 
+_ALLOWED_LPIPS_PARAMS = frozenset(
+    {
+        "backbone",
+        "normalize",
+        "feature_extractor",
+        "load_backbone",
+        "weights_path",
+        "higher_is_better",
+        "modality",
+    }
+)
+
+
 class LPIPSMetric(MetricBase):
     """Learned Perceptual Image Patch Similarity (LPIPS) metric.
 
@@ -277,7 +290,7 @@ class LPIPSMetric(MetricBase):
             config: Evaluation configuration (must be ``EvaluationConfig``).
 
         Raises:
-            ValueError: If removed ``mock_implementation`` is passed or the
+            ValueError: If unknown ``lpips_params`` keys are supplied or the
                 configured Calibrax LPIPS backbone parameters are invalid.
         """
         self.metric_name = "lpips_distance"
@@ -289,22 +302,25 @@ class LPIPSMetric(MetricBase):
             higher_is_better=False,
         )
         del rngs
-        if "mock_implementation" in self.lpips_params:
+        unknown_keys = sorted(set(self.lpips_params) - _ALLOWED_LPIPS_PARAMS)
+        if unknown_keys:
             raise ValueError(
-                "LPIPSMetric delegates to calibrax.metrics.plugins.image.LPIPSMetric; "
-                "mock_implementation has been removed."
+                f"Unknown lpips_params key(s): {unknown_keys}. "
+                f"Allowed keys: {sorted(_ALLOWED_LPIPS_PARAMS)}."
             )
-        self.backbone: LPIPSBackbone = cast(LPIPSBackbone, self.lpips_params.get("backbone", "vgg"))
         self.normalize: bool = bool(self.lpips_params.get("normalize", False))
         feature_extractor = cast(nnx.Module | None, self.lpips_params.get("feature_extractor"))
         load_backbone = bool(self.lpips_params.get("load_backbone", feature_extractor is None))
         weights_path = cast(str | Path | None, self.lpips_params.get("weights_path"))
-        self._lpips = CalibraxLPIPSMetric(
-            backbone=self.backbone,
-            feature_extractor=feature_extractor,
-            load_backbone=load_backbone,
-            weights_path=weights_path,
-        )
+        lpips_kwargs: dict[str, Any] = {
+            "feature_extractor": feature_extractor,
+            "load_backbone": load_backbone,
+            "weights_path": weights_path,
+        }
+        if "backbone" in self.lpips_params:
+            lpips_kwargs["backbone"] = cast(LPIPSBackbone, self.lpips_params["backbone"])
+        self._lpips = CalibraxLPIPSMetric(**lpips_kwargs)
+        self.backbone: LPIPSBackbone | None = self._lpips.backbone
 
     def compute(
         self, real_data: jax.Array, generated_data: jax.Array, **kwargs
@@ -572,7 +588,7 @@ def create_fid_metric(
 
 def create_lpips_metric(
     rngs: nnx.Rngs,
-    backbone: LPIPSBackbone = "vgg",
+    backbone: LPIPSBackbone | None = None,
     normalize: bool = False,
     batch_size: int = 32,
     config_name: str = "lpips_metric",
@@ -582,6 +598,7 @@ def create_lpips_metric(
     Args:
         rngs: NNX Rngs accepted for factory compatibility.
         backbone: Pretrained LPIPS backbone (``"alex"``, ``"vgg"``, or ``"squeeze"``).
+            When ``None``, uses the Calibrax ``LPIPSMetric`` default.
         normalize: If ``True``, map ``[0, 1]`` inputs to ``[-1, 1]`` before scaling.
         batch_size: Evaluation batch size.
         config_name: Name for the configuration.
@@ -589,16 +606,16 @@ def create_lpips_metric(
     Returns:
         Configured ``LPIPSMetric`` instance delegating to Calibrax.
     """
+    lpips_params: dict[str, object] = {
+        "normalize": normalize,
+        "higher_is_better": False,
+    }
+    if backbone is not None:
+        lpips_params["backbone"] = backbone
     config = EvaluationConfig(
         name=config_name,
         metrics=("lpips",),
-        metric_params={
-            "lpips": {
-                "backbone": backbone,
-                "normalize": normalize,
-                "higher_is_better": False,
-            }
-        },
+        metric_params={"lpips": lpips_params},
         eval_batch_size=batch_size,
     )
 
