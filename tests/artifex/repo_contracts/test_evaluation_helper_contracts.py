@@ -29,6 +29,11 @@ DELEGATIONS = (
         "calibrax.metrics.functional.generative",
     ),
     (
+        "artifex.generative_models.modalities.tabular.evaluation",
+        "dcr_share",
+        "calibrax.metrics.functional.generative",
+    ),
+    (
         "artifex.generative_models.modalities.timeseries.evaluation",
         "autocorrelation",
         "calibrax.metrics.functional.statistical",

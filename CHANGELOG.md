@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `artifex.generative_models.modalities.tabular.evaluation`: added optional `holdout_data` and
+  `key` keyword parameters to `TabularEvaluationSuite.evaluate_batch` and
+  `compute_tabular_metrics`, delegating to `calibrax.metrics.functional.generative.dcr_share` over
+  every configured column shared by `reference_data` and `generated_data` (raising `ValueError`
+  when `holdout_data` is missing any of those columns, and requiring an explicit PRNG `key` to
+  draw equal-size subsets of `min(n_train, n_holdout)` rows without replacement from the real
+  splits while keeping all generated rows when `reference_data` and `holdout_data` have unequal
+  row counts) (#218).
 - `artifex.generative_models.core.layers.flash_attention`: added an optional
   `chunk_size: int | None = None` batch-subbatching parameter to `flash_dot_product_attention`,
   `chunked_dot_product_attention`, and `FlashMultiHeadAttention`, validated with

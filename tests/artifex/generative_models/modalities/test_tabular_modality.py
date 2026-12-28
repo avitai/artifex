@@ -706,6 +706,201 @@ class TestTabularEvaluationSuite:
         )
         assert partial_metrics["memorization_score"] == 0.5
 
+    def test_evaluate_batch_holdout_dcr_share(self):
+        """Optional holdout_data delegates to calibrax dcr_share using training ranges only."""
+        config = TabularModalityConfig(
+            num_features=2,
+            numerical_features=("a",),
+            categorical_features=("c",),
+            ordinal_features=(),
+            binary_features=(),
+            categorical_vocab_sizes={"c": 2},
+        )
+        suite = TabularEvaluationSuite(config=config)
+
+        # Training range for column a is 2.0 ([0.0, 2.0]); holdout includes 4.0 outside train.
+        train_data = {
+            "a": jnp.array([0.0, 2.0], dtype=jnp.float32),
+            "c": jnp.array([0, 1], dtype=jnp.int32),
+        }
+        holdout_data = {
+            "a": jnp.array([1.0, 4.0], dtype=jnp.float32),
+            "c": jnp.array([0, 1], dtype=jnp.int32),
+        }
+        # Hand-derived per-row winners (train range 2.0, exact match on c):
+        # row 0 (0.0, 0): d_train=0.0,   d_hold=0.25 -> train (1)
+        # row 1 (1.0, 0): d_train=0.25,  d_hold=0.0  -> holdout (0)
+        # row 2 (0.5, 0): d_train=0.125, d_hold=0.125 -> tie (0.5)
+        # row 3 (3.0, 1): d_train=0.25,  d_hold=0.25  -> tie (0.5)
+        # dcr_share = (1 + 0 + 0.5 + 0.5) / 4 = 0.5.
+        generated_balanced = {
+            "a": jnp.array([0.0, 1.0, 0.5, 3.0], dtype=jnp.float32),
+            "c": jnp.array([0, 0, 0, 1], dtype=jnp.int32),
+        }
+
+        without_holdout = suite.evaluate_batch(generated_balanced, train_data)
+        assert "dcr_share" not in without_holdout
+
+        with_holdout = suite.evaluate_batch(
+            generated_balanced, train_data, holdout_data=holdout_data
+        )
+        assert with_holdout["dcr_share"] == 0.5
+
+        # Asymmetric fixture: 2 closer to train, 1 closer to holdout -> exact 2/3.
+        generated_overfit = {
+            "a": jnp.array([0.0, 0.1, 1.0], dtype=jnp.float32),
+            "c": jnp.array([0, 0, 0], dtype=jnp.int32),
+        }
+        overfit_metrics = compute_tabular_metrics(
+            real_data=train_data,
+            generated_data=generated_overfit,
+            config=config,
+            holdout_data=holdout_data,
+        )
+        assert_forward_error(
+            np.asarray(overfit_metrics["dcr_share"], dtype=np.float32),
+            np.asarray(2.0 / 3.0, dtype=np.float64),
+            condition=1.0,
+            what="dcr_share on 2-of-3 train-closer fixture",
+        )
+
+        # Partial or disjoint holdout missing configured columns raises ValueError naming them.
+        with pytest.raises(ValueError, match=r"\['c'\]"):
+            suite.evaluate_batch(
+                generated_balanced,
+                train_data,
+                holdout_data={"a": holdout_data["a"]},
+            )
+        with pytest.raises(ValueError, match=r"\['a', 'c'\]"):
+            suite.evaluate_batch(
+                generated_balanced,
+                train_data,
+                holdout_data={"unconfigured": jnp.array([0.0, 1.0])},
+            )
+
+        # Non-dict holdout_data raises TypeError.
+        with pytest.raises(TypeError, match="dict"):
+            suite.evaluate_batch(
+                generated_balanced,
+                train_data,
+                holdout_data=jnp.zeros((2, 2), dtype=jnp.float32),  # type: ignore[arg-type]
+            )
+
+    def test_holdout_unequal_split_requires_key_and_subsamples_to_calibrated_share(
+        self, monkeypatch
+    ):
+        """Unequal splits require an explicit key and draw min(n_train, n_holdout) distinct rows."""
+        import artifex.generative_models.modalities.tabular.evaluation as eval_mod
+
+        config = TabularModalityConfig(
+            name="unequal_dcr_share_config",
+            num_features=2,
+            numerical_features=["x0", "x1"],
+            categorical_features=[],
+            ordinal_features=[],
+            binary_features=[],
+        )
+        suite = TabularEvaluationSuite(config=config)
+
+        # Distinct rows so source membership, uniqueness (without replacement), and key sensitivity
+        # are verified directly on the arguments passed to calibrax.dcr_share.
+        train_ids = jnp.arange(16, dtype=jnp.float32)
+        holdout_ids = jnp.arange(100, 106, dtype=jnp.float32)
+        gen_few_ids = jnp.arange(200, 203, dtype=jnp.float32)
+        gen_many_ids = jnp.arange(300, 310, dtype=jnp.float32)
+
+        train_data = {"x0": train_ids, "x1": -train_ids}
+        holdout_data = {"x0": holdout_ids, "x1": -holdout_ids}
+        gen_few = {"x0": gen_few_ids, "x1": -gen_few_ids}
+        gen_many = {"x0": gen_many_ids, "x1": -gen_many_ids}
+
+        # Unequal split without an explicit key must refuse rather than silently bias dcr_share.
+        with pytest.raises(ValueError, match="key"):
+            suite.evaluate_batch(gen_few, train_data, holdout_data=holdout_data)
+
+        recorded: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+        real_dcr_share = eval_mod.dcr_share
+
+        def _recording_dcr_share(train, holdout, generated, *, categorical=None):
+            recorded.append(
+                (
+                    np.asarray(train, dtype=np.float32),
+                    np.asarray(holdout, dtype=np.float32),
+                    np.asarray(generated, dtype=np.float32),
+                )
+            )
+            return real_dcr_share(train, holdout, generated, categorical=categorical)
+
+        monkeypatch.setattr(eval_mod, "dcr_share", _recording_dcr_share)
+
+        # Fewer generated rows (3) than holdout rows (6): real tables still draw min(16, 6) = 6
+        # distinct rows without replacement, and all 3 generated rows are kept.
+        out_few = suite.evaluate_batch(
+            gen_few, train_data, holdout_data=holdout_data, key=jax.random.key(11)
+        )
+        assert 0.0 <= out_few["dcr_share"] <= 1.0
+        tr_a, ho_a, ge_a = recorded[-1]
+        assert tr_a.shape == (6, 2)
+        assert ho_a.shape == (6, 2)
+        assert ge_a.shape == (3, 2)
+        assert len(set(tr_a[:, 0].tolist())) == 6
+        assert set(tr_a[:, 0].tolist()).issubset(set(np.asarray(train_ids).tolist()))
+        assert np.array_equal(tr_a[:, 1], -tr_a[:, 0])
+        assert set(ho_a[:, 0].tolist()) == set(np.asarray(holdout_ids).tolist())
+        assert np.array_equal(ge_a[:, 0], np.asarray(gen_few_ids))
+
+        # Same key via compute_tabular_metrics produces identical drawn rows and dcr_share.
+        out_repeat = compute_tabular_metrics(
+            real_data=train_data,
+            generated_data=gen_few,
+            config=config,
+            holdout_data=holdout_data,
+            key=jax.random.key(11),
+        )
+        assert out_repeat["dcr_share"] == out_few["dcr_share"]
+        tr_rep, ho_rep, ge_rep = recorded[-1]
+        assert np.array_equal(tr_rep, tr_a)
+        assert np.array_equal(ho_rep, ho_a)
+        assert np.array_equal(ge_rep, ge_a)
+
+        # Different key draws different training rows; more generated rows (10 > 6) are all kept.
+        suite.evaluate_batch(
+            gen_many, train_data, holdout_data=holdout_data, key=jax.random.key(29)
+        )
+        tr_b, ho_b, ge_b = recorded[-1]
+        assert tr_b.shape == (6, 2)
+        assert ho_b.shape == (6, 2)
+        assert ge_b.shape == (10, 2)
+        assert np.array_equal(ge_b[:, 0], np.asarray(gen_many_ids))
+        assert not np.array_equal(tr_b, tr_a)
+
+        # Swapped direction: holdout larger (16 rows) than training (6 rows). All 6 training
+        # rows are kept unchanged, 6 distinct rows are drawn from holdout without replacement,
+        # all generated rows are kept, and distinct keys draw distinct holdout subsets.
+        small_train_ids = jnp.arange(6, dtype=jnp.float32)
+        large_holdout_ids = jnp.arange(400, 416, dtype=jnp.float32)
+        small_train = {"x0": small_train_ids, "x1": -small_train_ids}
+        large_holdout = {"x0": large_holdout_ids, "x1": -large_holdout_ids}
+        suite.evaluate_batch(
+            gen_few, small_train, holdout_data=large_holdout, key=jax.random.key(11)
+        )
+        tr_sw1, ho_sw1, ge_sw1 = recorded[-1]
+        assert tr_sw1.shape == (6, 2)
+        assert ho_sw1.shape == (6, 2)
+        assert np.array_equal(tr_sw1[:, 0], np.asarray(small_train_ids))
+        assert np.array_equal(tr_sw1[:, 1], -tr_sw1[:, 0])
+        assert len(set(ho_sw1[:, 0].tolist())) == 6
+        assert set(ho_sw1[:, 0].tolist()).issubset(set(np.asarray(large_holdout_ids).tolist()))
+        assert np.array_equal(ho_sw1[:, 1], -ho_sw1[:, 0])
+        assert np.array_equal(ge_sw1[:, 0], np.asarray(gen_few_ids))
+
+        suite.evaluate_batch(
+            gen_few, small_train, holdout_data=large_holdout, key=jax.random.key(29)
+        )
+        _, ho_sw2, _ = recorded[-1]
+        assert ho_sw2.shape == (6, 2)
+        assert not np.array_equal(ho_sw2, ho_sw1)
+
     def test_evaluate_batch_stays_on_public_numerical_and_privacy_metric_set(
         self,
         simple_config,
