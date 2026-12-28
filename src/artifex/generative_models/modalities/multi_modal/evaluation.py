@@ -132,7 +132,6 @@ class MultiModalEvaluationSuite:
         self,
         generated: dict[str, jax.Array],
         reference: dict[str, jax.Array],
-        **kwargs: Any,
     ) -> dict[str, Any]:
         """Evaluate multi-modal generation quality.
 
@@ -142,14 +141,14 @@ class MultiModalEvaluationSuite:
         unweighted ``overall_score`` composite.
 
         Args:
-            generated: Generated samples for each modality.
-            reference: Reference samples for each modality.
-            **kwargs: Unused extra arguments kept for interface compatibility.
+            generated: Batched generated samples for each modality
+                (4D ``[batch, H, W, C]`` for ``"image"``, 2D ``[batch, seq_len]``
+                for ``"text"``, 2D ``[batch, samples]`` for ``"audio"``).
+            reference: Batched reference samples matching the same ranks.
 
         Returns:
             Dictionary containing the requested evaluation metrics.
         """
-        del kwargs
         results: dict[str, Any] = {}
 
         # Compute modality-specific metrics
@@ -166,6 +165,23 @@ class MultiModalEvaluationSuite:
 
         return results
 
+    @staticmethod
+    def _require_modality_rank(
+        modality: str,
+        generated: jax.Array,
+        reference: jax.Array,
+        expected_ndim: int,
+        shape_desc: str,
+    ) -> None:
+        """Require explicit batched rank for both generated and reference modality arrays."""
+        if generated.ndim != expected_ndim or reference.ndim != expected_ndim:
+            msg = (
+                f"MultiModalEvaluationSuite expects {expected_ndim}D batched '{modality}' "
+                f"arrays with shape {shape_desc}; got generated.shape={generated.shape} "
+                f"and reference.shape={reference.shape}"
+            )
+            raise ValueError(msg)
+
     def _compute_quality_metrics(
         self,
         generated: dict[str, jax.Array],
@@ -174,8 +190,8 @@ class MultiModalEvaluationSuite:
         """Compute modality-specific quality metrics from each sub-evaluator.
 
         Args:
-            generated: Generated samples per modality.
-            reference: Reference samples per modality.
+            generated: Batched generated samples per modality.
+            reference: Batched reference samples per modality.
 
         Returns:
             Mapping from each evaluated modality name to its metric dictionary.
@@ -188,24 +204,19 @@ class MultiModalEvaluationSuite:
             gen_sample = generated[modality]
             ref_sample = reference[modality]
             if modality == "image":
-                if gen_sample.ndim == 3:
-                    gen_sample = gen_sample[jnp.newaxis, ...]
-                if ref_sample.ndim == 3:
-                    ref_sample = ref_sample[jnp.newaxis, ...]
+                self._require_modality_rank(
+                    modality, gen_sample, ref_sample, 4, "(batch, height, width, channels)"
+                )
                 quality_scores[modality] = evaluator.evaluate(gen_sample, ref_sample)
             elif modality == "text":
-                if gen_sample.ndim == 1:
-                    gen_sample = gen_sample[jnp.newaxis, ...]
-                if ref_sample.ndim == 1:
-                    ref_sample = ref_sample[jnp.newaxis, ...]
+                self._require_modality_rank(modality, gen_sample, ref_sample, 2, "(batch, seq_len)")
                 text_metrics = dataclasses.asdict(evaluator.evaluate_batch(gen_sample, ref_sample))
-                # Perplexity is only computed when log_probs are supplied; omit the 0.0 default.
-                text_metrics.pop("perplexity", None)
-                quality_scores[modality] = {k: float(v) for k, v in text_metrics.items()}
+                quality_scores[modality] = {
+                    k: float(v) for k, v in text_metrics.items() if v is not None
+                }
             elif modality == "audio":
+                self._require_modality_rank(modality, gen_sample, ref_sample, 2, "(batch, samples)")
                 audio_metrics = evaluator.evaluate_generation_quality(gen_sample, ref_sample)
-                # Report the direct spectral and temporal metrics without the unweighted composite.
-                audio_metrics.pop("audio_quality_index", None)
                 quality_scores[modality] = {k: float(v) for k, v in audio_metrics.items()}
 
         return quality_scores

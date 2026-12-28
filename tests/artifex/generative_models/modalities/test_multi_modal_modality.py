@@ -4,11 +4,14 @@ Following TDD principles - write tests first, then implement.
 """
 
 import dataclasses
+import inspect
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 from flax import nnx
+from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
 from artifex.generative_models.core.configuration import AudioModalityConfig, ModalityConfig
 from artifex.generative_models.modalities import get_modality, list_modalities
@@ -249,7 +252,6 @@ class TestMultiModalModality:
         metrics = suite.evaluate(generated, reference)
 
         assert "overall_score" not in metrics
-        assert not hasattr(suite, "_compute_overall_score")
         assert set(metrics.keys()) == {"alignment_score", "consistency_score", "quality_scores"}
 
         quality = metrics["quality_scores"]
@@ -258,23 +260,44 @@ class TestMultiModalModality:
         assert "text_quality" not in quality
 
         # Image sub-evaluator returns real MSE/PSNR/SSIM/perceptual_distance, never 0.0 fallback.
+        # Derive expected values and forward-error bounds from the float32-represented inputs.
+        with jax.enable_x64(True):
+            gen_img64 = jnp.asarray(np.asarray(generated["image"]), dtype=jnp.float64)
+            ref_img64 = jnp.asarray(np.asarray(reference["image"]), dtype=jnp.float64)
+            mse_fn = lambda x, y: jnp.mean((x - y) ** 2)
+            psnr_fn = lambda x, y: 10.0 * jnp.log10(1.0 / jnp.mean((x - y) ** 2))
+            expected_mse = mse_fn(gen_img64, ref_img64)
+            expected_psnr = psnr_fn(gen_img64, ref_img64)
+            cond_mse = float(mixed_condition_number(mse_fn, gen_img64, ref_img64))
+            cond_psnr = float(mixed_condition_number(psnr_fn, gen_img64, ref_img64))
         image_metrics = quality["image"]
-        assert image_metrics["mse"] == pytest.approx(0.01, abs=1e-5)
-        assert image_metrics["psnr"] == pytest.approx(20.0, abs=1e-4)
+        assert_forward_error(
+            jnp.asarray(image_metrics["mse"], dtype=jnp.float32),
+            expected_mse,
+            condition=cond_mse,
+            what="multi-modal image MSE",
+        )
+        assert_forward_error(
+            jnp.asarray(image_metrics["psnr"], dtype=jnp.float32),
+            expected_psnr,
+            condition=cond_psnr,
+            what="multi-modal image PSNR",
+        )
         assert set(image_metrics.keys()) == {"mse", "psnr", "ssim", "perceptual_distance"}
 
         # Differing text sequences score 0.0 on overlap metrics, never placeholder 1.0.
+        f32_eps = float(np.finfo(np.float32).eps)
         text_metrics = quality["text"]
         assert "perplexity" not in text_metrics
-        assert text_metrics["bleu_1"] == pytest.approx(0.0, abs=1e-6)
-        assert text_metrics["bleu_2"] == pytest.approx(0.0, abs=1e-6)
-        assert text_metrics["bleu_4"] == pytest.approx(0.0, abs=1e-6)
-        assert text_metrics["rouge_l"] == pytest.approx(0.0, abs=1e-6)
-        assert text_metrics["distinct_1"] == pytest.approx(1.0, abs=1e-6)
-        assert text_metrics["distinct_2"] == pytest.approx(1.0, abs=1e-6)
-        assert text_metrics["avg_length"] == pytest.approx(6.0, abs=1e-6)
-        assert text_metrics["vocab_coverage"] == pytest.approx(6.0 / 10000.0, abs=1e-8)
-        assert text_metrics["repetition_rate"] == pytest.approx(0.0, abs=1e-6)
+        assert text_metrics["bleu_1"] == 0.0
+        assert text_metrics["bleu_2"] == 0.0
+        assert text_metrics["bleu_4"] == 0.0
+        assert text_metrics["rouge_l"] == 0.0
+        assert text_metrics["distinct_1"] == 1.0
+        assert text_metrics["distinct_2"] == 1.0
+        assert text_metrics["avg_length"] == 6.0
+        assert text_metrics["vocab_coverage"] == pytest.approx(6.0 / 10000.0, rel=4 * f32_eps)
+        assert text_metrics["repetition_rate"] == 0.0
 
         # Identical text sequences score 1.0 on BLEU/ROUGE-L.
         identical = suite.evaluate(
@@ -282,8 +305,40 @@ class TestMultiModalModality:
             {"text": generated["text"]},
         )
         assert set(identical["quality_scores"].keys()) == {"text"}
-        assert identical["quality_scores"]["text"]["bleu_1"] == pytest.approx(1.0, abs=1e-6)
-        assert identical["quality_scores"]["text"]["rouge_l"] == pytest.approx(1.0, abs=1e-6)
+        assert identical["quality_scores"]["text"]["bleu_1"] == 1.0
+        assert identical["quality_scores"]["text"]["rouge_l"] == 1.0
+
+    def test_multi_modal_evaluation_rejects_wrong_rank_inputs(self, rngs):
+        """Quality evaluation must require explicit batched ranks rather than guessing by ndim."""
+        suite = MultiModalEvaluationSuite(
+            modalities=["image", "text", "audio"],
+            metrics=["quality"],
+            rngs=rngs,
+        )
+
+        # A (4, 32, 32) array is ambiguous (4 grayscale images vs 1 32-channel image)
+        # and must fail explicitly instead of silently adding a batch axis.
+        gray_batch = jnp.ones((4, 32, 32), dtype=jnp.float32)
+        with pytest.raises(ValueError, match="4D"):
+            suite.evaluate({"image": gray_batch}, {"image": gray_batch * 0.9})
+
+        valid_img = jnp.ones((1, 32, 32, 3), dtype=jnp.float32)
+        with pytest.raises(ValueError, match="4D"):
+            suite.evaluate({"image": valid_img}, {"image": gray_batch})
+
+        unbatched_text = jnp.array([4, 5, 6, 0, 0], dtype=jnp.int32)
+        with pytest.raises(ValueError, match="2D"):
+            suite.evaluate({"text": unbatched_text}, {"text": unbatched_text})
+
+        unbatched_audio = jnp.ones((16000,), dtype=jnp.float32)
+        with pytest.raises(ValueError, match="2D"):
+            suite.evaluate({"audio": unbatched_audio}, {"audio": unbatched_audio * 0.9})
+
+    def test_multi_modal_evaluate_signature_has_no_unused_kwargs(self):
+        """MultiModalEvaluationSuite.evaluate should accept only (generated, reference)."""
+        params = list(inspect.signature(MultiModalEvaluationSuite.evaluate).parameters.values())
+        assert [p.name for p in params] == ["self", "generated", "reference"]
+        assert all(p.kind is not inspect.Parameter.VAR_KEYWORD for p in params)
 
     def test_projection_without_a_projector_follows_the_suite_key(self):
         """Audio has no projector: its random projection is set by the key the suite is given."""
@@ -339,10 +394,29 @@ class TestMultiModalModality:
             },
         )
 
+        with jax.enable_x64(True):
+            gen_img64 = jnp.asarray(np.asarray(sample["image"][None, ...]), dtype=jnp.float64)
+            ref_img64 = jnp.asarray(np.asarray(sample["image"][None, ...] * 0.9), dtype=jnp.float64)
+            mse_fn = lambda x, y: jnp.mean((x - y) ** 2)
+            expected_mse = mse_fn(gen_img64, ref_img64)
+            cond_mse = float(mixed_condition_number(mse_fn, gen_img64, ref_img64))
+            gen_aud64 = jnp.asarray(np.asarray(sample["audio"]), dtype=jnp.float64)
+            ref_aud64 = jnp.asarray(np.asarray(sample["audio"] * 0.9), dtype=jnp.float64)
+            sc_fn = lambda x, y: (
+                jnp.linalg.norm(jnp.abs(jnp.fft.fft(y)) - jnp.abs(jnp.fft.fft(x)))
+                / jnp.linalg.norm(jnp.abs(jnp.fft.fft(y)))
+            )
+            expected_sc = sc_fn(gen_aud64, ref_aud64)
+            cond_sc = float(mixed_condition_number(sc_fn, gen_aud64, ref_aud64))
         assert "overall_score" not in metrics
         assert set(metrics["quality_scores"].keys()) == {"image", "audio"}
-        assert metrics["quality_scores"]["image"]["mse"] == pytest.approx(0.01, abs=1e-5)
-        # Constant 1.0 vs 0.9 audio waveforms have exact spectral convergence |1 - 0.9| / 0.9 = 1/9.
+        assert_forward_error(
+            jnp.asarray(metrics["quality_scores"]["image"]["mse"], dtype=jnp.float32),
+            expected_mse,
+            condition=cond_mse,
+            what="image/audio image MSE",
+        )
+        # Constant 1.0 vs 0.9 audio waveforms have spectral convergence |1 - 0.9| / 0.9.
         audio_metrics = metrics["quality_scores"]["audio"]
         assert "audio_quality_index" not in audio_metrics
         assert set(audio_metrics.keys()) == {
@@ -351,7 +425,12 @@ class TestMultiModalModality:
             "spectral_convergence",
             "log_spectral_distance",
         }
-        assert audio_metrics["spectral_convergence"] == pytest.approx(1.0 / 9.0, abs=1e-5)
+        assert_forward_error(
+            jnp.asarray(audio_metrics["spectral_convergence"], dtype=jnp.float32),
+            expected_sc,
+            condition=cond_sc,
+            what="image/audio spectral convergence",
+        )
 
     def test_each_evaluator_gets_the_config_it_declares(self, rngs):
         """The evaluation suite builds every evaluator with its own config type."""
@@ -480,17 +559,58 @@ class TestMultiModalModality:
         encoded = adapter.encode(processed)
         decoded = adapter.decode(encoded["latent"])
 
-        # Evaluate
+        # Evaluate with explicitly batched reference matching decoded batch shape
         suite = MultiModalEvaluationSuite(
             modalities=config.modalities,
             rngs=rngs,
         )
+        batched_reference = {
+            "image": sample["image"][None, ...],
+            "text": sample["text"][None, ...],
+        }
 
-        metrics = suite.evaluate(decoded, sample)
+        metrics = suite.evaluate(decoded, batched_reference)
         assert "overall_score" not in metrics
         assert set(metrics["quality_scores"].keys()) == {"image", "text"}
-        assert all(jnp.isfinite(v) for v in metrics["quality_scores"]["image"].values())
-        assert all(jnp.isfinite(v) for v in metrics["quality_scores"]["text"].values())
+
+        # Independently verify image MSE and PSNR in float64 using derived condition bounds.
+        with jax.enable_x64(True):
+            gen_img64 = jnp.asarray(np.asarray(decoded["image"]), dtype=jnp.float64)
+            ref_img64 = jnp.asarray(np.asarray(batched_reference["image"]), dtype=jnp.float64)
+            mse_fn = lambda x, y: jnp.mean((x - y) ** 2)
+            psnr_fn = lambda x, y: 10.0 * jnp.log10(1.0 / jnp.mean((x - y) ** 2))
+            expected_mse = mse_fn(gen_img64, ref_img64)
+            expected_psnr = psnr_fn(gen_img64, ref_img64)
+            cond_mse = float(mixed_condition_number(mse_fn, gen_img64, ref_img64))
+            cond_psnr = float(mixed_condition_number(psnr_fn, gen_img64, ref_img64))
+        image_metrics = metrics["quality_scores"]["image"]
+        assert_forward_error(
+            jnp.asarray(image_metrics["mse"], dtype=jnp.float32),
+            expected_mse,
+            condition=cond_mse,
+            what="end-to-end image MSE",
+        )
+        assert_forward_error(
+            jnp.asarray(image_metrics["psnr"], dtype=jnp.float32),
+            expected_psnr,
+            condition=cond_psnr,
+            what="end-to-end image PSNR",
+        )
+
+        # Independently verify text avg_length and vocab_coverage from non-pad tokens (pad=0).
+        f32_eps = float(np.finfo(np.float32).eps)
+        gen_tokens = np.asarray(decoded["text"])
+        pad_id = 0
+        seq = gen_tokens[0]
+        pad_positions = np.flatnonzero(seq == pad_id)
+        expected_len = float(pad_positions[0]) if pad_positions.size > 0 else float(seq.shape[0])
+        non_pad_unique = np.unique(gen_tokens[gen_tokens != pad_id])
+        text_metrics = metrics["quality_scores"]["text"]
+        assert "perplexity" not in text_metrics
+        assert text_metrics["avg_length"] == expected_len
+        assert text_metrics["vocab_coverage"] == pytest.approx(
+            float(non_pad_unique.size) / 10000.0, rel=4 * f32_eps, abs=0.0
+        )
 
     def test_cross_modal_attention(self, rngs):
         """Test cross-modal attention mechanism."""

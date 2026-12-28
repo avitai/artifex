@@ -16,13 +16,18 @@ from artifex.generative_models.modalities.text.base import resolve_text_params
 
 @dataclass
 class TextMetrics:
-    """Container for text evaluation metrics."""
+    """Container for text evaluation metrics.
 
-    bleu_1: float
-    bleu_2: float
-    bleu_4: float
-    rouge_l: float
-    perplexity: float
+    Reference-based fields (``bleu_1``, ``bleu_2``, ``bleu_4``, ``rouge_l``) are
+    ``None`` when no reference sequences are provided, and ``perplexity`` is
+    ``None`` when no token log-probabilities are provided.
+    """
+
+    bleu_1: float | None
+    bleu_2: float | None
+    bleu_4: float | None
+    rouge_l: float | None
+    perplexity: float | None
     distinct_1: float
     distinct_2: float
     avg_length: float
@@ -345,8 +350,11 @@ class TextEvaluationSuite:
             lengths.append(len(seq))
         avg_length = float(jnp.mean(jnp.array(lengths)))
 
-        # Compute reference-based metrics if available
-        bleu_1 = bleu_2 = bleu_4 = rouge_l = 0.0
+        # Compute reference-based metrics only when reference sequences are provided
+        bleu_1: float | None = None
+        bleu_2: float | None = None
+        bleu_4: float | None = None
+        rouge_l: float | None = None
         if reference_tokens is not None:
             bleu_1 = float(
                 jnp.mean(self.compute_bleu_score(generated_tokens, reference_tokens, n=1))
@@ -359,17 +367,17 @@ class TextEvaluationSuite:
             )
             rouge_l = float(jnp.mean(self.compute_rouge_l(generated_tokens, reference_tokens)))
 
-        # Compute perplexity if log_probs available
-        perplexity = 0.0
+        # Compute perplexity only when token log-probabilities are provided
+        perplexity_score: float | None = None
         if log_probs is not None:
-            perplexity = float(jnp.mean(self.compute_perplexity(generated_tokens, log_probs)))
+            perplexity_score = float(jnp.mean(self.compute_perplexity(generated_tokens, log_probs)))
 
         return TextMetrics(
             bleu_1=bleu_1,
             bleu_2=bleu_2,
             bleu_4=bleu_4,
             rouge_l=rouge_l,
-            perplexity=perplexity,
+            perplexity=perplexity_score,
             distinct_1=float(distinct_1),
             distinct_2=float(distinct_2),
             avg_length=avg_length,

@@ -536,6 +536,11 @@ class TestTextEvaluationSuite:
 
         metrics = evaluator.evaluate_batch(generated)
         assert isinstance(metrics, TextMetrics)
+        assert metrics.bleu_1 is None
+        assert metrics.bleu_2 is None
+        assert metrics.bleu_4 is None
+        assert metrics.rouge_l is None
+        assert metrics.perplexity is None
         assert 0.0 <= metrics.distinct_1 <= 1.0
         assert 0.0 <= metrics.distinct_2 <= 1.0
         assert 0.0 <= metrics.repetition_rate <= 1.0
@@ -554,8 +559,29 @@ class TestTextEvaluationSuite:
         )
 
         metrics = evaluator.evaluate_batch(generated, reference_tokens=reference)
-        assert metrics.bleu_1 > 0.0
-        assert metrics.rouge_l > 0.0
+        assert metrics.bleu_1 == 1.0
+        assert metrics.bleu_2 == 1.0
+        assert metrics.bleu_4 == 1.0
+        assert metrics.rouge_l == 1.0
+        assert metrics.perplexity is None
+
+    def test_evaluate_batch_with_log_probs_without_reference(self, simple_config, rngs):
+        """Supplying log_probs without reference computes perplexity and leaves BLEU/ROUGE None."""
+        evaluator = TextEvaluationSuite(config=simple_config)
+        text_params = get_text_params(simple_config)
+        max_len = text_params["max_length"]
+        vocab_size = text_params["vocab_size"]
+
+        generated = jnp.array([[2, 10, 20, 30, 3] + [0] * (max_len - 5)], dtype=jnp.int32)
+        log_probs = jnp.full((1, max_len, vocab_size), -0.5, dtype=jnp.float32)
+
+        metrics = evaluator.evaluate_batch(generated, log_probs=log_probs)
+        assert metrics.bleu_1 is None
+        assert metrics.bleu_2 is None
+        assert metrics.bleu_4 is None
+        assert metrics.rouge_l is None
+        f32_eps = float(np.finfo(np.float32).eps)
+        assert metrics.perplexity == pytest.approx(float(np.exp(0.5)), rel=8 * f32_eps, abs=0.0)
 
 
 class TestTextProcessors:

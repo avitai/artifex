@@ -319,10 +319,12 @@ class TestAudioMetrics:
         metrics = compute_audio_metrics(generated_audio=generated, config=audio_config)
 
         assert isinstance(metrics, dict)
-        assert "temporal_coherence" in metrics
-        assert "harmonic_quality" in metrics
-        assert "sample_diversity" in metrics
-        assert "audio_quality_index" in metrics
+        assert "audio_quality_index" not in metrics
+        assert set(metrics.keys()) == {
+            "temporal_coherence",
+            "harmonic_quality",
+            "sample_diversity",
+        }
 
         # Check that all values are finite
         for key, value in metrics.items():
@@ -423,9 +425,15 @@ class TestSpectrogramProcessor:
             generated_audio=generated, reference_audio=reference, config=audio_config
         )
 
-        # Should include reference-based metrics
-        assert "spectral_convergence" in metrics
-        assert "log_spectral_distance" in metrics
+        # Should include reference-based metrics without unweighted composite index
+        assert "audio_quality_index" not in metrics
+        assert set(metrics.keys()) == {
+            "temporal_coherence",
+            "harmonic_quality",
+            "spectral_convergence",
+            "log_spectral_distance",
+            "sample_diversity",
+        }
 
         for key, value in metrics.items():
             assert jnp.isfinite(value), f"Metric {key} is not finite: {value}"
