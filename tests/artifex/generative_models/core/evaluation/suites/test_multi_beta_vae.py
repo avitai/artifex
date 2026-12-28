@@ -274,7 +274,7 @@ def test_image_metrics(rngs):
         name="lpips_test",
         metrics=("lpips",),
         metric_params={
-            "lpips": {"mock_implementation": True, "demo_mode": True, "higher_is_better": False}
+            "lpips": {"backbone": "squeeze", "normalize": True, "higher_is_better": False}
         },
         eval_batch_size=32,
     )

@@ -34,5 +34,5 @@ suite = MultiBetaVAEBenchmarkSuite(
 ```
 
 The same rule applies to retained synthetic dataset paths such as `data_source="synthetic"` and to mock metric
-backends such as `mock_inception=True` or `mock_implementation=True`: those switches are explicit demo-mode opt-ins,
+backends such as `mock_inception=True`: those switches are explicit demo-mode opt-ins,
 not the primary supported benchmark runtime.

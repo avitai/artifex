@@ -129,9 +129,7 @@ class TestImageMetricConformance:
         config = EvaluationConfig(
             name="lpips",
             metrics=("lpips",),
-            metric_params={
-                "lpips": {"higher_is_better": False, "mock_implementation": True, "demo_mode": True}
-            },
+            metric_params={"lpips": {"higher_is_better": False, "backbone": "squeeze"}},
             eval_batch_size=4,
         )
         metric = LPIPSMetric(rngs=rngs, config=config)

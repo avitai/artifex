@@ -6,6 +6,7 @@ including FID, IS (Inception Score), LPIPS, and SSIM metrics for image generatio
 
 import logging
 from collections.abc import Callable
+from pathlib import Path
 from typing import cast
 
 import flax.nnx as nnx
@@ -18,6 +19,10 @@ from calibrax.metrics.functional.generative import (
     inception_score_per_split,
 )
 from calibrax.metrics.functional.image import ssim as calibrax_ssim
+from calibrax.metrics.plugins.image import (
+    LPIPSBackbone,
+    LPIPSMetric as CalibraxLPIPSMetric,
+)
 from substrax.rng import PARAMS_STREAM, stream_key
 
 from artifex.benchmarks.metrics.core import _init_metric_from_config, MetricBase
@@ -26,38 +31,6 @@ from artifex.generative_models.core.configuration import EvaluationConfig
 
 
 logger = logging.getLogger(__name__)
-
-
-def _demo_perceptual_distances(images1: jax.Array, images2: jax.Array) -> jax.Array:
-    """Per-sample demo-mode stand-in for perceptual distance: edge-weighted MSE.
-
-    This is not LPIPS. It exists so the demo suites run without a learned backbone.
-
-    Args:
-        images1: First set of images ``[batch_size, height, width, channels]``.
-        images2: Second set of images ``[batch_size, height, width, channels]``.
-
-    Returns:
-        Per-sample demo perceptual distances ``[batch_size]``.
-    """
-    mse = jnp.mean((images1 - images2) ** 2, axis=(1, 2, 3))
-
-    def gradient_magnitude(image: jax.Array) -> jax.Array:
-        grad_x = image[:, 1:, :-1] - image[:, :-1, :-1]
-        grad_y = image[:, :-1, 1:] - image[:, :-1, :-1]
-        grad_mag = jnp.sqrt(grad_x**2 + grad_y**2)
-        return jnp.pad(grad_mag, ((0, 0), (0, 1), (0, 1), (0, 0)))
-
-    edges1 = gradient_magnitude(images1)
-    edges2 = gradient_magnitude(images2)
-    edge_diff = jnp.mean(jnp.abs(edges1 - edges2), axis=(1, 2, 3))
-    weighted_mse = mse * (1.0 + edge_diff)
-    return 0.1 * jnp.sqrt(weighted_mse)
-
-
-def _demo_perceptual_distance(images1: jax.Array, images2: jax.Array) -> jax.Array:
-    """Batch mean of :func:`_demo_perceptual_distances`."""
-    return jnp.mean(_demo_perceptual_distances(images1, images2))
 
 
 _BACKBONE_PROPERTIES = MetricProperties(is_differentiable=False, is_jit_compatible=False)
@@ -286,9 +259,10 @@ class MockInceptionModel:
 class LPIPSMetric(MetricBase):
     """Learned Perceptual Image Patch Similarity (LPIPS) metric.
 
-    LPIPS measures perceptual similarity between images using deep features,
-    which correlates better with human perception than pixel-based metrics.
-    Lower LPIPS values indicate more perceptually similar images.
+    Delegates directly to :class:`calibrax.metrics.plugins.image.LPIPSMetric`
+    (Zhang et al., CVPR 2018, Eq. 1) using bundled ``lpips`` 0.1.4 calibration
+    weights for ``"alex"``, ``"vgg"``, or ``"squeeze"`` backbones. Lower LPIPS
+    values indicate more perceptually similar images.
 
     Reference:
         Zhang et al. "The Unreasonable Effectiveness of Deep Features as a Perceptual Metric"
@@ -296,11 +270,15 @@ class LPIPSMetric(MetricBase):
     """
 
     def __init__(self, *, rngs: nnx.Rngs, config: EvaluationConfig):
-        """Initialize LPIPS metric.
+        """Initialize LPIPS metric backed by Calibrax.
 
         Args:
-            rngs: NNX Rngs for stochastic operations
-            config: Evaluation configuration (must be EvaluationConfig)
+            rngs: NNX Rngs accepted for ``MetricBase`` compatibility.
+            config: Evaluation configuration (must be ``EvaluationConfig``).
+
+        Raises:
+            ValueError: If removed ``mock_implementation`` is passed or the
+                configured Calibrax LPIPS backbone parameters are invalid.
         """
         self.metric_name = "lpips_distance"
         self.lpips_params = _init_metric_from_config(
@@ -311,78 +289,51 @@ class LPIPSMetric(MetricBase):
             higher_is_better=False,
         )
         del rngs
-        self.mock_implementation = self.lpips_params.get("mock_implementation", False)
-        self.demo_mode = demo_mode_from_mapping(self.lpips_params)
-
-        if self.mock_implementation:
-            require_demo_mode(
-                enabled=self.demo_mode,
-                component="LPIPSMetric",
-                detail=(
-                    "The retained LPIPS path uses a placeholder perceptual distance backend and "
-                    "is demo-only."
-                ),
+        if "mock_implementation" in self.lpips_params:
+            raise ValueError(
+                "LPIPSMetric delegates to calibrax.metrics.plugins.image.LPIPSMetric; "
+                "mock_implementation has been removed."
             )
-
-        self._initialize_lpips_model()
-
-    def _initialize_lpips_model(self) -> None:
-        """Initialize LPIPS model."""
-        if self.mock_implementation:
-            logger.info("Using retained mock LPIPS implementation in explicit demo mode")
-            return
-
-        raise RuntimeError(
-            "LPIPSMetric does not ship a benchmark-grade perceptual backend (tracked in "
-            "avitai/calibrax#140). Pass mock_implementation=True only for the retained demo "
-            "workflow."
+        self.backbone: LPIPSBackbone = cast(LPIPSBackbone, self.lpips_params.get("backbone", "vgg"))
+        self.normalize: bool = bool(self.lpips_params.get("normalize", False))
+        feature_extractor = cast(nnx.Module | None, self.lpips_params.get("feature_extractor"))
+        load_backbone = bool(self.lpips_params.get("load_backbone", feature_extractor is None))
+        weights_path = cast(str | Path | None, self.lpips_params.get("weights_path"))
+        self._lpips = CalibraxLPIPSMetric(
+            backbone=self.backbone,
+            feature_extractor=feature_extractor,
+            load_backbone=load_backbone,
+            weights_path=weights_path,
         )
 
     def compute(
         self, real_data: jax.Array, generated_data: jax.Array, **kwargs
     ) -> dict[str, float]:
-        """Compute LPIPS score between two sets of images.
+        """Compute mean LPIPS score between two batches of RGB images.
 
         Args:
-            real_data: Real images [batch_size, height, width, channels]
-            generated_data: Generated images [batch_size, height, width, channels]
-            **kwargs: Additional parameters
+            real_data: Real images ``[batch_size, height, width, channels]``.
+            generated_data: Generated images ``[batch_size, height, width, channels]``.
+            **kwargs: Unused extra arguments accepted for ``MetricBase`` compatibility.
 
         Returns:
-            dictionary with LPIPS score
-
-        Raises:
-            RuntimeError: Outside explicit demo mode.
+            Dictionary with mean ``lpips_distance`` score.
         """
-        if self.mock_implementation:
-            lpips_score = float(_demo_perceptual_distance(real_data, generated_data))
-            return {"lpips_distance": lpips_score}
-
-        raise RuntimeError(
-            "LPIPSMetric does not ship a benchmark-grade perceptual backend outside explicit "
-            "demo mode (tracked in avitai/calibrax#140)."
-        )
+        del kwargs
+        distances = self.compute_distance(real_data, generated_data)
+        return {"lpips_distance": float(jnp.mean(distances))}
 
     def compute_distance(self, images1: jax.Array, images2: jax.Array) -> jax.Array:
-        """Compute per-sample perceptual distance between two image batches.
+        """Compute per-sample LPIPS distance via Calibrax ``compute_from_images``.
 
         Args:
-            images1: First set of images [batch_size, H, W, C]
-            images2: Second set of images [batch_size, H, W, C]
+            images1: First set of RGB images ``[batch_size, H, W, 3]``.
+            images2: Second set of RGB images ``[batch_size, H, W, 3]``.
 
         Returns:
-            Per-sample distances [batch_size]
-
-        Raises:
-            RuntimeError: Outside explicit demo mode.
+            Per-sample LPIPS distances ``[batch_size]``.
         """
-        if self.mock_implementation:
-            return _demo_perceptual_distances(images1, images2)
-
-        raise RuntimeError(
-            "LPIPSMetric does not ship a benchmark-grade perceptual backend outside explicit "
-            "demo mode (tracked in avitai/calibrax#140)."
-        )
+        return self._lpips.compute_from_images(images1, images2, normalize=self.normalize)
 
     def validate_inputs(self, real_data: jax.Array, generated_data: jax.Array) -> None:
         """Validate input data compatibility.
@@ -621,27 +572,30 @@ def create_fid_metric(
 
 def create_lpips_metric(
     rngs: nnx.Rngs,
-    mock_implementation: bool = False,
+    backbone: LPIPSBackbone = "vgg",
+    normalize: bool = False,
     batch_size: int = 32,
     config_name: str = "lpips_metric",
 ) -> LPIPSMetric:
-    """Create LPIPS metric with unified configuration.
+    """Create LPIPS metric with unified configuration backed by Calibrax.
 
     Args:
-        rngs: NNX Rngs for stochastic operations
-        mock_implementation: Whether to use mock implementation
-        batch_size: Evaluation batch size
-        config_name: Name for the configuration
+        rngs: NNX Rngs accepted for factory compatibility.
+        backbone: Pretrained LPIPS backbone (``"alex"``, ``"vgg"``, or ``"squeeze"``).
+        normalize: If ``True``, map ``[0, 1]`` inputs to ``[-1, 1]`` before scaling.
+        batch_size: Evaluation batch size.
+        config_name: Name for the configuration.
 
     Returns:
-        Configured LPIPS metric
+        Configured ``LPIPSMetric`` instance delegating to Calibrax.
     """
     config = EvaluationConfig(
         name=config_name,
         metrics=("lpips",),
         metric_params={
             "lpips": {
-                "mock_implementation": mock_implementation,
+                "backbone": backbone,
+                "normalize": normalize,
                 "higher_is_better": False,
             }
         },

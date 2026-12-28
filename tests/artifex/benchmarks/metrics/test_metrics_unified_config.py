@@ -3,9 +3,18 @@
 Following TDD principles - write tests first, then implement.
 """
 
+import hashlib
+
+import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
+from calibrax.metrics.plugins.image import (
+    load_lpips_backbone,
+    LPIPSMetric as CalibraxLPIPSMetric,
+)
 from flax import nnx
+from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
 from artifex.generative_models.core.configuration import EvaluationConfig
 
@@ -113,7 +122,7 @@ class TestImageMetricsUnifiedConfig:
         assert isinstance(result["fid_score"], float)
 
     def test_lpips_metric_requires_evaluation_config(self, rngs):
-        """Test that LPIPS metric requires EvaluationConfig."""
+        """Test that LPIPS metric requires EvaluationConfig and works without demo mode."""
         from artifex.benchmarks.metrics.image import LPIPSMetric
 
         config = EvaluationConfig(
@@ -121,15 +130,13 @@ class TestImageMetricsUnifiedConfig:
             metrics=("lpips",),
             metric_params={
                 "lpips": {
-                    "mock_implementation": True,
-                    "demo_mode": True,
+                    "backbone": "squeeze",
                     "higher_is_better": False,
                 }
             },
             eval_batch_size=16,
         )
 
-        # This should work
         metric = LPIPSMetric(rngs=rngs, config=config)
         assert metric.config == config
 
@@ -137,17 +144,100 @@ class TestImageMetricsUnifiedConfig:
         with pytest.raises(TypeError):
             LPIPSMetric(rngs=rngs, config={"name": "lpips"})
 
-    def test_lpips_metric_rejects_non_demo_without_reference_backend(self, rngs):
-        """Non-demo LPIPSMetric fails explicitly until calibrax implements reference LPIPS."""
+    def test_lpips_metric_delegates_to_calibrax_and_matches_lpips_v01_reference(self, rngs):
+        """LPIPSMetric delegates to calibrax LPIPSMetric.compute_from_images and matches lpips 0.1.4."""
+        from artifex.benchmarks.metrics.image import LPIPSMetric
+
+        seed = 20260146
+        img_a_np = (
+            np.random.default_rng(seed).uniform(-1.0, 1.0, size=(1, 66, 66, 3)).astype(np.float32)
+        )
+        img_b_np = (
+            np.random.default_rng(seed + 1)
+            .uniform(-1.0, 1.0, size=(1, 66, 66, 3))
+            .astype(np.float32)
+        )
+        assert (
+            hashlib.sha256(img_a_np.tobytes() + img_b_np.tobytes()).hexdigest()
+            == "f2dc4de1f6804c90b70e0df61f1c3c869425bf26b4ad26a155111016ed01c4c0"
+        )
+        # External float64 reference value recorded from lpips 0.1.4 (squeeze v0.1).
+        lpips_v01_expected = np.asarray([0.11530113719514162], dtype=np.float64)
+
+        img_a = jnp.asarray(img_a_np, dtype=jnp.float32)
+        img_b = jnp.asarray(img_b_np, dtype=jnp.float32)
+
+        config = EvaluationConfig(
+            name="lpips_ref",
+            metrics=("lpips",),
+            metric_params={"lpips": {"backbone": "squeeze", "higher_is_better": False}},
+            eval_batch_size=4,
+        )
+        metric = LPIPSMetric(rngs=rngs, config=config)
+        calibrax_metric = CalibraxLPIPSMetric(backbone="squeeze", load_backbone=True)
+
+        per_sample = metric.compute_distance(img_a, img_b)
+        calibrax_per_sample = calibrax_metric.compute_from_images(img_a, img_b, normalize=False)
+        np.testing.assert_array_equal(np.asarray(per_sample), np.asarray(calibrax_per_sample))
+
+        with jax.enable_x64(True):
+            metric64 = CalibraxLPIPSMetric(
+                backbone="squeeze",
+                feature_extractor=load_lpips_backbone(
+                    "squeeze", pretrained=True, dtype=jnp.float64
+                ),
+            )
+            cond = float(
+                mixed_condition_number(
+                    lambda x, y: metric64.compute_from_images(x, y, normalize=False),
+                    jnp.asarray(img_a_np, dtype=jnp.float64),
+                    jnp.asarray(img_b_np, dtype=jnp.float64),
+                )
+            )
+        assert_forward_error(
+            per_sample,
+            lpips_v01_expected,
+            condition=cond,
+            what="artifex LPIPSMetric vs float64 lpips 0.1.4 (squeeze)",
+        )
+
+        result = metric.compute(img_a, img_b)
+        assert set(result) == {"lpips_distance"}
+        assert result["lpips_distance"] == float(jnp.mean(calibrax_per_sample))
+        assert metric.compute(img_a, img_a)["lpips_distance"] == 0.0
+
+        # [0, 1] inputs with normalize=True match [-1, 1] inputs.
+        norm_config = EvaluationConfig(
+            name="lpips_norm",
+            metrics=("lpips",),
+            metric_params={
+                "lpips": {"backbone": "squeeze", "normalize": True, "higher_is_better": False}
+            },
+            eval_batch_size=4,
+        )
+        norm_metric = LPIPSMetric(rngs=rngs, config=norm_config)
+        img_a_01 = (img_a + jnp.float32(1.0)) * jnp.float32(0.5)
+        img_b_01 = (img_b + jnp.float32(1.0)) * jnp.float32(0.5)
+        assert_forward_error(
+            norm_metric.compute_distance(img_a_01, img_b_01),
+            lpips_v01_expected,
+            condition=cond,
+            what="artifex LPIPSMetric normalize=True vs float64 lpips 0.1.4",
+        )
+
+    def test_lpips_metric_rejects_removed_mock_implementation(self, rngs):
+        """The removed mock_implementation demo stand-in must be rejected."""
         from artifex.benchmarks.metrics.image import LPIPSMetric
 
         config = EvaluationConfig(
-            name="lpips_non_demo",
+            name="lpips_mock_removed",
             metrics=("lpips",),
-            metric_params={"lpips": {"higher_is_better": False}},
-            eval_batch_size=16,
+            metric_params={
+                "lpips": {"mock_implementation": True, "demo_mode": True, "higher_is_better": False}
+            },
+            eval_batch_size=4,
         )
-        with pytest.raises(RuntimeError, match="calibrax#140"):
+        with pytest.raises(ValueError, match="mock_implementation"):
             LPIPSMetric(rngs=rngs, config=config)
 
     def test_metric_factory_functions(self, rngs, test_images):
@@ -161,7 +251,7 @@ class TestImageMetricsUnifiedConfig:
         assert fid_metric.config.eval_batch_size == 128
         assert "fid" in fid_metric.config.metrics
 
-        lpips_metric = create_lpips_metric(rngs=rngs, mock_implementation=True, batch_size=64)
+        lpips_metric = create_lpips_metric(rngs=rngs, backbone="squeeze", batch_size=64)
 
         assert isinstance(lpips_metric.config, EvaluationConfig)
         assert lpips_metric.config.eval_batch_size == 64

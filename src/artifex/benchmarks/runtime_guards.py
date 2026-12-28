@@ -15,7 +15,6 @@ DEMO_MODE_KEYS = (
     "allow_synthetic_data",
     "allow_synthetic_fallback",
     "mock_inception",
-    "mock_implementation",
     "use_mock",
 )
 
