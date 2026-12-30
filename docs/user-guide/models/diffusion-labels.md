@@ -48,8 +48,9 @@ class LabelledUNet(nnx.Module):
         """Build the network for one image channel and four label channels."""
         config = UNetBackboneConfig(
             name="labelled_unet",
-            hidden_dims=(16, 32),
-            channel_mult=(1, 2),
+            hidden_dims=(32,),
+            channel_mult=(1,),
+            time_embedding_dim=32,
             num_res_blocks=1,
             use_attention=False,
             activation="silu",
@@ -85,7 +86,7 @@ labelled_model = DDIMModel(
 The model's `loss_fn` passes `batch["conditioning"]` to the backbone, which `DiffusionTrainer` does not. So this model is trained in a loop of its own. One label in ten is replaced with `NO_LABEL`. The model then also learns to generate without a label, which guidance needs:
 
 ```python
-N_STEPS = 600
+N_STEPS = 500
 optimizer = nnx.Optimizer(
     labelled_model, optax.adam(optax.cosine_decay_schedule(8e-3, N_STEPS)), wrt=nnx.Param
 )
@@ -93,10 +94,12 @@ optimizer = nnx.Optimizer(
 
 @nnx.jit
 def train_step(model, optimizer, images, labels, key):
-    """One update on a batch of labelled images."""
-    drop_key, timestep_key, noise_key = jax.random.split(key, 3)
-    is_dropped = jax.random.bernoulli(drop_key, 0.1, labels.shape)
-    batch = {"x": images, "conditioning": jnp.where(is_dropped, NO_LABEL, labels)}
+    """One update on a random batch of labelled images."""
+    batch_key, drop_key, timestep_key, noise_key = jax.random.split(key, 4)
+    indices = jax.random.randint(batch_key, (64,), 0, len(labels))
+    batch_images, batch_labels = images[indices], labels[indices]
+    is_dropped = jax.random.bernoulli(drop_key, 0.1, batch_labels.shape)
+    batch = {"x": batch_images, "conditioning": jnp.where(is_dropped, NO_LABEL, batch_labels)}
 
     def loss_fn(model):
         """The denoising loss, with the timesteps and the noise of this step."""
@@ -110,9 +113,7 @@ def train_step(model, optimizer, images, labels, key):
 
 
 for key in jax.random.split(jax.random.key(7), N_STEPS):
-    batch_key, step_key = jax.random.split(key)
-    batch = jax.random.randint(batch_key, (32,), 0, len(labels))
-    loss = train_step(labelled_model, optimizer, labelled_images[batch], labels[batch], step_key)
+    loss = train_step(labelled_model, optimizer, labelled_images, labels, key)
 print(f"loss {loss:.2f}")
 ```
 
@@ -123,7 +124,7 @@ The model now predicts with and without the label. Guidance moves the prediction
 ```python
 from artifex.generative_models.core.sampling import ClassifierFreeGuidance
 
-wanted = jnp.repeat(jnp.arange(3), 128)
+wanted = jnp.repeat(jnp.arange(3), 32)
 without_label = jnp.full_like(wanted, NO_LABEL)
 for scale in (0.0, 1.0, 1.5, 4.0):
     guidance = ClassifierFreeGuidance(unconditional_conditioning=without_label, scale=scale)
@@ -143,7 +144,7 @@ for scale in (0.0, 1.0, 1.5, 4.0):
 
 Each step runs the network once, on the images with their labels and the same images with `NO_LABEL`. The scale is an input of the compiled sampler, so the four scales share one program.
 
-A scale a little above 1 helps. A large one pushes the images away from the data: at 4 fewer are right than at 1.5, and none of the wrong ones is a square. The best scale depends on the model, so try several on your data.
+A scale a little above 1 helps. A large one pushes the images away from the data: at 4 fewer are right than at 1.5, and most of the wrong ones are not squares at all. The best scale depends on the model, so try several on your data.
 
 Classifier guidance uses the gradient of a separate, noise-aware classifier instead of a second prediction: `ClassifierPotential(classifier, labels)` in a `PotentialGuidanceExtension`, passed as `potential_guidance`. The [guidance reference](../../models/guidance.md) covers both.
 

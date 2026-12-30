@@ -47,8 +47,9 @@ model_config = DDIMConfig(
     name="squares",
     backbone=UNetBackboneConfig(
         name="small_unet",
-        hidden_dims=(16, 32),
-        channel_mult=(1, 2),
+        hidden_dims=(24,),
+        channel_mult=(1,),
+        time_embedding_dim=32,
         num_res_blocks=1,
         use_attention=False,
         activation="silu",
@@ -62,7 +63,7 @@ model_config = DDIMConfig(
     x0_projection=StaticThresholdConfig(min_value=-1.0, max_value=1.0),
 )
 model = DDIMModel(model_config, rngs=nnx.Rngs(0))
-average = nnx.EMA(model, decay=0.98, only=nnx.Param)
+average = nnx.EMA(model, decay=0.96, only=nnx.Param)
 
 
 @nnx.jit
@@ -82,9 +83,9 @@ class AverageWeights(BaseCallback):
 diffusion = DiffusionTrainer(model.noise_schedule, DiffusionTrainingConfig(prediction_type="v"))
 training_config = TrainingConfig(
     name="squares_training",
-    batch_size=32,
-    num_epochs=9,
-    optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=4e-3),
+    batch_size=64,
+    num_epochs=12,
+    optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=7e-3),
 )
 trainer = Trainer(
     model,
@@ -93,7 +94,7 @@ trainer = Trainer(
     loss_fn=diffusion.create_loss_fn(),
     callbacks=CallbackList([AverageWeights()]),
 )
-trainer.train(train_data, num_epochs=9, batch_size=32)
+trainer.train(train_data, num_epochs=12, batch_size=64)
 sampler = inference_view(average.apply_to(model))  # the averaged parameters, in evaluation mode
 ```
 
@@ -125,7 +126,7 @@ def denoise(noise, n_steps=20):
     return images
 
 
-images = denoise(jax.random.normal(jax.random.key(4), (256, 8, 8, 1)))
+images = denoise(jax.random.normal(jax.random.key(4), (32, 8, 8, 1)))
 print(f"right images {is_one_of(images, squares).mean():.2f}")
 ```
 
@@ -135,7 +136,7 @@ Without added noise, the steps can be run backwards. `ddim_reverse` turns an ima
 
 ```python
 originals = squares
-for n_steps in (20, 100):
+for n_steps in (20, 50):
     encoded = sampler.ddim_reverse(originals, n_steps)
     restored = denoise(encoded, n_steps)
     is_restored = jnp.all((restored > 0) == (originals > 0), axis=(1, 2, 3))
@@ -149,7 +150,7 @@ Both directions are approximations, and their error grows as the steps get fewer
 Two images can be blended through their noise. Mixing with a sine and a cosine keeps the variance at one, which the model expects. A plain average would lower it:
 
 ```python
-first, second = jax.random.normal(jax.random.key(5), (2, 128, 8, 8, 1))
+first, second = jax.random.normal(jax.random.key(5), (2, 32, 8, 8, 1))
 for share in (0.0, 0.25, 0.5, 0.75, 1.0):
     mixed = jnp.cos(share * jnp.pi / 2) * first + jnp.sin(share * jnp.pi / 2) * second
     print(f"share {share}: right images {is_one_of(denoise(mixed), squares).mean():.2f}")
