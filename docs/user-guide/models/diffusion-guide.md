@@ -49,8 +49,9 @@ model_config = DDIMConfig(
     name="squares",
     backbone=UNetBackboneConfig(
         name="small_unet",
-        hidden_dims=(16, 32),
-        channel_mult=(1, 2),
+        hidden_dims=(24,),
+        channel_mult=(1,),
+        time_embedding_dim=32,
         num_res_blocks=1,
         use_attention=False,
         activation="silu",
@@ -71,11 +72,11 @@ diffusion = DiffusionTrainer(
 )
 training_config = TrainingConfig(
     name="squares_training",
-    batch_size=32,
-    num_epochs=9,
-    optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=4e-3),
+    batch_size=64,
+    num_epochs=12,
+    optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=7e-3),
 )
-average = nnx.EMA(model, decay=0.98, only=nnx.Param)
+average = nnx.EMA(model, decay=0.96, only=nnx.Param)
 
 
 @nnx.jit
@@ -99,10 +100,10 @@ trainer = Trainer(
     loss_fn=diffusion.create_loss_fn(),
     callbacks=CallbackList([AverageWeights()]),
 )
-metrics = trainer.train(train_data, num_epochs=9, batch_size=32)
+metrics = trainer.train(train_data, num_epochs=12, batch_size=64)
 averaged = average.apply_to(model)
 
-samples = averaged.sample(256, rngs=nnx.Rngs(sample=1))
+samples = averaged.sample(32, rngs=nnx.Rngs(sample=1))
 print(f"loss {metrics['loss']:.2f}, right images {is_one_of(samples, squares).mean():.2f}")
 ```
 
@@ -126,9 +127,16 @@ The noise schedule can be used on its own. This prints how much of the image is 
 timesteps = jnp.array([0, 25, 50, 99])
 print("share of the image's variance:", model.noise_schedule.alphas_cumprod[timesteps].round(3))
 
+
+@nnx.jit
+def predict(model, images, timesteps):
+    """The network's output for noisy images."""
+    return model(images, timesteps)["predicted_noise"]
+
+
 noise = jax.random.normal(jax.random.key(1), (4, 8, 8, 1))
 noisy = model.q_sample(squares[:4], timesteps, noise)
-prediction = model(noisy, timesteps)["predicted_noise"]
+prediction = predict(model, noisy, timesteps)
 ```
 
 The output is called `predicted_noise` for every prediction type. Here it holds v.
@@ -148,14 +156,14 @@ A linear schedule with the default `beta_start` and `beta_end` is made for 1,000
 
 The parameters move with the noise of each batch, so the quality of the samples changes from step to step. Diffusion models are usually sampled with an average of the recent parameters, which is steadier. In the Quick Start, `nnx.EMA` keeps that average, and the `AverageWeights` callback updates it after each training step.
 
-The decay sets how far back the average reaches: 0.98 is about the last 50 updates, 0.999 the last 1,000. The average starts at the model's parameters when it is created, so keep that reach well below the number of steps. The Quick Start takes 288 steps, after which the starting parameters keep a weight of 0.98^288, about 0.003. A checkpoint of the `Trainer` does not hold the average.
+The decay sets how far back the average reaches: 0.96 is about the last 25 updates, 0.999 the last 1,000. The average starts at the model's parameters when it is created, so keep that reach well below the number of steps. The Quick Start takes 192 steps, after which the starting parameters keep a weight of 0.96^192, about 0.0004. A checkpoint of the `Trainer` does not hold the average.
 
 ## Sampling
 
 `sample(n)` uses the model's own sampler. The other one can be named. Pass `rngs` to choose the noise:
 
 ```python
-every_timestep = averaged.sample(256, scheduler="ddpm", rngs=nnx.Rngs(sample=3))
+every_timestep = averaged.sample(32, scheduler="ddpm", rngs=nnx.Rngs(sample=3))
 print(f"ddpm, 100 steps: right images {is_one_of(every_timestep, squares).mean():.2f}")
 ```
 
@@ -193,8 +201,8 @@ def denoise(noise, n_steps=20):
 
 
 sampler = inference_view(averaged)  # the same parameters, in evaluation mode
-noise = jax.random.normal(jax.random.key(4), (256, 8, 8, 1))
-for n_steps in (3, 5, 10, 20, 50):
+noise = jax.random.normal(jax.random.key(4), (32, 8, 8, 1))
+for n_steps in (3, 5, 10, 20):
     images = denoise(noise, n_steps)
     print(f"{n_steps} steps: right images {is_one_of(images, squares).mean():.2f}")
 ```

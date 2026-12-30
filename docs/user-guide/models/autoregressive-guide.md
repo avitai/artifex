@@ -41,21 +41,22 @@ def markov_sequences(n_sequences, length, seed):
     return tokens
 
 
-train_data = {"input_ids": markov_sequences(1024, 32, seed=100)}
-val_data = {"input_ids": markov_sequences(256, 32, seed=101)}
+train_data = {"input_ids": markov_sequences(512, 32, seed=100)}
+val_data = {"input_ids": markov_sequences(128, 32, seed=101)}
 
 model = TransformerAutoregressiveModel(
     TransformerConfig(
         name="small_transformer",
         vocab_size=VOCABULARY,
         sequence_length=32,
-        num_layers=2,
+        num_layers=1,
         network=TransformerNetworkConfig(
             name="small_network",
-            hidden_dims=(64,),
+            hidden_dims=(32,),
             activation="gelu",
-            embed_dim=64,
-            num_heads=4,
+            embed_dim=32,
+            num_heads=2,
+            mlp_ratio=2.0,
         ),
     ),
     rngs=nnx.Rngs(0),
@@ -63,11 +64,11 @@ model = TransformerAutoregressiveModel(
 training_config = TrainingConfig(
     name="transformer_training",
     batch_size=64,
-    num_epochs=10,
-    optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=3e-3),
+    num_epochs=8,
+    optimizer=OptimizerConfig(name="adam", optimizer_type="adam", learning_rate=1e-2),
 )
 trainer = Trainer(model, training_config, rng=jax.random.key(0), loss_fn=AutoregressiveTrainer().create_loss_fn())
-metrics = trainer.train(train_data, num_epochs=10, batch_size=64, val_data=val_data)
+metrics = trainer.train(train_data, num_epochs=8, batch_size=64)
 
 entropy = -np.sum(FOLLOWER_PROBABILITIES * np.log(FOLLOWER_PROBABILITIES))
 print(f"perplexity {np.exp(metrics['loss']):.2f}, best possible {np.exp(entropy):.2f}")
@@ -83,12 +84,17 @@ Perplexity is the exponential of the loss. It is the number of equally likely to
 The logits at position `t` predict the token at `t + 1`. No logits predict the first token, so it has to be given. A generated sequence begins with your prompt, or with `START_TOKEN`, which is 0.
 
 ```python
-tokens = jnp.asarray(val_data["input_ids"][:4])
-logits = model(tokens)["logits"]
-print(logits.shape)  # (4, 32, 16)
+@nnx.jit
+def score(model, tokens):
+    """Return the logits, log-probabilities and perplexities of a batch."""
+    return model(tokens)["logits"], model.log_prob(tokens), model.compute_perplexity(tokens)
 
-print(model.log_prob(tokens).shape)  # one log-probability per sequence, given its first token
-print(model.compute_perplexity(tokens).shape)  # and one perplexity
+
+tokens = jnp.asarray(val_data["input_ids"][:4])
+logits, log_probs, perplexities = score(model, tokens)
+print(logits.shape)  # (4, 32, 16)
+print(log_probs.shape)  # one log-probability per sequence, given its first token
+print(perplexities.shape)  # and one perplexity
 ```
 
 Reserve token 0 as the start token when you build a vocabulary, and put it in front of every training sequence. The model then learns which tokens begin a sequence.
@@ -113,7 +119,7 @@ padding_model = TransformerAutoregressiveModel(
 
 padded = jnp.where(jnp.arange(32) < 20, tokens, PAD)
 objective = AutoregressiveTrainer(AutoregressiveTrainingConfig(pad_token_id=PAD)).create_loss_fn()
-loss, metrics = objective(padding_model, {"input_ids": padded}, None, 0)
+loss, metrics = nnx.jit(objective)(padding_model, {"input_ids": padded}, None, 0)
 print(int(metrics["num_tokens"]), "tokens count in the loss")  # 4 sequences of 19
 ```
 
@@ -131,8 +137,8 @@ objective = AutoregressiveTrainer(
         min_teacher_forcing_prob=0.8,
     )
 ).create_loss_fn()
-trainer = Trainer(nnx.clone(model), training_config, rng=jax.random.key(0), loss_fn=objective)
-metrics = trainer.train(train_data, num_epochs=1, batch_size=64)
+loss, metrics = nnx.jit(objective)(model, {"input_ids": tokens}, jax.random.key(0), 200)
+print(f"smoothed loss {float(loss):.2f}")
 ```
 
 Scheduled sampling runs the model twice per step. With label smoothing, the `perplexity` metric is the exponential of the smoothed loss and cannot be compared with a perplexity without it.
@@ -159,7 +165,7 @@ def share_of_likeliest(samples):
 
 
 for options in ({}, {"temperature": 0.5}, {"top_k": 2}, {"top_p": 0.7}, {"top_k": 1}):
-    samples = model.generate(n_samples=64, max_length=32, rngs=nnx.Rngs(sample=2), **options)
+    samples = model.generate(n_samples=32, max_length=16, rngs=nnx.Rngs(sample=2), **options)
     print(options, f"{share_of_likeliest(samples):.2f}")
 ```
 
@@ -212,9 +218,9 @@ pixel_model = PixelCNN(
     PixelCNNConfig(
         name="small_pixelcnn",
         image_shape=(8, 8, 1),
-        hidden_channels=32,
-        num_layers=3,
-        num_residual_blocks=2,
+        hidden_channels=24,
+        num_layers=2,
+        num_residual_blocks=1,
     ),
     rngs=nnx.Rngs(0),
 )
@@ -227,7 +233,7 @@ def pixel_loss(model, batch, rng, step):
 
 
 pixel_trainer = Trainer(pixel_model, training_config, rng=jax.random.key(0), loss_fn=pixel_loss)
-metrics = pixel_trainer.train({"images": square_images(1024, seed=0)}, num_epochs=10, batch_size=64)
+metrics = pixel_trainer.train({"images": square_images(512, seed=0)}, num_epochs=6, batch_size=32)
 print(f"{float(metrics['bits_per_dim']):.2f} bits per dimension")
 
 images = pixel_model.generate(n_samples=4, rngs=nnx.Rngs(sample=0))
@@ -273,16 +279,16 @@ def decode(levels):
     return np.sign(compressed) * (LEVELS ** np.abs(compressed) - 1) / (LEVELS - 1)
 
 
-phases = np.random.default_rng(0).uniform(0, 2 * np.pi, size=(1024, 1))
-signals = encode(0.8 * np.sin(2 * np.pi * np.arange(64) / 16 + phases))
+phases = np.random.default_rng(0).uniform(0, 2 * np.pi, size=(512, 1))
+signals = encode(0.8 * np.sin(2 * np.pi * np.arange(32) / 16 + phases))
 
 wave_model = WaveNet(
     WaveNetConfig(
         name="small_wavenet",
         vocab_size=LEVELS,
-        sequence_length=64,
-        residual_channels=32,
-        skip_channels=64,
+        sequence_length=32,
+        residual_channels=16,
+        skip_channels=16,
         num_blocks=1,
         layers_per_block=4,
     ),
@@ -293,11 +299,11 @@ print("receptive field:", wave_model.compute_receptive_field())
 wave_trainer = Trainer(
     wave_model, training_config, rng=jax.random.key(0), loss_fn=AutoregressiveTrainer().create_loss_fn()
 )
-wave_trainer.train({"input_ids": signals}, num_epochs=10, batch_size=64)
+wave_trainer.train({"input_ids": signals}, num_epochs=6, batch_size=32)
 
 start = jnp.asarray(signals[0, :16])
 continued = wave_model.conditional_generate(
-    start, n_samples=1, max_new_tokens=48, temperature=0.5, rngs=nnx.Rngs(sample=0)
+    start, n_samples=1, max_new_tokens=16, temperature=0.5, rngs=nnx.Rngs(sample=0)
 )
 error = np.abs(decode(continued[0]) - decode(signals[0]))
 print(f"mean error of the continued sine: {error[16:].mean():.3f}")
