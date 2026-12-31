@@ -8,10 +8,11 @@ import numpy as np
 import pytest
 from datarax.core.index_words import to_words
 from flax import nnx
-from substrax.testing.accuracy import assert_forward_error
+from substrax.testing.accuracy import assert_forward_error, mixed_condition_number
 
 from artifex.generative_models.core.configuration import AudioModalityConfig, AudioRepresentation
 from artifex.generative_models.modalities.audio import (
+    AudioMetrics,
     AudioModality,
     compute_audio_metrics,
     create_audio_dataset,
@@ -311,24 +312,55 @@ class TestAudioMetrics:
     """Test audio evaluation metrics."""
 
     def test_compute_audio_metrics(self, audio_config):
-        """Test audio metrics computation."""
-        # Generate test audio
-        key = jax.random.key(42)
-        generated = jax.random.normal(key, (2, 16000))
+        """Test audio metrics computation without reference returns sample diversity only."""
+        sr = audio_config.sample_rate
+        t = jnp.arange(sr, dtype=jnp.float32) / sr
+        generated = jnp.stack(
+            [
+                jnp.sin(2.0 * jnp.pi * 440.0 * t),
+                jnp.sin(2.0 * jnp.pi * 660.0 * t),
+            ],
+            axis=0,
+        )
 
         metrics = compute_audio_metrics(generated_audio=generated, config=audio_config)
 
         assert isinstance(metrics, dict)
-        assert "audio_quality_index" not in metrics
-        assert set(metrics.keys()) == {
-            "temporal_coherence",
-            "harmonic_quality",
-            "sample_diversity",
-        }
+        assert set(metrics.keys()) == {"sample_diversity"}
+        for metric_name, value in metrics.items():
+            assert jnp.isfinite(value), f"Metric {metric_name} is not finite: {value}"
 
-        # Check that all values are finite
-        for key, value in metrics.items():
-            assert jnp.isfinite(value), f"Metric {key} is not finite: {value}"
+    def test_undefined_audio_metrics_return_nan_on_silence(self, audio_config):
+        """Undefined spectral convergence ratios return NaN and quiet references stay exact."""
+        metrics = AudioMetrics(audio_config)
+        n_samples = audio_config.sample_rate
+        silence = jnp.zeros((n_samples,), dtype=jnp.float32)
+        t = jnp.arange(n_samples, dtype=jnp.float32) / audio_config.sample_rate
+        tone = jnp.sin(2.0 * jnp.pi * 1000.0 * t)
+
+        assert np.isnan(metrics.spectral_convergence(silence, silence))
+        assert np.isnan(metrics.spectral_convergence(tone, silence))
+
+        # Exact positive-energy control: |||FFT(tone)| - |FFT(2*tone)||| / |||FFT(tone)||| == 1.0.
+        with jax.enable_x64(True):
+            tone64 = jnp.asarray(np.asarray(tone), dtype=jnp.float64)
+            sc_fn = lambda g, r: (
+                jnp.linalg.norm(jnp.abs(jnp.fft.fft(r)) - jnp.abs(jnp.fft.fft(g)))
+                / jnp.linalg.norm(jnp.abs(jnp.fft.fft(r)))
+            )
+            kappa = float(mixed_condition_number(sc_fn, 2.0 * tone64, tone64))
+        assert_forward_error(
+            np.asarray(metrics.spectral_convergence(2.0 * tone, tone), dtype=np.float32),
+            np.asarray(1.0, dtype=np.float64),
+            condition=kappa,
+            what="spectral_convergence for 2x amplitude tone",
+        )
+        # Quiet-reference control: for a silent prediction the numerator and denominator are the
+        # same norm, so the exact quotient is 1.0 at every nonzero amplitude (adding a fixed 1e-8
+        # denominator guard lowers it below 1.0, e.g. 0.99999911 at 1e-6 and 0.99911690 at 1e-9).
+        for amplitude in (1e-6, 1e-9):
+            quiet_tone = jnp.float32(amplitude) * tone
+            assert metrics.spectral_convergence(silence, quiet_tone) == 1.0
 
 
 class TestSpectrogramProcessor:
@@ -416,24 +448,44 @@ class TestSpectrogramProcessor:
         assert not jnp.array_equal(estimate(0), estimate(1))
 
     def test_metrics_with_reference(self, audio_config):
-        """Test metrics computation with reference audio."""
-        key = jax.random.key(42)
-        generated = jax.random.normal(key, (2, 16000))
-        reference = jax.random.normal(jax.random.split(key)[1], (2, 16000))
+        """Test metrics computation with reference harmonic audio."""
+        sr = audio_config.sample_rate
+        t = jnp.arange(sr, dtype=jnp.float32) / sr
+        reference = jnp.stack(
+            [
+                jnp.sin(2.0 * jnp.pi * 440.0 * t),
+                jnp.sin(2.0 * jnp.pi * 660.0 * t),
+            ],
+            axis=0,
+        )
+        generated = 2.0 * reference
 
         metrics = compute_audio_metrics(
             generated_audio=generated, reference_audio=reference, config=audio_config
         )
 
-        # Should include reference-based metrics without unweighted composite index
-        assert "audio_quality_index" not in metrics
         assert set(metrics.keys()) == {
-            "temporal_coherence",
-            "harmonic_quality",
             "spectral_convergence",
             "log_spectral_distance",
             "sample_diversity",
         }
+        with jax.enable_x64(True):
+            gen64 = jnp.asarray(np.asarray(generated), dtype=jnp.float64)
+            ref64 = jnp.asarray(np.asarray(reference), dtype=jnp.float64)
 
-        for key, value in metrics.items():
-            assert jnp.isfinite(value), f"Metric {key} is not finite: {value}"
+            def _batch_sc(g: jax.Array, r: jax.Array) -> jax.Array:
+                g_mag = jnp.abs(jnp.fft.fft(g, axis=-1))
+                r_mag = jnp.abs(jnp.fft.fft(r, axis=-1))
+                return jnp.mean(
+                    jnp.linalg.norm(r_mag - g_mag, axis=-1) / jnp.linalg.norm(r_mag, axis=-1)
+                )
+
+            kappa_sc = float(mixed_condition_number(_batch_sc, gen64, ref64))
+        assert_forward_error(
+            np.asarray(metrics["spectral_convergence"], dtype=np.float32),
+            np.asarray(1.0, dtype=np.float64),
+            condition=kappa_sc,
+            what="spectral_convergence for 2x reference tones",
+        )
+        for metric_name, value in metrics.items():
+            assert jnp.isfinite(value), f"Metric {metric_name} is not finite: {value}"

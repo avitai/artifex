@@ -2290,6 +2290,7 @@
   "tests/artifex/generative_models/modalities/audio/test_audio_datasets.py::TestGenerateSyntheticAudio::test_normalization": 0.411,
   "tests/artifex/generative_models/modalities/audio/test_audio_datasets.py::TestGenerateSyntheticAudio::test_values_are_finite": 0.073,
   "tests/artifex/generative_models/modalities/audio/test_audio_modality.py::TestAudioMetrics::test_compute_audio_metrics": 0.739,
+  "tests/artifex/generative_models/modalities/audio/test_audio_modality.py::TestAudioMetrics::test_undefined_audio_metrics_return_nan_on_silence": 0.25,
   "tests/artifex/generative_models/modalities/audio/test_audio_modality.py::TestAudioModality::test_generate_custom_duration": 0.201,
   "tests/artifex/generative_models/modalities/audio/test_audio_modality.py::TestAudioModality::test_generate_mel_spectrogram": 0.315,
   "tests/artifex/generative_models/modalities/audio/test_audio_modality.py::TestAudioModality::test_generate_waveform": 0.214,

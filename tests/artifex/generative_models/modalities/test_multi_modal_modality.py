@@ -418,10 +418,7 @@ class TestMultiModalModality:
         )
         # Constant 1.0 vs 0.9 audio waveforms have spectral convergence |1 - 0.9| / 0.9.
         audio_metrics = metrics["quality_scores"]["audio"]
-        assert "audio_quality_index" not in audio_metrics
         assert set(audio_metrics.keys()) == {
-            "temporal_coherence",
-            "harmonic_quality",
             "spectral_convergence",
             "log_spectral_distance",
         }

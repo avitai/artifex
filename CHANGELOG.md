@@ -86,6 +86,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- `artifex.generative_models.modalities.audio.evaluation`: removed `AudioMetrics.harmonic_quality`
+  and `AudioMetrics.temporal_coherence` along with their keys from
+  `AudioEvaluationSuite.evaluate_generation_quality` and `compute_audio_metrics`, and returned
+  `NaN` from `AudioMetrics.spectral_convergence` when the reference signal is silent (#216).
 - `artifex.generative_models.modalities.image.evaluation`: removed the hand-made Sobel/intensity/variance
   `PerceptualDistanceMetric` stand-in and dropped `"perceptual_distance"` from
   `ImageEvaluationSuite`'s default metric set (now `["mse", "psnr", "ssim"]`); learned perceptual
