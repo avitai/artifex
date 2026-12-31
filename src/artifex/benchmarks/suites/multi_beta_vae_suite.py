@@ -145,8 +145,8 @@ class MultiBetaVAEBenchmark(Benchmark):
             metric_params={
                 "lpips": {
                     "higher_is_better": False,
-                    "mock_implementation": demo_mode,
-                    "demo_mode": demo_mode,
+                    "backbone": "squeeze",
+                    "normalize": True,
                 }
             },
             eval_batch_size=batch_size,

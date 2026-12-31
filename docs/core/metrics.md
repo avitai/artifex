@@ -75,6 +75,6 @@ feature-extraction step and the config-driven classes, nothing else.
 
 ## Demo Mode
 
-`mock_inception=True`, `mock_implementation=True` and `use_mock=True` select
+`mock_inception=True` and `use_mock=True` select
 retained demo backends for the example suites. They are explicit opt-ins and
 never a default; see the [benchmarks overview](../benchmarks/index.md).

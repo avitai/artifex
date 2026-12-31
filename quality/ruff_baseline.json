@@ -55,7 +55,7 @@
     "src/artifex/benchmarks/metrics/image.py": {
       "ANN003": 4,
       "ANN204": 5,
-      "ARG002": 6,
+      "ARG002": 5,
       "PLR0402": 1,
       "PLR0913": 1
     },

@@ -86,6 +86,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- `artifex.benchmarks.metrics.image.LPIPSMetric` and `create_lpips_metric`: delegated directly
+  to `calibrax.metrics.plugins.image.LPIPSMetric.compute_from_images` (requiring
+  `calibrax[vision]>=0.1.42,<0.1.43`), removed `_demo_perceptual_distance`,
+  `_demo_perceptual_distances`, and `mock_implementation`, and updated `MultiBetaVAEBenchmark`
+  and its tests and docs to use the reference Calibrax LPIPS backend (#222).
 - `artifex.generative_models.modalities.image.evaluation`: removed the hand-made Sobel/intensity/variance
   `PerceptualDistanceMetric` stand-in and dropped `"perceptual_distance"` from
   `ImageEvaluationSuite`'s default metric set (now `["mse", "psnr", "ssim"]`); learned perceptual

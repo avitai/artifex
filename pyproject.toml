@@ -35,7 +35,7 @@ dependencies = [
   "blackjax>=1.6.2",
   # The Avitai siblings (calibrax, datarax, substrax) are pinned to closed patch ranges
   # so compatible patch releases install cleanly together while preventing breaking drift.
-  "calibrax>=0.1.42,<0.1.43",
+  "calibrax[vision]>=0.1.42,<0.1.43",
   "dacite>=1.8.0",
   "datarax>=0.1.31,<0.1.32",
   # 0.1.7 calls jax.core.is_concrete and jax.core.valid_jaxtype, which jax deprecated in
